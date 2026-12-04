@@ -1,0 +1,168 @@
+{
+  "scope": "Fixed writer-off Build selected Graph observation, signed-in Build route control and interrupted signed-in chronology.",
+  "release": {
+    "pull_request": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5846",
+    "reviewed_head": "494d062f8b0abd2274a4b8bafa5ada5aa8f9a85b",
+    "parent": "c0ee9050d416467483b86c912aa7dd25abe648f7",
+    "live_revision": "69a4b86ec11c6bde75c0e8919f05ff427bf8a520",
+    "image_config": "sha256:c12f82cc2b839b4129a67e0dc6295f1e2e047da48fd50d27364b45655fcbf837",
+    "registry_digest": "sha256:41c7dba58e4776f9ff86219c14a40bc89cbc52dde470f6ca6bf37583f019093b",
+    "image_publication": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47239061095",
+    "activation": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47239316657"
+  },
+  "fixed": {
+    "order": [
+      "parent",
+      "candidate"
+    ],
+    "route": "Ordinary Build request with fixed Jev responses and writer I/O blocked at local SDK entry.",
+    "ordered_assertion_identity_parity": true,
+    "jev_wire_parity": true,
+    "writer_wire_parity": true,
+    "arms": {
+      "parent": {
+        "observations": [
+          {
+            "ms": 16.229055006988347,
+            "calls": [
+              {
+                "reused": false,
+                "ms": 1.1045060819014907
+              },
+              {
+                "reused": false,
+                "ms": 0.9060540469363332
+              },
+              {
+                "reused": false,
+                "ms": 0.8623528992757201
+              },
+              {
+                "reused": false,
+                "ms": 0.8426329586654902
+              }
+            ]
+          }
+        ],
+        "writer_bytes": 7262,
+        "writer_sha256": "fab11c2832fb15749c03806ad3fd2166a378f2d6ada6e3036d4f484ea9e351ca",
+        "jev_calls": 4,
+        "assertion_reads": 3,
+        "source_closes": 1,
+        "durable_commits": 59,
+        "select_tags": 640,
+        "first_jev_ms": 242.170873,
+        "writer_ready_ms": 1035.971799,
+        "local_transport_ms": 1103.480648
+      },
+      "candidate": {
+        "observations": [
+          {
+            "ms": 12.720391969196498,
+            "calls": [
+              {
+                "reused": true,
+                "ms": 0.0025710323825478554
+              }
+            ]
+          }
+        ],
+        "writer_bytes": 7262,
+        "writer_sha256": "fab11c2832fb15749c03806ad3fd2166a378f2d6ada6e3036d4f484ea9e351ca",
+        "jev_calls": 4,
+        "assertion_reads": 3,
+        "source_closes": 1,
+        "durable_commits": 59,
+        "select_tags": 640,
+        "first_jev_ms": 211.342428,
+        "writer_ready_ms": 747.245853,
+        "local_transport_ms": 819.859439
+      }
+    },
+    "elapsed_ms_basis": "Host dispatch, with separate operation elapsed values. Owner binding intervals are inside observation."
+  },
+  "live_recap_route_control": {
+    "trace_id": "agent-trace-68d3e065494e",
+    "turn_id": "33404e22-efbe-434b-8051-18f40fcfbf56",
+    "hashes": {
+      "app_companion": null,
+      "post": "dea8936fa4abd273b53cfb5691183ef265d83ce2153d68630afaa4ff8472eac6",
+      "trace": "aace619006e2b4fcbf40870ee3db66758cb70a84ed8cb15e89b29bbacaa60650"
+    },
+    "retention": {
+      "complete": true,
+      "original_app_storage_operations": 30,
+      "original_jev_transport_attempts": 2,
+      "original_model_calls": 3,
+      "original_retrieval_work_intervals": 30,
+      "original_spans": 52,
+      "scope": "allowlisted_metadata"
+    },
+    "retained_counts": {
+      "app_storage": 30,
+      "jev_transport": 2,
+      "retrieval_work": 30,
+      "spans": 52
+    },
+    "post_ms": {
+      "durable_completion": 14823.2,
+      "first_jev": 2212.3,
+      "terminal_delivery": 14893.3,
+      "writer_dispatch": 8605.1,
+      "writer_ready": 8168.1
+    },
+    "jev_attempts": 2,
+    "jev_dispatch_to_sdk_result_ms": 1118.1,
+    "batch_closures": 0,
+    "source_materializations": 0,
+    "app_counts": {
+      "commit": 37,
+      "sql_mutation": 40,
+      "sql_select": 388
+    },
+    "send_at": "2026-12-04T00:57:36.587Z",
+    "browser_from_send_ms": {
+      "request_dispatch": 10.3,
+      "context_ready_received": 7599.3,
+      "first_usable_reply_rendered": 12539.9,
+      "terminal_received": 15014.9,
+      "reply_validated": 15021.2,
+      "saved_reply_rendered": 15408.8
+    },
+    "selected_graph_observations": 0,
+    "offered_citations": 1,
+    "reopened_original_recap_after_reload": 1,
+    "writer_bytes": null,
+    "limits": "The source is a recap. No exact offline byte or digest check was performed on this live link. Zero materializations refers to the named native source materialization rows."
+  },
+  "live_chronology_initial_attempt": {
+    "send_at": "2026-12-04T01:00:04.226Z",
+    "trace_id": "agent-trace-dfb7d42f19b2",
+    "post_client_disconnect_ms": 317019.9,
+    "post_request_exit_ms": 317286.5,
+    "terminal_delivery_observed": false,
+    "deployed_successor": "2a7d17859ea7fd36096ea4e4c6773735a929a86b",
+    "successor_activation": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47240559732",
+    "recovery": "Saved request visible after successor activation. Initial reload returned 502. Previous container no longer listed.",
+    "exact_retry_send_at": "2026-12-04T01:10:17.107Z",
+    "limits": "No final application trace was retained in the captured predecessor logs. The POST finished before the successor deployment was dispatched.",
+    "exact_retry": {
+      "ts": "2026-12-04T01:10:22.184313486Z",
+      "trace_id": "agent-trace-02fe7e436748",
+      "turn_id": "4ce27495-e1b2-422f-8d80-62ce4358e116",
+      "status": "error",
+      "http_start_to_turn_trace_ms": 150.4,
+      "graph_ops": [],
+      "jev_count": 0,
+      "app_count": 0,
+      "last_operations": [],
+      "writer_milestones": [],
+      "trace_sha256": "5af39c8f66f4f7f41132dcd9ba6f3332322ac1113eac5739d715567f545925f3",
+      "post_terminal_ms": 5022.6,
+      "durable_reconciliation_ms": 4717,
+      "visible_progress": "Read selected Graph assertions.",
+      "exact_graph_citation_reopens": 0,
+      "limits": "The progress label does not establish settlement. The saved-turn retry stopped before any retained App operation or model call. The first attempt has no retained final application trace in the captured predecessor logs."
+    }
+  }
+}
