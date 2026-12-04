@@ -36,8 +36,7 @@ This is a document reconciliation anchor, not fresh acceptance of every retained
 [ROADMAP-demo.md](Docs/Roadmaps/ROADMAP-demo.md) is the sole Buddy product
 sequencing owner. It records the delivered local authoring/Play baseline,
 remaining acceptance and candidates currently under operator discussion.
-The next product goal is [streaming Buddy’s reply text](Docs/Roadmaps/ROADMAP-demo.md#next-product-goal--stream-buddys-reply-text),
-tracked in [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838).
+Build reply streaming has merged. [#3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838) remains open and owns outstanding acceptance.
 The old demo-ready roadmap and 2026-09-08 dispatch snapshot are historical.
 Do not infer a current blocker or READY assignment from them.
 
@@ -50,7 +49,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 | --- | --- |
 | [Agent Graph writing](#idea-high-priority--finish-agent-graph-writing) | **High priority.** Prove real Graph writes from ordinary Buddy chat and track regressions. |
 | [Build page Graph visualization](#idea-build-page-graph-visualization) | Draft and review a design for a toggleable view of the open page’s nodes and connections. |
-| [Simple bulk selection and deletion](#idea-simple-bulk-selection-and-deletion--captured-2026-11-25) | Make multi-item selection and deletion consistent across Buddy, including a real purge for deleted conversations. |
+| [Extend bulk selection and deletion](#idea-extend-bulk-selection-and-deletion-to-other-collections--captured-2026-11-25) | Extend verified conversation-library patterns to other collections. |
 | [Delightful Buddy landing page](#idea-delightful-buddy-landing-page--captured-2026-11-16) | [Home implementation #3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged; assess actual hosted sign-in and any remaining acceptance. |
 | [Inviting canvases with no graph loaded](#idea-inviting-canvases-with-no-graph-loaded--captured-2026-11-16) | Loaded-empty Graph guidance shipped. Audit setup, unavailable, and optional-Graph states across surfaces. |
 | [Shared page composer residuals](#idea-high-priority--shared-grid-page-constructor) | Manual foundation merged; physical print and ordinary chat-directed layout remain separate acceptance work. |
@@ -58,7 +57,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Agent page-formatting benchmarks](#idea-agent-page-formatting-benchmarks) | Compare Buddy on repeatable Build formatting tasks; preserve content and prove the saved rendered result. |
 | [Report a bug from Buddy](#idea-report-a-bug-from-buddy) | One page and agent entry flow, with screenshot drop and a link to the filed issue. |
 | [Layered map editor](Docs/Backlog/IDEA-layered-map-editor.md) | One durable map with editable overlays. Share coordinates where justified, not a single UI with page layout. |
-| [App-wide theming](#idea-app-wide-theme-system) | One shared design system, selectable and customizable themes, with reviewed agent proposals. |
+| [App-wide theming](#idea-app-wide-theme-system) | Build on shipped presets with advanced palette customization and reviewed agent proposals. |
 | [Composable spatial workspace](#deferred-composable-spatial-workspace) | Saved canvas arrangements; not page composition or a separate theme system. |
 | [Standalone Elderwyld demo World and timeline](#idea-standalone-elderwyld-demo-world-and-timeline) | Author a populated, shareable setting history for signed-out Buddy without using collaborative campaign material. |
 | [Connected campaign arcs](Docs/Backlog/IDEA-connected-campaign-arcs.md) | Explore the source-backed Wandering Forest arc across sessions; use unrelated material as a negative control. |
@@ -272,7 +271,9 @@ One row per product idea. These rows are pointers, not separate status records. 
 **Captured:** 2026-09-26 (theme ambition; clarified in the 2026-11-14 product discussion)
 **Trigger:** Operator selects coherent, selectable styling as a product capability.
 
-Use one shared vocabulary of semantic color, typography, spacing, focus and interaction tokens and consistent components across surfaces. Ship a selectable default and alternate theme before expanding to customization. Users and the agent should target the same bounded, typed theme settings; agent changes are reviewable and reversible, not arbitrary CSS or an independent styling path. Keep the existing palette as the default until selected otherwise. Reuse the [presentation substrate](Docs/Plans/PLAN-ui-presentation-substrate-sidequest-v1.md). A single surface can prove the shared contract, but do not create a Graph-only theme fork.
+Default and Wayfinder preset switching shipped through Appearance. See the [hosted Wayfinder verification](Docs/Reports/REPORT-wayfinder-hosted-verification.md).
+
+**Remaining:** Draft Advanced Appearance settings for editing the full supported palette with semantic labels, preview, contrast feedback, and reset. Define the shared typed settings that users and Buddy can change. Agent proposals should be reviewable and reversible. Reuse the [presentation substrate](Docs/Plans/PLAN-ui-presentation-substrate-sidequest-v1.md) across surfaces.
 
 <a id="deferred-composable-spatial-workspace-and-selectable-themes"></a>
 
@@ -402,7 +403,8 @@ a prototype is not a new durable authority.
 ## [IDEA] Optimize Buddy trace collection and presentation — captured 2026-11-19
 
 **Context:** Hosted Buddy traces are valuable for debugging, but the request setup is noisy and critical-path timing still has gaps.
-**Action:** Profile trace capture, persistence, reads, and rendering under realistic hosted turns. Remove duplicate events and synchronous work where evidence permits. Present each Luna or Jev call as one expandable step with the composed prompt, call configuration, timing, outcome, and retries. Make the pre-dispatch critical path and unmeasured gaps explicit, and keep the details panel stable during refresh. Preserve authorization, redaction, and the durable evidence needed to diagnose failures and verify dispatch fencing.
+**Delivered:** Collapsible traces and readable prompt sections passed hosted verification. [Delivery record](Backlog-DONE.md#done-collapsible-execution-trace-and-readable-prompt-sections--2026-11-28)
+**Remaining:** Profile trace capture, persistence, reads, and rendering under realistic hosted turns. Remove duplicate events and synchronous work where evidence permits. Present each Luna or Jev call as one expandable step with the composed prompt, call configuration, timing, outcome, and retries. Make the pre-dispatch critical path and unmeasured gaps explicit, and keep the details panel stable during refresh. Preserve authorization, redaction, and the durable evidence needed to diagnose failures and verify dispatch fencing.
 **Verification:** Compare trace write volume, added Send-to-first-dispatch latency, and trace open time before and after. Inspect successful, failed, retried, and historical turns on hosted Buddy.
 **Surfaces when:** Trace performance, execution Details, or conversation diagnostics work begins.
 
@@ -425,29 +427,9 @@ a prototype is not a new durable authority.
 **Context:** Buddy Cloud Pilot could save Build and Plan documents while Graph, Play, and Combat Tracker exposed internal Graph provisioning and publication states.
 **Insight:** Provisional state is useful for backend lifecycle management and provenance. A user should see a World and the actions available in it. An empty World should feel ready to start.
 **Shipped:** [#4631](https://github.com/Drakosfire/DungeonMindBuddy/pull/4631) renamed the shared Build and Plan fieldset to “Review GM facts.” Hosted Pilot verified the visible and accessible label and reached confirmation with a saved supporting excerpt.
-**Remaining:** Audit World creation, navigation, extraction, and first-Graph setup for internal lifecycle labels. Start with Build’s source admission status and retry controls. Describe what the user can do or when to retry. Keep lifecycle state and provenance in backend records and operator diagnostics.
+**Remaining:** Audit World creation, navigation, extraction, and first-Graph setup for internal lifecycle labels. Assertion standing retirement is complete. [Delivery record](Backlog-DONE.md#done-retire-graph-standing-across-hosted-worlds--2026-11-29) Start with Build’s source admission status and retry controls. Describe what the user can do or when to retry. Keep lifecycle state and provenance in backend records and operator diagnostics.
 **Verification:** Open a new World before and after its first Graph publication. Check that user-facing surfaces show an inviting empty state or actionable feedback and that operators can still inspect the underlying state and provenance.
 **Surfaces when:** World onboarding, first Graph publication, or empty states across Buddy are being changed.
-
-## [SHIPPED] Retire Graph standing across hosted Worlds
-
-**Shipped:** The recap review uses Add to World and leaves unselected records in review. Buddy Cloud Pilot reopened the published fact, attributed belief, and plan. The deferred item stayed out of Graph and References. The audience-schema reader and writer rollout is live in serving revision `3c86834bd23e1c911169839a09170422ee6282c1`. [Serving PR #5142](https://github.com/Drakosfire/DungeonMindBuddy/pull/5142) · [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46240272425)
-
-**Elderwyld:** Production moved from `rev:5293c1b237a0064bd16fffd080bfa6b1` to `rev:d139e89ad2a44cb3d2f651cb7b3f67b8` on Graph V2. The isolated PostgreSQL restore passed migration and exact payload rollback. On hosted Buddy, Elderwyld opened and Thrin's details loaded. The pinned server projections each returned 3,011 nodes and 5,456 edges. Edge, Thrin, and Lysandra each kept the same five ranked, evidence-backed hits. Elderwyld and Pilot had no active guest release pointer at cutover.
-
-**Shipped since:** Recap and extraction requests carry audience and evidence without a standing value. In hosted Pilot, the saved Sealed Tower extraction reopened and prepared an existing object with its exact excerpt. In hosted Elderwyld, Thrin's V2 node details and exact supporting excerpt opened. Hosted revision `9c907342e1978c493565d1487200ea375f29e835` also supports signed-out V2 edits, fresh V2 copies, and selecting an exact prior guest document bundle. The deployed bundle selector picked the seven-document V1 bundle for a synthetic session with a V1 pin. [Recap #5145](https://github.com/Drakosfire/DungeonMindBuddy/pull/5145) · [Extraction #5153](https://github.com/Drakosfire/DungeonMindBuddy/pull/5153) · [Inspection #5151](https://github.com/Drakosfire/DungeonMindBuddy/pull/5151) · [Bundle-selection deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46290552068)
-
-**Rehearsed:** A fresh network-isolated restore passed V2 publication and exact-payload rollback for 82 active V1 Graphs. The inventory identified three managed Worlds, including Pilot, and 79 guest sessions. The separately pinned guest template passed the same rehearsal. The read-only checks preserved admitted claims, aliases, evidence, and explicit release eligibility. One active public manifest was verified through the public manifest reader.
-
-**Production cutover:** All four managed Worlds now use Graph V2. Pilot's live head is `rev:a0bf05bb95040d9e004ee7e9f5f79621`. The four-Graph cutover restore-tested a fresh backup before publishing the three remaining managed heads and guest template `rev:564052afc98f5cb67757f5a8e7551294`. The active public manifest matched its pre-cutover fingerprint. The maintained wrapper includes the import correction used for the successful run. [Cutover wrapper #5155](https://github.com/Drakosfire/DungeonMindBuddy/pull/5155) · [Import fix #5180](https://github.com/Drakosfire/DungeonMindBuddy/pull/5180)
-
-**Fresh guests:** Healthy serving release `82295d453bbd03290ee50c5ae344968de7f0c8ff` moved new sessions to the V2 template and retained the exact V1 starter bundle. A fresh signed-out test World reopened on V2 with all seven starter documents. The live bundle checks verified that both revisions carry the same seven documents. Existing guest-session Graphs were left unchanged by operator instruction. [Template deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46320648566) · [Host helpers #5164](https://github.com/Drakosfire/DungeonMindBuddy/pull/5164)
-
-**Retirement prerequisite met:** The operator identified the 106 unexpired V1 sessions as disposable Onboarding fixtures and approved expiring them. The production transaction changed expiry timestamps only and the readback reported `V1_SESSIONS_EXPIRED=106 ACTIVE_V1=0`. Before expiry, all 65 seeded V1 sessions had receipts for the exact deployed prior bundle. The other 41 had yet to seed documents. Both bundles passed digest verification.
-
-**Hosted retirement:** Hosted guest access requires Graph V2. Release `21ec4ff946267275ee3ff5452802c5a1b8429df9` is healthy with the prior V1 bundle absent from the active container and zero active V1 pins. A fresh signed-out guest reopened the same V2 Graph and seeded all seven starter documents. A read-only production check loaded both Elderwyld’s historical V1 payload and current V2 head. The template-rotation test confirms the retained historical revision opens through the repository while an old V1 allocation cannot enter the hosted guest flow. [Runtime #5184](https://github.com/Drakosfire/DungeonMindBuddy/pull/5184) · [Rotation test #5186](https://github.com/Drakosfire/DungeonMindBuddy/pull/5186) · [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46323445996)
-
-**Pilot retrieval:** On the V2 head, the signed-in Build conversation retrieved Juniper Landing with three Graph assertion citations. The deferred Mara Bell item did not appear as a standalone Graph object or retrieved claim. The published report retained her attribution, verified in the Graph object details.
 
 ## [IDEA] Show what Buddy is doing while it works — captured 2026-11-20
 
