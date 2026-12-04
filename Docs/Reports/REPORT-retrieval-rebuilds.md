@@ -961,6 +961,44 @@ made no Graph or body acquisition, and disclosed that it could not verify
 the saved title from its context. The claim work reduction survived rollout.
 The two fresh source runs leave the latency effect within ordinary variation.
 
+##### Reuse immutable Graph offer digests across surfaces
+
+The source-required Build witness on `a708a90cace` spent 2.327 s in source
+settlement. Materialization accounted for 1.827 s inside that span. Its
+1.049 s Graph catalog included a 405 ms complete-entity read. The same
+named-recap query projected 2,876 assertion offers for 20 discovered objects.
+[Predecessor and pinned diagnostic](evidence/live-graph-offer-reuse-ef810d2a73c.json)
+
+[#5898](https://github.com/Drakosfire/DungeonMindBuddy/pull/5898) reuses the
+wire digest of an exact immutable assertion after Core admits it for the
+current query. Graph pin changes replace the cache. Scope, source authority,
+labels, witnesses and selected evidence still go through their current
+owners. Five alternating folds on the exact admitted records reduced median
+work from **528.77 ms to 33.48 ms** with identical ordered offers and hops.
+The cold candidate converted all 2,876 records in 499.16 ms. The warm fold
+converted zero. A separate fixed ordinary Build pair produced the identical
+7,073-byte writer request and two exact citation reopens with the writer off.
+[Independent review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5898#issuecomment-7416232767) · [Ordinary fixed check](https://github.com/Drakosfire/DungeonMindBuddy/pull/5898#issuecomment-7416246519)
+
+| Live named-recap turn | Catalog / complete entity read | Catalog outside entity read | POST → first Jev / writer-ready | Browser Send → saved |
+| --- | ---: | ---: | ---: | ---: |
+| Build predecessor | 1,048.5 / 405.2 ms | 643.3 ms | 1.238 / 32.717 s | 44.781 s |
+| Build first after activation | 1,181.0 / 559.0 ms | 622.0 ms | 1.877 / 23.704 s | 32.576 s |
+| Build warm repeat | 418.7 / 369.1 ms | 49.6 ms | 1.315 / 24.356 s | 34.094 s |
+| Plan | 439.4 / 390.9 ms | 48.5 ms | 1.806 / 19.643 s | 26.476 s |
+| Play | 394.5 / 364.1 ms | 30.4 ms | 1.981 / 38.016 s | 51.530 s |
+
+The complete-entity read is nested. Its time is already in the catalog column.
+All five Graph query digests matched. All four new replies reopened one
+exact supporting citation with HTTP 200. The warmed Build writer request
+was byte-identical to the predecessor at 20,932 bytes. The cold Build
+sample took longer to build the catalog and reached writer-ready earlier.
+Fresh provider and host timings account for additional variation. These
+samples support the warm catalog improvement and leave a full-turn causal
+estimate open. The same Play question yielded a 204,265-byte writer packet,
+so compare its admitted inputs before attributing its wait to the catalog.
+[Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47368102284) · [Exact query and live timings](evidence/live-graph-offer-reuse-ef810d2a73c.json)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

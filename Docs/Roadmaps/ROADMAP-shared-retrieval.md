@@ -56,6 +56,14 @@ the serving candidate.
 [Q04/Q09 writer-off qualification](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-passages-without-a-final-jev-vote) · [Production recovery and timing](../Reports/REPORT-retrieval-rebuilds.md#rank-direct-recap-passages-before-transfer)
 [Draft-bound Build comparison](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-build-passages-with-the-captured-draft)
 [Build claim work and skip-preparation control](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-build-claim-readback-for-draft-capture)
+
+[#5898](https://github.com/Drakosfire/DungeonMindBuddy/pull/5898) reused
+the exact offer digests after Core admission. The pinned warm fold fell
+from 529 to 33 ms without changing the offer catalog. All three live surfaces
+reopened support. Keep Core admission and selected reads separate in
+critical-path accounting. The Play source smoke still constructed a
+204,265-byte writer request for the same named recap question.
+[Shared offer qualification and remaining work](../Reports/REPORT-retrieval-rebuilds.md#reuse-immutable-graph-offer-digests-across-surfaces)
 [Direct recap evidence](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages) · [Named lexical evidence](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Selected body owner evidence](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner)
 
 If an external dependency holds a passage slice, record the exact gate and continue with the first independent slice in this sequence. Return to the held slice when it clears. Keep broader state-reuse and incidental latency work behind this restoration sequence. [Decision and verification boundaries](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Benchmarks and surviving mechanisms](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
