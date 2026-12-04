@@ -164,5 +164,329 @@
       "exact_graph_citation_reopens": 0,
       "limits": "The progress label does not establish settlement. The saved-turn retry stopped before any retained App operation or model call. The first attempt has no retained final application trace in the captured predecessor logs."
     }
+  },
+  "live_retained_stafl_prompt": {
+    "send_at": "2026-12-04T01:15:27.564Z",
+    "serving_revision": "2a7d17859ea7fd36096ea4e4c6773735a929a86b",
+    "serving_config": "sha256:54b74aaab9a17be6fe1714921d22fc63293d3a376c63d9cf36d7ac53f5ffa5bc",
+    "activation": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47240559732",
+    "server_app_and_dependency_pin_diff": false,
+    "browser_from_send_ms": {
+      "dispatch": 13.8,
+      "context_ready_receipt": null,
+      "first_usable_render": 143150.4,
+      "saved_render": 143150.4,
+      "terminal_receipt": 147142.2,
+      "reply_validated": 147146.0
+    },
+    "graph_operation_offsets": {
+      "http_start_to_turn_trace_ms": 623.0,
+      "graph_ops": [
+        {
+          "operation": "authorize_pending_native_read",
+          "start_offset_ms": 42069.9,
+          "end_offset_ms": 43044.0,
+          "metrics": {
+            "commit": {
+              "count": 1,
+              "elapsed_ms": 1.8,
+              "failures": 0
+            },
+            "connection": {
+              "count": 4,
+              "elapsed_ms": 167.7,
+              "failures": 0
+            },
+            "execution_validation": {
+              "count": 2,
+              "elapsed_ms": 193.6,
+              "failures": 0
+            },
+            "locked_load": {
+              "count": 3,
+              "elapsed_ms": 78.0,
+              "failures": 0
+            },
+            "native_graph_access": {
+              "count": 2,
+              "elapsed_ms": 35.6,
+              "failures": 0
+            },
+            "native_graph_event": {
+              "count": 1,
+              "elapsed_ms": 376.5,
+              "failures": 0
+            },
+            "sql_mutation": {
+              "count": 2,
+              "elapsed_ms": 2.5,
+              "failures": 0
+            },
+            "sql_select": {
+              "count": 23,
+              "elapsed_ms": 88.2,
+              "failures": 0
+            },
+            "turn_decode_validation": {
+              "count": 1,
+              "elapsed_ms": 105.5,
+              "failures": 0
+            },
+            "write_readback": {
+              "count": 1,
+              "elapsed_ms": 11.2,
+              "failures": 0
+            }
+          }
+        },
+        {
+          "operation": "observe_pending_native_read",
+          "start_offset_ms": 45555.0,
+          "end_offset_ms": 47537.8,
+          "metrics": {
+            "commit": {
+              "count": 1,
+              "elapsed_ms": 100.5,
+              "failures": 0
+            },
+            "connection": {
+              "count": 4,
+              "elapsed_ms": 109.6,
+              "failures": 0
+            },
+            "execution_validation": {
+              "count": 2,
+              "elapsed_ms": 633.5,
+              "failures": 0
+            },
+            "locked_load": {
+              "count": 3,
+              "elapsed_ms": 203.5,
+              "failures": 0
+            },
+            "native_graph_access": {
+              "count": 2,
+              "elapsed_ms": 98.1,
+              "failures": 0
+            },
+            "native_graph_event": {
+              "count": 1,
+              "elapsed_ms": 227.8,
+              "failures": 0
+            },
+            "sql_mutation": {
+              "count": 2,
+              "elapsed_ms": 3.7,
+              "failures": 0
+            },
+            "sql_select": {
+              "count": 23,
+              "elapsed_ms": 583.7,
+              "failures": 0
+            },
+            "turn_decode_validation": {
+              "count": 1,
+              "elapsed_ms": 250.9,
+              "failures": 0
+            },
+            "write_readback": {
+              "count": 1,
+              "elapsed_ms": 159.4,
+              "failures": 0
+            }
+          }
+        }
+      ]
+    },
+    "trace_id": "agent-trace-4102cb9b06b3",
+    "turn_id": "3de91292-a72c-4228-b125-d592224a53b7",
+    "hashes": {
+      "app_companion": "386ea6ee01deea174de78e0872edf004699867a4e9732869e40868b4a5fbc19b",
+      "post": "b3a94f6d0482ab68fa740bfa6be1f3aa152ac864971666d0ae585a3bba5ff5fc",
+      "trace": "ef714f74d562ba8ef0d24aacf3b729c2367d2534c729f9f9f814c1a39f6ba0b2"
+    },
+    "post_ms": {
+      "durable_completion": 142546.0,
+      "first_jev": 12424.6,
+      "terminal_delivery": 146985.8,
+      "writer_dispatch": 120354.1,
+      "writer_ready": 116752.9
+    },
+    "retention": {
+      "complete": false,
+      "original_app_storage_operations": 91,
+      "original_jev_transport_attempts": 7,
+      "original_model_calls": 8,
+      "original_retrieval_work_intervals": 106,
+      "original_spans": 104,
+      "scope": "allowlisted_metadata"
+    },
+    "retained_counts": {
+      "app_storage": 91,
+      "jev_transport": 7,
+      "retrieval_work": 99,
+      "spans": 19
+    },
+    "jev_attempts": 7,
+    "jev_dispatch_to_sdk_result_ms": 13671.8,
+    "source_materializations": 11,
+    "batch_closures": 0,
+    "app_counts": {
+      "commit": 127,
+      "sql_mutation": 111,
+      "sql_select": 1324
+    },
+    "provider_usage": [
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 1553,
+          "output_tokens": 150,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 1703
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 1108,
+          "output_tokens": 44,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 1152
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 3425,
+          "output_tokens": 684,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 4109
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 3511,
+          "output_tokens": 43,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 3554
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 9298,
+          "output_tokens": 2210,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 11508
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 8863,
+          "output_tokens": 1812,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 10675
+        }
+      },
+      {
+        "cost": {},
+        "provider": "typesafe",
+        "requested_model": "jev-1.14.0",
+        "response_model": "jev-1.14.0",
+        "usage": {
+          "cached_input_tokens": null,
+          "input_tokens": 16113,
+          "output_tokens": 525,
+          "reasoning_tokens": null,
+          "status": "reported",
+          "total_tokens": 16638
+        }
+      },
+      {
+        "cost": {},
+        "provider": "openai",
+        "requested_model": "gpt-6-luna",
+        "response_model": "gpt-6-luna",
+        "usage": {
+          "cached_input_tokens": 0,
+          "input_tokens": 44170,
+          "output_tokens": 581,
+          "reasoning_tokens": 0,
+          "status": "reported",
+          "total_tokens": 44751,
+          "uncached_input_tokens": 44170
+        }
+      }
+    ],
+    "usage": {
+      "available": true,
+      "cache_write_input_tokens": null,
+      "cached_input_tokens": null,
+      "input_tokens": 88041,
+      "model_call_count": 8,
+      "output_tokens": 6049,
+      "reasoning_tokens": null,
+      "status": "reported",
+      "total_tokens": 94090,
+      "uncached_input_tokens": null,
+      "usage_reported_call_count": 8
+    },
+    "cost": {
+      "priced_call_count": 0,
+      "status": "unavailable",
+      "unpriced_call_count": 8,
+      "usd": null
+    },
+    "source_citation_reopen": {
+      "offered": 6,
+      "source_bodies_displayed_after_reload": 6,
+      "panel_character_counts": [
+        5373,
+        8649,
+        9834,
+        11675,
+        6868,
+        5437
+      ],
+      "slow_initial_reopens": [
+        2
+      ],
+      "offered_graph_assertions": 0
+    },
+    "writer_bytes": null,
+    "limits": "Uncontrolled live workload. The Graph settlement executed and committed; the reply cited recap bodies. Fixed ordinary test verifies exact Graph assertion reopening. Live source panel lengths are rendered characters, not citation digests."
   }
 }
