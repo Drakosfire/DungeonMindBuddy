@@ -1,0 +1,69 @@
+.workspace-start.workspace-start--world,
+.workspace-start:has(.app-world-selector--inline) {
+  width: min(52rem, calc(100% - 2rem));
+  max-width: none;
+  overflow: auto;
+  margin-block: clamp(1rem, 5vh, 3rem);
+  background: radial-gradient(ellipse at top right, color-mix(in srgb, var(--ui-accent-action, #c5a363) 13%, transparent), transparent 65%),
+    var(--ui-background-ops, #252721);
+}
+
+.workspace-start .app-world-selector--inline {
+  z-index: auto;
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+.workspace-start > .app-world-selector--inline { margin-top: 1.5rem; }
+
+.app-world-selector--inline .app-world-selector__menu {
+  position: static;
+  min-width: 0;
+  max-height: none;
+  padding: 0;
+  overflow: visible;
+  gap: 1rem;
+  background: none;
+  border: 0;
+  box-shadow: none;
+}
+
+.app-world-selector--inline .app-world-selector__menu:has(.world-start__library):has(.world-start__create) {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.app-world-selector--inline .app-world-selector__menu > :not(.world-start__library, .world-start__create) { grid-column: 1 / -1; }
+
+.world-start__library,
+.world-start__create {
+  display: grid;
+  align-content: start;
+  gap: .65rem;
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid color-mix(in srgb, var(--ui-accent-action, #c5a363) 35%, transparent);
+  border-radius: .65rem;
+  background: color-mix(in srgb, var(--ui-background-ops, #252721) 86%, var(--ui-accent-action, #c5a363));
+}
+
+.world-start__library h2,
+.world-start__create h2 { margin: 0; font: 600 1.2rem/1.25 var(--ui-font-document, Georgia, serif); }
+.world-start__library > button { min-height: 2.6rem; overflow-wrap: anywhere; }
+.world-start__create label { display: grid; gap: .35rem; font-size: .9rem; }
+.world-start__create input { box-sizing: border-box; min-width: 0; width: 100%; padding: .55rem; font: inherit; }
+.app-world-selector--inline .world-start__create button {
+  min-height: 2.6rem;
+  background: var(--ui-accent-action, #d9aa50);
+  color: #221a10;
+  border-color: transparent;
+  font-weight: 700;
+  text-align: center;
+}
+.world-start__create button:disabled { opacity: .65; cursor: default; }
+.world-start__direct-build { display: inline-block; margin-top: 1rem; color: var(--ui-accent-action, #c5a363); }
+
+@media (max-width: 39rem) {
+  .app-world-selector--inline .app-world-selector__menu:has(.world-start__library):has(.world-start__create) {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
