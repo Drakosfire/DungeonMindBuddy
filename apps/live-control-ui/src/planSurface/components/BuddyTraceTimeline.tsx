@@ -106,7 +106,7 @@ function stopText(trace: BuddyTurnContextTrace, failure: Failure) {
   }
   const stage = failure.stage ?? failure.phase
   const check = Object.hasOwn(checks, stage) ? checks[stage] : undefined
-  return check ? `Buddy stopped while ${check}. The underlying cause was not recorded.` : 'The trace recorded a failure without a more specific reason.'
+  return check ? `Buddy stopped while ${check}. The trace does not identify the underlying cause.` : 'The trace recorded a failure without a more specific reason.'
 }
 
 export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) {
@@ -140,10 +140,11 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
           : `Found ${counts.nodes} objects, ${counts.relationships} relationships and ${counts.claims} claims.` })
     } else if (event.kind === 'source_passage' || event.kind === 'source_passage_reuse') {
       const source = event.source_name?.trim()
-      const key = `${event.source_revision_id}:${source ?? event.sequence}`
+      const key = `${event.kind}:${event.source_artifact_id}:${event.source_revision_id}`
       if (seenSources.has(key)) continue
       seenSources.add(key)
-      rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: 'Read a saved source', detail: source || 'Source name was not captured.' })
+      rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: event.kind === 'source_passage_reuse' ? 'Reused a saved source passage' : 'Read a saved source',
+        detail: source || 'Source name was not captured.' })
     } else if (event.kind === 'context_decision') {
       const label = nativeRetrievalActivity(event)
       if (label) rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: label })

@@ -449,3 +449,16 @@ it('reports where a partial capture ends and keeps a recorded successful outcome
   expect(screen.getByRole('note')).toHaveTextContent('The capture is partial')
   expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
+
+it('distinguishes a retained passage from a new read of the same source', () => {
+  const original = passage('A saved passage.')
+  render(<TraceTabContext.Provider value="timeline"><BuddyContextTrace replyDetails ownerActive={false}
+    trace={trace([{...original, kind: 'source_passage_reuse', origin_turn_id: 'original-turn',
+      origin_attempt: 1, origin_read_event_id: 'original-read', origin_provider_attempt_id: 'original-provider'},
+    {...original, sequence: 1, elapsed_ms: 1000}])} />
+  </TraceTabContext.Provider>)
+  const rows = within(screen.getByRole('list', {name: 'What happened'})).getAllByRole('listitem')
+  expect(rows[0]).toHaveTextContent('Reused a saved source passage')
+  expect(rows[0]).not.toHaveTextContent('Read a saved source')
+  expect(rows[1]).toHaveTextContent('Read a saved source')
+})
