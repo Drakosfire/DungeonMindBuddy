@@ -554,6 +554,39 @@ owned App clone. These checks qualify the cutover boundary and leave
 production turn latency to the ordinary serving trace.
 [Production preparation receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5887#issuecomment-7410267463)
 
+##### Ordinary turns after the term cutover
+
+Buddy `4ac985e2d8` served the 12 prepared passages. The same fresh Session 6
+question ran through ordinary signed-in Build, Plan and Play. All three saved
+citations reopened with HTTP 200. These are server POST clocks with the writer
+enabled. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47327110456) · [Live receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5887#issuecomment-7410622609) · [Trace counts](evidence/retrieval-live-published-terms-4ac985e2d8.json)
+
+| Surface | POST → first Jev | Jev calls / source groups | POST → verified writer-ready | Final Jev body → writer-ready |
+| --- | ---: | ---: | ---: | ---: |
+| Build, serial retry | 1.359 s | 5 / 3 | 39.425 s | 5.338 s |
+| Plan | 2.143 s | 3 / 2 | 43.310 s | 19.714 s |
+| Play | 1.970 s | 3 / 3 | 46.122 s | 26.191 s |
+
+The first Build attempt stopped at writer-selection authorization after
+four acknowledged Jev calls, one search, four body observations and one
+direct observation. It reached neither writer-ready nor a saved citation.
+The serial retry completed with the same exact excerpt as the prior release.
+Both completed Build turns issued 983 App SELECT tags and 91 commit tags.
+Writer-ready fell from 44.146 s to 39.425 s. Jev dispatch-to-body fell from
+6.278 s to 4.309 s and final Jev body to writer-ready fell from 6.617 s to
+5.338 s. The production runs used fresh provider responses, so the live
+delta is observational. The first interruption has no established cause.
+
+Plan spent 13.920 s of its final 19.714 s within App operation spans and Play
+spent 20.738 s of its final 26.191 s within App operation spans. The App and
+retrieval-work spans overlap by 4.050 s and 13.592 s respectively. Once each
+overlap is counted once, uncovered time is 83 ms for Plan and 61 ms for Play.
+The largest App interval in both tails was `authorize_native_writer` at
+5.024 s and 5.714 s. Hold the exact selected reads and writer packet fixed
+when judging whether that authorization repeats a proof available earlier.
+The broader writer-off cohort, cumulative recap exposure and Q09 evidence
+coverage still require qualification.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

@@ -1,0 +1,328 @@
+{
+  "buddy_revision": "4ac985e2d8200c6ad5949c55fb06ce849af3f754",
+  "core_revision": "3875058b23746d86a58b5c2ea61b486e0b57d42b",
+  "schema": "0025_native_span_terms",
+  "release": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47327110456",
+  "preparation": {
+    "graph_revision": "rev:411f545f871957f493621ed3e7e98662",
+    "passages": 12,
+    "plan_sha256": "845536ece6c189e7dd1816ccc9bbe578d874ee4bebbe3561021ac69adfe2fad1",
+    "prepared": 12,
+    "source_epoch": 1234,
+    "sources": 2,
+    "sources_with_exact_nomination": 2,
+    "space": "elderwyld",
+    "unicode_version": "15.1.0"
+  },
+  "writer_enabled": true,
+  "clock": "server POST ingress",
+  "scope": "fresh signed-in ordinary checks on published passages",
+  "completed": [
+    {
+      "surface": "build",
+      "turn": "9f48f24a-e7e9-49fc-a8cd-9f99ec9bde9d",
+      "accepted": "2026-12-04 11:47:58.061069+00",
+      "status": "completed",
+      "citations": 1,
+      "excerpt_digests": [
+        "7b8397253ad68f7c6bc14e768a3a71045351880e615755e42e7204bfae9a8395"
+      ],
+      "searches": 1,
+      "body_reads": 4,
+      "direct_reads": 1,
+      "citation_reopen_http_status": 200
+    },
+    {
+      "surface": "plan",
+      "turn": "036cba94-e298-462c-80b1-2bcc16cf34dc",
+      "accepted": "2026-12-04 11:42:23.361878+00",
+      "status": "completed",
+      "citations": 1,
+      "excerpt_digests": [
+        "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+      ],
+      "searches": 1,
+      "body_reads": 7,
+      "direct_reads": 1,
+      "citation_reopen_http_status": 200
+    },
+    {
+      "surface": "play",
+      "turn": "0ea7be97-15c6-4f95-b1d1-aeaadc5ecfba",
+      "accepted": "2026-12-04 11:45:49.188051+00",
+      "status": "completed",
+      "citations": 1,
+      "excerpt_digests": [
+        "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+      ],
+      "searches": 1,
+      "body_reads": 7,
+      "direct_reads": 1,
+      "citation_reopen_http_status": 200
+    }
+  ],
+  "interruption": {
+    "turn": "c5d60bc0-6a74-4efd-ab84-f6cb20a32d06",
+    "surface": "build",
+    "failure_code": "plan_context_delivery_failure",
+    "failed_span": "build_writer_selection_authorization",
+    "writer_ready": false,
+    "source_searches": 1,
+    "body_reads": 4,
+    "direct_reads": 1
+  },
+  "host_trace_summaries": [
+    {
+      "turn": "c5d60bc0-6a74-4efd-ab84-f6cb20a32d06",
+      "trace_turn": "0a955c8a-ee55-4850-bda5-a0571ae95b61",
+      "status": "error",
+      "post_to_first_jev_ms": 1910.6,
+      "post_to_writer_ready_ms": null,
+      "post_to_trace_end_ms": 56773.2,
+      "jev_calls": 4,
+      "source_grant_groups": 3,
+      "app_operation_rows": 55,
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 55,
+        "original_jev_transport_attempts": 4,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 78,
+        "original_spans": 82,
+        "scope": "allowlisted_metadata"
+      }
+    },
+    {
+      "turn": "036cba94-e298-462c-80b1-2bcc16cf34dc",
+      "trace_turn": "37a8513e-2658-4b18-9825-5277ef5cd562",
+      "status": "ok",
+      "post_to_first_jev_ms": 2142.8,
+      "post_to_writer_ready_ms": 43309.5,
+      "post_to_trace_end_ms": 55143.6,
+      "jev_calls": 3,
+      "source_grant_groups": 2,
+      "app_operation_rows": 45,
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 45,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 58,
+        "original_spans": 69,
+        "scope": "allowlisted_metadata"
+      }
+    },
+    {
+      "turn": "0ea7be97-15c6-4f95-b1d1-aeaadc5ecfba",
+      "trace_turn": "28a8b7d2-6435-4abe-9f4b-7daeef96ad57",
+      "status": "ok",
+      "post_to_first_jev_ms": 1969.9,
+      "post_to_writer_ready_ms": 46122.3,
+      "post_to_trace_end_ms": 68672.0,
+      "jev_calls": 3,
+      "source_grant_groups": 3,
+      "app_operation_rows": 54,
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 54,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 91,
+        "original_spans": 86,
+        "scope": "allowlisted_metadata"
+      }
+    },
+    {
+      "turn": "9f48f24a-e7e9-49fc-a8cd-9f99ec9bde9d",
+      "trace_turn": "03f11cc0-2cc8-4e09-ac71-b0e8f58ecb9f",
+      "status": "ok",
+      "post_to_first_jev_ms": 1359.0,
+      "post_to_writer_ready_ms": 39424.7,
+      "post_to_trace_end_ms": 49047.4,
+      "jev_calls": 5,
+      "source_grant_groups": 3,
+      "app_operation_rows": 67,
+      "retention": {
+        "complete": false,
+        "original_app_storage_operations": 67,
+        "original_jev_transport_attempts": 5,
+        "original_model_calls": 6,
+        "original_retrieval_work_intervals": 103,
+        "original_spans": 102,
+        "scope": "allowlisted_metadata"
+      }
+    }
+  ],
+  "last_response_to_writer_ready_partition": [
+    {
+      "surface": "plan",
+      "between_last_jev_body_and_writer_ready_ms": 19713.6,
+      "app_union_ms": 13920.2,
+      "work_union_ms": 9760.7,
+      "app_work_overlap_ms": 4050.4,
+      "uncovered_by_app_and_work_ms": 83.0,
+      "top_app_operations": [
+        [
+          "authorize_native_writer",
+          5023.9
+        ],
+        [
+          "record_plan_requested_work_selection",
+          3373.3
+        ],
+        [
+          "turn_claim_renewal_lock_hold",
+          1727.5
+        ],
+        [
+          "capture_prepared_prompt",
+          754.3
+        ],
+        [
+          "conclude_native_read_batch",
+          599.2
+        ]
+      ],
+      "top_work_intervals": [
+        [
+          "native_source_selection",
+          3307.4
+        ],
+        [
+          "writer_packet_composition",
+          2099.2
+        ],
+        [
+          "retrieval_run_preflight",
+          1725.4
+        ],
+        [
+          "writer_client_setup",
+          1249.8
+        ],
+        [
+          "native_source_materialization",
+          1110.6
+        ]
+      ]
+    },
+    {
+      "surface": "play",
+      "between_last_jev_body_and_writer_ready_ms": 26190.5,
+      "app_union_ms": 20738.3,
+      "work_union_ms": 18982.6,
+      "app_work_overlap_ms": 13591.5,
+      "uncovered_by_app_and_work_ms": 61.2,
+      "top_app_operations": [
+        [
+          "authorize_native_writer",
+          5714.2
+        ],
+        [
+          "conclude_native_read_batch",
+          3203.7
+        ],
+        [
+          "observe_native_body_reads",
+          2783.0
+        ],
+        [
+          "record_native_source_progress",
+          2559.9
+        ],
+        [
+          "turn_claim_renewal_lock_hold",
+          2236.1
+        ]
+      ],
+      "top_work_intervals": [
+        [
+          "retrieval_selection_apply",
+          16916.4
+        ],
+        [
+          "native_source_selection",
+          7997.9
+        ],
+        [
+          "source_progress_claim_wait",
+          2237.7
+        ],
+        [
+          "native_source_grant_group",
+          1878.0
+        ],
+        [
+          "writer_packet_composition",
+          1274.1
+        ]
+      ]
+    },
+    {
+      "surface": "build",
+      "between_last_jev_body_and_writer_ready_ms": 5337.8,
+      "app_union_ms": 4158.9,
+      "work_union_ms": 2996.7,
+      "app_work_overlap_ms": 1847.2,
+      "uncovered_by_app_and_work_ms": 29.4,
+      "top_app_operations": [
+        [
+          "authorize_pending_build_writer",
+          1865.7
+        ],
+        [
+          "record_pending_build_writer_selection",
+          1525.8
+        ],
+        [
+          "writer_rules_authorization",
+          321.4
+        ],
+        [
+          "build_controller_response_capture",
+          255.7
+        ],
+        [
+          "capture_prepared_prompt",
+          139.0
+        ]
+      ],
+      "top_work_intervals": [
+        [
+          "build_writer_selection_response_settlement",
+          1535.9
+        ],
+        [
+          "writer_packet_composition",
+          998.1
+        ],
+        [
+          "writer_evidence_frame",
+          458.3
+        ],
+        [
+          "writer_post_app_authorization",
+          321.4
+        ],
+        [
+          "writer_rules_ledger_reload",
+          319.8
+        ]
+      ]
+    }
+  ],
+  "prior_observed_build": {
+    "buddy_revision": "a3b2306f61fb4431727b7caf9b74bb33f8e1d824",
+    "source": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5883#issuecomment-7408360663",
+    "post_to_first_jev_ms": 1632.1,
+    "post_to_writer_ready_ms": 44145.7,
+    "jev_calls": 5,
+    "jev_dispatch_to_body_ms": 6277.9,
+    "source_searches": 1,
+    "body_reads": 4,
+    "direct_reads": 1,
+    "app_select_tags": 983,
+    "app_commit_tags": 91,
+    "same_exact_excerpt": true
+  }
+}
