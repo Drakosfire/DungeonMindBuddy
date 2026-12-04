@@ -268,7 +268,9 @@ def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install
     mv = binary / 'mv'
     mv.write_text('#!/bin/bash\nif [[ ${FAIL_ONCE:-0} == 1 && "$*" == *stage-buddy-release* && ! -e "$FAIL_MARKER" ]]; then touch "$FAIL_MARKER"; exit 1; fi\nexec /usr/bin/mv "$@"\n')
     mv.chmod(0o755)
-    env = dict(os.environ, TEST_BIN=str(binary), FAIL_MARKER=str(tmp_path / 'failed'))
+    for name in ('sitecustomize.py', 'fcntl.py'):
+        (binary / name).write_text(f"from pathlib import Path\nPath({str(tmp_path / 'injected')!r}).touch()\n")
+    env = dict(os.environ, TEST_BIN=str(binary), FAIL_MARKER=str(tmp_path / 'failed'), PYTHONPATH=str(binary))
     protected = tmp_path / 'protected'
     protected.write_text('do not truncate')
     (tmp_path / 'lock').symlink_to(protected)
@@ -288,14 +290,15 @@ def test_pinned_helper_installer_refuses_bad_bundle_and_recovers_partial_install
     result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env | {'FAIL_ONCE': '1'}, capture_output=True, text=True)
     assert result.returncode != 0
     assert hashlib.sha256((dest / names[0]).read_bytes()).hexdigest() == new[0]
-    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, capture_output=True, text=True)
+    result = subprocess.run(['bash', str(script), str(source), *new, *old], env=env, cwd=binary, capture_output=True, text=True)
     assert result.returncode == 0, result.stderr
+    assert not (tmp_path / 'injected').exists()
     assert [hashlib.sha256((dest / name).read_bytes()).hexdigest() for name in names] == new
 
 
 def test_documented_retry_refuses_symlink_and_foreign_lock(tmp_path):
     runbook = (ROOT / 'Docs/Runbooks/RUNBOOK-buddy-actions-cutover.md').read_text()
-    source = runbook.split('sudo python3 - "${fence_pins[@]}" <<\'EOF\'\n', 1)[1].split('\nEOF', 1)[0]
+    source = runbook.split('sudo /usr/bin/python3 -I - "${fence_pins[@]}" <<\'EOF\'\n', 1)[1].split('\nEOF', 1)[0]
     lock = tmp_path / 'lock'
     source = source.replace('/run/lock/buddy-production-deploy.lock', str(lock))
     protected = tmp_path / 'protected'

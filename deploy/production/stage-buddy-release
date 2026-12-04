@@ -111,7 +111,7 @@ if [[ "$mode" == guest-build-documents-serving || ( "$mode" == guest-plan-docume
   bundle_tmp=$(mktemp "$bundles/.bundle.XXXXXX")
   trap 'cleanup_probe || printf "Buddy stage: document probe cleanup uncertain\n" >&2; rm -f -- "$bundle_tmp" "${tmp:-}"' EXIT
   trap 'exit 130' INT TERM
-  GUEST_TEMPLATE="$template" GUEST_TEMPLATE_SHA="$7" GUEST_BUNDLE="$bundle_tmp" GUEST_SPACE="$guest_graph_space" GUEST_REVISION="$guest_graph_revision" python3 - <<'PY' || fail "invalid guest document template"
+  GUEST_TEMPLATE="$template" GUEST_TEMPLATE_SHA="$7" GUEST_BUNDLE="$bundle_tmp" GUEST_SPACE="$guest_graph_space" GUEST_REVISION="$guest_graph_revision" /usr/bin/python3 -I - <<'PY' || fail "invalid guest document template"
 import hashlib, json, os
 from pathlib import Path
 with Path(os.environ['GUEST_TEMPLATE']).open('rb') as stream:

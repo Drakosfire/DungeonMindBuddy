@@ -101,7 +101,7 @@ retain_images() {
       [[ -d "$packet" && -f "$packet/manifest.json" ]] || return 1
       trusted "$packet"
       trusted "$packet/manifest.json"
-      packet_pins=$(python3 - "$packet/manifest.json" <<'PY'
+      packet_pins=$(/usr/bin/python3 -I - "$packet/manifest.json" <<'PY'
 import json, re, sys
 def unique(pairs):
     result = {}
