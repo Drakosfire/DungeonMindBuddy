@@ -115,6 +115,19 @@ def test_actual_ordinary_writer_uses_compiler_in_actual_sdk_bytes(surface, monke
     assert 'image_prompt' not in sent[0]['instructions']
 
 
+@pytest.mark.parametrize("lookup", [False, True])
+def test_play_writer_streams_ordered_answers_only(lookup):
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+
+    frames = []
+    token = reply_sink.set(frames.append)
+    try:
+        writer, _ = staged("play", rules=lookup)
+    finally:
+        reply_sink.reset(token)
+    assert (writer._reply_sink is None) is lookup
+
+
 def test_shared_writer_composition_rebinds_a_changed_prefix():
     writer, record = staged('build')
     writer.adapter.fence.turn.graph_context_execution = record.model_copy(update={

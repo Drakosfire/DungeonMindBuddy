@@ -542,9 +542,10 @@ class PlanJevWriter:
             and task in ("answer", "plan_contextual_discussion")
             and self.provider_work.get("requested_work") == "discuss"
         )
+        ordered_play_discussion = self.shared and receipt.work_context.surface_id == "play" and task == "answer"
         self._reply_sink = (
             reply_sink.get() if not rule_frame.lookups
-            and (task in ("build_discussion", "scoped_discussion") or ordered_plan_discussion)
+            and (task in ("build_discussion", "scoped_discussion") or ordered_plan_discussion or ordered_play_discussion)
             and "answer_segments" in self.output_format["schema"].get("properties", {}) else None
         )
         single_variant_base = self.shared and variant_format and len(variant_sources(self.work_frame)) == 1
