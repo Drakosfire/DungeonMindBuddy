@@ -417,9 +417,33 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
 
 @pytest.mark.parametrize("lexical", [False, True], ids=["nomination", "relabel"])
 def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypatch, lexical):
+    from contextvars import ContextVar
     from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
     from dungeonmind.infrastructure.postgres import selective_query
-    from application_state.agent_conversation import corpus_source_search
+    from application_state.agent_conversation import AgentConversationService, build_pending_native, corpus_source_search
+
+    active = ContextVar("lexical_app_operation", default=None)
+    owner_calls = {"grant": [], "observe": []}
+    bind_owner = build_pending_native.pending_native_owner
+
+    def record_owner(turn, *, reuse_locked_turn=False):
+        if (operation := active.get()) is not None:
+            owner_calls[operation].append(reuse_locked_turn)
+        return bind_owner(turn, reuse_locked_turn=reuse_locked_turn)
+
+    def record_operation(operation, callback):
+        def call(*args, **kwargs):
+            token = active.set(operation)
+            try:
+                return callback(*args, **kwargs)
+            finally:
+                active.reset(token)
+        return call
+
+    monkeypatch.setattr(build_pending_native, "pending_native_owner", record_owner)
+    for operation, name in (("grant", "authorize_native_body_search"), ("observe", "observe_native_body_search")):
+        monkeypatch.setattr(AgentConversationService, name,
+                            record_operation(operation, getattr(AgentConversationService, name)))
 
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
     if not lexical:
@@ -448,6 +472,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
     monkeypatch.setattr(selective_query, "read_selective_event_passages", event_read)
     replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body",
                                     finish_after_reads=True)
+    assert owner_calls == {"grant": [True], "observe": [True]}
     assert len(captures) == 1, (replay.measurements,
         [[row["label"] for row in ballot if "Longmont" in row["label"] or "Search admitted" in row["label"]]
          for ballot in replay.source_ballots if ballot])

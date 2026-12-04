@@ -395,6 +395,14 @@ Keep the exact grant commit before Core I/O, the current lock and claim check af
 
 The fixed writer-off Build Graph replay removed **four → zero** repeated full Turn codecs at one observation and held three assertion reads, four exact Jev requests, a **7,262-byte** writer packet, one batch close, and 59 commit tags unchanged. The observation took **16.229 → 12.720 ms**. The wider dispatch-to-ready difference includes other work. [Ordinary exact citation and lock check](../../tests/test_surface_native_build_ordinary.py) · [Merged and serving evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-locked-graph-observation-owner)
 
+#### Bind the lexical source owner once per App transaction
+
+The ordinary lexical grant and observation use the same source-owner constructor as direct reads. Pending Build reuses the receipt, execution and source settlement already established on its locked Turn through the closed World access owner. It resolves the selected controller from that admitted execution. A caller that receives a mutable Turn keeps the detached prefix comparison and establishes its own source proof. Plan and Play establish authority from their current receipt and execution. Plan's initial and request-owned search variants still check their respective start conditions.
+
+The grant still commits before the Core call. The observation binds the current locked Turn after Core returns and matches the exact grant, current selection and capture. Only a pending capture at the same authority with a qualifying later epoch can differ from the retained epoch. The exact prepared query, lexical and Event result, suffix validation and compare-and-set still govern persistence. An identical replay returns the saved result, while a changed result or newer owner refuses. No in-memory proof crosses the Core call.
+
+The writer-off pair removed three full Turn codecs from each App transaction. Each kept one binding of its already freshly decoded Turn. Grant and observation elapsed **15.256 → 11.131 ms** and **20.045 → 14.972 ms** with the same observed catalog, ordered excerpts, Jev and writer bytes, and durable work counts. [Fixed comparison and live baseline](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-lexical-source-owner-once)
+
 ### Use the shared checkpoint from ordinary Build's opening authorization
 
 In the deployed Build recap turn, the first two controller outcome mutations rewrote the inline execution in **215.1 and 280.4 ms**. Later checkpoint outcome mutations each took **4.9–5.2 ms**. The later calls ran at different phases with different prefixes. Compare the same request, packet and source reads across the change before attributing elapsed savings. [Production trace](../Reports/evidence/live-shared-prompt-activity-75b9c5fae52.json)
