@@ -16,6 +16,7 @@ from application_state.storage_observation import storage_phase
 
 from .native_corpus import (
     NativeCorpusAuthorityV1, NativeCorpusCapture, NativeCorpusMemberV1, NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
+    NativePublishedRecapCatalogV1, published_recap_excerpt, verify_published_recap_excerpt,
     NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled, validate_initial_source_search,
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
@@ -326,6 +327,7 @@ def authorize_request_source_search_locked(turn, *, event_id):
 
 
 def _event_passage_projection(capture, catalogs):
+    from collections import defaultdict
     from .native_source_catalog import RECAP_AUTHORITY_SELECTOR
 
     result = capture.event_passages
@@ -335,19 +337,41 @@ def _event_passage_projection(capture, catalogs):
         return None
     by_source = {
         (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id): catalog
-        for catalog in catalogs
+        for catalog in catalogs if not isinstance(catalog, NativePublishedRecapCatalogV1)
     }
+    by_published_source = defaultdict(list)
+    for catalog, excerpt in capture.published_recaps:
+        revision = catalog.source.revision
+        by_published_source[revision.source_artifact_id, revision.source_revision_id].append((catalog, excerpt))
     passages = []
     bodies = {}
     complete = result.complete
     for row in result.passages:
         key = (row.source_artifact_id, row.source_revision_id)
+        start, end = row.start_byte, row.end_byte
+        if published := by_published_source.get(key):
+            for catalog, excerpt in published:
+                if (catalog.source.revision.content_sha256 != row.content_sha256
+                        or not 0 <= start < end <= catalog.body_bytes):
+                    return None
+                section = excerpt.section
+                if section.byte_start <= start < end <= section.byte_end:
+                    offset = section.byte_start
+                    if sha256(excerpt.text.encode()[start - offset:end - offset]).hexdigest() != row.slice_sha256:
+                        return None
+                    passages.append(NativeEventPassageOfferV1(
+                        catalog_sha256=catalog.catalog_sha256, section_id=section.section_id,
+                        label=row.label, start_byte=start, end_byte=end, slice_sha256=row.slice_sha256,
+                    ))
+                    break
+            else:
+                complete = False
+            continue
         catalog = by_source.get(key)
         if catalog is None or catalog.source.revision.content_sha256 != row.content_sha256:
             return None
         if key not in bodies:
             bodies[key] = capture.bodies[key].encode("utf-8")
-        start, end = row.start_byte, row.end_byte
         if not 0 <= start < end <= catalog.body_bytes:
             return None
         if sha256(bodies[key][start:end]).hexdigest() != row.slice_sha256:
@@ -376,7 +400,7 @@ def score_source_match(words, matched_terms, frequency, eligible_count):
 
 
 def score_native_body_search(capture, authority, user_text, *, retained_catalogs=()):
-    """Build the ordinary lexical ballot inputs from admitted source bodies."""
+    """Build lexical ballot inputs from the exact admitted bodies and passages."""
     from .corpus_source_search import terms
     from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
 
@@ -389,8 +413,20 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
     eligible_count = 0
     retained_selectors = {
         (row.source.artifact.source_artifact_id, row.source.revision.source_revision_id): row.selector_policy
-        for row in retained_catalogs
+        for row in retained_catalogs if not isinstance(row, NativePublishedRecapCatalogV1)
     }
+
+    def record(catalog, section, text):
+        nonlocal eligible_count
+        words = Counter(re.findall(r"\w+", text.casefold()))
+        matched = tuple(sorted(query & words.keys()))
+        eligible = section.byte_start != 0 or section.byte_end != catalog.body_bytes
+        if eligible:
+            eligible_count += 1
+            frequency.update(matched)
+        if matched:
+            candidates.append((catalog.catalog_sha256, section.section_id, matched, words, eligible))
+
     for member in capture.members:
         artifact = member.artifact
         key = (artifact.source_artifact_id, member.revision.source_revision_id)
@@ -405,14 +441,13 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
         for section in catalog.sections:
             if is_corpus_metadata_section(catalog, section):
                 continue
-            words = Counter(re.findall(r"\w+", body[section.char_start:section.char_end].casefold()))
-            matched = tuple(sorted(query & words.keys()))
-            eligible = section.byte_start != 0 or section.byte_end != catalog.body_bytes
-            if eligible:
-                eligible_count += 1
-                frequency.update(matched)
-            if matched:
-                candidates.append((catalog.catalog_sha256, section.section_id, matched, words, eligible))
+            record(catalog, section, body[section.char_start:section.char_end])
+    for catalog, excerpt in capture.published_recaps:
+        if catalog.authority != authority:
+            raise ValueError("Published recap discovery differs from its exact source authority")
+        verify_published_recap_excerpt(catalog, excerpt)
+        catalogs.append(catalog)
+        record(catalog, excerpt.section, excerpt.text)
 
     def score(candidate):
         _, _, matched, words, _ = candidate
@@ -474,6 +509,7 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
         sequence=len(execution.events) if prior is None else prior.sequence,
         authorization_event_id=grant.event_id, catalogs=tuple(catalogs), matches=tuple(matches),
         unavailable_source_count=capture.unavailable_source_count,
+        published_recaps_incomplete=capture.published_recaps_incomplete,
         event_passage_projection=_event_passage_projection(capture, catalogs))
     if prior is not None and result != prior:
         raise ValueError("Native source search replay changed its recorded outcome")
@@ -498,7 +534,8 @@ def _body_handle(catalog, retrieval_kind, section_id):
         if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
             raise ValueError("Whole-body exposure requires an explicit full-document decision")
         handle = native_body_handle(catalog_sha256, section_id)
-    elif retrieval_kind == "full_document" and section_id is None:
+    elif (retrieval_kind == "full_document" and section_id is None
+            and not isinstance(catalog, NativePublishedRecapCatalogV1)):
         handle = native_full_document_handle(catalog_sha256)
     else:
         raise ValueError("Native body read requires an explicit section or full-document selector")
@@ -592,7 +629,12 @@ def _body_observation(auth, catalog, text, *, event_id, sequence):
     excerpt, failure = None, "native_body_unavailable"
     if text is not None:
         try:
-            excerpt = select_native_full_document(catalog, text) if auth.retrieval_kind == 'full_document' else select_native_body_excerpt(catalog, text, auth.section_id)
+            if isinstance(catalog, NativePublishedRecapCatalogV1):
+                excerpt = published_recap_excerpt(catalog, text)
+            elif auth.retrieval_kind == 'full_document':
+                excerpt = select_native_full_document(catalog, text)
+            else:
+                excerpt = select_native_body_excerpt(catalog, text, auth.section_id)
             failure = None
         except (ValueError, UnicodeError):
             failure = "native_body_integrity_error"

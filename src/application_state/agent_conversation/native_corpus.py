@@ -113,7 +113,9 @@ class NativeCorpusCapture:
     bodies: dict[tuple[str, str], str]
     unavailable_source_count: int
     event_passages: EventPassageResult | None = None
-    lexical_search: tuple[str, tuple[NativeCorpusCatalogV1, ...], tuple[NativeBodySectionMatchV1, ...]] | None = None
+    lexical_search: tuple[str, tuple[NativeBodyCatalog, ...], tuple[NativeBodySectionMatchV1, ...]] | None = None
+    published_recaps: tuple[tuple[NativePublishedRecapCatalogV1, NativeCorpusExcerptV1], ...] = ()
+    published_recaps_incomplete: bool = False
 
 
 class NativeCorpusSectionV1(Strict):
@@ -263,11 +265,28 @@ def build_published_recap_passage(authority, source, passage, *, planning):
         "catalog_sha256": sha256(canonical(payload).encode()).hexdigest()})
     if catalog.span_pin != pin:
         raise ValueError("Published recap projection changed its Core pin")
-    planning_ranges = (NativeCorpusPlanningRangesV1(lines=((1, section["line_end"]),))
-                       if planning == "planned" else None)
-    return catalog, NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
-        selector_policy=catalog.selector_policy, section=catalog.sections[0], text=text,
-        excerpt_sha256=pin.slice_sha256, planning_ranges=planning_ranges)
+    return catalog, published_recap_excerpt(catalog, text)
+
+
+def published_recap_excerpt(catalog, text):
+    section, = catalog.sections
+    planning_ranges = (NativeCorpusPlanningRangesV1(lines=((1, section.line_end),))
+                       if catalog.planning == "planned" else None)
+    return NativeCorpusExcerptV1(catalog_sha256=catalog.catalog_sha256,
+        selector_policy=catalog.selector_policy, section=section, text=text,
+        excerpt_sha256=catalog.source.access_slice_sha256, planning_ranges=planning_ranges)
+
+
+def verify_published_recap_excerpt(catalog, excerpt):
+    planned_lines = ((1, excerpt.section.line_end),) if catalog.planning == "planned" else ()
+    actual_lines = excerpt.planning_ranges.lines if excerpt.planning_ranges is not None else ()
+    if (excerpt.catalog_sha256 != catalog.catalog_sha256
+            or excerpt.selector_policy != catalog.selector_policy
+            or excerpt.section != catalog.sections[0]
+            or excerpt.excerpt_sha256 != catalog.source.access_slice_sha256
+            or excerpt.section.line_end != len(excerpt.text.splitlines(keepends=True))
+            or actual_lines != planned_lines):
+        raise ValueError("Native recap text differs from its published passage")
 
 
 def build_native_body_catalog(authority, source, markdown, *, selector_policy="markdown_sections_v1"):
@@ -578,15 +597,20 @@ class NativeEventPassageProjectionV1(Strict):
 class NativeBodySearchObservedV1(NativeBodyEvent):
     kind: Literal["native_body_search_observed_v1"] = "native_body_search_observed_v1"
     authorization_event_id: UUID
-    catalogs: tuple[NativeCorpusCatalogV1, ...]
+    catalogs: tuple[NativeBodyCatalog, ...]
     matches: tuple[NativeBodySectionMatchV1, ...]
     unavailable_source_count: int = Field(ge=0, strict=True)
     global_completeness: Literal["not_established"] = "not_established"
+
+    published_recaps_incomplete: bool = Field(default=False, exclude_if=lambda value: not value)
 
     event_passage_projection: NativeEventPassageProjectionV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
     def permits_read(self, catalog_sha256: str, section_id: str | None) -> bool:
+        if section_id is None and any(isinstance(catalog, NativePublishedRecapCatalogV1)
+                and catalog.catalog_sha256 == catalog_sha256 for catalog in self.catalogs):
+            return False
         if any(row.catalog_sha256 == catalog_sha256 and (section_id is None or row.section_id == section_id)
                for row in self.matches):
             return True
@@ -594,6 +618,10 @@ class NativeBodySearchObservedV1(NativeBodyEvent):
             (row.catalog_sha256, row.section_id) == (catalog_sha256, section_id)
             for row in self.event_passage_projection.passages
         )
+
+    @property
+    def source_count(self):
+        return len({(catalog.source.artifact_json, catalog.source.revision_json) for catalog in self.catalogs})
 
     @model_validator(mode="after")
     def event_passage_extents(self):
@@ -659,16 +687,7 @@ class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
         if (self.catalog is None) != (self.excerpt is None):
             raise ValueError("Direct source result requires its exact catalogue and excerpt together")
         if isinstance(self.catalog, NativePublishedRecapCatalogV1):
-            excerpt = self.excerpt
-            planned_lines = ((1, excerpt.section.line_end),) if self.catalog.planning == "planned" else ()
-            actual_lines = excerpt.planning_ranges.lines if excerpt.planning_ranges is not None else ()
-            if (excerpt.catalog_sha256 != self.catalog.catalog_sha256
-                    or excerpt.selector_policy != self.catalog.selector_policy
-                    or excerpt.section != self.catalog.sections[0]
-                    or excerpt.excerpt_sha256 != self.catalog.source.access_slice_sha256
-                    or excerpt.section.line_end != len(excerpt.text.splitlines(keepends=True))
-                    or actual_lines != planned_lines):
-                raise ValueError("Direct recap read differs from its published passage")
+            verify_published_recap_excerpt(self.catalog, self.excerpt)
         elif self.excerpt is not None and (
                 self.excerpt.catalog_sha256 != self.catalog.catalog_sha256
                 or self.excerpt.selector_policy != "native_full_document_v1"
@@ -862,7 +881,7 @@ def validate_native_body_events(execution):
             projection = event.event_passage_projection
             if projection is not None and projection.graph_revision_id != grant.authority.revision_id:
                 raise ValueError("Native Event passage projection differs from its authorized Graph revision")
-            pairs, catalogs = set(), {}
+            pair_sources, published_spans, catalogs = {}, set(), {}
             for catalog in event.catalogs:
                 pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
                 same_authority = catalog.authority == grant.authority
@@ -870,9 +889,18 @@ def validate_native_body_events(execution):
                     same_authority = (catalog.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                         == grant.authority.model_dump(mode='json', exclude={'acquisition_epoch'})
                         and catalog.authority.acquisition_epoch >= grant.authority.acquisition_epoch)
-                if not same_authority or pair in pairs:
+                published = isinstance(catalog, NativePublishedRecapCatalogV1)
+                source_pin = (catalog.source.artifact_json, catalog.source.revision_json, catalog.body_bytes)
+                if (not same_authority or catalog.catalog_sha256 in catalogs
+                        or pair in pair_sources and not (published and pair_sources[pair] == source_pin)):
                     raise ValueError("Native search repeated or changed its source authority")
-                pairs.add(pair)
+                pair_sources[pair] = source_pin if published else None
+                if published:
+                    section, = catalog.sections
+                    span = (*pair, section.byte_start, section.byte_end)
+                    if span in published_spans:
+                        raise ValueError("Native search repeated a published recap extent")
+                    published_spans.add(span)
                 catalogs[catalog.catalog_sha256] = {section.section_id for section in catalog.sections
                     if not is_corpus_metadata_section(catalog, section)}
             matches = [(row.catalog_sha256, row.section_id) for row in event.matches]
@@ -908,6 +936,8 @@ def validate_native_body_events(execution):
                         or not full and (is_corpus_metadata_section(catalog, section)
                                          or section.byte_start == 0 and section.byte_end == catalog.body_bytes)):
                     raise ValueError("Native body text differs from its explicitly authorized extent")
+                if isinstance(catalog, NativePublishedRecapCatalogV1):
+                    verify_published_recap_excerpt(catalog, event.excerpt)
             reads[event.event_id] = event
         elif isinstance(event, NativeBodyProviderIncludedV1):
             if (pending is not None or writer or outcome != "response_received"
@@ -1080,16 +1110,27 @@ def selected_batch_covering_reads(execution, selection, handle, *, before_sequen
     def identity(c):
         return (c.source.artifact.source_artifact_id,
             c.source.revision.source_revision_id, c.source.revision.content_sha256)
+    target_identity = identity(catalog)
+
+    def covers(candidate, excerpt):
+        if identity(candidate) != target_identity:
+            return False
+        read = excerpt.section
+        if isinstance(candidate, NativePublishedRecapCatalogV1) or isinstance(catalog, NativePublishedRecapCatalogV1):
+            # Published line numbers are passage-relative. A different
+            # containing interval cannot reconstruct the selected line range.
+            return (read.byte_start, read.byte_end, read.line_start, read.line_end) == (
+                section.byte_start, section.byte_end, section.line_start, section.line_end)
+        return read.byte_start <= section.byte_start and read.byte_end >= section.byte_end
+
     return tuple(e.event_id for e in events if isinstance(e, (NativeBodyReadObservedV1, NativeAuthoredSourceReadV1))
         and e.excerpt is not None
         and (e.sequence > selection.sequence or (
             plan and not current_selection_only and e.excerpt.selector_policy == 'native_full_document_v1'
             and section.byte_end - section.byte_start < catalog.body_bytes))
-        and identity(catalogs[e.excerpt.catalog_sha256]) == identity(catalog)
+        and covers(catalogs[e.excerpt.catalog_sha256], e.excerpt)
         and (not require_passage or _is_writer_passage(e, catalogs[e.excerpt.catalog_sha256])
-             or (plan and section.byte_end - section.byte_start < catalog.body_bytes))
-        and e.excerpt.section.byte_start <= section.byte_start
-        and e.excerpt.section.byte_end >= section.byte_end)
+             or (plan and section.byte_end - section.byte_start < catalog.body_bytes)))
 
 
 def body_selection_unit_id(read):
@@ -1203,8 +1244,11 @@ def model_body_frame_records(source_authority, execution, selector, *, passages_
         if catalog is None:
             raise ValueError('Native body writer read lacks its exact observed catalog')
         pairs.append((read, catalog))
+    catalog_count = len(catalogs)
+    if search is not None and any(isinstance(c, NativePublishedRecapCatalogV1) for c in search.catalogs):
+        catalog_count = len({(c.source.artifact_json, c.source.revision_json) for c in catalogs.values()})
     return model_body_frame_rows(source_authority, pairs, selector,
-        search=search, catalog_count=len(catalogs),
+        search=search, catalog_count=catalog_count,
         passage_supports=writer_passage_supports(execution, selector) if passages_only else None)
 
 
@@ -1457,7 +1501,8 @@ def validate_body_support_citations(completion, supports, *, producer, envelope_
 
 
 def body_input_partial(execution):
-    return any(isinstance(event, NativeBodySearchObservedV1) and event.unavailable_source_count > 0
+    return any(isinstance(event, NativeBodySearchObservedV1)
+        and (event.unavailable_source_count > 0 or event.published_recaps_incomplete)
         or isinstance(event, NativeBodyReadObservedV1) and event.excerpt is None for event in execution.events)
 
 

@@ -435,7 +435,8 @@ def test_shared_recap_search_offers_a_heading_free_passage(lane, separator):
         catalog, excerpt.section, excerpt.text)
 
 
-def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored(lane):
+@pytest.mark.parametrize('published', [False, True], ids=['legacy-section', 'published-passage'])
+def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored(lane, published):
     from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
     from application_state.agent_conversation.native_reads import _event_passage_projection, score_native_body_search
 
@@ -456,13 +457,48 @@ def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored
     crossing = replace(within, start_byte=0, slice_sha256=sha256(raw[:end]).hexdigest())
     result = EventPassageResult(captured.authority.revision_id, captured.authority.acquisition_epoch,
         True, (within, crossing))
+    if published:
+        from dungeonmind.application.vnext.native_source_access import NativeTextPassage
+        from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+        from application_state.agent_conversation.native_corpus import build_published_recap_passage
+
+        section_end = catalog.sections[1].byte_end
+        selected = raw[boundary:section_end]
+        member = catalog.source.model_copy(update=dict(access_start_byte=boundary, access_end_byte=section_end,
+            access_slice_sha256=sha256(selected).hexdigest()))
+        pin = NativeTextSpanPin(evidence_ref_id=member.evidence_ref_id, span_id=member.access_span_id,
+            source_artifact_id=key[0], source_revision_id=key[1], content_sha256=member.revision.content_sha256,
+            start_byte=boundary, end_byte=section_end, slice_sha256=member.access_slice_sha256)
+        passage = NativeTextPassage(pin, selected.decode(), member.proof_epoch, len(raw))
+        catalog, excerpt = build_published_recap_passage(captured.authority, member, passage, planning='unknown')
+        captured = replace(captured, members=(), bodies={}, published_recaps=((catalog, excerpt),))
+        catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
 
     projection = _event_passage_projection(replace(captured, event_passages=result), catalogs)
     assert projection is not None and not projection.complete
     nominated, = projection.passages
     match, = matches
-    assert nominated.section_id == match.section_id == catalog.sections[1].section_id
+    assert nominated.section_id == match.section_id == catalog.sections[-1].section_id
     assert nominated.slice_sha256 == within.slice_sha256
+
+
+def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    left = SimpleNamespace(evidence_ref_ids={f'a{i:02d}' for i in range(64)})
+    right = SimpleNamespace(evidence_ref_ids={f'b{i:02d}' for i in range(65)})
+    sample = SimpleNamespace(text='A published passage.', pin=SimpleNamespace(
+        evidence_ref_id='a00', source_artifact_id='a', source_revision_id='revision', start_byte=1, end_byte=21))
+
+    def open_batch(access, refs):
+        assert refs == tuple(f'{side}{i:02d}' for i in range(64) for side in 'ab')
+        return SimpleNamespace(passages=(sample,), complete=True)
+
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_batch)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda prepared, source, passage: passage)
+    passages, incomplete = core._capture_named_recap_passages(None, None, {'a': left, 'b': right})
+    assert passages == (sample,)
+    assert incomplete
 
 
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):

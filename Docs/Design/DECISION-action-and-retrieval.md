@@ -85,6 +85,24 @@ the marker leaves the status unknown. Broad lexical nomination, authored recap
 references and the cumulative per-recap budget still need independent checks.
 [Named recap release, exact reopens and timing](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages)
 
+Lexical discovery uses the same published geometry when the question names
+the registered recap by its verified source label. Remove that exact revision
+from the full-body scan. Keep other sources eligible. The existing search grant
+opens one bounded Core batch of at most 128 evidence candidates and 256 KiB,
+interleaved among the named revisions. The search receipt stores exact passage
+pins and matched terms. It carries incomplete coverage when the batch leaves
+ranges unexplored. An Event match needs a verified containing passage before it
+can nominate that span.
+
+Jev selects a passage by its ordinary section handle. The current grant names
+its exact catalog and section. One ordered Core batch reopens each consecutive
+run of selected published ranges under refreshed access. A legacy read keeps
+its position in a mixed group. App settles only the known prefix after failure.
+The writer and saved citation viewer use the same commitments as direct recap
+reads. Match a covered selection by exact geometry when published passages use
+relative line numbers. Keep the broader candidate-ranking and cumulative
+per-recap budget checks before qualifying passage-only retrieval for the cohort.
+
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
 its session. Skip bodies for verified later recaps. Keep unknown and stale

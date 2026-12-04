@@ -4,6 +4,7 @@ from contextlib import ExitStack, closing, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
+from itertools import groupby
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -640,7 +641,8 @@ class NativeBodyNavigation:
 
     def offered(self, *, view=None):
         from application_state.agent_conversation.native_corpus import (
-            NativeCorpusAuthorityV1, native_corpus_search_handle, native_body_handle, native_full_document_handle,
+            NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, native_corpus_search_handle,
+            native_body_handle, native_full_document_handle,
         )
         if self.adapter.fence is None:
             if not isinstance(self.adapter.native_source_authority,NativeCorpusAuthorityV1):
@@ -758,7 +760,8 @@ class NativeBodyNavigation:
                         label=name + " · " + label,
                         kind="Exact source section"))
             handle = native_full_document_handle(catalog.catalog_sha256)
-            if identity[:2] not in direct_pairs and matched and handle not in attempted and not opened(excerpts, 0, catalog.body_bytes):
+            if (not isinstance(catalog, NativePublishedRecapCatalogV1) and identity[:2] not in direct_pairs
+                    and matched and handle not in attempted and not opened(excerpts, 0, catalog.body_bytes)):
                 terms = sorted({term for section in matched
                                 for term in hits[(catalog.catalog_sha256, section.section_id)]})
                 rows.append(RetrievalCandidate(handle=handle,
@@ -780,9 +783,11 @@ class NativeBodyNavigation:
         grant, search, auths, reads = view.events
         rows = []
         if grant is not None:
+            incomplete = ('; published recap ranges remain unexplored'
+                          if search is not None and search.published_recaps_incomplete else '')
             rows.append(RetrievalCandidate(handle=native_corpus_search_handle(grant.query_sha256),
                 label="Admitted native source search", kind=(
-                    f"Navigation scan: {len(search.catalogs)} accessible revisions, {search.unavailable_source_count} unavailable; semantic/global completeness not established"
+                    f"Navigation scan: {search.source_count} accessible revisions, {search.unavailable_source_count} unavailable; semantic/global completeness not established{incomplete}"
                     if search is not None else "Unresolved source search")))
         from application_state.agent_conversation.native_corpus import (
             NativeAuthoredSourceReadV1, native_body_handle, native_full_document_handle,
@@ -885,10 +890,11 @@ class NativeBodyNavigation:
             return self._select_with_read_session(handles, source_session)
 
     def _select_with_read_session(self, handles, source_session):
-        from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+        from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1, native_corpus_search_handle
         from application_state.agent_conversation.native_reads import NativeBodyCapture
         from ..integrations.dungeonmind.native_corpus_source import (
             DirectNativeSourceBatch, NativeCorpusContext, read_native_corpus_member,
+            reopen_published_recap_passages,
         )
         a = self.adapter
         measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
@@ -905,15 +911,12 @@ class NativeBodyNavigation:
                     or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
                 raise ValueError("Native source selection differs from its offered current catalog")
 
-        def read_member(authority, member):
+        def ensure_read_connection():
             nonlocal reuse_connection
             if reuse_connection is not None:
                 # Reuse the Core transport after the APP grant is durable.
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
-            return read_native_corpus_member(
-                authority=authority, member=member, principal=context.principal, prepared=context,
-            )
 
         from .native_retrieval_activity import (
             observe_native_retrieval, observe_native_retrieval_completions, observed_native_source_reads,
@@ -1028,14 +1031,32 @@ class NativeBodyNavigation:
             if not is_direct and not is_search:
                 captures = {}
                 reads = []
+                bounded_runs = {}
+                ordered_catalogs = (catalogs[grant.catalog_sha256] for _, grant, _ in body_group)
+                for published, run in groupby(ordered_catalogs, lambda c: isinstance(c, NativePublishedRecapCatalogV1)):
+                    if published:
+                        batch = tuple(run)
+                        bounded_runs[batch[0].catalog_sha256] = batch
+                published_texts = {}
                 try:
                     for _, grant, _ in observed_native_source_reads(a, operation, body_group):
                         digest = grant.catalog_sha256
                         if digest not in captures:
-                            member = catalogs[digest].source
-                            with measure("native_source_materialization"):
-                                text = read_member(body_authority, member)
-                            captures[digest] = NativeBodyCapture(body_authority, member, text)
+                            catalog = catalogs[digest]
+                            if isinstance(catalog, NativePublishedRecapCatalogV1):
+                                if batch := bounded_runs.get(digest):
+                                    with measure('native_source_materialization'):
+                                        ensure_read_connection()
+                                        texts = reopen_published_recap_passages(context, authority=body_authority,
+                                            catalogs=batch, principal=context.principal)
+                                    published_texts.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
+                                text = published_texts.pop(digest)
+                            else:
+                                with measure('native_source_materialization'):
+                                    ensure_read_connection()
+                                    text = read_native_corpus_member(authority=body_authority, member=catalog.source,
+                                        principal=context.principal, prepared=context)
+                            captures[digest] = NativeBodyCapture(body_authority, catalog.source, text)
                         reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
                 finally:
                     if reads:
