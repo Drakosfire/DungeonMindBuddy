@@ -3078,7 +3078,7 @@ export function WorldPlanAgentConversation({
   } | null>(null);
   const streamedPlanTurn = useRef<string | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
-  const replyProseObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null; runFence?: string} | null>(null);
+  const replyProseObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null; runFence?: string; presentationFence?: string} | null>(null);
   const previewSeenInViewport = useRef<{
     turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; scrollRange: number; following: boolean;
   } | null>(null);
@@ -3099,13 +3099,14 @@ export function WorldPlanAgentConversation({
   const currentPlayRunFence = JSON.stringify(playMode?.admittedRun);
   useLayoutEffect(() => {
     const observer = replyProseObserver.current;
-    if (observer && (observer.scopeKey !== scopeKey
+    if (observer && (!visible || observer.scopeKey !== scopeKey
+      || (observer.presentationFence !== undefined && observer.presentationFence !== askPresentationFenceKey)
       || (observedProseConversationId !== undefined && observedProseConversationId !== observer.conversationId)
-      || (observer.runFence !== undefined && (!visible || observer.runFence !== currentPlayRunFence)))) {
+      || (observer.runFence !== undefined && observer.runFence !== currentPlayRunFence))) {
       replyProseObserver.current = null;
       setReplyProse(null);
     }
-  }, [scopeKey, observedProseConversationId, currentPlayRunFence, visible]);
+  }, [scopeKey, observedProseConversationId, currentPlayRunFence, askPresentationFenceKey, visible]);
   const retrievalSurface = isBuild ? "build" : playMode ? "play" : "plan";
   useLayoutEffect(() => {
     const timing = replyTiming.current;
@@ -4550,7 +4551,8 @@ export function WorldPlanAgentConversation({
     const observeProse = Boolean(timing && presentationHosts);
     const originConversationId = historySnapshotRef.current?.conversation_id ?? null;
     if (observeProse) {
-      replyProseObserver.current = {token, scopeKey: originScopeKey, conversationId: originConversationId};
+      replyProseObserver.current = {token, scopeKey: originScopeKey, conversationId: originConversationId,
+        presentationFence: submittedPresentationFenceKey};
     }
     const canPresentProse = () => isCurrent() && surfaceVisibleRef.current && replyProseObserver.current?.token === token
       && latestRef.current.presentationFenceKey === submittedPresentationFenceKey
