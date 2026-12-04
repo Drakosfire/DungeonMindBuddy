@@ -1,4 +1,5 @@
 import { TraceTabContext } from './ConversationReplyDetails'
+import { BuddyTraceTimeline } from './BuddyTraceTimeline'
 import { nativeRetrievalActivity } from './nativeRetrievalActivity'
 import './BuddyEvidence.css'
 import './BuddyContextTrace.css'
@@ -254,7 +255,7 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
     <summary>The Prompt</summary>
     {promptOpen && <BuddyPromptInspector trace={trace} />}
   </details>
-  const timeline = <ol aria-label="Recorded activity">{rows.map(({ event, observations }) => <li key={event.sequence}>
+  const activity = <ol aria-label="Recorded activity">{rows.map(({ event, observations }) => <li key={event.sequence}>
       <span className="buddy-context-trace__time">{(event.elapsed_ms / 1000).toFixed(1)}s</span>
       <div><Event event={event} passages={passages} trace={trace} />
         {observations.length > 1 && <><p className="buddy-context-trace__muted">Same provider call · usage updated at {(observations.at(-1)!.elapsed_ms / 1000).toFixed(1)}s</p>
@@ -263,25 +264,22 @@ export function BuddyContextTrace({ trace, ownerActive, replyDetails = false }: 
   const traceHeader = <header><div><h4>{failed ? 'Reply error report' : replyDetails ? 'Capture information' : 'How Buddy built this reply'}</h4><p>Observable execution · attempt {trace.attempt}</p></div>
       {!replyDetails && copy}
       <span>{trace.capture_status === 'incomplete' || (!ownerActive && !trace.closed_at) ? 'Incomplete capture' : trace.closed_at ? 'Captured' : 'In progress'}{last ? ` · Trace window ${(last.elapsed_ms / 1000).toFixed(1)}s` : ''}</span></header>
+  const timeline = <BuddyTraceTimeline trace={trace} />
+  const diagnosticActivity = <>{traceHeader}{replyDetails && copy}
+    {failure && <p>Recorded failure: <code>{failure.code}</code> · {failure.stage ?? failure.phase}
+      {failure.exception_type && <> · {failure.exception_type}</>}
+      {failure.diagnostic_id && <> · <code>{failure.diagnostic_id}</code></>}</p>}
+    {activity}
+  </>
   return <section className="buddy-context-trace" aria-label="Buddy context trace">
-    {replyDetails && <div hidden={tab !== null && tab !== 'evidence'}><ReplyTraceOverview trace={trace} passages={passages} ownerActive={ownerActive} /></div>}
-    {!replyDetails && <>{traceHeader}{diagnostics}</>}
-    {replyDetails && failed && <p role="alert">This attempt stopped before completing a reply.</p>}
-    {replyDetails && <div hidden={tab !== null && tab !== 'timeline'}>{tab === null ? <details><summary>Execution timeline</summary>{timeline}</details> : timeline}</div>}
+    {replyDetails && (tab === null || tab === 'evidence') && <ReplyTraceOverview trace={trace} passages={passages} ownerActive={ownerActive} />}
+    {replyDetails && (tab === null ? <details><summary>Execution timeline</summary>{timeline}</details> : tab === 'timeline' && timeline)}
     {replyDetails && tab === 'prompt' && <BuddyPromptInspector trace={trace} />}
-    {replyDetails && (tab === null
-      ? <details><summary>Diagnostics</summary>{traceHeader}{copy}{failure && <p>Recorded failure: <code>{failure.code}</code> · {failure.stage ?? failure.phase}{failure.diagnostic_id && <> · <code>{failure.diagnostic_id}</code></>}</p>}</details>
-      : <div hidden={tab !== 'diagnostics'}>{traceHeader}{copy}{failure && <p>Recorded failure: <code>{failure.code}</code> · {failure.stage ?? failure.phase}{failure.diagnostic_id && <> · <code>{failure.diagnostic_id}</code></>}</p>}</div>)}
-    {!replyDetails && failed && <section role="alert" className="buddy-context-trace__error-report" aria-label="Reply failure">
-      <h5>This attempt stopped before completing a reply.</h5>
-      {failure ? <><p>{failure.code === 'build_source_name_missing' ? 'A retrieved passage has no verified source name. Buddy stopped while assembling source context.' : 'Recorded failure:'} <code>{failure.code}</code></p><p>Stage: {failure.stage ?? failure.phase}</p>
-        {failure.exception_type && <p>Exception: {failure.exception_type}{failure.cause_type && failure.cause_type !== failure.exception_type ? ` · caused by ${failure.cause_type}` : ''}</p>}
-        {failure.diagnostic_id ? <><p>Private diagnostic: <code>{failure.diagnostic_id}</code></p><p>Exception diagnostic details were retained privately; they are not source evidence or an accepted answer.</p></>
-          : <p>No private exception diagnostic was recorded for this attempt.</p>}</>
-        : <p>The specific cause was not recorded for this attempt. The timeline shows recorded activity, not an explanation of why it stopped.</p>}
-      <p>Trace capture status is separate from whether the reply succeeded.</p>
-    </section>}
-    {!replyDetails && trace.capture_status === 'incomplete' && <p role="alert" className="buddy-context-trace__failure">Some execution evidence is missing. {trace.capture_failure_code}</p>}
-    {!replyDetails && <details open><summary>Execution timeline</summary>{timeline}</details>}
+    {replyDetails && (tab === null ? <details><summary>Diagnostics</summary>{diagnosticActivity}</details> : tab === 'diagnostics' && diagnosticActivity)}
+    {!replyDetails && <>
+      <details open><summary>Execution timeline</summary>{timeline}</details>
+      {diagnostics}
+      <details><summary>Diagnostics</summary>{diagnosticActivity}</details>
+    </>}
   </section>
 }

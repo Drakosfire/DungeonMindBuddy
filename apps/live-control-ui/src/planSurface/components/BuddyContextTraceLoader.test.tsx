@@ -41,7 +41,7 @@ describe('opt-in turn trace read', () => {
     fireEvent.click(screen.getByRole('button', {name: 'Collapse trace'}))
     expect(screen.getByText('Reply error report')).not.toBeVisible()
     fireEvent.click(screen.getByRole('button', {name: 'Expand trace'}))
-    expect(screen.getByText('Reply error report')).toBeVisible()
+    expect(screen.getByText('Execution timeline')).toBeVisible()
     expect(screen.getByText('Execution timeline').closest('details')).toBe(details)
     expect(details).not.toHaveAttribute('open')
     expect(load).toHaveBeenCalledTimes(1)
@@ -96,7 +96,7 @@ describe('opt-in turn trace read', () => {
     await act(async()=>vi.advanceTimersByTimeAsync(2000))
     expect(load).toHaveBeenCalledTimes(3)
     expect(screen.queryByText('Execution trace is unavailable. The message will not be resent.')).not.toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('The specific cause was not recorded')
+    expect(screen.getByRole('alert')).toHaveTextContent('The exact step and reason were not captured')
     view.rerender(<BuddyContextTraceLoader {...props} enabled running={false} load={load} />)
     await act(async()=>{})
     await act(async()=>vi.advanceTimersByTimeAsync(10000))
@@ -146,7 +146,7 @@ describe('opt-in turn trace read', () => {
     earlierAttempts.open = true
     const firstAttempt = within(earlierAttempts).getByText('Attempt 1').closest('details')!
     firstAttempt.open = true
-    expect(await within(firstAttempt).findByRole('alert')).toHaveTextContent('This attempt stopped before completing a reply.')
+    expect(await within(firstAttempt).findByRole('alert')).toHaveTextContent('The reply stopped.')
   })
 
   it('shows an ended turn with an unclosed capture as incomplete without background polling', async () => {

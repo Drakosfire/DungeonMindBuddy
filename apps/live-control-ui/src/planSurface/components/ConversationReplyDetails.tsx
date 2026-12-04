@@ -138,11 +138,11 @@ export function TraceFold({ children }: { children: ReactNode }) {
 }
 
 /** One disclosure for a reply. Saved text and independently owned actions never wait for it. */
-export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, showSources = false, reviewLabel, children }: {
+export function ConversationReplyDetails({ id, open, onOpenChange, loaded, load, showSources = false, reviewLabel, initialTab = 'evidence', children }: {
   id: string; open: boolean; onOpenChange: (open: boolean) => void; loaded: boolean;
-  load: (signal: AbortSignal) => Promise<void>; showSources?: boolean; reviewLabel?: string; children: ReactNode;
+  load: (signal: AbortSignal) => Promise<void>; showSources?: boolean; reviewLabel?: string; initialTab?: TraceTab; children: ReactNode;
 }) {
-  const [tab, setTab] = useState<TraceTab>('evidence');
+  const [tab, setTab] = useState<TraceTab>(initialTab);
   const tabs: [TraceTab, string][] = [['evidence', 'Evidence'], ['timeline', 'Execution timeline'], ['prompt', 'Prompt'], ['diagnostics', 'Diagnostics']];
   const tabId = useId();
   const [busy, setBusy] = useState(false);

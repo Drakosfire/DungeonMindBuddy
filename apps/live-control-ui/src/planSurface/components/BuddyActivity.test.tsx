@@ -37,7 +37,7 @@ describe('live activity entrance',()=>{
     expect(screen.queryByText(/Observable execution · attempt 1/)).not.toBeInTheDocument()
     fireEvent.click(screen.getByText('A response has arrived.'))
     await screen.findByText(/Observable execution · attempt 1/)
-    expect(screen.getByText('1.2s')).toBeInTheDocument()
+    expect(within(screen.getByRole('list', {name:'What happened'})).getByText('1.2s')).toBeInTheDocument()
     expect(loadPrompt).not.toHaveBeenCalled()
     expect(screen.getByText('Copy trace')).toBeInTheDocument()
   })
@@ -107,7 +107,7 @@ it('shows one arrival per identified call without changing raw evidence or regre
   await screen.findByText('Checking the response…')
   fireEvent.click(screen.getByText('Checking the response…'))
   await screen.findByText(/Observable execution · attempt 1/)
-  expect(document.querySelectorAll('.buddy-context-trace > details > ol > li')).toHaveLength(3)
+  expect(within(screen.getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(3)
   expect(screen.getByText('0.0s')).toBeInTheDocument()
   expect(screen.getByText(/usage updated at 0.3s/)).toBeInTheDocument()
 })
@@ -138,14 +138,16 @@ it.each(['selected','authorized','read','read_partial','source_gap','prepared'] 
 });
 
 
-it('opens every recorded event in the existing timeline, with no shortened activity list',async()=>{
+it('keeps every recorded event available in Diagnostics',async()=>{
   const observations=Array.from({length:18},(_,sequence)=>({kind:'failure' as const,phase:'tool',code:`recorded_${sequence}`,sequence,elapsed_ms:sequence*100}));
   const {loadPrompt}=mount(trace(observations));
-  fireEvent.click(await screen.findByText('Hit a snag—open the report.'));
+  fireEvent.click(screen.getByText('Trace', {selector:'summary'}));
   const timeline=await screen.findByText('Execution timeline', {selector:'summary'});
   const timelineDetails=timeline.closest('details')!;
   expect(timelineDetails).toHaveAttribute('open');
-  expect(within(within(timelineDetails).getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(18);
+  const diagnostics = screen.getByText('Diagnostics', {selector: 'summary'}).closest('details')!;
+  diagnostics.open = true;
+  expect(within(within(diagnostics).getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(18);
   expect(screen.getByText(/recorded_0$/)).toBeInTheDocument();expect(screen.getByText(/recorded_17$/)).toBeInTheDocument();
   expect(screen.queryByText('Prompts and technical details')).toBeNull();
   expect(document.querySelector('.buddy-activity__body > ol')).toBeNull();
@@ -208,7 +210,7 @@ it.each([
   const status=await screen.findByText(expected)
   expect(status).toHaveAttribute('title',expected)
   fireEvent.click(status)
-  await waitFor(()=>expect(screen.getAllByText(expected)).toHaveLength(2))
+  expect(within(await screen.findByRole('list', {name:'What happened'})).getByText(expected)).toBeInTheDocument()
   expect(screen.getByText('Execution timeline', {selector:'summary'}).closest('details')).toHaveAttribute('open')
 })
 
@@ -222,7 +224,7 @@ it('does not let a named source request conceal the terminal failure',async()=>{
   ]),terminal_status:'interrupted'},'interrupted')
   fireEvent.click(screen.getByText('Trace', {selector: 'summary'}))
   await screen.findAllByText(/native_source_unavailable/)
-  expect(screen.getByText('Reading Session 8 recap · Arrival · lines 12–19…')).toBeInTheDocument()
+  expect(within(screen.getByRole('list', {name:'What happened'})).getByText('Reading Session 8 recap · Arrival · lines 12–19…')).toBeInTheDocument()
 })
 
 
@@ -268,7 +270,7 @@ it.each(['unrelated_producer','new_source','validated','failure','late_failure_u
       expected='The reply is assembled.'
     }else if(kind==='failure'||kind==='late_failure_usage'){
       observations.push({kind:'failure',phase:'delivery',code:'plan_writer_completion_rejected',sequence:2,elapsed_ms:2})
-      expected='Hit a snag—open the report.'
+      expected='This reply did not finish.'
     }
     if(kind==='late_failure_usage'||kind==='late_validation_usage')observations.push({kind:'provider_call',provider:'openai',model:'writer',
       provider_attempt_id:attempt,outcome:'response_received',sequence:3,elapsed_ms:3})
@@ -301,7 +303,8 @@ it('advances from a captured native prompt to its recorded writer authorization 
   expect(status).not.toHaveTextContent('Preparing the request')
   expect(screen.queryByText('A response has arrived.')).toBeNull()
   fireEvent.click(status)
-  const summary=await screen.findByText('Execution timeline', {selector:'summary'})
+  const summary=await screen.findByText('Diagnostics', {selector:'summary'})
+  summary.closest('details')!.open = true
   const list=within(summary.closest('details')!).getByRole('list', {name:'Recorded activity'})
   expect(within(list).getAllByRole('listitem')).toHaveLength(3)
   expect(screen.getByText('Execution timeline', {selector:'summary'}).closest('details')).toHaveAttribute('open')

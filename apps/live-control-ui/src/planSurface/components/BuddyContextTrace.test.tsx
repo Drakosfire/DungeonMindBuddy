@@ -43,7 +43,7 @@ describe('Buddy context trace', () => {
     const overview = screen.getByRole('region', { name: 'Recorded retrieval evidence' })
     expect(within(overview).getByText('Some activity is missing from this trace.')).toBeVisible()
     expect(screen.queryByText('This trace does not identify evidence sent to the answer writer.')).not.toBeInTheDocument()
-    expect(screen.getByRole('alert')).toHaveTextContent('This attempt stopped before completing a reply.')
+    expect(screen.getByRole('alert')).toHaveTextContent('Buddy stopped while calling a model.')
     for (const code of screen.getAllByText('private_failure_code')) expect(code).not.toBeVisible()
   })
 
@@ -116,7 +116,7 @@ describe('Buddy context trace', () => {
   })
   it('shows incomplete capture separately from a completed turn', () => {
     render(<BuddyContextTrace ownerActive={true} trace={{...trace([]), capture_status:'incomplete', capture_failure_code:'trace_cap_exceeded'}} />)
-    expect(screen.getByRole('alert')).toHaveTextContent('Some execution evidence is missing. trace_cap_exceeded')
+    expect(screen.getByRole('note')).toHaveTextContent('The capture is partial')
     expect(screen.getByText('Incomplete capture')).toBeInTheDocument()
   })
   it('distinguishes limited trace projection from retrieval coverage', () => {
@@ -178,7 +178,7 @@ describe('provider response reconciliation', () => {
     expect(screen.getByText('Provider-reported usage: 0 input · 7 output')).toBeInTheDocument()
     expect(screen.queryByText('Actual token usage was not captured for this observation.')).not.toBeInTheDocument()
     expect(screen.getByText('Same provider call · usage updated at 2.0s')).toBeInTheDocument()
-    const rows=screen.getAllByRole('listitem')
+    const rows=within(screen.getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')
     expect(rows[0]).toHaveTextContent('Provider duration: 1.23s')
     expect(rows[1]).toHaveTextContent('Execution failed')
     fireEvent.click(screen.getByText('Call lifecycle and usage updates'))
@@ -191,14 +191,14 @@ describe('provider response reconciliation', () => {
     render(<BuddyContextTrace ownerActive={false} trace={trace([
       response(0,{input_tokens:42,duration_ms:1234}), response(1,fields),
     ])} />)
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(within(screen.getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.queryByText('Call lifecycle and usage updates')).not.toBeInTheDocument()
   })
   it('preserves authorization separately and does not double count repeated usage', () => {
     render(<BuddyContextTrace ownerActive={false} trace={trace([
       {...response(0),outcome:'authorized'}, response(1), response(2,{input_tokens:42}),response(3,{input_tokens:42}),
     ])} />)
-    expect(screen.getAllByRole('listitem')).toHaveLength(2)
+    expect(within(screen.getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(2)
     expect(screen.getByText('authorized')).toBeInTheDocument()
     expect(screen.getAllByText('response_received')).toHaveLength(1)
     expect(screen.getByText('Provider-reported usage: 42 input · output unavailable')).toBeInTheDocument()
@@ -228,7 +228,7 @@ it('shows a small list-rate cost and never prices unknown models as free', () =>
 it('opens an honest error report for a historical interruption without a cause', () => {
   render(<BuddyContextTrace ownerActive={false} trace={{...trace([]), terminal_status:'interrupted'}} />)
   expect(screen.getByText('Reply error report')).toBeInTheDocument()
-  expect(screen.getByRole('alert')).toHaveTextContent('The specific cause was not recorded')
+  expect(screen.getByRole('alert')).toHaveTextContent('The exact step and reason were not captured')
   expect(screen.getByText('Execution timeline').closest('details')).toHaveAttribute('open')
 })
 
@@ -236,9 +236,9 @@ it('leads with safe durable exception metadata without pretending capture is suc
   render(<BuddyContextTrace ownerActive={false} trace={{...trace([{kind:'failure', sequence:0, elapsed_ms:23000,
     code:'build_execution_exception', phase:'delivery', stage:'controller_prepare', exception_type:'RuntimeError',
     cause_type:'ValueError', diagnostic_id:'private-diagnostic-id', diagnostic_sha256:'a'.repeat(64)}]), terminal_status:'interrupted'}} />)
-  expect(screen.getByRole('alert')).toHaveTextContent('Stage: controller_prepare')
-  expect(screen.getByRole('alert')).toHaveTextContent('caused by ValueError')
-  expect(screen.getByRole('alert')).toHaveTextContent('private-diagnostic-id')
+  expect(screen.getByRole('alert')).toHaveTextContent('preparing a decision request')
+  expect(screen.getByRole('alert')).not.toHaveTextContent('private-diagnostic-id')
+  expect(screen.getByText('private-diagnostic-id')).toBeInTheDocument()
   expect(screen.queryByText('How Buddy built this reply')).not.toBeInTheDocument()
 })
 
@@ -246,7 +246,7 @@ it('explains the reproduced source-name failure using a fixed public description
   render(<BuddyContextTrace ownerActive={false} trace={{...trace([{kind:'failure', sequence:0, elapsed_ms:23000,
     code:'build_source_name_missing', phase:'delivery', stage:'context_acquisition', exception_type:'ValueError',
     cause_type:'ValueError', diagnostic_id:'private-diagnostic-id', diagnostic_sha256:'a'.repeat(64)}]), terminal_status:'interrupted'}} />)
-  expect(screen.getByRole('alert')).toHaveTextContent('A retrieved passage has no verified source name.')
+  expect(screen.getByRole('alert')).toHaveTextContent('a retrieved passage was missing its verified source name.')
 })
 
 
@@ -259,6 +259,7 @@ describe('copy captured trace', () => {
         {kind:'failure' as const,sequence:1,elapsed_ms:23700,phase:'delivery',code:'build_source_name_missing',stage:'context_acquisition'}]), terminal_status:'interrupted' as const, attempt:2}
       render(<BuddyContextTrace ownerActive={false} trace={captured} />)
       expect(screen.getByText('Execution timeline').closest('details')).toHaveAttribute('open')
+      fireEvent.click(screen.getByText('Diagnostics', {selector: 'summary'}))
       fireEvent.click(screen.getByRole('button', {name:'Copy trace',exact:true}))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Trace copied.'))
       const copied = writeText.mock.calls[0][0] as string
@@ -277,9 +278,11 @@ describe('copy captured trace', () => {
     vi.stubGlobal('navigator', { clipboard: { writeText } })
     try {
       render(<BuddyContextTrace ownerActive={false} trace={trace([])} />)
+      fireEvent.click(screen.getByText('Diagnostics', {selector: 'summary'}))
       fireEvent.click(screen.getByRole('button', {name:'Copy trace',exact:true}))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Couldn’t copy'))
       expect(screen.queryByText('Trace copied.')).not.toBeInTheDocument()
+      fireEvent.click(screen.getByText('Diagnostics', {selector: 'summary'}))
       fireEvent.click(screen.getByRole('button', {name:'Copy trace',exact:true}))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent('Trace copied.'))
     } finally { vi.unstubAllGlobals() }
@@ -394,8 +397,9 @@ it('shows recorded execution activity immediately in the timeline tab', () => {
   render(<TraceTabContext.Provider value="timeline"><BuddyContextTrace replyDetails ownerActive={false}
     trace={trace([{kind:'provider_call', sequence:0, elapsed_ms:12, provider:'example', model:'jev', outcome:'response_received'}])} />
   </TraceTabContext.Provider>)
-  expect(screen.getByRole('list', {name:'Recorded activity'})).toBeVisible()
-  expect(screen.getByText('jev')).toBeVisible()
+  expect(screen.getByRole('list', {name:'What happened'})).toBeVisible()
+  expect(screen.getByText('Ask Jev')).toBeVisible()
+  expect(screen.queryByText('jev')).not.toBeInTheDocument()
 })
 
 
@@ -403,4 +407,45 @@ it('does not claim a cited reply has no evidence when the trace has no writer at
   render(<TraceTabContext.Provider value="evidence"><BuddyContextTrace replyDetails ownerActive={false} trace={trace([])} /></TraceTabContext.Provider>)
   expect(screen.queryByText('This trace does not identify evidence sent to the answer writer.')).not.toBeInTheDocument()
   expect(screen.queryByRole('region', {name:'Recorded retrieval evidence'})).not.toBeInTheDocument()
+})
+
+it('explains the two saved Build decisions and the exact stop without implying both were accepted', () => {
+  const call = (sequence: number, attempt: string, elapsed_ms: number) => ({
+    kind: 'provider_call' as const, sequence, elapsed_ms, provider_attempt_id: attempt,
+    outcome: 'response_received' as const, provider: 'typesafe', model: 'jev', output_tokens: 10,
+  })
+  const decision = (sequence: number, attempt: string, question: string, selected: string) => ({
+    kind: 'context_snapshot' as const, stage: 'after' as const, snapshot_kind: 'provider_response' as const,
+    sequence, elapsed_ms: sequence * 1000,
+    materials: [{item_id: `unvalidated-controller-decision:${attempt}:hash`, state: 'model_context' as const,
+      role: 'assistant' as const, text: JSON.stringify({answers: {[question]: {selected}}}), source_reads: []}],
+  })
+  render(<TraceTabContext.Provider value="timeline"><BuddyContextTrace replyDetails ownerActive={false}
+    trace={{...trace([
+      call(0, 'opening', 1000), decision(1, 'opening', 'requested_work', 'other_creation'),
+      call(2, 'scope', 2700), decision(3, 'scope', 'source_need', 'source_lookup'),
+      {kind: 'failure', sequence: 4, elapsed_ms: 3619.66, code: 'build_execution_exception', phase: 'delivery'},
+    ]), terminal_status: 'interrupted', stop_reason: 'source_preparation_missing',
+      decision_actions: [{provider_attempt_id: 'opening', action: 'opening_validated', choice: 'other_creation'}]}} />
+  </TraceTabContext.Provider>)
+  const rows = within(screen.getByRole('list', {name: 'What happened'})).getAllByRole('listitem')
+  expect(rows).toHaveLength(3)
+  expect(rows[0]).toHaveTextContent('Other creation')
+  expect(rows[0]).toHaveTextContent('Buddy validated')
+  expect(rows[1]).toHaveTextContent('Look up sources')
+  expect(rows[1]).toHaveTextContent('does not show Buddy accepting')
+  expect(rows[2]).toHaveTextContent('3.6s')
+  expect(rows[2]).toHaveTextContent('could not find it')
+  expect(screen.queryByText(/output tokens|Provider call|build_execution_exception/)).not.toBeInTheDocument()
+})
+
+it('reports where a partial capture ends and keeps a recorded successful outcome', () => {
+  render(<TraceTabContext.Provider value="timeline"><BuddyContextTrace replyDetails ownerActive={false}
+    trace={{...trace([{kind: 'provider_call', provider_attempt_id: 'writer', sequence: 0, elapsed_ms: 15,
+      provider: 'openai', model: 'writer-model', outcome: 'response_received'}]),
+    capture_status: 'incomplete', decision_actions: [{provider_attempt_id: 'writer', action: 'reply_completed'}]}} />
+  </TraceTabContext.Provider>)
+  expect(screen.getByText('Buddy completed the reply using this result.')).toBeVisible()
+  expect(screen.getByRole('note')).toHaveTextContent('The capture is partial')
+  expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 })
