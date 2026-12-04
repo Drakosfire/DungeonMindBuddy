@@ -21,6 +21,8 @@ The [ordinary published recap checks](../tests/test_native_direct_source_selecti
 
 The [opening checkpoint check](../Docs/Design/DECISION-action-and-retrieval.md#use-the-shared-checkpoint-from-ordinary-builds-opening-authorization) verifies that ordinary Build stores the initial provider authorization and SDK entry in its shared suffix, with exact prompt capture and downstream recovery.
 
+The [fresh Build claim check](../tests/test_surface_native_build_decision.py) keeps the working draft, trace origin and claim atomic. Compare the ordinary HTTP route with the same draft, provider inputs and citations. Check the locked draft reload separately from the claim and durable draft write. Race two claim attempts and fail after draft persistence to exercise the recovery boundaries.
+
 The [prepared request capture check](../Docs/Design/DECISION-action-and-retrieval.md#capture-the-prepared-request-and-its-authorization-activity-together) verifies one App append for the required exact prompt reference and its authorization activity on native dispatch. It covers prompt-only capture at the trace capacity boundary.
 
 The [saved-scene Play control](../Docs/Design/DECISION-action-and-retrieval.md#saved-scene-play-answers) checks that a chat answer restricted to the loaded scene uses the discussion action. A separate source-required control checks that an allowed external lookup still prepares World sources and Graph.

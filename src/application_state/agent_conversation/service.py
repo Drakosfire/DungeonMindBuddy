@@ -1679,7 +1679,7 @@ class AgentConversationService:
             updated, fresh = self._append_graph_execution_event(
                 claimed.world_id, claimed.conversation_id, claimed.turn_id,
                 expected_revision=claimed.revision, expected_attempt=claimed.attempt,
-                event=event, duplicate_key="event_id", _connection=conn,
+                event=event, duplicate_key="event_id", _connection=conn, _claimed_draft_turn=claimed,
             )
             if not fresh:
                 raise ApplicationStateConflictError("Working draft capture was already committed")
@@ -2118,6 +2118,7 @@ class AgentConversationService:
         native_writer_proof=None,
         opening_authorization=None,
         _connection=None,
+        _claimed_draft_turn=None,
         _measure=None,
     ) -> tuple[Turn, bool]:
         # Reader-first rollout: no generic APP append may produce the new Plan
@@ -2146,10 +2147,14 @@ class AgentConversationService:
         with transaction as conn:
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=False)
+                _claimed_draft_turn = None
             action=(lock_authoring_writer(conn,plan_authoring_reservation,world_id=world_id,
                 conversation_id=conversation_id,turn_id=turn_id) if plan_authoring_reservation is not None else None)
             with measure("first_jev_send_locked_turn_read"):
-                turn = self._lock_execution_append_turn(conn, world_id, turn_id)
+                # Fresh draft capture still holds the claim's row lock. The trace insert
+                # did not change that row, and an external authorization uses a fresh load.
+                turn = (_claimed_draft_turn if _connection is not None and _claimed_draft_turn is not None
+                        else self._lock_execution_append_turn(conn, world_id, turn_id))
             turn = _ordinary_mutation_turn(turn, conversation_id)
             if turn is None or turn.conversation_id != conversation_id:
                 raise ApplicationStateNotFoundError("turn not found in verified World conversation")
