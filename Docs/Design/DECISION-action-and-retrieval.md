@@ -64,8 +64,11 @@ Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages fr
 The shared cap must also prevent near-whole coverage. Measure the union of
 acquired ranges against the substantive recap body under the exact source
 revision. Source passage and Graph support paths share that allowance before
-they acquire text. Frontmatter cannot increase the allowance. Keep a separate
-physical transfer count so repeated bytes remain visible. [Priority and
+they acquire text. Cap both individual spans and cumulative unique coverage
+at the lesser of 4 KiB and 80% of the authenticated substantive body. Refuse
+frontmatter and ranges without an authenticated extent. Keep cumulative
+physical transfers, including repeated bytes, below the stored body size.
+[Priority and
 acceptance cases](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
 
 When a ballot selects both lexical search and Graph reads, qualify any order
@@ -119,10 +122,10 @@ question has separate content terms. For equal matches prefer the broader
 bounded passage. Evaluate up to four Core term batches of words up to 64
 characters. A query beyond these limits leaves the direct read unavailable
 and keeps later bounded discovery available. Core rechecks the same pin,
-range, digest and source length. This leaves the recap transfer budget available for later
-lexical or Graph reads. Recaps
-without tagged geometry can still resolve their older proper spans under the
-shared limit. An empty or unmatched request produces an unavailable read.
+range, digest and source length. The selected range spends from the same
+allowance as later lexical and Graph reads. An older proper span can still
+qualify if its source has a verified substantive extent. An empty or
+unmatched request produces an unavailable read.
 Limits can leave other evidence unexplored. App keeps the same grant and
 settlement boundaries and stores the chosen passage identity with the exact
 text. The saved citation viewer reopens that range under current access.
@@ -248,7 +251,7 @@ under current access. That explicit viewer path is outside retrieval and
 writer inputs.
 [Matched assertion acquisition](../Reports/REPORT-retrieval-rebuilds.md#exact-graph-assertion-batches)
 
-Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
+Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. Explicit recap attachments still need separate bounded selection. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
 
 ### What every successor must preserve
 

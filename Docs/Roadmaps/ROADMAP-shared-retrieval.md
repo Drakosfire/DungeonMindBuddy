@@ -121,6 +121,27 @@ question's terms. Two other collisions remained unresolved. This check
 qualifies the ranges for publication. Read back the actual index and run the
 ordinary retrieval checks before claiming serving coverage.
 
+The candidate automatic reader limits each range and the union of admitted ranges to
+the lesser of 4 KiB and 80% of the authenticated substantive byte extent. It
+refuses frontmatter and keeps the separate rule that sum of transferred bytes
+must stay below the exact stored body length. It checks the loaded metadata
+before reserving transfer. Nomination can prefer the next highest-ranked pin
+that fits without making another text read. Current source selection and Graph
+support share that reservation within the attempt, including authored Graph
+references. The ordinary Plan reclaim exception ends at the acknowledged
+pre-opening prefix, before any source or Graph support grant. Track explicit
+recap attachments separately. Their current owner reads the stored body to
+resolve an authored selector. A user opening a saved citation has its own
+exact-range reopen path.
+
+Replay of the old ordered acquisition ledgers admitted 252 of 301 ranges in
+Q04 and 176 of 232 in Q09. Transferred bytes would have fallen from 207,520 to
+148,802 and 214,896 to 129,852. Q09's aggregate counter recorded 233 range
+events and the replay had 232 ordered records. The replay held the old
+geometry and choices fixed. It measures the rule's effect on those requests.
+It cannot establish the narrower proofs' selection, evidence coverage, or
+ordinary latency. [Retained acquisition capture](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)
+
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the
 limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,

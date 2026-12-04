@@ -37,6 +37,7 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusMemberV1,
     verify_native_source_body,
 )
+from application_state.agent_conversation.native_source_catalog import recap_coverage_limit
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
@@ -560,23 +561,80 @@ def is_recap_artifact(artifact):
 
 
 class NativeRecapTransferBudget:
-    """Charge physical recap reads to one ordinary attempt."""
+    """Reserve substantive coverage and physical bytes for one ordinary attempt."""
 
-    def __init__(self):
+    def __init__(self, access_for_recaps):
+        self._access_for_recaps = access_for_recaps
         self._charged = {}
+        self._covered = {}
         self._lock = Lock()
+
+    @cached_property
+    def _extents(self):
+        access = self._access_for_recaps()
+        if access is None:
+            return {}
+        extents = {}
+        for evidence in access.parsed.evidence_by_id.values():
+            for entry in evidence.domain_metadata:
+                tag = entry.payload
+                if (entry.schema_term != 'dungeonbuddy.domain_metadata:world_context_v1'
+                        or not isinstance(tag, Mapping) or tag.get('context_type') != SUBSTANTIVE_EXTENT):
+                    continue
+                pair = evidence.source_artifact_id, evidence.source_revision_id
+                digest, size, start = (tag.get(name) for name in (
+                    'body_sha256', 'body_bytes', 'substantive_start_byte',
+                ))
+                extent = None
+                if (isinstance(digest, str) and type(size) is int and type(start) is int
+                        and 0 <= start < size):
+                    extent = digest, size, start
+                if pair in extents and extents[pair] != extent:
+                    extent = None
+                extents[pair] = extent
+        return extents
+
+    def _reservation(self, key, start, end, body_size=None):
+        extent = self._extents.get(key[:2])
+        if extent is None or extent[0] != key[2]:
+            return None
+        _, size, substantive_start = extent
+        if ((body_size is not None and body_size != size)
+                or not substantive_start <= start < end <= size):
+            return None
+        limit = recap_coverage_limit(size - substantive_start)
+        width = end - start
+        total = self._charged.get(key, 0) + width
+        if width > limit or total >= size:
+            return None
+        merged = []
+        for low, high in sorted((*self._covered.get(key, ()), (start, end))):
+            if merged and low <= merged[-1][1]:
+                merged[-1] = merged[-1][0], max(high, merged[-1][1])
+            else:
+                merged.append((low, high))
+        if sum(high - low for low, high in merged) > limit:
+            return None
+        return total, merged
+
+    def allows_pin(self, pin):
+        """Check a shortlisted recap pin before ranking it for a text read."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return self._reservation(key, pin.start_byte, pin.end_byte) is not None
 
     def reserve(self, artifact, revision, proof, body_size):
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
-        width = proof.end_byte - proof.start_byte
         with self._lock:
-            total = self._charged.get(key, 0) + width
-            if total >= body_size:
+            reservation = self._reservation(key, proof.start_byte, proof.end_byte, body_size)
+            if reservation is None:
                 return False
-            self._charged[key] = total
+            self._charged[key], self._covered[key] = reservation
             return True
+
+    __call__ = reserve
 
 
 def is_registered_recap(item):
@@ -656,9 +714,12 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
                  for match in result.matches}
     priority = chronological_passage_handles(user_text, hits, addresses, displays)
-    if not priority and len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
-        priority = rare_named_section_handles(user_text, hits)
     prioritized = result.matches
+    allows_pin = getattr(reserve_transfer, 'allows_pin', None)
+    if allows_pin is not None:
+        prioritized = [match for match in prioritized if allows_pin(match.pin)]
+    if not priority and len(prioritized) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
+        priority = rare_named_section_handles(user_text, hits)
     if priority:
         prioritized = sorted(prioritized, key=lambda match: match.pin.evidence_ref_id not in priority)
     selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
@@ -824,9 +885,14 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
                 scores[key] += len(match.matched_terms)
         if not scores:
             return None
-        pin = pins[max(scores, key=lambda key: (
+        allows_pin = getattr(reserve_transfer, 'allows_pin', None)
+        eligible_scores = (key for key in scores if allows_pin is None or allows_pin(pins[key]))
+        winner = max(eligible_scores, key=lambda key: (
             scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
-        ))]
+        ), default=None)
+        if winner is None:
+            return None
+        pin = pins[winner]
         passage, = open_admitted_native_evidence_spans(
             fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
         ).passages

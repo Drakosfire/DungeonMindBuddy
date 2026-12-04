@@ -2032,7 +2032,14 @@ class _PolicyExecutionAdapter:
     def reserve_recap_transfer(self):
         from ..integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
 
-        return NativeRecapTransferBudget().reserve
+        def access_for_recaps():
+            if self.native_corpus_context is not None:
+                return self.native_corpus_context.access
+            if self.native_query_context is not None:
+                return self.native_query_context.pinned[1]
+            return None
+
+        return NativeRecapTransferBudget(access_for_recaps)
 
     def _broker_receipt(self) -> Any:
         """Frozen authority exposed to the shared Graph/source broker."""

@@ -60,7 +60,12 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
             origin=({'namespace': 'dungeonbuddy.app-recap-source.v1',
                      'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'} if registered else None),
             spans=[dict(client_ref='support', evidence_role='support', start_byte=start,
-                        end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest())],
+                        end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest()),
+                   dict(client_ref='extent', evidence_role='context', start_byte=0, end_byte=1,
+                        expected_slice_sha256=sha256(raw[:1]).hexdigest(), domain_metadata=[dict(
+                        schema_term='dungeonbuddy.domain_metadata:world_context_v1', payload=dict(
+                            context_type='recap_substantive_extent_v1', body_sha256=sha256(raw).hexdigest(),
+                            body_bytes=len(raw), substantive_start_byte=0))])],
         ),
     )
     context = prepared(lane)
@@ -89,7 +94,7 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     from contextlib import ExitStack, nullcontext
     from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
 
-    reservation = core.NativeRecapTransferBudget().reserve
+    reservation = core.NativeRecapTransferBudget(lambda: context.access)
     proof = receipt.bindings[0].evidence_ref_id
     graph = _bounded_assertion_passages(
         context.access, (proof,), nullcontext, reserve_transfer=reservation,
@@ -163,9 +168,9 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    transfers = core.NativeRecapTransferBudget()
+    transfers = core.NativeRecapTransferBudget(lambda: context.access)
     with ExitStack() as scope:
-        direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers.reserve)
+        direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers)
         pin = dict(source_artifact_id=receipt.source_artifact_id,
             source_revision_id=receipt.source_revision_id, content_sha256=digest)
         assert direct.read(user_text='Northgate ' + 'x' * 65, **pin) is None
@@ -179,7 +184,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     followup, = (binding.evidence_ref_id for binding, span in zip(receipt.bindings, spans, strict=True)
                  if raw[span['start_byte']:span['end_byte']].strip() == b'The party searched the tower.')
     passages, complete = core._open_recap_passages(context, context.access, {followup: source},
-        (followup,), reserve_transfer=transfers.reserve)
+        (followup,), reserve_transfer=transfers)
     assert complete
     next_catalog, next_excerpt = passages[0]
     assert next_excerpt.text.strip() == 'The party searched the tower.'
@@ -1179,3 +1184,105 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
             read=lambda _: reads.append(True))
     assert not reads
     assert grant_snapshot(case) == corrupted
+
+
+def _budget_fixture(lane, *, body_bytes, substantive_start, extent='valid'):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    raw = b'x' * body_bytes
+    digest = sha256(raw).hexdigest()
+    def tag(start):
+        return dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1', payload=dict(
+            context_type='recap_substantive_extent_v1', body_sha256=digest,
+            body_bytes=body_bytes, substantive_start_byte=start))
+    spans = [dict(client_ref='extent', evidence_role='context', start_byte=0, end_byte=1,
+        expected_slice_sha256=sha256(raw[:1]).hexdigest(),
+        domain_metadata=[] if extent == 'absent' else [tag(substantive_start)])]
+    if extent == 'conflict':
+        spans.append(dict(client_ref='conflict', evidence_role='context', start_byte=1, end_byte=2,
+            expected_slice_sha256=sha256(raw[1:2]).hexdigest(), domain_metadata=[tag(substantive_start + 1)]))
+    admit(lane, body=raw.decode(), recap=True, spans=spans)
+    context = prepared(lane)
+    source, = list_admitted_native_text_sources(context.access).sources
+    return context, source, SimpleNamespace(start_byte=0, end_byte=1)
+
+
+def test_recap_budget_refuses_session_16_near_whole_range(lane):
+    context, source, proof = _budget_fixture(lane, body_bytes=5954, substantive_start=280)
+    budget = core.NativeRecapTransferBudget(lambda: context.access)
+    proof.start_byte, proof.end_byte = 280, 5954
+    assert not budget(source.source_artifact, source.source_revision, proof, 5954)
+    proof.end_byte = 280 + 4096
+    assert budget(source.source_artifact, source.source_revision, proof, 5954)
+    proof.start_byte, proof.end_byte = 281, 4377
+    assert not budget(source.source_artifact, source.source_revision, proof, 5954)
+
+
+def test_recap_budget_refuses_session_14_reassembly_across_adjacent_ranges(lane):
+    context, source, proof = _budget_fixture(lane, body_bytes=7471, substantive_start=399)
+    budget = core.NativeRecapTransferBudget(lambda: context.access)
+    proof.start_byte, proof.end_byte = 399, 666
+    assert budget(source.source_artifact, source.source_revision, proof, 7471)
+    proof.start_byte, proof.end_byte = 666, 7471
+    assert not budget(source.source_artifact, source.source_revision, proof, 7471)
+    proof.end_byte = 4096
+    assert budget(source.source_artifact, source.source_revision, proof, 7471)
+    proof.start_byte, proof.end_byte = 4096, 7471
+    assert not budget(source.source_artifact, source.source_revision, proof, 7471)
+    assert core.NativeRecapTransferBudget(lambda: context.access)(
+        source.source_artifact, source.source_revision, proof, 7471,
+    )
+
+
+def test_recap_budget_overlap_and_cumulative_coverage(lane):
+    context, source, proof = _budget_fixture(lane, body_bytes=10000, substantive_start=100)
+    budget = core.NativeRecapTransferBudget(lambda: context.access)
+    proof.start_byte, proof.end_byte = 100, 2600
+    assert budget(source.source_artifact, source.source_revision, proof, 10000)
+    proof.start_byte, proof.end_byte = 2100, 3600
+    assert budget(source.source_artifact, source.source_revision, proof, 10000)
+    proof.start_byte, proof.end_byte = 3600, 4300
+    assert not budget(source.source_artifact, source.source_revision, proof, 10000)
+
+
+@pytest.mark.parametrize('extent', ['absent', 'conflict'])
+def test_recap_budget_refuses_unverified_extent(lane, extent):
+    context, source, proof = _budget_fixture(lane, body_bytes=100, substantive_start=10, extent=extent)
+    proof.start_byte, proof.end_byte = 10, 20
+    assert not core.NativeRecapTransferBudget(lambda: context.access)(
+        source.source_artifact, source.source_revision, proof, 100)
+
+
+def test_direct_nomination_skips_oversized_best_before_opening(lane, monkeypatch):
+    from hashlib import sha256
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    raw = b'bridge ' + b'x' * 9993
+    digest = sha256(raw).hexdigest()
+    annotation = lambda kind: [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+        payload=kind)]
+    def span(ref, start, end, metadata):
+        return dict(client_ref=ref, evidence_role='context', start_byte=start, end_byte=end,
+            expected_slice_sha256=sha256(raw[start:end]).hexdigest(), domain_metadata=annotation(metadata))
+    receipt = admit(lane, body=raw.decode(), recap=True, spans=[
+        span('extent', 0, 1, dict(context_type='recap_substantive_extent_v1', body_sha256=digest,
+            body_bytes=len(raw), substantive_start_byte=0)),
+        span('oversized', 0, 5000, dict(context_type='recap_passage', planned=False)),
+        span('small', 0, 7, dict(context_type='recap_passage', planned=False)),
+    ])
+    context = prepared(lane)
+    source, = list_admitted_native_text_sources(context.access).sources
+    metadata = lane.repo.get_native_source_publication_source('world:test', receipt.admission_id)[1]
+    pins = {proof.end_byte: NativeTextSpanPin(evidence_ref_id=proof.evidence_ref_id,
+        source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
+        content_sha256=digest, span_id=proof.span_id, start_byte=proof.start_byte,
+        end_byte=proof.end_byte, slice_sha256=proof.slice_sha256) for proof in metadata}
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *_a, **_k: SimpleNamespace(matches=(
+        SimpleNamespace(pin=pins[5000], matched_terms=('bridge', 'guard')),
+        SimpleNamespace(pin=pins[7], matched_terms=('bridge',)),)))
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    result = core._read_recap_passage(context, source, 'bridge guard',
+        reserve_transfer=core.NativeRecapTransferBudget(lambda: context.access))
+    assert result[1].text == 'bridge '
+    assert len(requested) == 1 and requested[0][0][2] == pins[7].span_id

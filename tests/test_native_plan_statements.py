@@ -190,7 +190,7 @@ def test_selected_recap_statement_uses_shared_reservation(application_state_dsn,
     install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), requested)
     monkeypatch.setattr(statements, 'open_admitted_native_text',
                         lambda *_: pytest.fail('ordinary statement opened a full recap'))
-    budget = NativeRecapTransferBudget()
+    budget = NativeRecapTransferBudget(lambda: ctx.pinned[1])
     (read,), unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
     assert not unavailable
     assert read.support.clause_text == BODY.splitlines(keepends=True)[0]
@@ -198,6 +198,44 @@ def test_selected_recap_statement_uses_shared_reservation(application_state_dsn,
 
     reads, unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
     assert reads == () and unavailable == (result.matches[0].statement_id,)
+
+
+def test_selected_recap_statement_and_second_passage_share_reservation(application_state_dsn, tmp_path, monkeypatch):
+    from contextlib import nullcontext
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+    from tests.test_source_statements import make_lane
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
+
+    lane = make_lane(tmp_path, monkeypatch, multiple=True,
+                     source_classification='dungeonbuddy.source:session_recap')
+    root = lane.repo.get_native_source_admission_receipt(lane.world.world_id, lane.selection.source_admission_id)
+    second = root.bindings[1].evidence_ref_id
+    commit(lane)
+    ctx, _ = query(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), requested)
+    access = ctx.pinned[1]
+
+    # Each distinct proof fits alone, but together they cover the whole body.
+    alone, unavailable = selected(lane, ctx, reserve_transfer=NativeRecapTransferBudget(lambda: access).reserve)
+    assert not unavailable and alone[0].support.clause_text == BODY.splitlines(keepends=True)[0]
+    second_alone = _bounded_assertion_passages(access, (second,), nullcontext,
+        reserve_transfer=NativeRecapTransferBudget(lambda: access).reserve)
+    assert second_alone[second].text == BODY.splitlines(keepends=True)[1]
+
+    budget = NativeRecapTransferBudget(lambda: access)
+    first, unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
+    assert not unavailable and first == alone
+    decisions = []
+    def reserve(*args):
+        allowed = budget.reserve(*args)
+        decisions.append(allowed)
+        return allowed
+    combined = _bounded_assertion_passages(access, (second,), nullcontext, reserve_transfer=reserve)
+    assert decisions == [False] and combined[second] is None
+    reopened, unavailable = selected(lane, ctx, reserve_transfer=NativeRecapTransferBudget(lambda: access).reserve)
+    assert not unavailable and reopened == first
 
 
 @pytest.mark.parametrize('whole_clause,unavailable_read', [(False, False), (True, False), (False, True)])
