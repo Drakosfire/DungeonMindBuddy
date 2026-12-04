@@ -45,9 +45,13 @@ Play. The lexical slice limits the named revision to published ranges. The
 observed Build and Play timing increases need attribution before accepting a
 new latency baseline. The selected body grant and observation now reuse the
 validated pending owner. Their live intervals were shorter, while provider
-and pre-writer waits grew across the observed turn. For broader lexical
-discovery, qualify Q04 and Q09 nomination and exact writer evidence before
-replacing the whole-body path.
+and pre-writer waits grew across the observed turn. The isolated published
+pair preserved Q04 and exposed two blocking boundaries. Each turn
+reassembled one whole recap across range reads. Q09 acquired the missing
+support and lost it at the final Jev relevance ballot. Finish passage-only
+acquisition across calls and preserve selected support through writer
+admission in separate focused slices before broad backfill.
+[Published pair and work counts](../Reports/REPORT-retrieval-rebuilds.md#published-recap-pair-failed-broad-activation)
 [Direct recap evidence](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages) · [Named lexical evidence](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Selected body owner evidence](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner)
 
 If an external dependency holds a passage slice, record the exact gate and continue with the first independent slice in this sequence. Return to the held slice when it clears. Keep broader state-reuse and incidental latency work behind this restoration sequence. [Decision and verification boundaries](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Benchmarks and surviving mechanisms](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)

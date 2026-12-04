@@ -105,14 +105,13 @@ per-recap budget checks before qualifying passage-only retrieval for the cohort.
 [Named lexical release and timing limits](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Live Build host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn)
 
 Broad lookup needs passage nomination before source body I/O. The current
-publication geometry reproduces Q09's selected lexical section and contains
-the checked historical occurrences. The current lexical score over that
-geometry still leaves those occurrences outside its first 32 on the retained
-Q04 and Q09 questions. Preserve Q04's qualified Graph support and qualify
-Q09's writer evidence where the retained route selected whole recaps. Apply
-work and return limits after considering the available nomination signals,
-then record exact passage grants and partial coverage when a limit cuts off
-evidence. [Geometry and nomination comparison](../Reports/REPORT-retrieval-rebuilds.md#what-publication-alone-would-preserve)
+publication geometry contains the checked historical occurrences. The earlier
+lexical-only ranking left them outside its first 32. The later ordinary
+published-range Q09 turn acquired both occurrences and lost them at the
+separate writer relevance decision. Preserve Q04's qualified Graph support
+and carry admitted Q09 support into the writer packet. Apply work and return
+limits after considering the available nomination signals, then record exact
+passage grants and partial coverage when a limit cuts off evidence. [Geometry and nomination comparison](../Reports/REPORT-retrieval-rebuilds.md#what-publication-alone-would-preserve)
 
 In the default serving mode, a registered recap with a coverage marker or
 published recap passage annotations uses its annotated proper ranges.
@@ -131,6 +130,16 @@ Event mode keeps its existing source scope so a nonlexical Event can still
 nominate a passage. Combining Event and bounded lexical nomination requires
 an exact containing passage for Event matches outside the lexical shortlist.
 [Core nomination boundary and measured work](https://github.com/Drakosfire/DungeonMind/pull/329)
+
+The published-range pair reassembled one recap per turn across ordinary
+acquisition despite zero whole-body requests. Discover using match metadata
+when available. Enforce cumulative bounds at the shared turn owner across
+nomination reads, matching passages, and selected reopens. Qualify the
+actual distinct byte union and cumulative transferred bytes, the exact
+proofs that survive to the writer, and how often Jev decides evidence
+relevance after the original selection. Keep broad activation gated on
+both acquisition and evidence coverage.
+[Published-recap qualification](../Reports/REPORT-retrieval-rebuilds.md#published-recap-pair-failed-broad-activation)
 
 The request-owned Plan opening keeps published passage matches that pass
 the existing source scope. Their discovery batch has already applied its

@@ -74,9 +74,11 @@ The main Plan timing pilot exposes the two independent cost axes. Q05 control→
 
 Timing starts matter. In the separate Q01 **Plan browser** capture EQ7la7, click→request was 589.8 ms, dispatch→first Jev transport entry 3,686.825 ms and dispatch→writer-ready 7,876.377 ms. Detailed host tracing ended 203.347 ms after ready. The local transport intercept stopped the writer; a 503 here was expected. Writer-ready, entering local SDK transport, a paid writer response and completion visible in the browser are distinct endpoints. Never add first-Jev to dispatch→ready. Retain missing boundary timestamps as unknown. [Capture contract](../Plans/HANDOFF-RETRIEVAL-q01-writer-transport-capture.md) · [clock alignment](../Plans/HANDOFF-RETRIEVAL-q01-trace-clock-alignment.md)
 
-### Current Q04 and Q09 on the ordinary Build route
+<a id="current-q04-and-q09-on-the-ordinary-build-route"></a>
 
-Both historical misses were covered on `3bea8d80f9fc733ceb21debc8ece3b7c2378302a` with Event offers off. The original Q04 miss now qualified through native Graph assertions. The original Q09 miss qualified with exact passage citations. Q04 covered two required items that passage citations alone did not support. This establishes that both questions can reach full coverage on the current ordinary path. The registered cohort and serving timing gates are still open. [Serving revision receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46874186741) · [Event qualification history](../Plans/HANDOFF-RETRIEVAL-buddy-event-passage-consumer.md#ordinary-ballot-qualification-and-current-witnesses)
+### Q04 and Q09 on the earlier ordinary Build candidate
+
+Both historical misses were covered on `3bea8d80f9fc733ceb21debc8ece3b7c2378302a` with Event offers off. The original Q04 miss now qualified through native Graph assertions. The original Q09 miss qualified with exact passage citations. Q04 covered two required items that passage citations alone did not support. This established that both questions could reach full coverage through that ordinary path. The registered cohort and serving timing gates are still open. [Serving revision receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46874186741) · [Event qualification history](../Plans/HANDOFF-RETRIEVAL-buddy-event-passage-consumer.md#ordinary-ballot-qualification-and-current-witnesses)
 
 The two registered questions ran as fresh ordinary Build HTTP turns, serially on one disposable App clone with the same read-only Elderwyld evaluator and grouped witness predicate. Jev was live. Each turn reached the local writer transport guard and made zero external writer calls. The App clone was removed and the Core inventory matched. The first setup attempt was refused before dispatch because one interrupted Build sequence accepts only one turn. Its clone was also removed. [Ordinary writer-off capture boundary](../../evals/buddy_benchmark/workflow.py)
 
@@ -409,6 +411,81 @@ publication median fell from 17.287 to 14.786 ms. The next production check is
 one retained-source expansion with exact reopens. User-turn speed remains a
 separate writer-off measurement.
 [Core implementation and review](https://github.com/Drakosfire/DungeonMind/pull/330)
+
+### Published-recap pair failed broad activation
+
+On Buddy `a3b2306f61fb4431727b7caf9b74bb33f8e1d824`, the two ordinary
+Build turns reached writer-ready with 715 exact citation reopens.
+Q04 kept 4/4 required items and Q09 fell from 8/8 to 7/8. Each turn also
+reassembled one whole recap across proper range reads. Keep broad
+activation and the full writer-off cohort gate open.
+[Qualified release pin](https://github.com/Drakosfire/DungeonMindBuddy/pull/5883) · [Sanitized capture and check counts](evidence/retrieval-published-recap-q04-q09-a3b2306f61f.json)
+
+The isolated copy started at the retained Elderwyld Graph and epoch 194.
+The existing producer added 408 proper ranges to 48 registered recaps
+and reused 35 registered intervals. The final Graph retained all 841
+old evidence references, the same source revision digests, and the same
+entities, assertions and aliases. All 408 new ranges reopened exactly.
+The ordinary route used a non-writing Core login, Event offers off,
+`jev-1.14.0`, one fresh conversation per question, and a local writer
+transport guard. The earlier runtime launch stopped before Jev because
+the tokenizer was unset. Its disposable App clone was removed. The
+replacement used the verified offline tokenizer and one App clone for
+both captures. Both disposable fixtures were removed after verification.
+Gold scoring used the registered grouped-witness predicate locally.
+
+| Dispatch-clock measure | Q04 earlier → published | Q09 earlier → published |
+| --- | ---: | ---: |
+| First Jev transport entry | 386 → 281 ms | 329 → 232 ms |
+| Verified writer-ready | 25.219 → 14.343 s | 36.987 → 23.017 s |
+| Local writer transport entry | 25.948 → 15.015 s | 37.530 → 23.538 s |
+| Jev calls | 5 → 5 | 10 → 11 |
+| Body section grants and successful observations, each | 11 → 28 | 21 → 25 |
+| Writer request bytes | 234,425 → 237,936 | 80,214 → 69,639 |
+| Exact citation reopens | 610 → 612 | 104 → 103 |
+| Required items | 4/4 → 4/4 | 8/8 → 7/8 |
+
+The candidate ran with fresh Jev responses, a later Buddy revision, and
+added source proofs on a derived Graph. The elapsed differences are
+observational. Dispatch excludes browser Send, and the guarded writer entry
+has no provider response. Jev reported 218,367 input and 42,671 output
+tokens across 16 calls. Costs were unavailable. The trace recorded four
+and twelve source grant-group spans. App's completed outer operations
+before writer-ready recorded 89 and 124 commit tags. Q09 retained 96 of
+143 App operations, so its count is a lower bound. Storage scopes and
+enclosing retrieval and provider spans overlap. Use each count and clock at
+its own boundary.
+
+**The loss moved downstream.** The missing Q09 item is the historical miss.
+Both exact supporting occurrences were published, acquired, and selected.
+They reached the final Jev selection together in a single unit, as verified
+against the retained request bytes and ledger catalog. The 56-unit,
+117,387-byte ballot classified that unit `irrelevant`, which excluded
+it from the writer packet. The fourth Jev call selected the range. The
+eleventh and final call was the first exact Jev request to include the
+complete projected passage. A change to this decision needs to preserve
+text-aware relevance and evidence coverage. Make the final decision
+justify its work with a fixed-input comparison. Passing all acquired text forward would also change packet
+size and relevance, so measure both. [Writer selection and closure](../../src/application_state/agent_conversation/writer_evidence_selection.py)
+
+**Range-shaped calls still reassembled recaps.** The instrumented Core
+source view recorded zero whole-recap requests. It transferred 972 and
+850 recap range records, totaling 713,224 and 663,622 bytes during Q04
+and Q09 acquisition. The union of intervals reached one entire source in
+each turn. With repeated ranges counted, the total transferred bytes met
+or exceeded body size for 47 and 37 recap revisions. Each case recorded
+one lexical search. The reassembled source appeared in both a lexical
+catalog and a Graph assertion read in each case. Q09 also issued a direct
+grant for its reassembled source. These observations identify overlapping
+owners. The transfer counts cover the adapter boundary. SQL-internal payload reads and digest work have a separate
+boundary. Core reads span bytes to produce term hits and exact pins.
+The match shortlist and selected reads open ranges again. The per-source
+Core check applies to one call. Check the exact interval union across
+discovery, match acquisition and selected reopens in one ordinary turn,
+then qualify used Q04 and Q09 evidence before a broader backfill. The
+final cited intervals covered zero complete recaps. The largest cited
+union covered 99.92% of its body in Q04 and 94.60% in Q09.
+[Core nomination and read boundaries](https://github.com/Drakosfire/DungeonMind/blob/c4711ebb02c7c989fd0112b0e715521f709cd3ca/src/dungeonmind/application/vnext/native_source_access.py#L560) · [Published lexical owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
 
 ### Exact Graph assertion batches
 

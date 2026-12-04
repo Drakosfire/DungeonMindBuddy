@@ -1,0 +1,257 @@
+{
+  "schema": "buddy_published_recap_pair_evidence_v1",
+  "candidate_buddy": "a3b2306f61fb4431727b7caf9b74bb33f8e1d824",
+  "comparison_buddy": "3bea8d80f9fc733ceb21debc8ece3b7c2378302a",
+  "question_route": "ordinary Build HTTP, fresh conversation per case",
+  "provider": "typesafe/jev-1.14.0",
+  "writer_transport": "local guard with exact authorization boundary",
+  "event_passage_offers_enabled": false,
+  "available_provider_cost": null,
+  "graph_fixture": {
+    "before": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "after": "rev:47b0b4ccb43405f0c8f2c79b3e27b514",
+    "epoch": 242,
+    "old_evidence_retained": 841,
+    "exact_new_range_reopens": 408,
+    "registered_recaps": 48,
+    "same_source_revision_digests": true,
+    "same_entities_assertions_and_aliases": true,
+    "ordinary_core_read_only": true,
+    "committed_receipts_sha256": "24c52531a5c86286608448eefe55307400190213fd2085e705b79d4754f55230"
+  },
+  "core_read_only_and_unchanged": true,
+  "app_clone_cleaned_up": true,
+  "compares": {
+    "baseline": {
+      "Q04": {
+        "dispatch_to_first_jev_transport_ms": 385.85,
+        "dispatch_to_verified_writer_ready_ms": 25218.662,
+        "dispatch_to_local_writer_transport_ms": 25947.877,
+        "jev_calls": 5,
+        "jev_input_tokens": 91467,
+        "jev_output_tokens": 10917,
+        "writer_provider_calls": 0,
+        "writer_request_bytes": 234425,
+        "writer_io_guard_hits": 1,
+        "required_evidence": 4,
+        "covered_evidence": 4,
+        "exact_citation_reopens": 610,
+        "source_grant_group_trace_spans": null,
+        "body_section_grants": 11,
+        "body_section_observations": 11,
+        "direct_source_observations": 21,
+        "settled_batch_closure_events": 1,
+        "detailed_host_intervals_truncated": false,
+        "capture_receipts_sha256": {
+          "context-ready.json": "c330442e7aa27ca49218f06df5c4513ac47dc4921ad362e32a9e93ea3cac1013",
+          "context-request.json": "9d9f65ff10378ba713d5a82ae9ab2f66f3f6fdecfda492121e7c9cd5b3877be7",
+          "context-stop.json": "dc1001de95a2771bbe1e7ff3c54340c28fb8cc81994db09be2830d67b526ad05",
+          "context-trace.json": "9fe42be5cd5297a042629825141fe48860da4d895853c720ff737180f6cadaef",
+          "detailed-host-trace.json": "6294d8edbacff9979d16a95e00e398e690d6def5a9d4dbc546958bb7ca1fe5a5"
+        },
+        "source_append_trace_spans": 8,
+        "legacy_whole_source_observations": 21
+      },
+      "Q09": {
+        "dispatch_to_first_jev_transport_ms": 328.705,
+        "dispatch_to_verified_writer_ready_ms": 36986.742,
+        "dispatch_to_local_writer_transport_ms": 37529.849,
+        "jev_calls": 10,
+        "jev_input_tokens": 199638,
+        "jev_output_tokens": 30542,
+        "writer_provider_calls": 0,
+        "writer_request_bytes": 80214,
+        "writer_io_guard_hits": 1,
+        "required_evidence": 8,
+        "covered_evidence": 8,
+        "exact_citation_reopens": 104,
+        "source_grant_group_trace_spans": null,
+        "body_section_grants": 21,
+        "body_section_observations": 21,
+        "direct_source_observations": 24,
+        "settled_batch_closure_events": 0,
+        "detailed_host_intervals_truncated": false,
+        "capture_receipts_sha256": {
+          "context-ready.json": "4d42716e71968f747d93b6666db196a457569452eadd364154949cb306f69942",
+          "context-request.json": "05668b0938135e7d7c7e8f78bf98d3f6d0d64577001d0cdc24a8b07d6dec6982",
+          "context-stop.json": "92a83405d1a7c3e628db03bf2d98f38c3a5457e0cfff78316b347688b536e24c",
+          "context-trace.json": "f9eb829d0ecad9586963eb1f1c86e6df9d2252aac8f58daee2720ff62f4f3670",
+          "detailed-host-trace.json": "86b619a1702e4706fbaee2d36e87a5820fcb3ab1bfd85ff50ce0f0378f62ea05"
+        },
+        "source_append_trace_spans": 20,
+        "legacy_whole_source_observations": 24
+      }
+    },
+    "candidate": {
+      "Q04": {
+        "dispatch_to_first_jev_transport_ms": 280.967,
+        "dispatch_to_verified_writer_ready_ms": 14342.831,
+        "dispatch_to_local_writer_transport_ms": 15014.965,
+        "jev_calls": 5,
+        "jev_input_tokens": 57706,
+        "jev_output_tokens": 10979,
+        "writer_provider_calls": 0,
+        "writer_request_bytes": 237936,
+        "writer_io_guard_hits": 1,
+        "required_evidence": 4,
+        "covered_evidence": 4,
+        "exact_citation_reopens": 612,
+        "source_grant_group_trace_spans": 4,
+        "body_section_grants": 28,
+        "body_section_observations": 28,
+        "direct_source_observations": 20,
+        "settled_batch_closure_events": 1,
+        "detailed_host_intervals_truncated": false,
+        "capture_receipts_sha256": {
+          "context-ready.json": "5bba89d0bdcc59213a7c8ec220ff1d61bd6fb81eb30318decc4bf6a33c7b1d6a",
+          "context-request.json": "08c80c5b56eef790cf3338bb867bf306dd2b33e509598e182439f8a63b8fb2a5",
+          "context-stop.json": "f44de813c3e7239f71287cc752cf8575cb1521d2d94aa0f063ec1402067e6442",
+          "context-trace.json": "92c14100a114628d51efac9e82f8e92e1ada150547aff5a8cbfd74da450fbd72",
+          "detailed-host-trace.json": "0cb27bebcfd6fd7916480febd5fd29caed8629ee4dcee2a1e1be97e32e61cc66"
+        },
+        "acquisition": {
+          "recap_whole_requests": 0,
+          "recap_pin_count": 48,
+          "recap_range_results": 972,
+          "recap_range_payload_bytes": 713224,
+          "recap_complete_source_reassembly_count": 1,
+          "recap_cumulative_bytes_at_least_body_count": 47,
+          "exact_range_calls_all_sources": 24,
+          "partial_range_calls_all_sources": 21,
+          "owners_on_reassembled_source": {
+            "lexical_search_catalogs": 1,
+            "graph_assertion_read_observations_with_pin": 1,
+            "direct_grants": 0
+          }
+        },
+        "citation_readback": {
+          "recap_whole_requests": 0,
+          "recap_pin_count": 47,
+          "recap_range_results": 258,
+          "recap_range_payload_bytes": 193723,
+          "recap_complete_source_reassembly_count": 0,
+          "recap_cumulative_bytes_at_least_body_count": 2,
+          "exact_range_calls_all_sources": 4,
+          "partial_range_calls_all_sources": 0
+        },
+        "app_storage_observed_before_writer_ready": {
+          "retained_trace_operations": 72,
+          "original_trace_operations": 72,
+          "readiness_cutoff_finished_operation_count": 66,
+          "commit_tags": 89,
+          "sql_select_tags": 936,
+          "sql_mutation_tags": 84,
+          "missing_scope_operations_possible": false
+        },
+        "writer_citation_recap_extent_union": {
+          "cited_recap_revisions": 47,
+          "complete_recap_unions": 0,
+          "largest_recap_fraction": 0.999246
+        }
+      },
+      "Q09": {
+        "dispatch_to_first_jev_transport_ms": 232.106,
+        "dispatch_to_verified_writer_ready_ms": 23016.774,
+        "dispatch_to_local_writer_transport_ms": 23538.174,
+        "jev_calls": 11,
+        "jev_input_tokens": 160661,
+        "jev_output_tokens": 31692,
+        "writer_provider_calls": 0,
+        "writer_request_bytes": 69639,
+        "writer_io_guard_hits": 1,
+        "required_evidence": 8,
+        "covered_evidence": 7,
+        "exact_citation_reopens": 103,
+        "source_grant_group_trace_spans": 12,
+        "body_section_grants": 25,
+        "body_section_observations": 25,
+        "direct_source_observations": 32,
+        "settled_batch_closure_events": 0,
+        "detailed_host_intervals_truncated": false,
+        "capture_receipts_sha256": {
+          "context-ready.json": "f5c417ea4e67305b356e1d938f64d1992d94978b54b98bea0161c3c47b2f460b",
+          "context-request.json": "f58fd75be4a03f7a75f8e2bbb19b3ce3c8accfc91ca34a64ff00c592db894d0e",
+          "context-stop.json": "5eb300f86039c959577dd13e6d54893f39168d939a09abba8adaeb9afd60bdb2",
+          "context-trace.json": "2c33fe47eda42c499640154644bfa5c83b5a33dcd6175c96946c400d271ac007",
+          "detailed-host-trace.json": "dc75d4cdd0bec1d1f6831bcc1a5499490b478eeaedf2478c3c4ee383c0977c8a"
+        },
+        "acquisition": {
+          "recap_whole_requests": 0,
+          "recap_pin_count": 48,
+          "recap_range_results": 850,
+          "recap_range_payload_bytes": 663622,
+          "recap_complete_source_reassembly_count": 1,
+          "recap_cumulative_bytes_at_least_body_count": 37,
+          "exact_range_calls_all_sources": 39,
+          "partial_range_calls_all_sources": 33,
+          "owners_on_reassembled_source": {
+            "lexical_search_catalogs": 1,
+            "graph_assertion_read_observations_with_pin": 1,
+            "direct_grants": 1
+          }
+        },
+        "citation_readback": {
+          "recap_whole_requests": 0,
+          "recap_pin_count": 22,
+          "recap_range_results": 59,
+          "recap_range_payload_bytes": 60243,
+          "recap_complete_source_reassembly_count": 0,
+          "recap_cumulative_bytes_at_least_body_count": 1,
+          "exact_range_calls_all_sources": 5,
+          "partial_range_calls_all_sources": 0
+        },
+        "app_storage_observed_before_writer_ready": {
+          "retained_trace_operations": 96,
+          "original_trace_operations": 143,
+          "readiness_cutoff_finished_operation_count": 96,
+          "commit_tags": 124,
+          "sql_select_tags": 1361,
+          "sql_mutation_tags": 120,
+          "missing_scope_operations_possible": true
+        },
+        "missing_evidence_boundary": {
+          "verified_witness_occurrences": 2,
+          "published_range_occurrences": 2,
+          "lexical_matched_occurrences": 2,
+          "selected_occurrences": 2,
+          "writer_packet_occurrences": 0,
+          "final_jev_request_sha256": "a78fae606e6426282dc749851a180618c0af44f187c9655ce3aec972daa391ef",
+          "final_jev_request_bytes": 117387,
+          "final_ballot_units": 56,
+          "final_witness_units": [
+            {
+              "slot": "s31",
+              "matching_witnesses": 2,
+              "sent_text_bytes": 4110,
+              "jev_judgment": "irrelevant",
+              "included_after_selection": false
+            }
+          ],
+          "witness_unit_grant_jev_call": 4,
+          "first_jev_request_with_complete_projected_witness_unit": 11
+        },
+        "writer_citation_recap_extent_union": {
+          "cited_recap_revisions": 22,
+          "complete_recap_unions": 0,
+          "largest_recap_fraction": 0.946047
+        }
+      }
+    }
+  },
+  "qualifying": false,
+  "owned_core_cleaned_up": true,
+  "qualification_failures": {
+    "Q04": [
+      "one recap reassembled during acquisition"
+    ],
+    "Q09": [
+      "one recap reassembled during acquisition",
+      "one of eight required evidence items absent"
+    ]
+  },
+  "notes": {
+    "timing": "Host TestClient dispatch clock. Local writer guard is separate. Observed differences across Buddy revision and recap geometry with fresh Jev responses.",
+    "storage": "App counts cover completed, retained, outer operation scopes before writer-ready. Operation counts may be capped independently of interval details.",
+    "scope": "Pair stops short of production activation and full cohort qualification. The Core range wrapper counts transferred candidate ranges. SQL-internal body hashing has a separate boundary."
+  }
+}
