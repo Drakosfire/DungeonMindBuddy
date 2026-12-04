@@ -446,8 +446,12 @@ The provider responses in these tests are simulated.
   Paragraph candidates and placement questions appear only after Jev chooses
   an edit. Clarification from the same editor state completes with one intent
   ballot and creates no proposal.
-- A tied discussion source vote keeps the existing clarification response.
-  The turn stops before acquisition or writer dispatch.
+- The ordinary Build scope ballot distinguishes a missing fact from ambiguity
+  about what the user wants looked up. Verify a factual lookup without a search
+  verb, a request limited to the current Page and a tied unresolved scope.
+  The Page-only control skips fresh preparation. A selected `uncertain` vote
+  at the highest probability returns the existing clarification error before
+  acquisition or writer dispatch, whether or not the highest score is tied.
 
 Image movement and explicit Graph-reference placement have separate ordinary
 transport controls. Their first request carries the visible image affordance

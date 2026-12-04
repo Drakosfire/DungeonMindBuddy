@@ -47,6 +47,13 @@ Resolve the requested action before requiring an edit destination or paragraph p
 
 The surface owns intent, target and access policy, including Build's page-only scope and saved-page coverage decision. When admitted evidence is sufficient, exit before Core source resolution or Graph preparation. When lookup is authorized, pass the admitted World, scope, requested revision and evidence need to one shared preparation owner. That owner resolves and verifies the source and Graph bindings, prepares or reopens the query, and binds it to the turn. Reuse the recorded decision and verified immutable bindings wherever their identity and scope are proven. Enforce current access and claim checks at the acquisition and commit boundaries.
 
+A factual discussion can require new evidence even when the question names no
+source. An explicit Page-only instruction restricts the answer to that
+material, including when a fact is missing. If Build's admitted discussion
+choice still leaves the subject or permitted evidence scope unresolved, stop
+before preparation and ask about scope. Require the actual acknowledged scope
+decision before opening any source. [Ordinary decision controls](../../evals/right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire)
+
 ### Retrieve passages, never whole recaps
 
 The [restoration sequence](../Roadmaps/ROADMAP-shared-retrieval.md#2-restore-passage-only-retrieval-and-proven-batching) is the active retrieval goal's top priority. It starts with exact bounded recap geometry, then moves through passage-only admission and the proven batching changes.

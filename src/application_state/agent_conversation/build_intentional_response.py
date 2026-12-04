@@ -220,11 +220,16 @@ _PAGE_SOURCE_NEED_GUIDANCE = _RETAINED_SOURCE_NEED_GUIDANCE + (
 )
 
 
-SOURCE_NEED_GUIDANCE = _PAGE_SOURCE_NEED_GUIDANCE + (
-    " A recap, comparison or discussion of material already discussed is anchored when the author "
-    "requests reuse or no new search. Use the retained conversation and reads, preserving attribution, "
-    "corrections and uncertainty. Unresolved questions do not require another search unless the author "
-    "asks to resolve them using fresh evidence. An explicit fresh lookup remains source_lookup."
+SOURCE_NEED_GUIDANCE = (
+    "Choose anchored if the request can be answered from the current Page, supplied or carried "
+    "material, and dialogue. Also choose anchored when the author limits the answer to that "
+    "material, even if a fact is missing. Preserve gaps, disagreements and corrections when the "
+    "author asks to discuss, draft or recap what is already known. "
+    "Choose source_lookup for a request to check another source or a fresh revision. For a factual "
+    "question about what happened, choose source_lookup if the answer needs new evidence and the "
+    "author did not limit the answer to the current material. No search verb or source name is required. "
+    "Choose uncertain only if clarifying the user's intended subject or evidence scope would change "
+    "what to look for. A missing fact alone is a reason to look it up when the request allows it."
 )
 
 
@@ -245,10 +250,10 @@ def source_need_question(*, menu_digest=None):
 
 
 class UnresolvedDiscussionSource(ValueError):
-    """The read-only work choice is settled, but its evidence scope is tied."""
+    """The read-only work choice is settled, but its evidence scope is unresolved."""
 
 
-def source_need(request, response, *, tie_fallback=None, clarify_uncertain_tie=False):
+def source_need(request, response, *, tie_fallback=None, clarify_uncertain=False):
     question = request["questions"].get("source_need")
     if question is None:
         return None
@@ -258,7 +263,7 @@ def source_need(request, response, *, tie_fallback=None, clarify_uncertain_tie=F
         raise ValueError("Build source scope differs from its offered decision")
     return _selected_choice(
         response["answers"]["source_need"], SOURCE_NEED_OPTIONS,
-        tie_fallback=tie_fallback, clarify_uncertain_tie=clarify_uncertain_tie,
+        tie_fallback=tie_fallback, clarify_uncertain=clarify_uncertain,
     )
 
 
@@ -366,7 +371,7 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
 
         if admitted_image_move_choice(image_move.opening_answers(wire, result), image_move.question) in {"move_existing", "unresolved"}:
             return "anchored"
-    return source_need(wire, response, clarify_uncertain_tie=requested_work == "discuss")
+    return source_need(wire, response, clarify_uncertain=requested_work == "discuss")
 
 
 def selected(response, *, menu=None, tie_fallback=None):
@@ -402,7 +407,7 @@ def opening_work(policy, request, response, image_choice):
     source_independent = label in {"clarify_request", "clarify_creation"}
     scope = source_need(
         request, response, tie_fallback="anchored" if terminal or source_independent else None,
-        clarify_uncertain_tie=not terminal and label == "discuss",
+        clarify_uncertain=not terminal and label == "discuss",
     )
     return resolve_question_retry_work(policy, label), scope
 
@@ -416,7 +421,7 @@ def resolve_question_retry_work(policy, label):
     return label
 
 
-def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_tie=False):
+def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain=False):
     label, probabilities = answer["selected"], answer["probabilities"]
     if (
         label not in options
@@ -434,7 +439,7 @@ def _selected_choice(answer, options, *, tie_fallback=None, clarify_uncertain_ti
         raise ValueError("Invalid actual semantic selection")
     maximum = max(probabilities.values())
     tied = sum(value == maximum for value in probabilities.values()) != 1
-    if tied and clarify_uncertain_tie and label == "uncertain" and probabilities[label] == maximum:
+    if clarify_uncertain and label == "uncertain" and probabilities[label] == maximum:
         raise UnresolvedDiscussionSource("Should I answer from this Page alone, or look for other sources?")
     if tied and tie_fallback is not None:
         # A settled action can make the tied choice irrelevant. Preserve its
