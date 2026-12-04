@@ -56,17 +56,22 @@ def main():
                     or entry["input_bytes"] != len(packet["source_text"].encode())):
                 parser.error(f"page {page} does not match a staged continuation delta")
     args.citation_index = None
-    if args.physical_citations:
-        raw = args.physical_citations.read_bytes()
-        args.citation_sha256 = sha256(raw).hexdigest()
-        try:
+    try:
+        if args.physical_citations:
+            raw = args.physical_citations.read_bytes()
+            args.citation_sha256 = sha256(raw).hexdigest()
             args.citation_index = PhysicalCitationIndex(packets, json.loads(raw), [p["pdf_page"] for p in selected])
-            for packet in selected:
-                output = receipt_path(packet, args)
-                if output.exists() and json.loads(output.read_text()).get("physical_citation_input") != receipt_identity(packet, args):
+        for packet in selected:
+            output = receipt_path(packet, args)
+            identity = receipt_identity(packet, args)
+            if output.exists():
+                if json.loads(output.read_text()).get("physical_citation_input") != identity:
                     raise ValueError(f"{output} uses another citation manifest or source. Use a fresh output directory.")
-        except (ValueError, TypeError, KeyError) as error:
-            parser.error(str(error))
+            elif output.with_suffix(".raw.json").exists():
+                _, _, _, _, _, input_sha = mechanics_input(packet, args)
+                read_resume(output.with_suffix(".raw.json"), input_sha, identity)
+    except (OSError, ValueError, TypeError, KeyError) as error:
+        parser.error(str(error))
     args.output.mkdir(parents=True, exist_ok=True)
     with ThreadPoolExecutor(max_workers=4) as workers:
         list(workers.map(lambda packet: propose(packet, args), selected))
@@ -97,6 +102,8 @@ def receipt_path(packet, args):
 
 
 def receipt_identity(packet, args):
+    if getattr(args, "citation_index", None) is None:
+        return None
     return {"manifest_sha256": args.citation_sha256, "source_sha256": packet["source_sha256"],
             "source_artifact_id": packet["source_artifact_id"]}
 
@@ -115,7 +122,50 @@ def propose(packet, args):
                     "source_branch_evidence": repeat_termination_evidence(source_text, page),
                 }, indent=2) + "\n")
         return
-    runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
+    lines, offsets, payload, instructions, user_content, input_sha = mechanics_input(packet, args)
+    identity = receipt_identity(packet, args)
+    raw_path = output.with_suffix(".raw.json")
+    if raw_path.exists():
+        raw = read_resume(raw_path, input_sha, identity)
+    else:
+        runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
+        started = perf_counter()
+        response = runner.extract(args.stage, instructions=instructions, user_content=user_content)
+        raw = {"response_id": response["response_id"], "model": DEEPSEEK_FLASH,
+               "elapsed_s": perf_counter() - started, "usage": response["usage"],
+               "output_text": response["raw_text"], "parsed": response["parsed"],
+               "input_sha256": input_sha, "physical_citation_input": identity}
+        with raw_path.open("x") as stream:
+            json.dump(raw, stream, indent=2)
+    result = raw["parsed"]
+    valid, rejected, bindings = bind_rules(result["rules"], payload["source"], lines, offsets, page)
+    citation_fields = {}
+    citations = getattr(args, "citation_index", None)
+    if citations is not None:
+        valid, rejected, bindings, contexts = citations.route(page, valid, bindings, rejected)
+        citation_fields.update(physical_citation_input=identity, owner_context=contexts)
+    result["rules"] = valid
+    with output.open("x") as f:
+        record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": raw["elapsed_s"],
+                  "usage": raw["usage"], "proposals": result,
+                  "bindings": bindings, "rejected": rejected, **citation_fields}
+        if args.explicit_branches:
+            record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
+        json.dump(record, f, indent=2)
+    print(f"Page {page}: {len(bindings)} source-bound proposals, {raw['elapsed_s']:.2f}s")
+
+
+def read_resume(path, input_sha, identity):
+    raw = json.loads(path.read_text())
+    if (not isinstance(raw, dict) or raw.get("input_sha256") != input_sha or raw.get("model") != DEEPSEEK_FLASH
+            or raw.get("physical_citation_input") != identity or not isinstance(raw.get("parsed"), dict)
+            or not isinstance(raw["parsed"].get("rules"), list) or "elapsed_s" not in raw or "usage" not in raw):
+        raise ValueError(f"{path} cannot be resumed for these inputs. Use a fresh output directory.")
+    return raw
+
+
+def mechanics_input(packet, args):
+    page = packet["pdf_page"]
     graph_dir = args.graph_dir or args.output / "initial"
     receipt = json.loads((graph_dir / f"page-{page:03}.json").read_text())
     # The frozen continuation stager writes a filtered hint projection without status.
@@ -131,33 +181,12 @@ def propose(packet, args):
         "source": {i: line for i, line in enumerate(lines, start=1) if line.strip()},
         "candidate_observations": observations,
     }
-    started = perf_counter()
-    response = runner.extract(
-        args.stage, instructions=PROMPT + (BRANCH_GUIDANCE if args.explicit_branches else ""),
-        user_content="Return JSON for this source packet.\n" + json.dumps(payload),
-    )
-    elapsed = perf_counter() - started
-    raw = {"response_id": response["response_id"], "model": DEEPSEEK_FLASH,
-           "elapsed_s": elapsed, "usage": response["usage"],
-           "output_text": response["raw_text"]}
-    with output.with_suffix(".raw.json").open("x") as stream:
-        json.dump(raw, stream, indent=2)
-    result = response["parsed"]
-    valid, rejected, bindings = bind_rules(result["rules"], payload["source"], lines, offsets, page)
-    citation_fields = {}
-    citations = getattr(args, "citation_index", None)
-    if citations is not None:
-        valid, rejected, bindings, contexts = citations.route(page, valid, bindings, rejected)
-        citation_fields.update(physical_citation_input=receipt_identity(packet, args), owner_context=contexts)
-    result["rules"] = valid
-    with output.open("x") as f:
-        record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": elapsed,
-                  "usage": response["usage"], "proposals": result,
-                  "bindings": bindings, "rejected": rejected, **citation_fields}
-        if args.explicit_branches:
-            record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
-        json.dump(record, f, indent=2)
-    print(f"Page {page}: {len(bindings)} source-bound proposals, {elapsed:.2f}s")
+    instructions = PROMPT + (BRANCH_GUIDANCE if args.explicit_branches else "")
+    user_content = "Return JSON for this source packet.\n" + json.dumps(payload)
+    input_sha = sha256(json.dumps([
+        page, packet.get("source_artifact_id"), packet.get("source_sha256"), args.stage, instructions, user_content,
+    ]).encode()).hexdigest()
+    return lines, offsets, payload, instructions, user_content, input_sha
 
 
 if __name__ == "__main__":

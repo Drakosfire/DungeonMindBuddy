@@ -34,7 +34,7 @@ Graph profile `rulebook_pilot@0.4` gives the model request-local source and cand
 
 For citation qualification, pass `--physical-citations` to the mechanics pilot with a host-generated `buddy_rules_physical_citations_v1` manifest. Its `pages` map keys are physical page numbers. Each entry binds `source_artifact_id`, `source_sha256`, and numbered `lines` to the same packet bytes. Each line carries `pdf_pages` and `structural_path`. For a copied owner heading, the adapter supplies `owner_origin` with the actual `pdf_page` and `line`. Include the origin packet when running a page subset.
 
-The mechanics receipt keeps local clause evidence in `bindings` and resolved copied headings in `owner_context`. A copied heading alone cannot substantiate a proposal. Missing or inconsistent physical proof rejects the affected proposal while retaining valid siblings. The CLI records source and manifest identity and keeps the manifest and its resolved context on the host. Older runs without a physical manifest retain packet-local evidence only.
+The mechanics receipt keeps local clause evidence in `bindings` and resolved copied headings in `owner_context`. A heading alone cannot substantiate a proposal. A copied owner must have a cited clause in its structural scope. Missing or inconsistent physical proof rejects the affected proposal while retaining valid siblings. The CLI records source and manifest identity and keeps the manifest and its resolved context on the host. A saved raw response can resume receipt binding without a new provider call when its input, model, and manifest still match. Older runs without a physical manifest retain packet-local evidence only.
 
 ### Historical pilot
 

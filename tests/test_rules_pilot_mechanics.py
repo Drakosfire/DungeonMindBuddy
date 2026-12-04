@@ -33,7 +33,7 @@ def test_rules_reject_ambiguous_or_unmapped_selectors_individually():
 
 def _copied_heading_data():
     prior = "## Lantern\n\nCasting: One Action.\n"
-    text = "## Lantern\n\nEmit Dim Light.\n\nAnyone nearby can see it.\n"
+    text = "## Lantern\n\nEmit Dim Light.\n\n## Wick\n\nAnyone nearby can see it.\n"
     packets = [
         {"pdf_page": page, "source_artifact_id": f"rulebook:{page}",
          "source_sha256": sha256(source.encode()).hexdigest(), "source_text": source}
@@ -45,7 +45,8 @@ def _copied_heading_data():
         "7": {"1": {"pdf_pages": [6], "structural_path": ["Lantern"], "unit_id": "copied",
                     "owner_origin": {"pdf_page": 6, "line": 1}},
               "3": {"pdf_pages": [7], "structural_path": ["Lantern"], "unit_id": "clause"},
-              "5": {"pdf_pages": [7], "structural_path": ["Lantern"], "unit_id": "other"}},
+              "5": {"pdf_pages": [7], "structural_path": ["Wick"], "unit_id": "other-heading"},
+              "7": {"pdf_pages": [7], "structural_path": ["Wick"], "unit_id": "other-clause"}},
     }
     manifest = {"schema": "buddy_rules_physical_citations_v1", "pages": {
         str(p["pdf_page"]): {"source_artifact_id": p["source_artifact_id"],
@@ -84,7 +85,9 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
                 {"subject": "Lantern", "evidence_lines": [1, 3]},
                 {"subject": "Lantern", "evidence_lines": [1]},
                 {"subject": "Other", "evidence_lines": [1, 3]},
-                {"subject": "Lantern", "evidence_lines": [5]},
+                {"subject": "Wick", "evidence_lines": [7]},
+                {"subject": "Wick", "evidence_lines": [5]},
+                {"subject": "Lantern", "evidence_lines": [1, 7]},
             ], "unresolved": []}
             return {"response_id": "test", "usage": {}, "raw_text": json.dumps(parsed), "parsed": parsed}
 
@@ -96,8 +99,9 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     monkeypatch.setattr(sys, "argv", ["rules-mechanics", "--stage", "mechanics", "--physical-citations", str(citations), "7"])
     pilot.main()
     receipt = json.loads((tmp_path / "mechanics-page-007.json").read_text())
-    assert [row["evidence_lines"] for row in receipt["proposals"]["rules"]] == [[3], [5]]
-    assert [row["ordinal"] for row in receipt["rejected"]] == [1, 3, 4]
+    assert [row["evidence_lines"] for row in receipt["proposals"]["rules"]] == [[3], [7]]
+    assert [row["ordinal"] for row in receipt["rejected"]] == [1, 3, 4, 6, 7]
+    assert receipt["rejected"][-1]["evidence_issues"][0]["reason"] == "copied owner has no cited clause in its structural scope"
     assert [row["proposal_ordinal"] for row in receipt["owner_context"]] == [2, 5]
     assert [row[0]["pdf_page"] for row in receipt["bindings"]] == [7, 7]
     owner, = receipt["owner_context"][0]["owner_context"]
@@ -106,7 +110,18 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     assert receipt["owner_context"][1]["owner_context"] == []
     pilot.main()
     assert called == ["mechanics"]
+    output = tmp_path / "mechanics-page-007.json"
+    output.unlink()
+    pilot.main()
+    assert json.loads(output.read_text()) == receipt
+    assert called == ["mechanics"]
+    output.unlink()
     citations.write_text(json.dumps(manifest, indent=2))
+    with pytest.raises(SystemExit, match="2"):
+        pilot.main()
+    assert called == ["mechanics"]
+    manifest["pages"]["7"]["lines"]["1"]["owner_origin"] = [6, 1]
+    citations.write_text(json.dumps(manifest))
     with pytest.raises(SystemExit, match="2"):
         pilot.main()
     assert called == ["mechanics"]
