@@ -98,13 +98,19 @@ class PhysicalCitationIndex:
         if not ref or ref["pdf_pages"] != [page] or not offsets[number - 1] <= start < end <= offsets[number]:
             raise ValueError(f"Unproven source review span on PDF page {page}, line {number}")
         raw = line.encode()[start - offsets[number - 1]:end - offsets[number - 1]]
-        if not raw.strip() or sha256(raw).hexdigest() != span["sha256"]:
+        try:
+            text = raw.decode()
+        except UnicodeDecodeError as error:
+            raise ValueError(f"Invalid UTF-8 in source review span on PDF page {page}, line {number}") from error
+        if not text.strip():
+            raise ValueError(f"Blank source review span on PDF page {page}, line {number}")
+        if sha256(raw).hexdigest() != span["sha256"]:
             raise ValueError(f"Source review span hash mismatch on PDF page {page}, line {number}")
         entry, _ = self.pages[page]
         return {
             "role": span["role"], "pdf_page": page, "line": number,
             "start_byte": start, "end_byte": end, "sha256": span["sha256"],
-            "text": raw.decode(), "source_artifact_id": entry["source_artifact_id"],
+            "text": text, "source_artifact_id": entry["source_artifact_id"],
             "physical_citation": ref,
         }
 

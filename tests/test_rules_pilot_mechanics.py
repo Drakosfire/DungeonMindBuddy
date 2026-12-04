@@ -73,7 +73,7 @@ def _review_bundle_data():
     return packets, manifest, bundle
 
 
-def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, monkeypatch):
+def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, monkeypatch, capsys):
     import argparse
     import json
     import sys
@@ -159,11 +159,19 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     citations.write_text(json.dumps(manifest))
     with pytest.raises(SystemExit, match="2"):
         pilot.main()
+    assert "cannot be resumed for these inputs" in capsys.readouterr().err
+    assert called == ["mechanics"]
+    bundle["context"][0]["sha256"] = "0" * 64
+    citations.write_text(json.dumps(manifest))
+    with pytest.raises(SystemExit, match="2"):
+        pilot.main()
+    assert "Source review span hash mismatch on PDF page 6, line 3" in capsys.readouterr().err
     assert called == ["mechanics"]
     manifest["pages"]["7"]["lines"]["1"]["owner_origin"] = [6, 1]
     citations.write_text(json.dumps(manifest))
     with pytest.raises(SystemExit, match="2"):
         pilot.main()
+    assert "Malformed physical citation on PDF page 7, line 1" in capsys.readouterr().err
     assert called == ["mechanics"]
 
 
@@ -202,4 +210,27 @@ def test_source_review_preflights_cross_page_context_and_refuses_forged_spans():
         PhysicalCitationIndex(packets, manifest, [7])
     context["start_byte"] = True
     with pytest.raises(ValueError, match="Malformed source review span"):
+        PhysicalCitationIndex(packets, manifest, [7])
+
+
+def test_source_review_refuses_unicode_blank_or_split_codepoint():
+    import pytest
+
+    from evals.rules_pilot_citations import PhysicalCitationIndex
+
+    packets, manifest, bundle = _review_bundle_data()
+    prior = packets[0]
+    start = len(prior["source_text"].encode())
+    prior["source_text"] += "\N{NO-BREAK SPACE}\n"
+    prior["source_sha256"] = sha256(prior["source_text"].encode()).hexdigest()
+    page = manifest["pages"]["6"]
+    page["source_sha256"] = prior["source_sha256"]
+    page["lines"]["4"] = {"pdf_pages": [6], "structural_path": ["Lantern"]}
+    blank = "\N{NO-BREAK SPACE}".encode()
+    bundle["context"][0].update(line=4, start_byte=start, end_byte=start + len(blank),
+                                sha256=sha256(blank).hexdigest())
+    with pytest.raises(ValueError, match="Blank source review span on PDF page 6, line 4"):
+        PhysicalCitationIndex(packets, manifest, [7])
+    bundle["context"][0].update(end_byte=start + 1, sha256=sha256(blank[:1]).hexdigest())
+    with pytest.raises(ValueError, match="Invalid UTF-8 in source review span on PDF page 6, line 4"):
         PhysicalCitationIndex(packets, manifest, [7])
