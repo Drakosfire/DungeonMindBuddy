@@ -1309,7 +1309,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     for row in body["state"].get("examined_subjects", []))
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
-                selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                selected = objects | selected if direct_source == 'mixed' else objects
             if direct_source == 'lexical-sections':
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
@@ -5153,10 +5154,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traced.append(agent_turn_trace.retained_trace_payload(trace)))
 
-    def read_with_pass_projection(adapter, query, selected_handles, *, catalog):
+    def read_with_pass_projection(adapter, query, selected_handles, *, catalog, before_first_grant=None):
         assert catalog.query_sha256 == query.sha256
         projected_queries.append(catalog.query_sha256)
-        return read_selected_objects(adapter, query, selected_handles, catalog=catalog)
+        return read_selected_objects(adapter, query, selected_handles, catalog=catalog,
+                                     before_first_grant=before_first_grant)
 
     monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
@@ -5173,7 +5175,8 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             resumed.setattr(native_graph_reads, "read_selected",
                 lambda *_args, **_kwargs: pytest.fail("An unresolved grant reopened Core"))
             with pytest.raises(ValueError, match="Graph read has an unresolved result"):
-                read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles)
+                read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles,
+                    before_first_grant=lambda: pytest.fail("An unresolved Graph grant started a source search"))
         opened_grants.append(grant.event_id)
         return read_selected(context, grant, principal, **timing)
 

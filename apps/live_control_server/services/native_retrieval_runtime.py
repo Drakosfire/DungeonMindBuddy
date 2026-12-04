@@ -26,6 +26,19 @@ def selected_corpus_batches(handles, offered):
                     yield (handle,)
 
 
+def selected_search_before_graph(handles, remaining, acquire):
+    """Use an already selected search before the first fresh Graph grant."""
+    search = next((h for h in handles if h in remaining and h.startswith('native-corpus-search:')), None)
+    if search is None:
+        return None
+
+    def acquire_search():
+        acquire((search,))
+        remaining.remove(search)
+
+    return acquire_search
+
+
 def conclude_final_batch(adapter, selection_event_id):
     """Commit the shared closure proof using the surface's existing claim owner."""
     trace = getattr(adapter, "trace", None)

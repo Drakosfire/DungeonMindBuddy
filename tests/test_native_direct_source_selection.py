@@ -804,6 +804,9 @@ def test_direct_source_catalogue_is_available_after_scan_without_duplicate_full_
 def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_read(publication_lane,tmp_path,monkeypatch):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+
+    view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
+    install_recap_passage_reader(monkeypatch, type(view), [])
     case=_fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='mixed')
     execution=case.turn.graph_context_execution
@@ -813,6 +816,45 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     pairs=[(r.catalog.source.artifact.source_artifact_id,r.catalog.source.revision.source_revision_id) for r in reads]
     assert len(pairs)==len(set(pairs))
     assert case.turn.status=='completed'
+
+
+def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publication_lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
+    install_recap_passage_reader(monkeypatch, type(view), [])
+    capture_search = NativeBodyNavigation._capture_search
+
+    def capture_once(nav, grant, world_id, context):
+        with pytest.raises(ValueError, match='search has an unresolved durable grant'):
+            nav.offered()
+        capture_search(nav, grant, world_id, context)
+        assert native_corpus_search_handle(grant.query_sha256) not in {row.handle for row in nav.offered()}
+
+    monkeypatch.setattr(NativeBodyNavigation, '_capture_search', capture_once)
+
+    def send(client, _world, body, _decisions):
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+        native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
+        dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    selection = next(e for e in events if e.kind.startswith('native_retrieval_selected_'))
+    assert any(handle.startswith('native-object:') for handle in selection.selected_handles)
+    assert any(handle.startswith('native-corpus-search:') for handle in selection.selected_handles)
+    search_grant, = [e for e in events if e.kind == 'native_body_search_authorized_v1']
+    search_observation, = [e for e in events if e.kind == 'native_body_search_observed_v1']
+    graph_grant = next(e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1')
+    direct_grant = next(e for e in events if e.kind == 'native_direct_source_authorized_v1')
+    assert selection.sequence < search_grant.sequence < search_observation.sequence < graph_grant.sequence
+    assert graph_grant.sequence < direct_grant.sequence
+    assert search_observation.authorization_event_id == search_grant.event_id
+    assert all(g.provider_attempt_id == selection.controller_attempt_id for g in (search_grant, graph_grant))
+    assert case.turn.status == 'completed' and case.turn.completion.native_assertion_citations
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
