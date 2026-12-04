@@ -184,38 +184,50 @@ def authorize_read(turn, *, event_id, record_kind, record_ids):
 
 def observe_read(turn, *, event_id, authorization_event_id, reads, unavailable_ids):
     """The retained grant chooses the observation family, never the caller."""
-    from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
+    from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1
     receipt, execution = _owner(turn)
     grants = [event for event in execution.events
         if isinstance(event, (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1))
         and event.event_id == authorization_event_id]
     if len(grants) != 1:
         raise ValueError("Native observation requires one exact retained read grant")
+    return _observe_owned_graph_read(receipt, execution, grants[0], event_id=event_id,
+        reads=reads, unavailable_ids=unavailable_ids)
+
+
+def _observe_owned_graph_read(receipt, execution, grant, *, event_id, reads, unavailable_ids):
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_plan_assertions import (
+        NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1,
+        NativePlanAssertionReadObservedV2, compact_assertion_read,
+    )
+
     event_type, unavailable_field = ((NativePlanAssertionReadObservedV1, "unavailable_assertion_ids")
-        if isinstance(grants[0], NativePlanAssertionReadAuthorizedV1)
+        if isinstance(grant, NativePlanAssertionReadAuthorizedV1)
         else (NativePlanStatementReadObservedV1, "unavailable_statement_ids"))
-    if isinstance(grants[0], NativePlanAssertionReadAuthorizedV1):
-        from .native_context import SurfaceNativeContextReceiptV1
-        if type(receipt) is SurfaceNativeContextReceiptV1:
-            from .native_plan_assertions import NativePlanAssertionReadObservedV2, compact_assertion_read
-            event_type = NativePlanAssertionReadObservedV2
-            reads = tuple(compact_assertion_read(read) for read in reads)
+    if event_type is NativePlanAssertionReadObservedV1 and type(receipt) is SurfaceNativeContextReceiptV1:
+        event_type = NativePlanAssertionReadObservedV2
+        reads = tuple(compact_assertion_read(read) for read in reads)
     event = event_type(event_id=event_id, sequence=len(execution.events),
-        authorization_event_id=authorization_event_id, reads=tuple(reads),
+        authorization_event_id=grant.event_id, reads=tuple(reads),
         status="partial" if unavailable_ids else "complete",
         **{unavailable_field: tuple(unavailable_ids)})
     _validate_prospective_read(receipt, execution, event)
     return event
 
 
-def observe_selected_read_locked(turn, *, event_id, authorization_event_id, reads, unavailable_ids):
+def observe_selected_read_locked(turn, *, event_id, authorization_event_id, reads, unavailable_ids,
+                                 _admitted_pending_owner=None):
     """Settle detached Core results against the exact current pending grant."""
     from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1
-    from .build_pending_native import read_selection
     from .native_execution import uses_build_source_observation
+    from .native_retrieval import _current_selection_from_execution
     if not uses_build_source_observation(turn.graph_context_execution):
         raise ValueError('Guarded selected-record observation requires its actual pending Build owner')
-    _, execution = _owner(turn)
+    if _admitted_pending_owner is None:
+        receipt, execution = _owner(turn)
+    else:
+        receipt, execution, _ = _admitted_pending_owner
     prior = _prior_event(execution, event_id,
         (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1),
         authorization_event_id=authorization_event_id)
@@ -231,13 +243,13 @@ def observe_selected_read_locked(turn, *, event_id, authorization_event_id, read
     grants = [e for e in execution.events
         if type(e) in (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1)
         and e.event_id == authorization_event_id]
-    selected = read_selection(turn)
+    selected = _current_selection_from_execution(execution)
     if (len(grants) != 1 or selected.operation != 'select_candidates'
             or grants[0].provider_attempt_id != selected.controller_attempt_id
             or any(isinstance(e, (NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1))
                    and e.authorization_event_id == authorization_event_id for e in execution.events)):
         raise ValueError('Selected native read requires its unique current unobserved grant')
-    return observe_read(turn, event_id=event_id, authorization_event_id=authorization_event_id,
+    return _observe_owned_graph_read(receipt, execution, grants[0], event_id=event_id,
         reads=reads, unavailable_ids=unavailable_ids)
 
 

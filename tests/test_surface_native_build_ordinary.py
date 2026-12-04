@@ -5071,8 +5071,11 @@ def test_deferred_build_display_keeps_admission_and_exact_native_citations(
 
 
 def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, application_state_dsn):
+    from contextvars import ContextVar
+
     import psycopg
     from application_state.agent_conversation import repository
+    from application_state.agent_conversation import build_pending_native
     from application_state.agent_conversation.native_retrieval import current_selection
     from apps.live_control_server.services import agent_turn_trace, native_graph_reads, native_object_navigation, plan_source_turn
     from apps.live_control_server.services.native_object_navigation import read_selected_objects
@@ -5082,6 +5085,28 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     projected_queries = []
     read_selected = native_graph_reads.read_selected
     traced = []
+    owner_bindings = []
+    active_bindings = ContextVar("graph_observation_bindings", default=None)
+    bind = build_pending_native.pending_native_owner
+    observe_read = AgentConversationService.observe_pending_native_read
+
+    def count_binding(turn, *, reuse_locked_turn=False):
+        calls = active_bindings.get()
+        if calls is not None:
+            calls.append(reuse_locked_turn)
+        return bind(turn, reuse_locked_turn=reuse_locked_turn)
+
+    def track_observation(service, *args, **kwargs):
+        calls = []
+        token = active_bindings.set(calls)
+        try:
+            return observe_read(service, *args, **kwargs)
+        finally:
+            active_bindings.reset(token)
+            owner_bindings.append(calls)
+
+    monkeypatch.setattr(build_pending_native, "pending_native_owner", count_binding)
+    monkeypatch.setattr(AgentConversationService, "observe_pending_native_read", track_observation)
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traced.append(agent_turn_trace.retained_trace_payload(trace)))
 
@@ -5158,6 +5183,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     app = trace["app_storage"]
     authorization = [row for row in app if row["operation"] == "authorize_pending_native_read"]
     observation = [row for row in app if row["operation"] == "observe_pending_native_read"]
+    assert owner_bindings == [[True] for _ in observation]
     progress = [row for row in app if row["operation"] == "record_native_graph_progress"]
     first_grant = authorization[0]
     selected_pass = next(row for row in trace["retrieval_work"]
