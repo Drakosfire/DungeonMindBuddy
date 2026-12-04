@@ -142,6 +142,11 @@
           "sql_select_tags": 936,
           "sql_mutation_tags": 84,
           "missing_scope_operations_possible": false
+        },
+        "writer_citation_recap_extent_union": {
+          "cited_recap_revisions": 47,
+          "complete_recap_unions": 0,
+          "largest_recap_fraction": 0.999246
         }
       },
       "Q09": {
@@ -224,6 +229,11 @@
           ],
           "witness_unit_grant_jev_call": 4,
           "first_jev_request_with_complete_projected_witness_unit": 11
+        },
+        "writer_citation_recap_extent_union": {
+          "cited_recap_revisions": 22,
+          "complete_recap_unions": 0,
+          "largest_recap_fraction": 0.946047
         }
       }
     }

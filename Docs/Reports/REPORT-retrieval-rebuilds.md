@@ -482,7 +482,9 @@ boundary. Core reads span bytes to produce term hits and exact pins.
 The match shortlist and selected reads open ranges again. The per-source
 Core check applies to one call. Check the exact interval union across
 discovery, match acquisition and selected reopens in one ordinary turn,
-then qualify used Q04 and Q09 evidence before a broader backfill.
+then qualify used Q04 and Q09 evidence before a broader backfill. The
+final cited intervals covered zero complete recaps. The largest cited
+union covered 99.92% of its body in Q04 and 94.60% in Q09.
 [Core nomination and read boundaries](https://github.com/Drakosfire/DungeonMind/blob/c4711ebb02c7c989fd0112b0e715521f709cd3ca/src/dungeonmind/application/vnext/native_source_access.py#L560) · [Published lexical owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
 
 ### Exact Graph assertion batches
