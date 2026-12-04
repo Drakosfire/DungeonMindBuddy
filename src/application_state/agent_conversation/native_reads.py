@@ -599,9 +599,9 @@ def _body_group(execution, grants, *, current):
     return catalogs, selection
 
 
-def authorize_body_reads_locked(turn, *, grants):
+def authorize_body_reads_locked(turn, *, grants, _admitted_pending_owner=None):
     """Commit every extent grant before physical capture."""
-    _, execution = _owner(turn, require_source=True)
+    _, execution, _ = _source_read_owner(turn, _admitted_pending_owner)
     fields = {'event_id', 'search_event_id', 'catalog_sha256', 'retrieval_kind', 'section_id'}
     if type(grants) is not tuple or not grants or any(type(g) is not dict or set(g) != fields for g in grants):
         raise ValueError('Native body grants require a nonempty closed group')
@@ -651,11 +651,11 @@ class NativeBodyCapture:
     text: str | None
 
 
-def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
+def observe_body_reads_locked(turn, *, reads, read=None, capture=None, _admitted_pending_owner=None):
     """Settle a batch of exact extents, or its known prefix after interrupted I/O."""
     if (read is None) == (capture is None):
         raise ValueError('Native body observation requires exactly one capture owner')
-    receipt, execution = _owner(turn, require_source=True)
+    _, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
     if (type(reads) is not tuple or not reads
             or any(type(r) is not dict or set(r) != {'event_id', 'authorization_event_id'} for r in reads)
             or any(type(v) is not UUID for r in reads for v in r.values())
@@ -682,8 +682,6 @@ def observe_body_reads_locked(turn, *, reads, read=None, capture=None):
         raise ValueError('Native body observations must settle the complete issued group')
     current = None if any(priors) else _current_body_selection(turn, execution)
     catalogs, _ = _body_group(execution, issued, current=current)
-    from .build_pending_native import read_source_authority
-    authority = read_source_authority(receipt, execution)
     members = {catalog.catalog_sha256: catalog.source for catalog in catalogs}
     if grouped_capture:
         known = tuple(members)[:len(capture)]
