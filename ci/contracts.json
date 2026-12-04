@@ -100,6 +100,7 @@
         "tests/test_recap_quote_integrity.py",
         "tests/test_source_input_metadata_database.py",
         "tests/test_native_recap_source_identity.py",
+        "tests/test_prepare_recap_substantive_extents.py",
         "tests/test_database_literal_correction_parent.py",
         "tests/test_database_worldbuilding_correction_parent.py",
         "tests/test_recap_literal_evidence_correction.py",
