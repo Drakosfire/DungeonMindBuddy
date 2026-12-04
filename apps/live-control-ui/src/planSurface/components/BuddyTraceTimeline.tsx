@@ -167,7 +167,8 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
     const selection = retrieval.get(id)
     const outcome = outcomes.get(key)
     const jev = call.provider === 'typesafe' || /^jev(?:[-.]|$)/i.test(call.model)
-    const result = action?.action === 'reply_completed' ? 'A response came back and was used in the saved result.'
+    const completed = action?.action === 'reply_completed'
+    const result = completed ? 'A response came back and was used in the saved result.'
       : outcome === 'response_received' ? 'A response arrived. Its result was not captured here.'
       : outcome === 'failed' ? 'The call failed.' : outcome === 'denied' ? 'The call was denied.' : 'No result was captured.'
     const accepted = selection ? selection.operation === 'select_candidates'
@@ -177,7 +178,8 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
       detail: <>
         {answers.length > 0 ? answers.map((answer, index) => <p key={index}>{answer.question}. <strong>Returned</strong> {answer.result}</p>)
           : retainedChoice ? <p><strong>Accepted</strong> {retainedChoice}</p> : <p>{result}</p>}
-        {accepted && action?.action !== 'reply_completed' ? <p>{accepted}</p> : !accepted && (answers.length > 0 || outcome === 'response_received') &&
+        {accepted && (!completed || answers.length > 0 || retainedChoice) && <p>{accepted}</p>}
+        {!accepted && (answers.length > 0 || outcome === 'response_received') &&
           <p>The trace does not show Buddy accepting or acting on this result.</p>}
       </>,
     })
