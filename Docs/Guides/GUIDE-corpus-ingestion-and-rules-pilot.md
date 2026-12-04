@@ -30,7 +30,7 @@ receipts. Token rates are in nanodollars per token. Verify the
 route's billing assumptions and maximum input bound before live dispatch.
 Provider receipts are written alongside the existing benchmark artifacts.
 
-Graph profile `rulebook_pilot@0.4` gives the model request-local source and candidate handles. Buddy resolves these to canonical evidence spans and graph endpoints before review. The two experimental edge prompts use versions 0.5 and 0.6. Use a fresh output directory when changing profiles so older page receipts cannot stand in for the alias-enabled run.
+Graph profile `rulebook_pilot@0.4` gives the model request-local source and candidate handles. Buddy resolves these to canonical evidence spans and graph endpoints before review. The two experimental edge prompts use versions 0.5 and 0.6. The host keeps the alias map alongside each raw pass response for later evidence review. Use a fresh output directory when changing profile or source. The graph pilot resumes by skipping matching reviewable pages and retrying failed ones.
 
 ### Historical pilot
 

@@ -159,8 +159,8 @@ def test_unresolved_vocabulary_caution_fails_before_provider_dispatch(target):
 
 
 @pytest.mark.parametrize("forged", [False, True])
-def test_rulebook_profile_resolves_pass_handles(forged):
-    from evals.rules_pilot_graph import PROFILE
+def test_rulebook_profile_resolves_pass_handles(forged, tmp_path):
+    from evals.rules_pilot_graph import PROFILE, MeteredPassClient
     from graph_memory.extraction.category_candidate_graph_extractor import (
         CategoryGraphExtractionOptions,
         run_category_pipeline,
@@ -199,12 +199,70 @@ def test_rulebook_profile_resolves_pass_handles(forged):
             {"source_span_ref_id": host_span, "text": source, "line_start": 1, "line_end": 1},
         ]},
     )
+    meter = MeteredPassClient(Client())
+    meter.receipt = tmp_path / "usage.jsonl"
     if forged:
         with pytest.raises(ValueError, match="unknown source evidence handle"):
-            run_category_pipeline(Client(), options)
+            run_category_pipeline(meter, options)
+    else:
+        result = run_category_pipeline(meter, options).candidate_graph
+    raw = [json.loads(line) for line in (tmp_path / "usage.passes.jsonl").read_text().splitlines()]
+    assert [row["pass"] for row in raw] == ["object_pass", "edge_pass"]
+    assert list(raw[1]["prompt_aliases"]["source_handles"].values()) == [host_span]
+    assert set(raw[1]["prompt_aliases"]["node_handles"].values()) == {"candidate-fatigue", "candidate-march"}
+    if forged:
+        assert raw[1]["parsed"]["observation_edges"][0]["evidence_refs"][0]["source_span_ref_id"] == host_span
         return
-    result = run_category_pipeline(Client(), options).candidate_graph
     assert len(result["nodes"]) == 2
     edge, = result["edges"]
     assert {edge["from_node_id"], edge["to_node_id"]} == {"candidate-march", "candidate-fatigue"}
     assert edge["evidence_refs"][0]["source_span_ref_id"] == host_span
+
+
+@pytest.mark.parametrize("resume", ["reviewable", "failed", "old profile", "different source"])
+def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tmp_path, monkeypatch):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from evals import rules_pilot_graph as pilot
+
+    def packet(page):
+        text = f"Fixture rules on page {page}."
+        return dict(pdf_page=page, source_text=text, source_sha256=sha256(text.encode()).hexdigest(),
+                    source_artifact_id=f"rules:fixture:{page}", source_domain="rules",
+                    document_class="rulebook_page", source_uri=f"urn:fixture:{page}")
+
+    pages = [packet(page) for page in (1, 2)]
+    inputs = tmp_path / "source.json"
+    inputs.write_text(json.dumps(pages))
+    initial = tmp_path / "initial"
+    initial.mkdir()
+    previous = initial / "page-002.json"
+    previous.write_text(json.dumps(dict(
+        status="failed" if resume == "failed" else "reviewable",
+        profile="rulebook_pilot@0.1" if resume == "old profile" else pilot.PROFILE.qualified_id,
+        source_sha256=pages[0 if resume == "different source" else 1]["source_sha256"],
+    )))
+
+    def pilot_options(parser):
+        parser.set_defaults(packets=inputs, output=tmp_path)
+
+    checked = []
+
+    def extract(request):
+        checked.append(request.source.source_artifact_id)
+        return SimpleNamespace(run=SimpleNamespace(status="reviewable", run_id="test"),
+                               failure_kind=None, candidate_graph={}, diagnostics=[])
+
+    monkeypatch.setattr(pilot, "add_paid_arguments", pilot_options)
+    monkeypatch.setattr(pilot, "pilot_runner", lambda *args: object())
+    monkeypatch.setattr(pilot, "_register_page_source", lambda *args: None)
+    monkeypatch.setattr(pilot, "run_production_extraction", extract)
+    monkeypatch.setattr("sys.argv", ["rules_pilot_graph"])
+    if resume in {"old profile", "different source"}:
+        with pytest.raises(SystemExit) as caught:
+            pilot.main()
+        assert caught.value.code == 2 and checked == []
+    else:
+        pilot.main()
+        assert checked == [row["source_artifact_id"] for row in pages[:2 if resume == "failed" else 1]]
+        assert json.loads(previous.read_text())["status"] == "reviewable"

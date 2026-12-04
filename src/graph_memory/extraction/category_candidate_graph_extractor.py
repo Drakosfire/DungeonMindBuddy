@@ -1909,8 +1909,13 @@ def _run_category_pipeline_impl(
         # Advisory review wraps the bounded client; capture mappings in the
         # existing exact-run private evidence store, never in the model request.
         owner = getattr(original_client, "client", original_client)
+        if world_aliases is None:
+            return
+        retain = getattr(owner, "retain_model_evidence_aliases", None)
+        if callable(retain):
+            retain(world_aliases.record())
         binding = getattr(owner, "execution_binding", None)
-        if world_aliases is not None and binding is not None:
+        if binding is not None:
             persist = getattr(owner, "_persist_capture", None)
             if not callable(persist):
                 raise RuntimeError("Worldbuilding alias evidence cannot be retained")
