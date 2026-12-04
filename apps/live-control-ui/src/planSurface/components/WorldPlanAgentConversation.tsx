@@ -4476,12 +4476,10 @@ export function WorldPlanAgentConversation({
       }
 
       keepPreviewUntilHistory = streamedPlanTurn.current === envelope.request.turn_id;
-      if (!keepPreviewUntilHistory) {
-        const clearResult = await clearPendingAskIfUnchanged(stored, isCurrent);
-        dispatchPendingAskSettlement(stored, clearResult);
-        sharedConversation?.setPendingTurn((current) => current?.turnId === envelope.request.turn_id ? null : current);
-        if (clearResult.kind === "unavailable" && isCurrent()) setPendingAskLoadError(clearResult.message);
-      }
+      const clearResult = await clearPendingAskIfUnchanged(stored, isCurrent);
+      dispatchPendingAskSettlement(stored, clearResult);
+      sharedConversation?.setPendingTurn((current) => current?.turnId === envelope.request.turn_id ? null : current);
+      if (clearResult.kind === "unavailable" && isCurrent()) setPendingAskLoadError(clearResult.message);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
       if (!isCurrent()) return;
 
@@ -4545,7 +4543,7 @@ export function WorldPlanAgentConversation({
         ? retrievalInterrupted ? {...current, interrupted: true} : null : current);
       if (requestOwner.finish(token)) {
         try {
-          if (!keepPreviewUntilHistory && window.localStorage.getItem(stored.storageKey) === stored.serialized)
+          if (window.localStorage.getItem(stored.storageKey) === stored.serialized)
             sharedConversation?.setPendingTurn(current => current?.turnId === envelope.request.turn_id ? null : current);
         } catch {
           // Keep the guard when the exact saved request cannot be verified.

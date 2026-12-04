@@ -2462,6 +2462,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(screen.getByRole("button", {name:"Switch surface"}));
       await act(async () => reply?.({kind:"text",sequence:3,text:" Late text."}));
       expect(screen.queryByText(/Late text|A lantern/)).not.toBeInTheDocument();
+      await act(async () => { transport?.onTerminal?.(); resolve(saved); });
+      await publish();
+      await waitFor(() => expect(screen.getByLabelText("Message DungeonBuddy")).toBeEnabled());
+      expect(screen.getAllByText(finalText)).toHaveLength(1);
+      expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
       return;
     } else {
       if (ending === "history") {
