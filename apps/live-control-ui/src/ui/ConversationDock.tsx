@@ -69,6 +69,7 @@ export function ConversationDock({
   const launcherRegion = useRef<HTMLDivElement>(null);
   const conversationRegion = useRef<HTMLElement>(null);
   const fullscreenButton = useRef<HTMLButtonElement>(null);
+  const dockToggle = useRef<HTMLButtonElement>(null);
   const [fullscreen, setFullscreen] = useState(false);
   const drag = useRef<{ y: number; height: number; pointerId: number } | null>(null);
   const [floatOffset, setFloatOffset] = useState({right: 0, bottom: 0});
@@ -126,7 +127,8 @@ export function ConversationDock({
       setFullscreen(false);
       if (collapseMode === "launcher" && previousExpanded.current) launcherRegion.current?.querySelector<HTMLElement>("button,a")?.focus({ preventScroll: true });
     } else if (collapseMode === "launcher" && !previousExpanded.current) {
-      composerRegion.current?.querySelector<HTMLElement>("textarea,input")?.focus({ preventScroll: true });
+      const input = composerRegion.current?.querySelector<HTMLElement>("textarea:not(:disabled),input:not(:disabled)");
+      (input ?? dockToggle.current)?.focus({ preventScroll: true });
     }
     previousExpanded.current = expanded;
   }, [expanded, collapseMode]);
@@ -305,7 +307,7 @@ export function ConversationDock({
           {fullscreenEnabled && expanded && <button ref={fullscreenButton} className="conversation-dock__icon-button" type="button" title={fullscreen ? "Restore dock" : "Fullscreen"} aria-label={fullscreen ? "Restore conversation dock" : "Expand conversation fullscreen"} aria-pressed={fullscreen} onClick={toggleFullscreen}>
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={fullscreen ? "M3 8h5V3M21 8h-5V3M8 21v-5H3M16 21v-5h5" : "M8 3H3v5M16 3h5v5M3 16v5h5M21 16v5h-5"} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg>
           </button>}
-          <button type="button" aria-label={expanded ? collapseMode === "launcher" ? "Close conversation" : "Collapse" : "Open chat"} title={expanded ? collapseMode === "launcher" ? "Close conversation" : "Collapse" : "Open chat"} className={`conversation-dock__toggle${expanded ? " conversation-dock__icon-button" : ""}`} aria-expanded={expanded}
+          <button ref={dockToggle} type="button" aria-label={expanded ? collapseMode === "launcher" ? "Close conversation" : "Collapse" : "Open chat"} title={expanded ? collapseMode === "launcher" ? "Close conversation" : "Collapse" : "Open chat"} className={`conversation-dock__toggle${expanded ? " conversation-dock__icon-button" : ""}`} aria-expanded={expanded}
             aria-controls={`${id}-messages`} onClick={() => changeExpanded(!expanded)}>
             {expanded ? <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d={collapseMode === "launcher" ? "M6 6l12 12M18 6 6 18" : "m6 9 6 6 6-6"} fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round" /></svg> : "Open chat"}
           </button>

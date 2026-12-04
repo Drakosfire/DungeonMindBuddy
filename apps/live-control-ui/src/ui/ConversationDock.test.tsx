@@ -96,6 +96,24 @@ describe("ConversationDock", () => {
     expect(resize).toHaveAttribute("aria-valuenow", "708");
   });
 
+  it("keeps keyboard focus in a reopened dock while the composer is unavailable", async () => {
+    const user = userEvent.setup();
+    const view = (busy: boolean) => <ConversationDock reader={<p>Run</p>} messages={<p>Saved reply</p>}
+      composer={<textarea aria-label="Message Buddy" disabled={busy} />} collapseMode="launcher" />;
+    const { rerender } = render(view(true));
+    screen.getByRole("button", {name:"Open conversation"}).focus();
+    await user.keyboard("{Enter}");
+    const close = screen.getByRole("button", {name:"Close conversation"});
+    expect(close).toHaveFocus();
+    rerender(view(false));
+    expect(close).toHaveFocus();
+    await user.keyboard("{Enter}");
+    const open = screen.getByRole("button", {name:"Open conversation"});
+    expect(open).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("textbox", {name:"Message Buddy"})).toHaveFocus();
+  });
+
   it("follows external launcher state without replacing the reader, draft or message position", () => {
     const change = vi.fn();
     const props = {reader:<input aria-label="Retained reader" defaultValue="Plan" />, messages:<p>Answer</p>, composer:<input aria-label="Retained draft" defaultValue="Question" />, onExpandedChange:change};
