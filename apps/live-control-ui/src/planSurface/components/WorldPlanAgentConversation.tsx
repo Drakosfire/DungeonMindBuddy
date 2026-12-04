@@ -60,7 +60,7 @@ import { BuildSourcePassageEvidence, isBuildSourceCompletion, isSurfaceSourceCom
 import { useBuildCompose } from "./BuildComposeProposal";
 import { positionLatestAssistantReply } from "./conversationReplyPosition";
 import { LoadedWorldGraphExplorer } from "../../graphLens/LoadedWorldGraphExplorer";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent, type KeyboardEvent } from "react";
 import { createPortal } from "react-dom";
 import { BuddyReadiness } from "../../agentInteraction/BuddyReadiness";
 import { ConversationRecovery } from "../../agentInteraction/ConversationRecovery";
@@ -3050,6 +3050,9 @@ export function WorldPlanAgentConversation({
     idempotencyKey: string | null;
   } | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
+  const previewSeenInViewport = useRef<{
+    turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number;
+  } | null>(null);
   const replyTiming = useRef<BrowserReplyTiming | null>(null);
   useEffect(() => {
     const retainTiming = () => replyTiming.current?.retainBeforePageHide();
@@ -3366,15 +3369,15 @@ export function WorldPlanAgentConversation({
         .flatMap((summary) => readLocalProposalOrder(localProposalOrderStorageKey(namespace, summary.threadId))?.positions ?? []);
     } catch { return []; }
   }, [namespace, documentId, proposalThreadForDisplay?.threadId, proposalOrderRevision]);
-  const latestAssistantReplyKey = (() => {
-    const event = [...conversationDisplay.events].reverse().find((candidate) =>
-      candidate.kind === "world"
-      && candidate.turn.lifecycle_status === "completed"
-      && (Boolean(candidate.turn.assistant_text?.trim()) || hasObjectOnlyBuildReply(candidate.turn)));
-    const proposal = buildCompose.items.at(-1);
-    if (proposal && (!event || event.kind !== "world" || proposal.afterSequence >= event.turn.sequence)) return `build:${proposal.key}`;
-    return event?.kind === "world" ? `${event.turn.turn_id}:${event.turn.assistant_text}` : null;
-  })();
+  const latestAssistantReply = [...conversationDisplay.events].reverse().find(candidate =>
+    candidate.kind === "world" && candidate.turn.lifecycle_status === "completed"
+    && (Boolean(candidate.turn.assistant_text?.trim()) || hasObjectOnlyBuildReply(candidate.turn)));
+  const latestBuildObject = buildCompose.items.at(-1);
+  const latestAssistantReplyKey = latestBuildObject && (latestAssistantReply?.kind !== "world"
+    || latestBuildObject.afterSequence >= latestAssistantReply.turn.sequence)
+    ? `build:${latestBuildObject.key}`
+    : latestAssistantReply?.kind === "world"
+      ? `${latestAssistantReply.turn.turn_id}:${latestAssistantReply.turn.assistant_text}` : null;
   useLayoutEffect(() => {
     if ((!presentationHosts && !isReadOnly) || !agent.paneState.isOpen) return;
     const viewport = presentationHosts?.messages?.parentElement ?? playMessagesHostRef.current?.parentElement;
@@ -3415,11 +3418,18 @@ export function WorldPlanAgentConversation({
     if (!latestAssistantReplyKey || latestAssistantReplyKey === observedAssistantReplyKeyRef.current) return;
     const conversationId = history.conversation_id;
     const replyKey = latestAssistantReplyKey;
+    const preview = previewSeenInViewport.current;
+    const alreadyReadingPreview = isBuild && preview && submittedMessage?.id === preview.turnId
+      && latestAssistantReply?.kind === "world" && !replyKey.startsWith("build:")
+      && replyTiming.current?.matchesSaved(latestAssistantReply.turn, conversationId);
     const scrollToLatest = () => {
       if (observedConversationIdRef.current !== conversationId || !agent.paneState.isOpen) return;
       observedAssistantReplyKeyRef.current = replyKey;
       if (followsLatestRef.current) {
-        positionLatestAssistantReply(viewport);
+        if (!alreadyReadingPreview) positionLatestAssistantReply(viewport);
+        else if (preview.node.isConnected && viewport === preview.viewport && viewport.scrollTop === preview.scrollTop) {
+          viewport.scrollTop += preview.node.getBoundingClientRect().top - preview.top;
+        }
         setNewReplyAvailable(false);
       } else {
         setNewReplyAvailable(true);
@@ -4776,7 +4786,10 @@ export function WorldPlanAgentConversation({
       const notice = uncertainPlayNoticeRef.current;
       if (notice?.turnId === stored.request.turn_id) {
         uncertainPlayNoticeRef.current = null;
-        setError(current => current === notice.message ? 'The reply was interrupted. Your request was saved.' : current);
+        const retainedNotice = "The reply was interrupted. Your request was saved.";
+        const timing = replyTiming.current;
+        if (timing?.turnId === notice.turnId && timing.failure === notice.message) timing.failure = retainedNotice;
+        setError(current => current === notice.message ? retainedNotice : current);
       }
     } catch (reason) { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)setError(reason instanceof Error ? reason.message : 'The pending request could not be kept for later.'); }
     finally { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)refreshKeptTurns(stored.request.owner_scope.world_id); }
@@ -4895,6 +4908,7 @@ export function WorldPlanAgentConversation({
     const timing = replyTiming.current?.turnId === request.turn_id ? replyTiming.current : null;
     if (timing) timing.conversationId = originConversationId;
     const transportObserver = observeReplyTransport(timing);
+    let keepBuildPreviewUntilHistory = false;
     const observeBuildReply = request.primary_work.kind === "build" && sendStartedAt !== undefined;
     if (observeBuildReply) buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
     let constructionRetired=false;
@@ -5077,6 +5091,7 @@ export function WorldPlanAgentConversation({
       }
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       if (await clearSavedPlayTurn(stored,true)) sharedConversation?.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
+      keepBuildPreviewUntilHistory = response.answer.status === "ok";
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } catch (reason) {
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
@@ -5115,7 +5130,7 @@ export function WorldPlanAgentConversation({
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } finally {
       if (buildReplyObserver.current?.token === token) buildReplyObserver.current = null;
-      if (observeBuildReply) {
+      if (observeBuildReply && !keepBuildPreviewUntilHistory) {
         setBuildReply(current => current?.turnId === request.turn_id ? null : current);
       }
       setPendingRetrieval(current => current?.turnId === request.turn_id
@@ -7287,6 +7302,43 @@ export function WorldPlanAgentConversation({
         : <TraceEvidence>{citations}</TraceEvidence>}
     </ConversationReplyDetails></>;
   };
+  const visibleBuildReply = isBuild && visible && buildReply?.text.trim()
+    && buildReply.turnId === submittedMessage?.id && buildReply.scopeKey === scopeKey
+    && buildReply.conversationId === (history?.conversation_id ?? null) ? buildReply : null;
+  const matchesSubmittedBuildTurn = (turn: WorldAgentConversationHistoryTurn) =>
+    isBuild && submittedMessage?.scopeKey === scopeKey && turn.provenance.surface_id === "build"
+    && turn.user_text === submittedMessage.message
+    && (turn.turn_id === submittedMessage.id || (submittedMessage.idempotencyKey
+      && "idempotency_key" in turn && turn.idempotency_key === submittedMessage.idempotencyKey));
+  const previewAttributes = visibleBuildReply ? {
+    "data-build-reply-preview": true,
+    "data-build-reply-sequence": visibleBuildReply.sequence,
+  } : undefined;
+  const observeBuildPreview = (node: HTMLDivElement | null) => {
+    const timing = replyTiming.current;
+    if (!node || !visibleBuildReply || timing?.turnId !== visibleBuildReply.turnId) return;
+    requestAnimationFrame(() => {
+      if (!node.isConnected || !node.hasAttribute("data-build-reply-preview")
+        || replyTiming.current !== timing || !surfaceVisibleRef.current) return;
+      const viewport = presentationHosts?.messages?.parentElement;
+      const prose = node.querySelector("p");
+      if (!viewport || !prose) return;
+      const bounds = viewport.getBoundingClientRect();
+      const text = prose.getBoundingClientRect();
+      if (timing.needs("first-reply-render") && followsLatestRef.current && text.top >= bounds.bottom) {
+        viewport.scrollTop += text.top - bounds.top;
+      }
+      const shown = prose.getBoundingClientRect();
+      if (shown.height > 0 && shown.bottom > bounds.top && shown.top < bounds.bottom) {
+        previewSeenInViewport.current = {turnId: visibleBuildReply.turnId, node, viewport,
+          top: node.getBoundingClientRect().top, scrollTop: viewport.scrollTop};
+        timing.mark("first-reply-render");
+      }
+    });
+  };
+  const streamedBuildText = visibleBuildReply && <p aria-live="off"
+    className="world-plan-agent-conversation__streamed-text">{visibleBuildReply.text}</p>;
+
   const renderConversationEvent = (event: WorldConversationDisplayEvent,
     previousAttempts: WorldConversationDisplayEvent[] = [], historicalAttempt = false): React.ReactNode => {
     if (event.kind === "proposal") return renderProposalEvent(event.turn, event.position, false);
@@ -7374,7 +7426,7 @@ export function WorldPlanAgentConversation({
     const reviewedDraftReply = draftEditor && (savedMessage ? savedMessage.variant_draft_reviewed : turn.variant_draft_reviewed)
       ? <p>Open the statblock draft to review the mechanics.</p> : null;
     const hasLightweightReply = Boolean(pageSuggestion || turn.assistant_text || ['completed','failed','interrupted'].includes(turn.lifecycle_status));
-    if (!history?.turns.some(full => sameSavedMessage(full, turn))) return <BuddyTurnInspection key={`world:${turn.turn_id}`} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
+    if (!history?.turns.some(full => sameSavedMessage(full, turn))) return <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ''} conversationId={history?.conversation_id ?? ''} turnId={turn.turn_id} lifecycle={turn.lifecycle_status}>
       <article className={`world-plan-agent-conversation__turn world-plan-agent-conversation__turn--${turn.assistant_text ? 'complete' : turn.lifecycle_status}`} data-turn-id={turn.turn_id} data-sequence={turn.sequence} tabIndex={-1}>
         <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--user"><span className="world-plan-agent-conversation__speaker">You</span><p>{turn.user_text}</p>{turnReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={turnReferences.references} onChange={()=>{}}/>}</div>
         {renderTurnRetrieval(turn)}
@@ -7459,7 +7511,7 @@ export function WorldPlanAgentConversation({
       : null;
     const targetReceipt = historyTurnPlayableTargetLabel(turn);
     return (
-      <BuddyTurnInspection key={`world:${turn.turn_id}`} worldId={verifiedWorldId ?? ""}
+      <BuddyTurnInspection key={historicalAttempt ? turn.turn_id : undefined} worldId={verifiedWorldId ?? ""}
         conversationId={history?.conversation_id ?? ""} turnId={turn.turn_id}
         lifecycle={turn.lifecycle_status}>
       <article
@@ -7475,9 +7527,11 @@ export function WorldPlanAgentConversation({
         </div>
         {pendingRetryTurnId === turn.turn_id && !historicalAttempt && liveRetrieval?.turnId === submittedMessage?.id
           ? renderLiveRetrieval() : renderTurnRetrieval(turn)}
-        {turn.assistant_text || hasObjectOnlyBuildReply(turn) ? (
+        {turn.assistant_text || hasObjectOnlyBuildReply(turn) || (!failed && !interrupted && matchesSubmittedBuildTurn(turn) && visibleBuildReply) ? (
           <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
-            ref={node => observeSavedReply(node, turn, history)}>
+            {...(!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? previewAttributes : undefined)}
+            ref={node => turn.assistant_text || hasObjectOnlyBuildReply(turn)
+              ? observeSavedReply(node, turn, history) : observeBuildPreview(node)}>
             <div className="world-plan-agent-conversation__reply-heading">
               <span className="world-plan-agent-conversation__speaker">Buddy</span>
 
@@ -7488,6 +7542,7 @@ export function WorldPlanAgentConversation({
                   : !completed?.answer_segments?.length && <p>Blank draft</p>}
               </header>}
             </div>
+            {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedBuildText : <>
             {reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()
@@ -7583,6 +7638,7 @@ export function WorldPlanAgentConversation({
                   : text;
                 setComposerMessage(current=>current.trim()?`${current}\n\n${message}`:message);
               }} />}
+            </>}
           </div>
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status" ref={node => observeSavedReply(node, turn)}>
@@ -7665,13 +7721,14 @@ export function WorldPlanAgentConversation({
         return {...row.retry_lineage, world_id: messagePage.world_id, conversation_id: messagePage.conversation_id!};
       })
       .map(({item:event,previous,historical}, index) => ({
+        key: event.kind === "world" ? `world:${!historical && matchesSubmittedBuildTurn(event.turn) ? submittedMessage!.id : event.turn.turn_id}` : undefined,
         order: event.kind === "world" ? event.turn.sequence : event.position.afterSequence + .25,
         ordinal: index, element: historical
           ? <details><summary>Earlier attempt of a request with a later response</summary>{renderConversationEvent(event,previous,true)}</details>
           : renderConversationEvent(event, previous),
       })),
     ...buildCompose.items.filter(item => !item.originTurnId || !displayHistory?.turns.some(turn => turn.turn_id === item.originTurnId))
-      .map((item, index) => ({ order: item.afterSequence + .5, ordinal: index, element: item.element })),
+      .map((item, index) => ({ order: item.afterSequence + .5, ordinal: index, key: undefined, element: item.element })),
   ].sort((left, right) => left.order - right.order || left.ordinal - right.ordinal);
   const recoveryRecordCount = savedAskRecords.length + pendingCommands.filter((item) => item.envelope !== null || item.error).length
     + pendingAsks.filter((item) => item.error).length;
@@ -8168,11 +8225,6 @@ export function WorldPlanAgentConversation({
         </div>
       </details>
     </>);
-  const visibleBuildReply = isBuild && visible && sending && buildReply?.text.trim()
-    && buildReply.scopeKey === scopeKey && buildReply.conversationId === (history?.conversation_id ?? null)
-    && !displayHistory?.turns.some(turn => turn.assistant_text && turn.user_text === submittedMessage?.message
-      && (turn.turn_id === buildReply.turnId || ("idempotency_key" in turn && submittedMessage?.idempotencyKey
-        && turn.idempotency_key === submittedMessage.idempotencyKey))) ? buildReply : null;
   const messages = (
     <div className="world-plan-agent-conversation__body">
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
@@ -8206,12 +8258,41 @@ export function WorldPlanAgentConversation({
             {olderLoading ? "Loading earlier messages…" : "Load earlier messages"}
           </button>
         ) : null}
-        {displayedConversation.map(item => item.element)}
+        {[
+          ...displayedConversation.map((item, index) => <Fragment key={item.key ?? `local:${index}`}>{item.element}</Fragment>),
+          ...(isBuild && unmatchedSubmittedMessage && submittedMessage && !pendingRetryTurnId ? [
+            <Fragment key={`world:${submittedMessage.id}`}>
+              <BuddyTurnInspection worldId={verifiedWorldId ?? ""} conversationId={history?.conversation_id ?? ""}
+                turnId={submittedMessage.id} lifecycle="accepted">
+                <article className="world-plan-agent-conversation__turn" aria-label="Submitted message">
+                  <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--user">
+                    <span className="world-plan-agent-conversation__speaker">You</span>
+                    <p>{submittedMessage.message}</p>
+                    {submittedMessage.authoredReferences && <SurfaceGraphReferenceInput worldId={verifiedWorldId ?? ""}
+                      label="Message references" readOnly value={submittedMessage.authoredReferences.references} onChange={() => {}} />}
+                  </div>
+                  {liveRetrieval?.turnId === submittedMessage.id && renderLiveRetrieval()}
+                  {visibleBuildReply && <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
+                    {...previewAttributes} ref={observeBuildPreview}>
+                    <div className="world-plan-agent-conversation__reply-heading">
+                      <span className="world-plan-agent-conversation__speaker">Buddy</span>
+                    </div>
+                    {streamedBuildText}
+                  </div>}
+                  {uncertainPlayNoticeRef.current?.turnId === submittedMessage.id && <p role="alert"
+                    ref={node => { if (error) observeReplyFailure(node, error); }}>
+                    Buddy couldn’t finish this reply. Open Conversation options to check its status or retry.
+                  </p>}
+                </article>
+              </BuddyTurnInspection>
+            </Fragment>,
+          ] : []),
+        ]}
         {playMode ? playCompose.review : null}
         {buildCompose.error ? <p role="alert">{buildCompose.error}</p> : null}
         {localOperator && !isReadOnly ? conversationActions.map(renderConsultedAction) : null}
         {localOperator && !isReadOnly && conversationActionsError ? <p role="alert">{conversationActionsError}</p> : null}
-        {unmatchedSubmittedMessage && submittedMessage && !pendingRetryTurnId ? (
+        {!isBuild && unmatchedSubmittedMessage && submittedMessage && !pendingRetryTurnId ? (
           <article aria-label="Submitted message">
             <p><strong>You:</strong> {submittedMessage.message}</p>
             {liveRetrieval?.turnId === submittedMessage.id && renderLiveRetrieval()}
@@ -8233,23 +8314,6 @@ export function WorldPlanAgentConversation({
             ) : null}
           </article>
         ) : null}
-        {visibleBuildReply && (
-          <div className="world-plan-agent-conversation__message world-plan-agent-conversation__message--assistant"
-            aria-hidden="true" data-build-reply-preview data-build-reply-sequence={visibleBuildReply.sequence}
-            ref={node => {
-              if (!node) return;
-              const timing = replyTiming.current;
-              if (timing?.turnId !== visibleBuildReply.turnId || !timing.needs("first-reply-render")) return;
-              requestAnimationFrame(() => {
-                if (node.isConnected && replyTiming.current === timing && surfaceVisibleRef.current) {
-                  timing.mark("first-reply-render");
-                }
-              });
-            }}>
-            <span className="world-plan-agent-conversation__speaker">Buddy</span>
-            <p className="world-plan-agent-conversation__streamed-text">{visibleBuildReply.text}</p>
-          </div>
-        )}
         {conversationNotice && conversationNotice !== "The server confirmed this Ask. World history refreshed."
           ? <p role="status">{conversationNotice}</p> : null}
         {(presentationHosts || isReadOnly) && newReplyAvailable ? (
