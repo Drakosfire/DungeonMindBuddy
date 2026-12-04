@@ -5144,7 +5144,6 @@ export function WorldPlanAgentConversation({
     let keepPlayPreview = false;
     if (observeProse) {
       replyProseObserver.current = {token, scopeKey, conversationId: originConversationId, runFence};
-      captureReplyFollowOrigin(request.turn_id, replySurface);
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
@@ -5546,6 +5545,7 @@ export function WorldPlanAgentConversation({
       if (!token) return;
       try {
       const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("build", scopeKey, request.turn_id, sendStartedAt);
+      if (timing) captureReplyFollowOrigin(request.turn_id, "build");
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
       if (useWorldGraphForAsk && buildMode?.composeBridge) {
@@ -5700,6 +5700,7 @@ export function WorldPlanAgentConversation({
     try {
     const playRunFence = JSON.stringify(admittedRun);
     const timing = sendStartedAt === undefined ? null : new BrowserReplyTiming("play", scopeKey, request.turn_id, sendStartedAt);
+    if (timing) captureReplyFollowOrigin(request.turn_id, "play");
     replyTiming.current = timing;
     const recoverySaved = timing?.startSendWork("recovery-envelope");
     const storageKey = canonicalPendingKey(admittedRun.worldId, request.turn_id);
