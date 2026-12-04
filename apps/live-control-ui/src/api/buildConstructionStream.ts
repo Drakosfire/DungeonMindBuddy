@@ -41,13 +41,20 @@ export type RetrievalFrame =
   | { sequence: number; stage: 'native_retrieval' }
   | { sequence: number; stage: 'source'; operation: 'search' | 'read'; label: string | null }
   | { sequence: number; stage: 'pruning'; total: number; labels: string[] }
+  | { sequence: number; stage: 'names'; labels: Record<string, string> }
   | { sequence: number; stage: 'hop'; from_id: string; to_id: string; from_label: string | null; to_label: string | null; neighborhood?: RetrievalNeighborhood | null };
 
 function isRetrievalFrame(value: unknown, previous: number): value is RetrievalFrame {
   if (!value || typeof value !== 'object') return false;
   const frame = value as Partial<RetrievalFrame>;
-  if (frame.sequence !== previous + 1 || frame.sequence > 40) return false;
+  if (frame.sequence !== previous + 1 || frame.sequence > 41) return false;
   if (frame.stage === 'native_retrieval') return true;
+  if (frame.stage === 'names') {
+    if (!frame.labels || typeof frame.labels !== 'object' || Array.isArray(frame.labels)) return false;
+    const names = Object.entries(frame.labels);
+    return names.length > 0 && names.length <= 32 && names.every(([id, label]) =>
+      id.length > 0 && id.length <= 256 && typeof label === 'string' && label.trim() && label.length <= 128);
+  }
   if (frame.stage === 'source') {
     return (frame.operation === 'search' && frame.label === null)
       || (frame.operation === 'read' && (frame.label === null
@@ -180,7 +187,7 @@ export async function readBuildConstructionStream(response:Response, request:Str
         if(event.kind==='reply_context_ready'||event.kind==='reply_text'){reply(event);continue;}
         if (event.kind === 'retrieval_trail') {
           const frames: RetrievalFrame[] = [];
-          if (onRetrieval && Array.isArray(event.frames) && event.frames.length <= 40) {
+          if (onRetrieval && Array.isArray(event.frames) && event.frames.length <= 41) {
             for (const frame of event.frames) {
               if (!isRetrievalFrame(frame, retrievalSequence)) break;
               if (frame.stage === 'hop' && frame.neighborhood != null && !isRetrievalNeighborhood(frame.neighborhood)) {

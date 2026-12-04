@@ -6,7 +6,28 @@ import { displayNodeName, layoutTrail, Trail, RetrievalIntent, RetrievalSourceBe
 const noPruning = new Set<string>()
 const resolve = <T,>(node: T) => node
 
-export default function BuddyLiveRetrieval({ frames }: { frames: readonly RetrievalFrame[] }) {
+export default function BuddyLiveRetrieval({ frames: observed }: { frames: readonly RetrievalFrame[] }) {
+  const frames = useMemo(() => {
+    const playable: Exclude<RetrievalFrame, {stage: 'names'}>[] = []
+    let waveStart = 0
+    for (const frame of observed) {
+      if (frame.stage === 'names') {
+        for (let index = waveStart; index < playable.length; index++) {
+          const hop = playable[index]
+          if (hop.stage !== 'hop') continue
+          playable[index] = {
+            ...hop,
+            from_label: Object.hasOwn(frame.labels, hop.from_id) ? frame.labels[hop.from_id] : hop.from_label,
+            to_label: Object.hasOwn(frame.labels, hop.to_id) ? frame.labels[hop.to_id] : hop.to_label,
+          }
+        }
+      } else {
+        if (frame.stage === 'native_retrieval') waveStart = playable.length
+        playable.push(frame)
+      }
+    }
+    return playable
+  }, [observed])
   const [index, setIndex] = useState(0)
   const [inspectedId, setInspectedId] = useState<string | null>(null)
   const dialogRef = useRef<HTMLDialogElement>(null)

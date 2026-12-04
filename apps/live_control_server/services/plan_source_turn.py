@@ -61,7 +61,8 @@ def _selective_plan_fact_cache():
 
 
 def prepare_selective_query(managed_world_id, principal, resolve_query, *,
-                            revision_id=None, phase, repository=None, resolve_identity=None):
+                            revision_id=None, phase, repository=None, resolve_identity=None,
+                            selective_only=False):
     """Compose source authority and Graph query before releasing the Core scope."""
     from dungeonmind.application.vnext import open_native_text_source_access_context
     from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
@@ -91,6 +92,8 @@ def prepare_selective_query(managed_world_id, principal, resolve_query, *,
             fact_cache=_selective_plan_fact_cache(),
         ))
         if opened is None:
+            if selective_only:
+                raise NativeSourceHeadUnavailable("No selective read for the pinned revision")
             stack.close()
             return open_native_text_source_access_context(
                 repository=repository, space_id=space_id, revision_id=revision_id,
