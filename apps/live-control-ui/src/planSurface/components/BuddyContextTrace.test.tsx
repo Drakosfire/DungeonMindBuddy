@@ -471,7 +471,7 @@ it('summarizes Plan placement ballots and shows when Buddy recorded request scop
       materials:[{item_id:'unvalidated-plan-jev-result:scope', state:'model_context', role:'assistant',
         text: JSON.stringify({answers:{requested_work:{selected:'discuss'},
           ...Object.fromEntries(Array.from({length:21}, (_, index) => [`anchor_${index}`, {selected:index < 2 ? 'include' : 'exclude'}])),
-          candidate_0:{selected:'exclude'}, operation:{selected:'finish_retrieval'}}), source_reads:[]}]},
+          candidate_0:{selected:'exclude'}, operation:{selected:'finish_retrieval'}}}), source_reads:[]}]},
   ])
   render(<TraceTabContext.Provider value="timeline"><BuddyContextTrace replyDetails ownerActive={false}
     trace={{...captured, decision_actions:[{provider_attempt_id:'scope', action:'scope_recorded'}]}} />
