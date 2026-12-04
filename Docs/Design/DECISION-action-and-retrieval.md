@@ -55,6 +55,16 @@ Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages fr
 
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
 
+For literal discovery, derive the existing normalized terms from the exact
+published span once. Bind them to the artifact, source revision, body digest,
+byte interval, and slice digest. Reuse that data while the span proof is current.
+At Send, enforce Core's current access and admission limits and nominate from
+the terms without scanning candidate prose. Open only the selected exact
+ranges. Count acquired recap bytes across all source and Graph reads in the
+turn. Qualify evidence survival and exact reopening as well as the removed
+reads. Moving the same scan into PostgreSQL increased fixed-input nomination
+time. [Matched timings and retained term parity](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)
+
 New recap admission publishes passage geometry in the existing Core source
 command. The producer uses the shared recap parser, excludes frontmatter, and
 seals each selected UTF-8 byte range and its planning status as context evidence.
