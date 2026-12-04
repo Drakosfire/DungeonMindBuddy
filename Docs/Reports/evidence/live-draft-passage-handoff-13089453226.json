@@ -1,0 +1,189 @@
+{
+  "pr": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5894",
+  "review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5894#issuecomment-7415374440",
+  "fixed_check": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5894#issuecomment-7415386454",
+  "deployment": "https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47361986716",
+  "baseline_revision": "d054986284238182fa2cd7729607b45fb3b57b6b",
+  "candidate_revision": "130894532266428389581650068d501d7d4f994a",
+  "candidate_image_manifest": "sha256:d6d4a87172d38d31b6fae03a53f75454203b6b9eb5eed473df4bb8508e900a03",
+  "candidate_image_config": "sha256:b049fe44e862e245b42f69eeed0ec859d5a1fa0c75aac0234207893e29531736",
+  "matched_live_writer_request": {
+    "bytes": 20932,
+    "digest": "c77c2ee7b8033de9a8bc35de6dfa87c59243a6437eb5e0d99a616f11c2c3a3a1"
+  },
+  "baseline": {
+    "turn": "cf644a1e-078c-4e18-ae1b-e5a874863f29",
+    "trace": "agent-trace-68f5f5dc3d86",
+    "draft_bound": true,
+    "work": [
+      "discuss",
+      "answer_from_sources"
+    ],
+    "browser_from_send_ms": {
+      "send_to_context_ready": 54427.1,
+      "send_to_dispatch": 4.9,
+      "send_to_first_usable": 60261.6,
+      "send_to_saved": 67731.3
+    },
+    "server_from_post_ms": {
+      "first_jev": 6284.0,
+      "writer_ready": 55396.9,
+      "writer_dispatch": 57424.3
+    },
+    "post_to_trace_start_ms": 1670.8,
+    "jev_calls": 5,
+    "source_grant_groups": 3,
+    "published_recap_reads": 2,
+    "selection_authorizations": 1,
+    "selection_receipts": 1,
+    "retained_app_before_ready": {
+      "spans": 62,
+      "sql_select": 919,
+      "sql_mutation": 82,
+      "commit": 83
+    },
+    "retention": {
+      "complete": false,
+      "original_app_storage_operations": 67,
+      "original_jev_transport_attempts": 5,
+      "original_model_calls": 6,
+      "original_retrieval_work_intervals": 102,
+      "original_spans": 102,
+      "scope": "allowlisted_metadata"
+    },
+    "citation_http_status": 200,
+    "reopened_excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+    "retained_app_before_first_jev": {
+      "operation_order": [
+        "pending_build_startup_world_access",
+        "pending_build_startup_source_binding",
+        "pending_build_startup_world_access",
+        "policy_active_conversation_read",
+        "turn_opening_build_dialogue",
+        "durable_turn_accept",
+        "durable_turn_claim",
+        "authorize_pending_build_opening_with_prompt",
+        "enter_pending_app_page_sdk"
+      ],
+      "app_elapsed_union_ms": 2351.8,
+      "sql_select": 87,
+      "sql_mutation": 14,
+      "commit": 9
+    }
+  },
+  "candidate": {
+    "turn": "cea17417-4563-4f67-9a29-2490e9cb175a",
+    "trace": "agent-trace-42bb3ec87f9f",
+    "draft_bound": true,
+    "work": [
+      "discuss",
+      "answer_from_sources"
+    ],
+    "browser_from_send_ms": {
+      "send_to_dispatch": 20.6,
+      "send_to_context_ready": 30128.7,
+      "send_to_first_usable": 36184.9,
+      "send_to_terminal": 46539.5,
+      "send_to_saved": 46083.8
+    },
+    "server_from_post_ms": {
+      "first_jev": 1597.2,
+      "writer_ready": 32770.0,
+      "writer_dispatch": 33738.3
+    },
+    "post_to_trace_start_ms": 93.3,
+    "jev_calls": 4,
+    "source_grant_groups": 3,
+    "published_recap_reads": 2,
+    "selection_authorizations": 0,
+    "selection_receipts": 0,
+    "retained_app_before_ready": {
+      "spans": 55,
+      "sql_select": 814,
+      "sql_mutation": 72,
+      "commit": 74
+    },
+    "retention": {
+      "complete": false,
+      "original_app_storage_operations": 60,
+      "original_jev_transport_attempts": 4,
+      "original_model_calls": 5,
+      "original_retrieval_work_intervals": 87,
+      "original_spans": 93,
+      "scope": "allowlisted_metadata"
+    },
+    "citation_http_status": 200,
+    "reopened_excerpt_sha256": "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318",
+    "retained_app_before_first_jev": {
+      "operation_order": [
+        "pending_build_startup_world_access",
+        "pending_build_startup_source_binding",
+        "pending_build_startup_world_access",
+        "policy_active_conversation_read",
+        "turn_opening_build_dialogue",
+        "durable_turn_accept",
+        "durable_turn_claim",
+        "authorize_pending_build_opening_with_prompt",
+        "enter_pending_app_page_sdk"
+      ],
+      "app_elapsed_union_ms": 948.8,
+      "sql_select": 87,
+      "sql_mutation": 14,
+      "commit": 9
+    }
+  },
+  "fixed_fixture": {
+    "baseline": {
+      "app_span_count_retained": 58,
+      "app_span_count_total": 58,
+      "app_totals_before_ready": {
+        "commit": 66,
+        "sql_select": 733
+      },
+      "citations_exact_reopened": [
+        "f9677ac4550070fc3b140615bf24abcca70e09a5eb8f3a3f44ed90635cf9974e",
+        "66d16469a1ee88af9ed4e600982d07112b111af5b41edaa8d56bc16201e585d5"
+      ],
+      "draft_sha256": "7af75665bcd667a91aa38fdd43e4245f80ab33b103dc0ddaba19cdb11f5a8ec7",
+      "http_start_to_trace_start_ms": null,
+      "jev_calls": 5,
+      "mode": "baseline",
+      "retained_app_spans_before_ready": 53,
+      "source_grant_groups": 1,
+      "trace_start_to_first_jev_ms": 247.1,
+      "trace_start_to_writer_ready_ms": 1098.4,
+      "trace_start_to_writer_transport_ms": 1161.8,
+      "writer_bytes": 7073,
+      "writer_selection_receipts": 1
+    },
+    "candidate": {
+      "app_span_count_retained": 51,
+      "app_span_count_total": 51,
+      "app_totals_before_ready": {
+        "commit": 57,
+        "sql_select": 635
+      },
+      "citations_exact_reopened": [
+        "f9677ac4550070fc3b140615bf24abcca70e09a5eb8f3a3f44ed90635cf9974e",
+        "66d16469a1ee88af9ed4e600982d07112b111af5b41edaa8d56bc16201e585d5"
+      ],
+      "draft_sha256": "7af75665bcd667a91aa38fdd43e4245f80ab33b103dc0ddaba19cdb11f5a8ec7",
+      "http_start_to_trace_start_ms": null,
+      "jev_calls": 4,
+      "mode": "candidate",
+      "retained_app_spans_before_ready": 46,
+      "source_grant_groups": 1,
+      "trace_start_to_first_jev_ms": 286.6,
+      "trace_start_to_writer_ready_ms": 1061.4,
+      "trace_start_to_writer_transport_ms": 1126.0,
+      "writer_bytes": 7073,
+      "writer_selection_receipts": 0
+    }
+  },
+  "limits": [
+    "Same signed-in Build page and question, separate fresh conversations and provider responses.",
+    "The exact writer request bytes matched. The saved replies cited different published ranges. Each citation reopened the exact sentence quoted in its reply.",
+    "Trace storage counters count retained instrumented tags in spans ending by writer-ready. Browser and POST clocks are separate.",
+    "The fixed fixture used local scripted transports and one cleaned disposable App database. Its elapsed timing is a single comparison."
+  ]
+}

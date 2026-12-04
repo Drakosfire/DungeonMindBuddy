@@ -189,6 +189,7 @@ and provides the recovery boundary. The saved-page owner still controls
 related authored pages. Test identical cited support after reopening, one
 exact draft in the provider request, duplicate delivery without provider work,
 a forged over-limit authorization, and the ordinary over-limit fallback.
+[Fixed and live Build measurements](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-build-passages-with-the-captured-draft)
 
 The request-owned Plan opening keeps published passage matches that pass
 the existing source scope. Their discovery batch has already applied its
