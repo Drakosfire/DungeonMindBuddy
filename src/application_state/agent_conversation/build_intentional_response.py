@@ -205,7 +205,7 @@ def question(*, guidance=None, work_options=None):
 
 
 SOURCE_NEED_OPTIONS = ("anchored", "source_lookup")
-_RETAINED_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, "uncertain")
+RECORDED_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, "uncertain")
 _RETAINED_SOURCE_NEED_GUIDANCE = (
     "Does answering this turn require looking beyond the current page, explicitly referenced or "
     "carried material, and dialogue? Choose anchored for creative feedback on a supplied premise "
@@ -257,7 +257,7 @@ def source_need_question():
 
 def _retained_source_need_question(guidance):
     return {"type": "choice", "instructions": guidance,
-            "criteria": dict.fromkeys(_RETAINED_SOURCE_NEED_OPTIONS)}
+            "criteria": dict.fromkeys(RECORDED_SOURCE_NEED_OPTIONS)}
 
 
 class UnresolvedDiscussionSource(ValueError):
@@ -277,7 +277,7 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
         _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
         _PAGE_SOURCE_NEED_GUIDANCE, _RETAINED_SOURCE_NEED_GUIDANCE,
     )):
-        options, clarification_choices = _RETAINED_SOURCE_NEED_OPTIONS, ("uncertain",)
+        options, clarification_choices = RECORDED_SOURCE_NEED_OPTIONS, ("uncertain",)
     else:
         raise ValueError("Build source scope differs from its offered decision")
     return _selected_choice(
@@ -881,7 +881,7 @@ def resolution_for(policy, label, *, source_scope=None):
         raise ValueError("Unknown semantic menu or resolver")
     resolution = json.loads(canonical(resolve(label, caps, work_options=_menu_work(menu))))
     if source_scope is not None:
-        if source_scope not in _RETAINED_SOURCE_NEED_OPTIONS:
+        if source_scope not in RECORDED_SOURCE_NEED_OPTIONS:
             raise ValueError("Invalid Build source scope")
         resolution["source_scope"] = source_scope
     return resolution

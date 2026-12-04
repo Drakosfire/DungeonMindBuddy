@@ -102,12 +102,12 @@ class PendingBuildSourcePreparation:
                 return False  # No later World/head may substitute for an unobserved scope.
             def materialize(turn):
                 if retrieval_sink.get() is not None:
-                    from application_state.agent_conversation.build_intentional_response import SOURCE_NEED_OPTIONS
+                    from application_state.agent_conversation.build_intentional_response import RECORDED_SOURCE_NEED_OPTIONS
                     work = next((event for event in adapter._broker_execution().events
                                  if type(event) is ledger.BuildRequestedWorkResolutionV1), None)
                     scope = work.resolution.get('source_scope') if work is not None else None
-                    if scope in SOURCE_NEED_OPTIONS:
-                        observe_retrieval({'stage': 'intent', 'options': SOURCE_NEED_OPTIONS, 'selected': scope})
+                    if scope in RECORDED_SOURCE_NEED_OPTIONS:
+                        observe_retrieval({'stage': 'intent', 'options': [scope], 'selected': scope})
                     observe_retrieval({'stage': 'native_retrieval'})
                 query_context, query, context, authority = prepare_source_and_graph(
                     lambda: self._source(turn), resolve_query=lambda source: self.resolve_query(turn, source),

@@ -74,7 +74,7 @@ def replay_retrieval_intent(execution, *, start, stop):
     """Join a saved retrieval settlement to the decision that admitted it."""
     if not isinstance(execution, dict):
         return None
-    from .build_intentional_response import SOURCE_NEED_OPTIONS
+    from .build_intentional_response import RECORDED_SOURCE_NEED_OPTIONS
     from .native_plan_graph_need import OPTIONS
     from .surface_action_catalog import opening_action_menu
 
@@ -87,8 +87,9 @@ def replay_retrieval_intent(execution, *, start, stop):
             choice = events.get(event["work_event_id"], {})
             if choice.get("kind") == "build_requested_work_resolved_v1":
                 selected = choice["resolution"].get("source_scope")
-                if selected in SOURCE_NEED_OPTIONS:
-                    return ReplayRetrievalIntent(options=list(SOURCE_NEED_OPTIONS), selected=selected)
+                if selected in RECORDED_SOURCE_NEED_OPTIONS:
+                    # The saved resolution proves the selection, not the offered menu.
+                    return ReplayRetrievalIntent(options=[selected], selected=selected)
         elif kind == "native_play_source_settled_v1":
             started = events.get(event["started_event_id"], {})
             choice = events.get(started.get("intent_event_id"), {})
