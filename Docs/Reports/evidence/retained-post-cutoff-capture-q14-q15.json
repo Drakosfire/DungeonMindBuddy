@@ -1,0 +1,129 @@
+{
+  "graph_revision": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+  "source_epoch": 194,
+  "source_scope": "exact App recap origin, revision and digest join from retained manifest",
+  "boundary": "Core body capture and lexical scoring, pinned authority, read-only evaluator",
+  "provider_calls": 0,
+  "cases": {
+    "Q14": {
+      "explicitly_excluded_recap_pairs": 29,
+      "surviving_exact_catalogs": 42,
+      "surviving_exact_lexical_matches": 174,
+      "scoped_rank_changes": 157,
+      "retained_selected_read_pairs": 2,
+      "retained_selected_read_pairs_in_new_scope": 2,
+      "pairs": [
+        {
+          "base": {
+            "component_ms": 140.005,
+            "sql_statements": 150,
+            "body_reads": 71,
+            "body_bytes": 370084,
+            "unavailable": 0
+          },
+          "candidate": {
+            "component_ms": 54.202,
+            "sql_statements": 69,
+            "body_reads": 42,
+            "body_bytes": 170475,
+            "unavailable": 0
+          }
+        },
+        {
+          "base": {
+            "component_ms": 97.721,
+            "sql_statements": 150,
+            "body_reads": 71,
+            "body_bytes": 370084,
+            "unavailable": 0
+          },
+          "candidate": {
+            "component_ms": 52.882,
+            "sql_statements": 69,
+            "body_reads": 42,
+            "body_bytes": 170475,
+            "unavailable": 0
+          }
+        },
+        {
+          "base": {
+            "component_ms": 99.278,
+            "sql_statements": 150,
+            "body_reads": 71,
+            "body_bytes": 370084,
+            "unavailable": 0
+          },
+          "candidate": {
+            "component_ms": 55.707,
+            "sql_statements": 69,
+            "body_reads": 42,
+            "body_bytes": 170475,
+            "unavailable": 0
+          }
+        }
+      ]
+    },
+    "Q15": {
+      "explicitly_excluded_recap_pairs": 27,
+      "surviving_exact_catalogs": 44,
+      "surviving_exact_lexical_matches": 108,
+      "scoped_rank_changes": 96,
+      "retained_selected_read_pairs": 6,
+      "retained_selected_read_pairs_in_new_scope": 6,
+      "pairs": [
+        {
+          "base": {
+            "component_ms": 99.585,
+            "sql_statements": 150,
+            "body_reads": 71,
+            "body_bytes": 370084,
+            "unavailable": 0
+          },
+          "candidate": {
+            "component_ms": 58.992,
+            "sql_statements": 75,
+            "body_reads": 44,
+            "body_bytes": 180229,
+            "unavailable": 0
+          }
+        },
+        {
+          "base": {
+            "component_ms": 98.292,
+            "sql_statements": 150,
+            "body_reads": 71,
+            "body_bytes": 370084,
+            "unavailable": 0
+          },
+          "candidate": {
+            "component_ms": 55.519,
+            "sql_statements": 75,
+            "body_reads": 44,
+            "body_bytes": 180229,
+            "unavailable": 0
+          }
+        },
+        {
+          "base": {
+            "component_ms": 98.449,
+            "sql_statements": 150,
+            "body_reads": 71,
+            "body_bytes": 370084,
+            "unavailable": 0
+          },
+          "candidate": {
+            "component_ms": 54.157,
+            "sql_statements": 75,
+            "body_reads": 44,
+            "body_bytes": 180229,
+            "unavailable": 0
+          }
+        }
+      ]
+    }
+  },
+  "base_buddy_revision": "a9db13b583e8d8db147522692a9fbe423aa0f511",
+  "core_revision": "0534bb6f7fe643abd8c5304bb1120a13307ca41b",
+  "database_writes": 0,
+  "raw_aggregate_sha256": "8f904e0d2c2bab973d56848ea5b5ea86cc31c53999c6ad043d21ba4814a20545"
+}

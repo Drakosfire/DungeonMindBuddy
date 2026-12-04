@@ -71,6 +71,14 @@ ballot before switching acquisition. Publish missing ranges when retained
 proofs leave a demonstrated coverage gap.
 [Retained passage coverage and nomination checks](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses)
 
+Apply an explicit session cutoff before the shared discovery body batch.
+Reuse the capture's registered recap origin, revision and digest to establish
+its session. Skip bodies for verified later recaps. Keep unknown and stale
+placement eligible for the existing handling. Ordinary offer filtering still
+uses the same cutoff after expansion. An explicitly adopted source reference
+keeps its independent grant. The same discovery grant and observation own the
+filtered capture. [Fixed cutoff comparisons](../Reports/REPORT-retrieval-rebuilds.md#skip-post-cutoff-recap-bodies-before-lexical-capture)
+
 After a Graph assertion grant, the shared reader opens its admitted text
 support in one Core snapshot. Core plans up to four physical transfers from
 one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The
