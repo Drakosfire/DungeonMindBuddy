@@ -229,6 +229,32 @@ def test_stream_route_authenticates_before_starting_owned_execution(monkeypatch)
     asyncio.run(run())
 
 
+@pytest.mark.parametrize('wants_prose', [False, True])
+def test_plan_can_opt_into_reply_frames_without_construction(monkeypatch, wants_prose):
+    from starlette.requests import Request
+    from apps.live_control_server.routes import agent
+    from tests.test_agent_turn_route import _payload
+
+    monkeypatch.setattr(agent, "_chat_turn_principal", lambda body, request: None)
+    monkeypatch.setattr(stream, "turn_stream", lambda execute, turn_id, **options: options)
+    payload = {
+        **_payload(), "surface": {"surface_id": "plan", "instance_id": "plan-test"},
+        "owner_scope": {"kind": "world", "world_id": "world"},
+        "primary_work": {"kind": "plan", "object_id": "plan", "expected_revision": 1,
+                         "expected_revision_n": 1, "expected_content_sha256": "a" * 64},
+        "client_work_state": "saved_clean",
+    }
+
+    body = agent.AgentTurnRequest.model_validate(payload)
+    headers = [(b"accept", b"text/event-stream"), (b"x-buddy-retrieval-stream", b"1")]
+    if wants_prose:
+        headers.append((b"x-buddy-reply-stream", b"1"))
+    options = agent.post_agent_turn(body, Request({"type": "http", "headers": headers}))
+    assert options["include_reply"] is wants_prose
+    assert options["include_retrieval"] is True
+    assert options["include_construction"] is False
+
+
 def test_opt_in_reply_text_is_ordered_and_does_not_replace_construction_or_result():
     async def run():
         release = threading.Event()

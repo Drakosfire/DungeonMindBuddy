@@ -2883,8 +2883,9 @@ export function postWorldPlanAgentTurn(
   request: WorldPlanAgentTurnRequestV1,
   onRetrieval?: import("./buildConstructionStream").RetrievalObserver,
   observer?: WorldReplyTransportObserver,
+  onReply?: (event: import("./buildConstructionStream").BuildReplyEvent) => void,
 ): Promise<WorldPlanAgentTurnResponse> {
-  return postWorldConversationTurn(request, undefined, undefined, onRetrieval, observer);
+  return postWorldConversationTurn(request, undefined, onReply, onRetrieval, observer);
 }
 
 export function postWorldPlayAgentTurn(

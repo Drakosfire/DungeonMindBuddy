@@ -356,6 +356,33 @@ def test_plan_view_keeps_host_looking_literals_and_duplicate_text_as_distinct_bl
         primary_authoring_context=True,uses_committed_plan=True)
 
 
+@pytest.mark.parametrize(("authoring", "lookup", "streams"), [
+    (False, False, True), (False, True, False), (True, False, False),
+])
+def test_plan_writer_only_streams_ordered_discussion(authoring, lookup, streams):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services.build_construction_stream import reply_sink
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from tests.test_plan_writer_output_schema import rules
+    from tests.test_surface_native_work_input import work_case
+
+    context, record, work = work_case("plan", draft=authoring)
+    turn = SimpleNamespace(graph_context_receipt=context, graph_context_execution=record,
+        **{key: value for key, value in work.items() if key != "work_proof"})
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn), _broker_execution=lambda: record,
+        budget={"outputReserveTokens": 4096, "contextLimitTokens": 128000})
+    preview = []
+    token = reply_sink.set(preview.append)
+    try:
+        writer = PlanJevWriter(adapter, work["work_proof"], SimpleNamespace(
+            frame=lambda: rules(lookup=lookup), authoring=object() if authoring else None,
+        ))
+    finally:
+        reply_sink.reset(token)
+    assert (writer._reply_sink is not None) == streams
+
+
 @pytest.mark.parametrize('authoring',[False,True])
 def test_current_plan_producer_uses_local_work_in_context_and_output_schema(authoring):
     import json
