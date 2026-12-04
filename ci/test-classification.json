@@ -781,6 +781,7 @@
       "tests/test_world_mechanics_associations.py"
     ],
     "qualification": [
+      "tests/test_retrieval_neighborhood_sample.py",
       "tests/scripts/test_check_app_recovery_image.py",
       "tests/test_known_character_context.py",
       "tests/test_recap_name_review.py",
