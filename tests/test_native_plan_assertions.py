@@ -250,13 +250,11 @@ def test_support_materialization_is_once_per_exact_ref_and_never_crosses_invocat
 
 
 def install_passage_reader(monkeypatch, view_type, requested):
+    import re
     from types import SimpleNamespace
-    from dungeonmind.application.vnext.ports import StoredNativeTextSpan
+    from dungeonmind.application.vnext.ports import StoredNativeSpanTerms, StoredNativeTextSpan
 
-    def batch(view, keys, *, allow, verify_body_digest, transfer_waves):
-        assert verify_body_digest
-        assert transfer_waves == 4
-        requested.append(keys)
+    def load(view, keys, allow):
         passages = []
         complete = True
         for key in keys:
@@ -280,7 +278,27 @@ def install_passage_reader(monkeypatch, view_type, requested):
             ))
         return tuple(passages), complete
 
+    def batch(view, keys, *, allow, transfer_waves):
+        assert transfer_waves == 4
+        requested.append(keys)
+        return load(view, keys, allow)
+
+    def match_terms(view, keys, *, allow, terms, transfer_waves):
+        assert transfer_waves in (1, 4)
+        passages, complete = load(view, keys, allow)
+        requested_terms = set(terms)
+        return tuple(
+            StoredNativeSpanTerms(
+                passage.content_sha256, passage.span_proof, passage.authority_epoch,
+                passage.body_size, tuple(sorted(requested_terms.intersection(
+                    word.casefold() for word in re.findall(r'\w+', passage.span_bytes.decode())
+                ))),
+            )
+            for passage in passages
+        ), complete
+
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', batch, raising=False)
+    monkeypatch.setattr(view_type, 'read_native_evidence_terms', match_terms, raising=False)
 
     def span_metadata(view, keys):
         assert len(keys) == 1

@@ -544,6 +544,16 @@ after migration. Preparation refused a changed plan, produced identical
 results on retry, preserved the Graph head and source epoch, and gave the new
 reader the same exact hits and reopens. The disposable database was removed.
 
+Production WorldGraph advanced to `0025_native_span_terms` while Buddy
+continued serving on its existing image. Preparation under `dmb_graph_runtime`
+wrote terms for all 12 pinned passages. Both sources produced a literal
+nomination and an exact reopen under the same Graph revision and epoch.
+The release candidate's ordinary Build and Plan published-recap tests and
+Play selected-source control passed with fixed provider responses in one
+owned App clone. These checks qualify the cutover boundary and leave
+production turn latency to the ordinary serving trace.
+[Production preparation receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5887#issuecomment-7410267463)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
