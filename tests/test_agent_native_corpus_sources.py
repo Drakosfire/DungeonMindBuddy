@@ -27,6 +27,28 @@ def source_adapter(application_state_dsn, monkeypatch, lane, request):
     lane.bound.managed_world_id = world_id
     for name, body in sources:
         admit(lane, name, body=body)
+    published_recap = bool(unique and supplied.get('published_recap'))
+    if published_recap:
+        from dungeonmind.application.vnext import publish_native_text_source_evidence
+        from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+        from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+        from graph_memory.vnext.domain_runtime import GM_LABEL
+        from tests.test_native_corpus_source_access import NOW
+        from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+        digest = sha256(HTTP_PUBLISHED_BODY.encode()).hexdigest()
+        publish_native_text_source_evidence(repository=lane.repo, domain_contract=lane.domain,
+            semantic_profile=lane.profile, request=NativeTextSourceAdmissionV1(
+                space_id=lane.bound.native_world_id, admission_id='published-plan-recap',
+                expected_parent_revision_id=lane.repo.get_head(lane.bound.native_world_id).head_revision_id,
+                created_at=NOW, body_text=HTTP_PUBLISHED_BODY, expected_body_sha256=digest,
+                source_classification='dungeonbuddy.source:session_recap', authority='primary',
+                visibility={'kind': 'labels_any', 'labels': [GM_LABEL]},
+                origin={'namespace': 'dungeonbuddy.app-recap-source.v1', 'object_id': 'plan-recap', 'revision_id': 'one'},
+                spans=_recap_source_spans(HTTP_PUBLISHED_BODY, HTTP_PUBLISHED_BODY.encode(), digest),
+            ))
+        install_recap_passage_reader(monkeypatch,
+            type(lane.repo.open_native_source_view(lane.bound.native_world_id)), [])
     context, authority = prepare(world_id, GM, repository=lane.repo,
         resolve_identity=lambda _: lane.bound)
     request = _pinned_plan_request()
@@ -52,6 +74,7 @@ def source_adapter(application_state_dsn, monkeypatch, lane, request):
     adapter._test_graph_required = bool(unique and supplied.get('graph_required'))
     adapter._test_ranked_preview = bool(unique and supplied.get('ranked_preview'))
     adapter._test_graph_recovery = bool(unique and supplied.get('graph_recovery'))
+    adapter._test_published_recap = published_recap
     yield adapter
     if adapter.fence is not None:
         adapter.fence.renewer.stop_and_join()
@@ -231,13 +254,15 @@ def test_source_only_actual_rules_selection_reads_once_under_its_own_authority(s
 
 
 class SourceChoices(httpx2.AsyncBaseTransport):
-    def __init__(self, *, sections=False, direct=False, writer_passages=False, controller_source=False, no_source=False, graph_required=False):
+    def __init__(self, *, sections=False, direct=False, writer_passages=False, controller_source=False, no_source=False, graph_required=False,
+                 passage_label='Witness'):
         self.graph_required = graph_required
         self.controller_source = controller_source
         self.no_source = no_source
         self.calls = []
         self.direct = direct
         self.writer_passages = writer_passages
+        self.passage_label = passage_label
         self.selected_kinds = []
         self.read_kind = 'Exact source section' if sections else 'Explicit full-document read'
 
@@ -269,7 +294,7 @@ class SourceChoices(httpx2.AsyncBaseTransport):
                                     else 'Exact source section')
                     selected = (self.direct and (candidate['kind'] == direct_kind
                         or candidate['kind'].startswith('Expand to all other admitted native sources'))
-                        or candidate['kind'] == passage_kind and ' · Witness · ' in candidate['label'])
+                        or candidate['kind'] == passage_kind and f' · {self.passage_label} · ' in candidate['label'])
                 else:
                     selected = candidate['kind'] in kinds
                 if selected:
@@ -563,6 +588,9 @@ def test_source_only_rules_completion_and_reload_has_no_fabricated_graph(source_
 
 HTTP_PASSAGE = '# Witness\n\nÉphanna heard the guard.\n\n'
 HTTP_BODY = HTTP_PASSAGE + '# Other scene\n\nUnselected unrelated private context.\n'
+HTTP_PUBLISHED_BODY = '---\ntitle: Published recap\n---\n\n' + HTTP_BODY
+HTTP_COMPETING_SECTIONS = ''.join(f'# Record {index}\n\nWhom did Éphanna hear? No record here.\n\n'
+                                  for index in range(4))
 
 
 @pytest.mark.parametrize('source_adapter', [[('first', HTTP_BODY)],
@@ -574,8 +602,9 @@ HTTP_BODY = HTTP_PASSAGE + '# Other scene\n\nUnselected unrelated private contex
     {'unique_world': True, 'graph_required': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'ranked_preview': True, 'sources': [('first', HTTP_BODY)]},
     {'unique_world': True, 'no_source': True, 'graph_recovery': True, 'sources': [('first', HTTP_BODY)]},
+    {'unique_world': True, 'published_recap': True, 'sources': [('competing', HTTP_COMPETING_SECTIONS)]},
     {'unique_world': True, 'no_source': True, 'graph_recovery': True, 'graph_required': True, 'sources': [('first', HTTP_BODY)]}],
-    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'controller-graph-required', 'controller-ranked-preview', 'controller-graph-recovery', 'controller-graph-settled-recovery'])
+    indirect=True, ids=['current-plan-source', 'controller-source', 'controller-creative', 'controller-multi-source', 'controller-long-context', 'controller-missing-source', 'controller-graph-required', 'controller-ranked-preview', 'controller-graph-recovery', 'controller-published-recap', 'controller-graph-settled-recovery'])
 @pytest.mark.parametrize("graph_available", [False, True])
 @pytest.mark.parametrize('direct',[False,True])
 def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, graph_available,direct, application_state_dsn):
@@ -604,6 +633,11 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     missing = a._test_missing
     graph_required = a._test_graph_required
     graph_recovery = a._test_graph_recovery
+    published = a._test_published_recap
+    if published and (direct or graph_available):
+        pytest.skip('Published recap control exercises request-owned bounded lexical discovery')
+    passage_label = 'Published recap passage' if published else 'Witness'
+    source_body_sha256 = sha256((HTTP_PUBLISHED_BODY if published else HTTP_BODY).encode()).hexdigest()
     from apps.live_control_server.services import plan_source_turn
 
     prepare = plan_source_turn.prepare_source_and_graph
@@ -672,7 +706,8 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert verification_cache is None or verification_cache is _turn_revision_proof
         return lane.repo
     monkeypatch.setattr(native_registry_source, 'repository', read_repository)
-    choices = SourceChoices(direct=direct, writer_passages=True, controller_source=True, no_source=creative, graph_required=graph_required)
+    choices = SourceChoices(direct=direct, writer_passages=True, controller_source=True, no_source=creative,
+                            graph_required=graph_required, passage_label=passage_label)
     if creative:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
@@ -704,7 +739,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             assert 'Unselected unrelated private context.' not in prose
             assert 'native_body_evidence' not in prose and 'source_artifact_id' not in prose
             authority = self.adapter.native_source_authority
-            assert authority.revision_id not in prose and sha256(HTTP_BODY.encode()).hexdigest() not in prose
+            assert authority.revision_id not in prose and source_body_sha256 not in prose
             self.excerpt_handle = handle
             from application_state.agent_conversation.native_plan_assertions import POLICY
             self.text = json.dumps({'schema': POLICY, 'limitations': [], 'requested_detail_gaps': [],
@@ -755,7 +790,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
 
         read_body = native_corpus_source.read_native_corpus_member
 
-        def check_body_read_locks(**kwargs):
+        def check_body_read_locks(*args, **kwargs):
             renewer = wire.adapter.fence.renewer
             turn = renewer._claim
 
@@ -777,9 +812,15 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
             grant = durable.graph_context_execution.events[-1]
             assert type(grant) is NativeBodyReadAuthorizedV1
             physical_body_reads.append(grant.event_id)
-            return read_body(**kwargs)
+            return read_body(*args, **kwargs)
 
-        monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', check_body_read_locks)
+        if published:
+            read_body = native_corpus_source.reopen_published_recap_passages
+            monkeypatch.setattr(native_corpus_source, 'reopen_published_recap_passages', check_body_read_locks)
+            monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member',
+                lambda **_kwargs: pytest.fail('Published recap section reopened a full body'))
+        else:
+            monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', check_body_read_locks)
 
     class Harness(PlanJevHarness):
         def execute(self, adapter, **kwargs):
@@ -894,6 +935,10 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert opening_auths[0].parent_request_sha256 == opening_parents[0].digest
     opening_wires = [call for call in choices.calls if 'requested_work' in call['questions'] and 'source_use' not in call['questions']]
     assert len(opening_wires) == 1
+    if published:
+        sections = [row for row in opening_wires[0]['state']['candidates'] if row['kind'] == 'Exact source section']
+        assert sum(' · Published recap passage · ' in row['label'] for row in sections) == 1
+        assert sum(' · Record ' in row['label'] for row in sections) == 4
     candidate_rows = [candidate for call in choices.calls for candidate in call['state'].get('candidates', [])]
     previews = [candidate for candidate in candidate_rows if 'preview' in candidate]
     if ranked_preview:
@@ -980,17 +1025,20 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert catalog.source.artifact.source_artifact_id == grants[0].source_artifact_id
         assert catalog.source.revision.source_revision_id == grants[0].source_revision_id
     else:
+        from application_state.agent_conversation.native_source_catalog import RECAP_AUTHORITY_SELECTOR
+
         catalogs = [c for event in events if type(event) is NativeBodySearchObservedV1
                     for c in event.catalogs if c.catalog_sha256 == reads[0].excerpt.catalog_sha256]
         catalog, = catalogs
-        assert reads[0].excerpt.selector_policy == 'markdown_sections_v1'
+        assert reads[0].excerpt.selector_policy == (
+            'native_published_recap_passage_v1' if published else RECAP_AUTHORITY_SELECTOR)
         assert grants[0].catalog_sha256 == catalog.catalog_sha256
         assert physical_body_reads == [grants[0].event_id]
     from application_state.agent_conversation.native_corpus import native_body_handle
     from application_state.agent_conversation.native_execution import NativePlanActionV2, NativeWriterAuthorizedV1
     from application_state.agent_conversation.native_retrieval import native_selection_types
     assert type(turn.graph_context_execution.policy.action) is NativePlanActionV2
-    section, = [s for s in catalog.sections if s.label == 'Witness']
+    section, = [s for s in catalog.sections if s.label == passage_label]
     handle = native_body_handle(catalog.catalog_sha256, section.section_id)
     assert any(handle in event.selected_handles
                and (event.sequence > reads[0].sequence if direct else event.sequence < grants[0].sequence)
@@ -1002,7 +1050,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
     assert citation.read_event_id == reads[0].event_id and citation.catalog_sha256 == catalog.catalog_sha256
     assert citation.source_artifact_id == catalog.source.artifact.source_artifact_id
     assert citation.native_source_revision_id == catalog.source.revision.source_revision_id
-    assert citation.content_sha256 == sha256(HTTP_BODY.encode()).hexdigest()
+    assert citation.content_sha256 == source_body_sha256
     assert citation.selector_policy == reads[0].excerpt.selector_policy
     assert citation.excerpt_sha256 == sha256(HTTP_PASSAGE.encode()).hexdigest()
     if direct:
@@ -1011,7 +1059,7 @@ def test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_
         assert citation.section_id == section.section_id
     assert (citation.line_start, citation.line_end) == (section.line_start, section.line_end) == (1, 4)
     assert 0 < section.byte_end - section.byte_start < catalog.body_bytes
-    if physical_body_reads:
+    if physical_body_reads and not published:
         # The citation GET intentionally reopens the body through the same owner.
         monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', read_body)
     admit(lane, name='head-after-http-answer', body='# Later\n\nAnother event.\n')

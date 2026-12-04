@@ -132,6 +132,16 @@ nominate a passage. Combining Event and bounded lexical nomination requires
 an exact containing passage for Event matches outside the lexical shortlist.
 [Core nomination boundary and measured work](https://github.com/Drakosfire/DungeonMind/pull/329)
 
+The request-owned Plan opening keeps published passage matches that pass
+the existing source scope. Their discovery batch has already applied its
+work and result limits. The opening lexical shortlist still narrows legacy
+sections. In the retained Session 5 Plan turn, the shortlist reduced 345
+source offers to eight and dropped all four published passages, including
+the top-ranked match and its exact supporting text. Keep the bounded
+offers in the initial Jev decision without another discovery or expansion
+call. Cutoff, source and campaign scope, and the prior-read filter continue
+to apply. [Deployed miss and exact ballot](https://github.com/Drakosfire/DungeonMindBuddy/pull/5881#issuecomment-7407156179)
+
 Apply an explicit session cutoff before the shared discovery body batch.
 Reuse the capture's registered recap origin, revision and digest to establish
 its session. Skip bodies for verified later recaps. Keep unknown and stale

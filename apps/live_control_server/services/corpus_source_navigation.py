@@ -451,13 +451,20 @@ class NativeBodyNavigation:
         if pairs is None and not keywords and not rank_opening and not excluded and focus is None:
             return tuple(rows)
         addresses = {handle: pair for handle, (pair, _, _) in self._direct_sources.items()}
+        published_sections = set()
         if search is not None:
-            from application_state.agent_conversation.native_corpus import native_body_handle, native_full_document_handle
+            from application_state.agent_conversation.native_corpus import (
+                NativePublishedRecapCatalogV1, native_body_handle, native_full_document_handle,
+            )
             for catalog in search.catalogs:
                 pair = (catalog.source.artifact.source_artifact_id, catalog.source.revision.source_revision_id)
                 addresses[native_full_document_handle(catalog.catalog_sha256)] = pair
-                addresses.update((native_body_handle(catalog.catalog_sha256, section.section_id), pair)
-                    for section in catalog.sections)
+                published = rank_opening and isinstance(catalog, NativePublishedRecapCatalogV1)
+                for section in catalog.sections:
+                    handle = native_body_handle(catalog.catalog_sha256, section.section_id)
+                    addresses[handle] = pair
+                    if published:
+                        published_sections.add(handle)
         if excluded:
             rows = [row for row in rows if addresses.get(row.handle) not in excluded]
         if self._expanded(view):
@@ -542,10 +549,11 @@ class NativeBodyNavigation:
                 section_handles.update(preceding_recap_passage_handles(
                     turn.user_text, section_handles,
                     {row.handle: hits[row.handle] for row in sections}, addresses, self._source_display))
-                # The existing expansion action still exposes full-document navigation.
+                # Discovery already limits published passages. Keep the eligible
+                # matches on the opening ballot alongside ranked legacy sections.
                 narrowed = [row for row in narrowed
                             if row.handle in section_handles or row.handle not in addresses
-                            or row.handle in event_nominations]
+                            or row.handle in published_sections or row.handle in event_nominations]
         if focus is not None and (focus.source_artifact_id, focus.source_revision_id) in addresses.values():
             from .native_source_candidate_scope import episode_campaign_source_pairs
             deferred = episode_campaign_source_pairs(focus, self._source_display)
