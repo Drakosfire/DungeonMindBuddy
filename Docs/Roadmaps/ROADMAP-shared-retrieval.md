@@ -83,6 +83,25 @@ Graph head and require zero missing extents before enabling the reader. After
 an interrupted run, regenerate the plan from the current head to pick up the
 remaining sources.
 
+For oversized published sections, use their existing paragraph boundaries and
+group adjacent short paragraphs within one third of the source allowance or
+1 KiB, whichever is smaller. Leave sections that already fit intact. Preserve
+the original byte coordinates, planning boundaries, and 63-passage publication
+limit. A retained Q09 section of 2,963 bytes split into four exact passages.
+The three required excerpts fit in three passages totaling 2,214 bytes against
+the 2,491-byte allowance. Across the retained 48 recaps, replacing the oversized
+geometry yields 491 passage candidates. Keeping the old proofs alongside the
+new ones gives 500 candidates under Core's 512-candidate nomination ceiling.
+This establishes geometry. Ordinary nomination and writer evidence still have
+to qualify under the cap.
+
+Use the same preparation command with `--bounded-passages` to add smaller
+proofs within existing oversized passages. Core stores their search terms in
+the same publication transaction. The dry-run receipt counts the old and new
+candidates together. After a full extension batch, replan from the committed
+head to find any later missing proofs. Zero missing proofs alone cannot
+establish evidence coverage.
+
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the
 limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 from datetime import UTC, datetime
 from hashlib import sha256
+from itertools import islice
 import json
 
 from dungeonmind.application.vnext import (
@@ -14,6 +15,7 @@ from dungeonmind.application.vnext import (
 )
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_BYTES,
+    MAX_NATIVE_TEXT_SPANS,
     NativeSourceEvidenceExtensionV1,
     NativeTextEvidenceSpanRequestV1,
 )
@@ -27,6 +29,8 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
 )
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
     SUBSTANTIVE_EXTENT,
+    _recap_passage_spans,
+    recap_coverage_limit,
     recap_extent_annotation,
     recap_publication_sections,
 )
@@ -59,13 +63,14 @@ def inspect_recaps(access):
         yield source, extent
 
 
-def _plan_source(access, source, recorded_extent):
+def _plan_source(access, source, recorded_extent, *, published_passages=None):
     artifact = source.source_artifact.source_artifact_id
     revision = source.source_revision.source_revision_id
     digest = source.source_revision.content_sha256
     evidence = [access.parsed.get_evidence(ref) for ref in source.evidence_ref_ids]
     keys = [(artifact, revision, ref.source_span_ref_id) for ref in evidence]
     records = access.source_view.get_native_span_metadata(keys)
+    intervals = set()
     prefix_ends = set()
     anchor = None
     for ref, record in zip(evidence, records, strict=True):
@@ -80,6 +85,7 @@ def _plan_source(access, source, recorded_extent):
             raise ValueError("Recap proofs differ on the original admission")
         if record.proof.start_byte == 0:
             prefix_ends.add(record.proof.end_byte)
+        intervals.add((record.proof.start_byte, record.proof.end_byte))
     if anchor is None:
         raise ValueError("No current evidence can reopen the recap for publication")
     # The publication owner opens the immutable source even when the current
@@ -91,12 +97,28 @@ def _plan_source(access, source, recorded_extent):
     body = opened.body_text.encode()
     if len(body) != anchor.body_size:
         raise ValueError("Admitted publication bytes differ from their proof")
-    start, _ = recap_publication_sections(opened.body_text, len(body))
+    start, sections = recap_publication_sections(opened.body_text, len(body))
     extent = len(body), start
+    identity = {"admission_id": anchor.admission_id, "artifact": artifact, "revision": revision, "digest": digest}
     if recorded_extent is not None:
         if recorded_extent != extent:
             raise ValueError("Published recap extent differs from the authenticated source geometry")
+        if published_passages is not None:
+            limit = recap_coverage_limit(len(body) - start)
+            oversized = [(record.proof.start_byte, record.proof.end_byte)
+                         for record in records if record.proof.evidence_ref_id in published_passages
+                         and record.proof.end_byte - record.proof.start_byte > limit]
+            if oversized:
+                prepared = _recap_passage_spans(opened.body_text, body, sections, start)
+                missing = (span.model_dump(mode="json") for span in prepared
+                           if (span.start_byte, span.end_byte) not in intervals
+                           and any(low <= span.start_byte < span.end_byte <= high for low, high in oversized))
+                replacements = list(islice(missing, MAX_NATIVE_TEXT_SPANS))
+                if replacements:
+                    return extent, identity | {"spans": replacements}
         return extent, None
+    if published_passages is not None:
+        raise ValueError("Bounded passage preparation requires verified recap extents first")
     end = 0
     for char in opened.body_text:
         end += len(char.encode())
@@ -112,13 +134,7 @@ def _plan_source(access, source, recorded_extent):
         expected_slice_sha256=sha256(body[:end]).hexdigest(),
         domain_metadata=[recap_extent_annotation(digest, len(body), start)],
     )
-    return extent, {
-        "admission_id": anchor.admission_id,
-        "artifact": artifact,
-        "revision": revision,
-        "digest": digest,
-        "span": span.model_dump(mode="json"),
-    }
+    return extent, identity | {"span": span.model_dump(mode="json")}
 
 
 def _extent_identity(source, extent):
@@ -126,18 +142,27 @@ def _extent_identity(source, extent):
     return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256, extent
 
 
-def prepare(read_repo, managed_world, binding):
+def prepare(read_repo, managed_world, binding, *, bounded_passages=False):
     space = binding["native_world_id"]
     basis, access = native.access_context(read_repo, space)
     items, expected = [], []
+    published_count = 0
     for source, recorded_extent in inspect_recaps(access):
-        extent, item = _plan_source(access, source, recorded_extent)
+        tagged = None
+        if bounded_passages:
+            tagged = {ref for ref in source.evidence_ref_ids
+                      if any(tag.get("context_type") == "recap_passage" for tag in _recap_annotations(access, ref))}
+            published_count += len(tagged)
+        extent, item = _plan_source(access, source, recorded_extent, published_passages=tagged)
         expected.append(_extent_identity(source, extent))
         if item is not None:
             items.append(item)
     native.verify_current_source_basis(read_repo, space, basis)
-    return {"world": managed_world, "binding": binding, "basis": basis,
+    plan = {"world": managed_world, "binding": binding, "basis": basis,
             "recaps": len(expected), "expected_extents": expected, "items": items}
+    if bounded_passages:
+        plan["published_passages"] = published_count
+    return plan
 
 
 def apply(plan, read_repo, write_repo):
@@ -148,12 +173,14 @@ def apply(plan, read_repo, write_repo):
         if native.binding(plan["world"]) != plan["binding"]:
             raise ValueError("World binding changed during recap extent preparation")
         native.verify_current_source_basis(read_repo, space, basis)
+        passages = "spans" in item
+        publication = "buddy-bounded-recap-passages-v1" if passages else "buddy-recap-extent-v1"
         result = publish_native_source_evidence_extension(
             repository=write_repo, domain_contract=domain, semantic_profile=profile,
             audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
             request=NativeSourceEvidenceExtensionV1(
                 space_id=space,
-                extension_id=f"buddy-recap-extent-v1:{canonical_sha256(item)}",
+                extension_id=f"{publication}:{canonical_sha256(item)}",
                 original_admission_id=item["admission_id"],
                 source_artifact_id=item["artifact"],
                 source_revision_id=item["revision"],
@@ -161,7 +188,7 @@ def apply(plan, read_repo, write_repo):
                 expected_parent_revision_id=basis["revision_id"],
                 expected_source_authority_epoch=basis["source_epoch"],
                 created_at=datetime.now(UTC),
-                spans=[item["span"]],
+                spans=item["spans"] if passages else [item["span"]],
             ),
         )
         basis.update(revision_id=result.publication_receipt.published_revision_id,
@@ -178,11 +205,13 @@ def apply(plan, read_repo, write_repo):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", required=True)
+    parser.add_argument("--bounded-passages", action="store_true",
+                        help="prepare smaller exact passages for previously published oversized ranges")
     parser.add_argument("--apply", metavar="PLAN_SHA256")
     args = parser.parse_args()
     binding = native.binding(args.world)
     read_repo = native.read_repository()
-    plan = prepare(read_repo, args.world, binding)
+    plan = prepare(read_repo, args.world, binding, bounded_passages=args.bounded_passages)
     digest = canonical_sha256(plan)
     receipt = {
         "world": args.world,
@@ -190,8 +219,14 @@ def main():
         "source_epoch": plan["basis"]["source_epoch"],
         "plan_sha256": digest,
         "recaps": plan["recaps"],
-        "missing_extents": len(plan["items"]),
     }
+    if args.bounded_passages:
+        additions = sum(len(item["spans"]) for item in plan["items"])
+        receipt.update(recap_revisions_to_publish=len(plan["items"]), missing_passages=additions,
+                       published_passages=plan["published_passages"],
+                       planned_published_passages=plan["published_passages"] + additions)
+    else:
+        receipt["missing_extents"] = len(plan["items"])
     if args.apply is not None:
         if args.apply != digest:
             raise ValueError("Recap extent plan changed")

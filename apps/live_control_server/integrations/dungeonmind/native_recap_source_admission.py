@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from hashlib import sha256
 from itertools import chain, islice
+import re
 
 from dungeonmind.application.vnext import (
     open_admitted_native_text,
@@ -29,6 +30,7 @@ from application_state.agent_conversation.native_source_catalog import (
     FRONTMATTER_LABEL,
     RECAP_AUTHORITY_SELECTOR,
     iter_section_ranges,
+    recap_coverage_limit,
 )
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import (
@@ -43,18 +45,36 @@ from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_des
 
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
+MAX_PARAGRAPH_GROUP_BYTES = 1024
 
 
-def _recap_passage_spans(markdown, body, sections, body_start):
-    """Build exact searchable subranges while the publisher owns the source."""
-    end = body_start
-    for _, _, _, char_start, char_end, planned in sections:
-        start = end
-        end = start + len(markdown[char_start:char_end].encode())
-        while start < end:
-            stop = min(end, start + MAX_NATIVE_TEXT_PASSAGE_BYTES)
-            if stop < end:
-                line_end = body.rfind(b"\n", start + MAX_NATIVE_TEXT_PASSAGE_BYTES // 2, stop)
+def _recap_paragraph_groups(body, start, end, limit):
+    """Keep nearby short paragraphs together without consuming the full allowance."""
+    # Leave space for several useful selections from one recap even when
+    # an oversized section contains many small paragraphs.
+    target = min(MAX_PARAGRAPH_GROUP_BYTES, max(1, limit // 3))
+    origin = start
+    boundaries = (origin + match.end() for match in re.finditer(rb"\n\s*\n", body[origin:end]))
+    previous = start
+    for stop in chain(boundaries, (end,)):
+        if start < previous and stop - start > target:
+            yield start, previous
+            start = previous
+        previous = stop
+    if start < end:
+        yield start, end
+
+
+def _recap_passage_ranges(body, start, end, limit):
+    """Split an oversized section at existing paragraph boundaries first."""
+    if end - start <= limit:
+        yield start, end
+        return
+    for start, paragraph_end in _recap_paragraph_groups(body, start, end, limit):
+        while start < paragraph_end:
+            stop = min(paragraph_end, start + limit)
+            if stop < paragraph_end:
+                line_end = body.rfind(b"\n", start + limit // 2, stop)
                 if line_end != -1:
                     stop = line_end + 1
                 else:
@@ -62,6 +82,30 @@ def _recap_passage_spans(markdown, body, sections, body_start):
                         stop -= 1
                     if body[stop - 1:stop + 1] == b"\r\n":
                         stop -= 1
+            if stop <= start:
+                # No proper UTF-8 range fits this very short recap.
+                return
+            yield start, stop
+            start = stop
+
+
+def _recap_passage_spans(markdown, body, sections, body_start):
+    """Build exact searchable subranges while the publisher owns the source."""
+    limit = min(MAX_NATIVE_TEXT_PASSAGE_BYTES, recap_coverage_limit(len(body) - body_start))
+    if limit == 0:
+        return
+    if limit < 4:
+        # Certify tiny sources before yielding anything. A scalar or CRLF that
+        # cannot fit must not leave an apparently complete prefix publication.
+        tail = body[body_start:]
+        if ((limit < 2 and b"\r\n" in tail)
+                or any(len(char.encode()) > limit for char in tail.decode())):
+            return
+    end = body_start
+    for _, _, _, char_start, char_end, planned in sections:
+        section_start = end
+        end = section_start + len(markdown[char_start:char_end].encode())
+        for start, stop in _recap_passage_ranges(body, section_start, end, limit):
             fragment = body[start:stop]
             if (start != 0 or stop != len(body)) and fragment.strip():
                 yield NativeTextEvidenceSpanRequestV1(
@@ -75,7 +119,6 @@ def _recap_passage_spans(markdown, body, sections, body_start):
                         payload={"context_type": "recap_passage", "planned": planned},
                     )],
                 )
-            start = stop
 
 
 def recap_publication_sections(markdown, body_bytes):
