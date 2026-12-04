@@ -114,16 +114,22 @@ work and return limits after considering the available nomination signals,
 then record exact passage grants and partial coverage when a limit cuts off
 evidence. [Geometry and nomination comparison](../Reports/REPORT-retrieval-rebuilds.md#what-publication-alone-would-preserve)
 
-At the shared discovery boundary, a registered recap with a publication
-coverage marker uses its published proper ranges. Core considers up to four
+In the default serving mode, a registered recap with a coverage marker or
+published recap passage annotations uses its annotated proper ranges.
+A retained evidence extension can publish passages without rewriting
+the original coverage marker. Such a source reports partial coverage.
+Core considers up to four
 waves and returns exact pins and matched terms. Buddy reuses its chronology
 rule where campaign and session are verified for the exact source, then
 opens at most 32 nominated ranges in the existing bounded batch. A partial
 publication, work cap, or result cap leaves omitted ranges unexplored.
 Discovery keeps the existing App search grant and observation. The selected
 read still needs its own durable grant and exact reopen. Older unnamed
-recaps without the publication marker still use the legacy discovery path
-until retained publication and ordinary Q04/Q09 qualification.
+recaps without published passage geometry still use the legacy discovery path
+until retained publication and ordinary Q04/Q09 qualification. The optional
+Event mode keeps its existing source scope so a nonlexical Event can still
+nominate a passage. Combining Event and bounded lexical nomination requires
+an exact containing passage for Event matches outside the lexical shortlist.
 [Core nomination boundary and measured work](https://github.com/Drakosfire/DungeonMind/pull/329)
 
 Apply an explicit session cutoff before the shared discovery body batch.

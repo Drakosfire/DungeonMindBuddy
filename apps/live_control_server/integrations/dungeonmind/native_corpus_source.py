@@ -357,6 +357,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
     # Only the production catalog resolver uses the App connection.
     scope = (reuse_world_read_connection() if pairs and prepared.resolve_identity is resolve_managed_source_identity
              else nullcontext())
+    event_offers_enabled = os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1"
     with scope:
         opened_members = []
         published_recaps = ()
@@ -368,7 +369,9 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        named_recaps, published_sources = _recap_search_sources(prepared, pairs, user_text)
+        named_recaps, published_sources = _recap_search_sources(
+            prepared, pairs, user_text, use_published_geometry=not event_offers_enabled,
+        )
         for pair in named_recaps.keys() | published_sources.keys():
             del pairs[pair]
         if pairs or named_recaps or published_sources:
@@ -413,7 +416,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             bodies[pair] = text
         capture = NativeCorpusCapture(authority, tuple(members), bodies, unavailable,
             published_recaps=published_recaps, published_recaps_incomplete=published_recaps_incomplete)
-        if os.getenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED") == "1":
+        if event_offers_enabled:
             source_order = ()
             bounded_members = {}
             for catalog, _ in published_recaps:
@@ -534,7 +537,7 @@ def is_registered_recap(item):
             and item.origin is not None and item.origin.namespace == 'dungeonbuddy.app-recap-source.v1')
 
 
-def _recap_search_sources(prepared, pairs, user_text):
+def _recap_search_sources(prepared, pairs, user_text, *, use_published_geometry):
     from ...services.native_source_candidate_scope import explicit_source_pairs
 
     if not pairs or not user_text:
@@ -545,16 +548,17 @@ def _recap_search_sources(prepared, pairs, user_text):
         pair = (item.source_artifact.source_artifact_id, revision.source_revision_id)
         if pair not in pairs or not is_registered_recap(item):
             continue
-        passage_refs, publication_complete = [], None
-        for ref in sorted(item.evidence_ref_ids):
-            for metadata in _recap_annotations(prepared.access, ref):
-                if metadata.get('context_type') == 'recap_passage':
-                    passage_refs.append(ref)
-                elif metadata.get('context_type') == 'recap_passage_coverage':
-                    publication_complete = metadata.get('complete') is True
-        if publication_complete is not None:
-            published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete)
-            continue
+        if use_published_geometry:
+            passage_refs, publication_complete = [], None
+            for ref in sorted(item.evidence_ref_ids):
+                for metadata in _recap_annotations(prepared.access, ref):
+                    if metadata.get('context_type') == 'recap_passage':
+                        passage_refs.append(ref)
+                    elif metadata.get('context_type') == 'recap_passage_coverage':
+                        publication_complete = metadata.get('complete') is True
+            if publication_complete is not None or passage_refs:
+                published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete is True)
+                continue
         name, session, campaign = prepared.source_presentation.get((*pair, revision.content_sha256), (None, None, None))
         if name and name != 'Source name unavailable' and isinstance(session, int) and campaign:
             sources[pair] = item
