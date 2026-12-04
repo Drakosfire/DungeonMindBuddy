@@ -1477,7 +1477,7 @@ export interface AgentNativeSourceSectionReadResponseV1 {
   citation:NativeSourceSectionCitationV1;content:string;
 }
 export interface NativeBodyExcerptCitationV1 extends Omit<NativeSourceSectionCitationV1,'catalog_event_id'|'app_source_revision_id'|'selector_policy'> {
-  catalog_sha256:string;selector_policy:'markdown_sections_v1'|'markdown_sections_v4'|'native_full_document_v1';
+  catalog_sha256:string;selector_policy:'markdown_sections_v1'|'markdown_sections_v4'|'native_full_document_v1'|'native_published_recap_passage_v1';
   prior_reference?: {turn_id: string; completion_sha256: string; citation_index: number};
 }
 export interface SurfaceEvidenceCompletionV5 extends Omit<SurfaceEvidenceCompletionV4,'schema'|'surface_id'> {

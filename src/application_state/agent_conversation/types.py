@@ -32,7 +32,7 @@ from .build_related_pages import PagePointer, RelatedPagesSelection, RelatedPage
 from graph_memory.ingestion.selection_context import NativeStatementSelectionV1
 from .native_statement_input import NativeStatementContextReceiptV1, NativeStatementWriterPolicyV1, NativeStatementWriterPolicyV2, NativeStatementInputEventV1
 from .native_statement_answer import NativeStatementCompletionV1
-from .native_corpus import (NativeCorpusAuthorityV1, NativeCorpusCatalogV1, NativeBodySearchAuthorizedV1,
+from .native_corpus import (NativeCorpusAuthorityV1, NativeBodyCatalog, NativeBodySearchAuthorizedV1,
     NativeInitialSourceSearchAuthorizedV1 as NativeInitialSourceSearchAuthorizedV1,
     NativePlanRequestSearchAuthorizedV1 as NativePlanRequestSearchAuthorizedV1,
     NativeBodySearchObservedV1, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
@@ -2549,7 +2549,8 @@ class NativeBodyExcerptCitationV1(StrictModel):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     excerpt_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     section_id: str = Field(pattern=r"^[a-f0-9]{64}$")
-    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1"]
+    selector_policy: Literal["markdown_sections_v1", "markdown_sections_v4", "native_full_document_v1",
+                             "native_published_recap_passage_v1"]
     source_name: str = Field(min_length=1)
     section_title: str = Field(min_length=1)
     line_start: int = Field(strict=True, ge=1)
@@ -2600,7 +2601,7 @@ class RetainedAuthoredContextV1(StrictModel):
 
 class RetainedNativeContextV1(StrictModel):
     # These are the original owner-validated records, never new acquisitions.
-    catalog: NativeCorpusCatalogV1
+    catalog: NativeBodyCatalog
     read: Annotated[NativeBodyReadObservedV1 | NativeDirectSourceObservedV1 | NativeAuthoredSourceReadV1, Field(discriminator="kind")]
     occurrences: tuple[RetainedContextOccurrenceV1, ...] = Field(min_length=1)
 

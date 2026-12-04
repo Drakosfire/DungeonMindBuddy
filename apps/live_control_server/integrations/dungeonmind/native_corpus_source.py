@@ -8,11 +8,13 @@ from hashlib import sha256
 import logging
 import os
 from types import MappingProxyType
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from typing import Any
 
 from dungeonmind.application.vnext import (
     list_admitted_native_text_sources,
+    open_admitted_native_evidence_spans,
+    open_admitted_native_span,
     open_admitted_native_text,
     open_admitted_native_text_batch,
     open_native_text_source_access_context,
@@ -218,16 +220,23 @@ def _build_native_corpus_member(prepared, evidence, opened, snapshot):
         raise ValueError("Native corpus access differs from its coherent selected source")
     verify_native_source_body(opened.body_text, content_sha256=revision.content_sha256,
         start_byte=opened.span_start_byte, end_byte=opened.span_end_byte, slice_sha256=opened.span_sha256)
+    member = _captured_member(prepared, artifact, revision,
+        evidence_ref_id=evidence.evidence_ref_id, span_id=evidence.source_span_ref_id,
+        start=opened.span_start_byte, end=opened.span_end_byte, digest=opened.span_sha256,
+        epoch=opened.source_authority_epoch)
+    return member, opened.body_text
+
+
+def _captured_member(prepared, artifact, revision, *, evidence_ref_id, span_id, start, end, digest, epoch):
     # Freeze optional naming only after verifying the exact body and interval.
     # It is not consulted again during replay or citation reconstruction.
     name, session, campaign = prepared.source_presentation.get(
-        (pair[0], pair[1], revision.content_sha256), ('Source name unavailable', 'unestablished', None))
-    member = NativeCorpusMemberV1(artifact_json=canonical(artifact), revision_json=canonical(revision),
-        evidence_ref_id=evidence.evidence_ref_id, access_span_id=evidence.source_span_ref_id,
-        access_start_byte=opened.span_start_byte, access_end_byte=opened.span_end_byte,
-        access_slice_sha256=opened.span_sha256, proof_epoch=opened.source_authority_epoch,
+        (artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
+        ('Source name unavailable', 'unestablished', None))
+    return NativeCorpusMemberV1(artifact_json=canonical(artifact), revision_json=canonical(revision),
+        evidence_ref_id=evidence_ref_id, access_span_id=span_id,
+        access_start_byte=start, access_end_byte=end, access_slice_sha256=digest, proof_epoch=epoch,
         presentation_name=name, session_scope=session, registered_campaign_id=campaign)
-    return member, opened.body_text
 
 
 def read_authored_source(prepared, reference):
@@ -498,6 +507,64 @@ def _direct_source_index(access):
     return index
 
 
+def is_registered_recap(item):
+    return (item.source_artifact.source_classification == 'dungeonbuddy.source:session_recap'
+            and item.origin is not None and item.origin.namespace == 'dungeonbuddy.app-recap-source.v1')
+
+
+def _recap_passage_planning(access, pin):
+    for entry in access.parsed.get_evidence(pin.evidence_ref_id).domain_metadata:
+        if (entry.schema_term == 'dungeonbuddy.domain_metadata:world_context_v1'
+                and isinstance(entry.payload, Mapping)
+                and entry.payload.get('context_type') == 'recap_passage'
+                and isinstance(entry.payload.get('planned'), bool)):
+            return 'planned' if entry.payload['planned'] else 'outside_planning_section'
+    return 'unknown'
+
+
+def _read_registered_recap(fresh, source, user_text):
+    from collections import Counter
+    import re
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
+    from application_state.agent_conversation.corpus_source_search import terms
+    from application_state.agent_conversation.native_corpus import build_published_recap_passage
+    from application_state.agent_conversation.native_reads import score_source_match
+
+    query = set(terms(user_text))
+    if not query:
+        return None
+    batch = open_admitted_native_evidence_spans(
+        fresh.access, tuple(sorted(source.evidence_ref_ids)[:MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS]),
+    )
+    hits = []
+    frequency = Counter()
+    eligible_count = 0
+    for passage in batch.passages:
+        if passage is None:
+            continue
+        eligible_count += 1
+        words = Counter(re.findall(r'\w+', passage.text.casefold()))
+        matches = sorted(query & words.keys())
+        if matches:
+            hits.append((passage, words, matches))
+            frequency.update(matches)
+    if not hits:
+        return None
+    passage, _, _ = max(hits, key=lambda hit: (
+        score_source_match(hit[1], hit[2], frequency, eligible_count), -hit[0].pin.start_byte,
+    ))
+    pin = passage.pin
+    artifact, revision = source.source_artifact, source.source_revision
+    if (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != (
+            artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256):
+        raise ValueError('Direct recap passage changed its selected source')
+    member = _captured_member(fresh, artifact, revision, evidence_ref_id=pin.evidence_ref_id,
+        span_id=pin.span_id, start=pin.start_byte, end=pin.end_byte, digest=pin.slice_sha256,
+        epoch=passage.source_authority_epoch)
+    return build_published_recap_passage(fresh.authority, member, passage,
+        planning=_recap_passage_planning(fresh.access, pin))
+
+
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants using one original and one fresh catalog."""
 
@@ -510,15 +577,15 @@ class DirectNativeSourceBatch:
         self.original_index = None
         self.fresh_epoch = None
 
-    def read(self, *, source_artifact_id, source_revision_id, content_sha256):
+    def read(self, *, source_artifact_id, source_revision_id, content_sha256, user_text=''):
         with ExitStack() as read_scope:
             fresh = _refresh_native_context(
                 self.prepared, authority=self.authority, principal=self.prepared.principal,
                 scope=read_scope,
             )
-            return self._read_fresh(fresh, source_artifact_id, source_revision_id, content_sha256)
+            return self._read_fresh(fresh, source_artifact_id, source_revision_id, content_sha256, user_text)
 
-    def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256):
+    def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
         from application_state.agent_conversation.native_corpus import build_native_full_document
 
         if self.original_index is None:
@@ -532,6 +599,12 @@ class DirectNativeSourceBatch:
         eligible = self.fresh_index.get(key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
+        if is_registered_recap(eligible):
+            result = _read_registered_recap(fresh, eligible, user_text)
+            if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
+                raise ValueError('Native source ownership changed during the selected recap read')
+            _guest_access(self.prepared.principal, self.authority.managed_world_id)
+            return result
         for evidence_ref_id in sorted(eligible.evidence_ref_ids):
             result = open_native_corpus_member(fresh, evidence_ref_id)
             if result is None:
@@ -546,10 +619,26 @@ class DirectNativeSourceBatch:
         return None
 
 
-def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256):
+def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256,
+                              user_text=''):
     """Read one explicit original catalogue choice through refreshed Core access."""
     with ExitStack() as scope:
         return DirectNativeSourceBatch(prepared, authority, scope).read(
             source_artifact_id=source_artifact_id, source_revision_id=source_revision_id,
-            content_sha256=content_sha256,
+            content_sha256=content_sha256, user_text=user_text,
         )
+
+
+def reopen_published_recap_passage(prepared, *, authority, catalog, principal):
+    """Read only the published bytes behind the saved citation."""
+    with ExitStack() as scope:
+        fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+        opened = open_admitted_native_span(fresh.access, catalog.span_pin)
+        if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
+            raise ValueError('Native source ownership changed during passage reopening')
+        _guest_access(principal, authority.managed_world_id)
+        if opened is None:
+            return None
+        if opened.source_body_size != catalog.body_bytes:
+            raise ValueError('Published recap source size changed during reopening')
+        return opened.text

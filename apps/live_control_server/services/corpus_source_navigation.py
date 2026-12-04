@@ -8,7 +8,7 @@ from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.corpus_source_search import action_handle, enabled, terms, SourceRevisionIdentity
-from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND, RetrievalCandidate
 from application_state.source.naming import registered_source_name
 from .native_source_display import source_display_name
 from dungeonmind.domain.canonical import canonical_json
@@ -322,6 +322,7 @@ class NativeBodyNavigation:
         self._source_choice_context = None
         self._source_display = None
         self._direct_sources = None
+        self._published_recap_handles = set()
 
     def _source_choices(self):
         # Existing Core catalogue is metadata only. Source bodies require the
@@ -329,17 +330,29 @@ class NativeBodyNavigation:
         context = self.adapter.native_corpus_context
         if self._source_choice_context is not context:
             from application_state.agent_conversation.native_corpus import native_direct_source_handle
+            from ..integrations.dungeonmind.native_corpus_source import is_registered_recap
             from .native_source_display import source_display_metadata
             items = context.admitted_source_metadata
             labels = source_display_metadata(items, context.authority.managed_world_id)
             self._source_display, self._direct_sources = {}, {}
+            self._published_recap_handles = set()
             for item, label in zip(items, labels):
                 pair = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
                 self._source_display[pair] = label
                 handle = native_direct_source_handle(context.authority, *pair, item.source_revision.content_sha256)
                 self._direct_sources[handle] = (pair, item.source_revision.content_sha256, label)
+                if is_registered_recap(item):
+                    self._published_recap_handles.add(handle)
             self._source_choice_context = context
         return self._direct_sources
+
+    def _direct_source_offer(self, handle, display):
+        name = source_display_name(display, 'Admitted source')
+        if handle in self._published_recap_handles:
+            return RetrievalCandidate(handle=handle, label='Read recap passage: ' + name,
+                kind=DIRECT_RECAP_PASSAGE_KIND)
+        return RetrievalCandidate(handle=handle, label='Read full document: ' + name,
+            kind='Explicit admitted full-source read; metadata choice, not evidence')
 
     def _source_name(self, catalog):
         self._source_choices()
@@ -634,9 +647,7 @@ class NativeBodyNavigation:
                 return ()
             # Pre-claim offers are Core metadata only; actual reads still require
             # the acknowledged native decision under the accepted Turn claim.
-            rows=[RetrievalCandidate(handle=handle,
-                label='Read full document: '+source_display_name(display,'Admitted source'),
-                kind='Explicit admitted full-source read; metadata choice, not evidence')
+            rows=[self._direct_source_offer(handle, display)
                 for handle,(_pair,_digest,display) in self._source_choices().items()]
             rows.append(RetrievalCandidate(handle=native_corpus_search_handle(
                 sha256(self.adapter.request.message.encode()).hexdigest()),
@@ -676,9 +687,7 @@ class NativeBodyNavigation:
         direct = self._source_choices() if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1) else {}
         for handle, (pair, digest, display) in direct.items():
             if handle not in attempted and pair not in opened_pairs:
-                rows.append(RetrievalCandidate(handle=handle,
-                    label='Read full document: ' + source_display_name(display, 'Admitted source'),
-                    kind='Explicit admitted full-source read; metadata choice, not evidence'))
+                rows.append(self._direct_source_offer(handle, display))
         from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanActionV3
         from application_state.agent_conversation.native_retrieval import native_selection_types
         execution = turn.graph_context_execution
@@ -930,7 +939,8 @@ class NativeBodyNavigation:
                         group.append((selected_handle, dict(event_id=uuid4(),
                             source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest)))
                     grants = self._commit('authorize_native_direct_sources', grants=tuple(row for _, row in group))
-                    operation = 'source_document_read'
+                    operation = ('source_section_read' if all(h in self._published_recap_handles for h, _ in group)
+                                 else 'source_document_read')
                     direct_group = tuple((h, grant, source_display_name(choices[h][2], 'Admitted source'))
                         for (h, _), grant in zip(group, grants, strict=True))
                 elif is_search:
@@ -1004,7 +1014,8 @@ class NativeBodyNavigation:
                         for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):
                                 result = batch.read(source_artifact_id=grant.source_artifact_id,
-                                    source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256)
+                                    source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
+                                    user_text=user_text)
                             reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:

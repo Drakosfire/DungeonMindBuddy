@@ -10,6 +10,7 @@ from copy import deepcopy
 from uuid import UUID
 from dataclasses import dataclass
 from hashlib import sha256
+from math import log1p
 
 from application_state.storage_observation import storage_phase
 
@@ -369,13 +370,17 @@ def _event_passage_projection(capture, catalogs):
     )
 
 
+def score_source_match(words, matched_terms, frequency, eligible_count):
+    return sum(log1p(eligible_count / (1 + frequency[term])) * log1p(words[term])
+               for term in matched_terms) / words.total() ** 0.30
+
+
 def score_native_body_search(capture, authority, user_text, *, retained_catalogs=()):
     """Build the ordinary lexical ballot inputs from admitted source bodies."""
     from .corpus_source_search import terms
     from .native_source_catalog import RECAP_AUTHORITY_SELECTOR, SELECTOR
 
     from collections import Counter
-    from math import log1p
     import re
 
     catalogs, candidates = [], []
@@ -411,8 +416,7 @@ def score_native_body_search(capture, authority, user_text, *, retained_catalogs
 
     def score(candidate):
         _, _, matched, words, _ = candidate
-        return sum(log1p(eligible_count / (1 + frequency[term])) * log1p(words[term])
-                   for term in matched) / words.total() ** 0.30
+        return score_source_match(words, matched, frequency, eligible_count)
 
     scored = sorted((c for c in candidates if c[-1]), key=lambda c: (-score(c), c[0], c[1]))
     ranks = {(catalog, section): i for i, (catalog, section, *_) in enumerate(scored, 1)}
