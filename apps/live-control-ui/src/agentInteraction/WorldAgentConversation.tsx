@@ -1,3 +1,4 @@
+import { useConversationRequestOwner } from './useConversationRequestOwner';
 import { useConversationComposerDrafts } from "./conversationComposerDrafts";
 import type { PlaySceneEditBridge } from "../playSurface/agentEdit/playSceneEditBridge";
 import type { BuildComposeBridge } from "../buildSurface/buildComposeBridge";
@@ -54,6 +55,7 @@ interface WorldConversationRegistry {
   setComposerDrafts: Dispatch<SetStateAction<Record<string, string>>>;
   history: WorldAgentConversationHistoryResponse | null;
   setHistory: Dispatch<SetStateAction<WorldAgentConversationHistoryResponse | null>>;
+  requestOwner: ReturnType<typeof useConversationRequestOwner>;
   pendingTurn: { surface: "plan" | "play" | "build"; turnId: string } | null;
   setPendingTurn: Dispatch<SetStateAction<{ surface: "plan" | "play" | "build"; turnId: string } | null>>;
   historyRefreshNonce: number;
@@ -73,6 +75,7 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const [play, setPlay] = useState<Registration<AdmittedWorldPlayConversationContext | null> | null>(null);
   const {composerDrafts,setComposerDrafts,composerDraftWarning} = useConversationComposerDrafts(worldId);
   const [history, setHistory] = useState<WorldAgentConversationHistoryResponse | null>(null);
+  const requestOwner = useConversationRequestOwner();
   const [pendingTurn, setPendingTurn] = useState<{ surface: "plan" | "play" | "build"; turnId: string } | null>(null);
   const [historyRefreshNonce, setHistoryRefreshNonce] = useState(0);
   const registerPlan = useCallback((token: symbol, value: WorldPlanAgentConversationProps) => setPlan({ token, value }), []);
@@ -80,8 +83,8 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null) => setPlay({ token, value, unavailableReason }), []);
   const unregisterPlay = useCallback((token: symbol) => setPlay((current) => current?.token === token ? null : current), []);
   const value = useMemo(() => ({ worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay,
-    composerDrafts, setComposerDrafts, composerDraftWarning, history, setHistory, pendingTurn, setPendingTurn, historyRefreshNonce, setHistoryRefreshNonce }),
-  [worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay, composerDrafts, composerDraftWarning, history, pendingTurn, historyRefreshNonce]);
+    composerDrafts, setComposerDrafts, composerDraftWarning, history, setHistory, requestOwner, pendingTurn, setPendingTurn, historyRefreshNonce, setHistoryRefreshNonce }),
+  [worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay, composerDrafts, composerDraftWarning, history, requestOwner, pendingTurn, historyRefreshNonce]);
   return <Registry.Provider value={value}>{children}</Registry.Provider>;
 }
 
