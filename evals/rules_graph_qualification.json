@@ -1,0 +1,49 @@
+{
+  "route": {
+    "model": "z-ai/glm-5.3-flash",
+    "endpoint": "relace/fp4",
+    "reasoning": "low"
+  },
+  "graph_profile": "rulebook_pilot@0.4",
+  "staging_pages": [
+    39,
+    80,
+    96,
+    178,
+    209,
+    232
+  ],
+  "inputs": {
+    "packets": "0c335aa9b5460989a4d87ee4d5db081c14b9e47e7508ab0ac74f13486e7367a6",
+    "citations": "568a0fe8640d920650e3f49b95b6a9d9e2e3f7ad90139fa190ac6e1123c51c39",
+    "docling_export": "cada40ad993b6abd7f4d14cfae7b041d8b064ceb101b165423248bbb2413af6f"
+  },
+  "receipts": {
+    "graph/initial/page-039.json": "bd6c81270d918f25ceeb457ab301bbe3f47e65605091f5b22c622cdfab68224d",
+    "mechanics/mechanics-page-039-explicit-branches.json": "e751a1dcefb5aa1bbee7e8fe99a90233061baece9eae7619cc8bfd0fb0ee2270",
+    "mechanics/mechanics-page-039-explicit-branches.raw.json": "02e224b63ee667d55de06163ae67a85784b4422f9e81f9f88fe91909d503c636",
+    "graph/initial/page-080.json": "139edebe0fbd5d2595a09226d14f550f12a15b4628f247a2acb16e66357723af",
+    "mechanics/mechanics-page-080-explicit-branches.json": "6ada13f99b910b32b3ad2c01fbb75560ec592d3101805f5978184c69de5df97e",
+    "mechanics/mechanics-page-080-explicit-branches.raw.json": "407241b7264de92599656847544889d3db191560a47b39ebefc9a4a0f6a1412f",
+    "graph/initial/page-096.json": "ba53073420479699f460f912e05689c1fa1f366a669af9742c824698ea07c92e",
+    "mechanics/mechanics-page-096-explicit-branches.json": "d8e75089a93c2f440107e80f3251da68d3e81ca8e33be291302db64ed62d5fad",
+    "mechanics/mechanics-page-096-explicit-branches.raw.json": "69ac115f5ad97a789538514227b84a0a3c7eb49f6bfc8ad3a9d0926a4d914c84",
+    "graph/initial/page-178.json": "ccf96f57282d52f5b256520d9486de314dfb61741c26b7349309596d3bf48558",
+    "mechanics/mechanics-page-178-explicit-branches.json": "fe43ed455895172233176ab4ab3815d4c9bd376b3dfdc807811d67c1d1bde9ee",
+    "mechanics/mechanics-page-178-explicit-branches.raw.json": "f8fa2de5a120756128eccab34a947db55e6b491ba4052c95348797b60cb33d9e",
+    "graph/initial/page-209.json": "891732e9d5316cbbeb354b4cb077b1c8f3797ff05dbad9a7b2f3090f7cc9c099",
+    "mechanics/mechanics-page-209-explicit-branches.json": "d83d3fadf51498641f3f010aae8859ba3c6ed6610c311997f7d66694afc6ebc6",
+    "mechanics/mechanics-page-209-explicit-branches.raw.json": "3fe240338c76d1ec1c50aee3422c1d8ca93017955f978f0e709c89ef6661297b",
+    "graph/initial/page-232.json": "ae2019deaef72bd7ff5cc7c5a53929460c01f12ef842098ea49f1ec3de8e9ffa",
+    "mechanics/mechanics-page-232-explicit-branches.json": "8bde9d9b6f46e4f703cda9ca9fa324f9bebfd99c7b06642941daa97718d9431d",
+    "mechanics/mechanics-page-232-explicit-branches.raw.json": "fbf5197ff394dd36ae0859ca0510c5f93bbc1dde6f6b5d62d883759bb0039120"
+  },
+  "staging_commit": "c06d77b926b",
+  "entry_points": {
+    "evals/rules_pilot_graph.py": "e5a8aec824b2321599a6ee2da18de50a6b03acf6f72bc3cf47f2b2bcf4e3d8dc",
+    "evals/rules_pilot_mechanics.py": "ba604e548a049e37fdc2cebaff0294f2c5a41fdf0d6cb964de4495d6de75504a",
+    "evals/rules_pilot_review.py": "a27f9c01d816d9a1b2919aea1c9e672c3270473d39760d4da75d6e112c0ef071",
+    "evals/rules_pilot_spend.py": "0c7a2e1ba360e51a70dc6efbdbba65fca5a38516981cc09c93ba02c8fd71d559",
+    "evals/rules_pilot_runner.py": "58c5bdd0d07b6c61f8188c608078548cf4ac6d6b6ad7882eb771bffbb5fa8d14"
+  }
+}
