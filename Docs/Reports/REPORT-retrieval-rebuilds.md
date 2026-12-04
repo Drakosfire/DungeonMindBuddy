@@ -925,7 +925,11 @@ difference was 37 ms. The predecessor's live final Jev transport spent
 settlement. The 22.627 s live writer-ready difference also includes an
 earlier first Jev and shorter intervening spans. Fresh live responses and
 host conditions prevent attributing the full difference to the removed
-vote. The opening and full 15-case production gates remain open.
+vote. Both openings still did the same nine retained App operations with
+87 SELECT tags and nine commits. Their elapsed time moved from 2.352 s to
+0.949 s, and POST to trace entry moved from 1.671 s to 0.093 s. Treat
+opening work and its latency as a separate investigation. The full
+15-case production gate remains open.
 
 ### Exact Graph assertion batches
 

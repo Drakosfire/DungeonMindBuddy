@@ -52,7 +52,24 @@
       "scope": "allowlisted_metadata"
     },
     "citation_http_status": 200,
-    "reopened_excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88"
+    "reopened_excerpt_sha256": "1dc2d97d8ddd28dbfab1d8bfc48eece8638b677b1300db8cf6052653df9dab88",
+    "retained_app_before_first_jev": {
+      "operation_order": [
+        "pending_build_startup_world_access",
+        "pending_build_startup_source_binding",
+        "pending_build_startup_world_access",
+        "policy_active_conversation_read",
+        "turn_opening_build_dialogue",
+        "durable_turn_accept",
+        "durable_turn_claim",
+        "authorize_pending_build_opening_with_prompt",
+        "enter_pending_app_page_sdk"
+      ],
+      "app_elapsed_union_ms": 2351.8,
+      "sql_select": 87,
+      "sql_mutation": 14,
+      "commit": 9
+    }
   },
   "candidate": {
     "turn": "cea17417-4563-4f67-9a29-2490e9cb175a",
@@ -96,7 +113,24 @@
       "scope": "allowlisted_metadata"
     },
     "citation_http_status": 200,
-    "reopened_excerpt_sha256": "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318"
+    "reopened_excerpt_sha256": "5453338d493797196fe46c6c01a3cc52e3f4ea310024a70659ad9c002e8aa318",
+    "retained_app_before_first_jev": {
+      "operation_order": [
+        "pending_build_startup_world_access",
+        "pending_build_startup_source_binding",
+        "pending_build_startup_world_access",
+        "policy_active_conversation_read",
+        "turn_opening_build_dialogue",
+        "durable_turn_accept",
+        "durable_turn_claim",
+        "authorize_pending_build_opening_with_prompt",
+        "enter_pending_app_page_sdk"
+      ],
+      "app_elapsed_union_ms": 948.8,
+      "sql_select": 87,
+      "sql_mutation": 14,
+      "commit": 9
+    }
   },
   "fixed_fixture": {
     "baseline": {
