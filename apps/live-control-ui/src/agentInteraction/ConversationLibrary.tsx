@@ -13,12 +13,12 @@ import {BuddyTurnInspection} from '../planSurface/components/BuddyTurnInspection
 import type {BulkConversationOperation, BulkConversationPlan, BulkConversationResult} from './conversationBulkLifecycle';
 import './ConversationLibrary.css';
 const message=(error:unknown)=>error instanceof Error?error.message:'The conversation could not be read.';
-export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;continueDisabledReason?:string|null}){
+export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecycle,onBulkLifecycle,onRefreshHistory,continueDisabledReason}:{worldId:string;onClose:()=>void;pointer?:{revision:number;activeId:string|null};onContinue?:(command:ResumeConversationCommand)=>Promise<void>;onLifecycle?:(command:ResumeConversationCommand,operation:ConversationLifecycleOperation)=>Promise<void>;onBulkLifecycle?:(plan:BulkConversationPlan,isCurrent:()=>boolean)=>Promise<BulkConversationResult>;onRefreshHistory?:()=>void;continueDisabledReason?:string|null}){
  const [renaming,setRenaming]=useState(false);
  const actionMenu=useRef<HTMLDetailsElement>(null);
  const filterControl=useRef<HTMLSelectElement>(null);
  const [lifecycleNotice,setLifecycleNotice]=useState('');
- const [bulkMode,setBulkMode]=useState(false);
+ const [titleFilter,setTitleFilter]=useState('');
  const [bulkSelection,setBulkSelection]=useState<Map<string,string>>(new Map());
  const [bulkResult,setBulkResult]=useState<BulkConversationResult|null>(null);
  const [bulkError,setBulkError]=useState('');
@@ -81,7 +81,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   finally{if(listRequest.current===request)listRequest.current=null;if(alive(owner)&&epoch===listEpoch.current){setListing(false);pageBusy.current=false;}}
  }
  useEffect(()=>{detailEpoch.current++;setLifecycleNotice('');setItems([]);
-  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setDeletePlan(null);setBulkMode(false);setBulkBusy(false);bulkInFlight.current=false;setSelected(null);setDetail(null);setTurns([]);setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
+  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setDeletePlan(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setSelected(null);setDetail(null);setTurns([]);setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
  async function olderTurns(){
   if(!selected||before===null||loading)return;
   const owner=scope.current,epoch=detailEpoch.current,id=selected,cursor=before;setLoading(true);setError('');
@@ -124,7 +124,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   finally{if(detailRequest.current===request)detailRequest.current=null;}
  }
  async function continueSelected(operation:'reopen'|ConversationLifecycleOperation='reopen'){
-  if(!detail||!pointer||continueInFlight.current||continuing||bulkInFlight.current||bulkMode||bulkRetry||continueDisabledReason)return;
+  if(!detail||!pointer||continueInFlight.current||continuing||bulkInFlight.current||bulkRetry||continueDisabledReason)return;
   if(operation==='reopen'?(detail.status!=='archived'||!onContinue):!onLifecycle)return;
   const owner=scope.current,id=detail.conversation_id;
   if(pendingResume.current&&(pendingResume.current.conversation_id!==id||pendingOperation.current!==operation)){setError('Refresh the current conversation before switching to another.');return;}
@@ -196,14 +196,19 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  }
 
  useEffect(()=>{
-  const singleDeleteFinished=bulkOperation==='delete'&&!bulkMode&&!bulkBusy&&bulkResult?.applied.length;
+  const singleDeleteFinished=bulkOperation==='delete'&&!bulkBusy&&bulkResult?.applied.length&&!bulkSelection.size;
   if(lifecycleNotice&&!continuing||singleDeleteFinished)filterControl.current?.focus();
- },[lifecycleNotice,continuing,bulkOperation,bulkMode,bulkBusy,bulkResult]);
+ },[lifecycleNotice,continuing,bulkOperation,bulkSelection.size,bulkBusy,bulkResult]);
  const ownDetail=detail?.world_id===worldId?detail:null;
  const libraryBusy=continuing||bulkBusy;
  const appliedLabel=bulkOperation==='delete'?'permanently deleted':bulkOperation==='restore'?'restored':'moved to Trash';
  const lifecycleDisabled=libraryBusy||!pointer||Boolean(continueDisabledReason);
  const batchDisabled=lifecycleDisabled||Boolean(pendingResume.current);
+ const batchBlocker=pendingResume.current?'Finish or refresh the previous conversation action first.'
+  :continueDisabledReason??(!pointer?'Conversation history is loading.':null);
+ const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
+ const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
+ const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
  const confirmPlan=deletePlan?.worldId===worldId?deletePlan:null;
  return createPortal(<dialog ref={dialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(!confirmPlan&&event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
@@ -211,16 +216,26 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   <header className="conversation-library__shell-header"><h2>Conversations</h2><button type="button" className="conversation-library__close" aria-label="Close conversations" disabled={bulkBusy||Boolean(bulkRetry)} onClick={onClose}>×</button></header>
   <div className="conversation-library__panes"><nav aria-label="Saved conversations">
    <div className="conversation-library__list-tools"><label>Show<select ref={filterControl} disabled={libraryBusy||Boolean(bulkRetry)} value={filter} onChange={event=>setFilter(event.target.value as Exclude<ConversationLibraryFilter,'all'|'archived'>)}><option value="recent">Recent</option><option value="explicitly_archived">Archived</option><option value="trashed">Trash</option></select></label>
-    <button type="button" className="conversation-library__refresh" aria-label="Refresh conversations" title="Refresh conversations" disabled={listing||libraryBusy} onClick={()=>void loadList()}>↻</button></div>
+    <button type="button" className="conversation-library__refresh" aria-label="Refresh conversations" title="Refresh conversations" disabled={listing||libraryBusy} onClick={()=>{onRefreshHistory?.();void loadList();}}>↻</button></div>
    {onBulkLifecycle&&<div className="conversation-library__bulk">
-    <button type="button" aria-pressed={bulkMode} disabled={libraryBusy||Boolean(bulkRetry)||Boolean(pendingResume.current)} onClick={()=>{
-     setBulkMode(!bulkMode);setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);
-    }}>{bulkMode?'Done selecting':'Select conversations'}</button>
-    {bulkMode&&<>
-     <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}</p>
+    <label>Filter loaded conversations<input type="search" value={titleFilter} onChange={event=>setTitleFilter(event.target.value)}/></label>
+    <div className="conversation-library__batch-actions">
+     <button type="button" disabled={!visibleItems.length||libraryBusy||Boolean(bulkRetry)} onClick={()=>setBulkSelection(previous=>{
+      const selection=new Map(previous);
+      for(const item of visibleItems){
+       if(allShownSelected)selection.delete(item.conversation_id);
+       else selection.set(item.conversation_id,item.title);
+      }
+      return selection;
+     })}>{allShownSelected?'Deselect shown':'Select shown'}</button>
+     {bulkSelection.size>0&&<button type="button" disabled={libraryBusy||Boolean(bulkRetry)} onClick={()=>setBulkSelection(new Map())}>Clear selection</button>}
+    </div>
+    {bulkSelection.size>0&&<>
+     <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}{hiddenSelectionCount>0&&` (${hiddenSelectionCount} outside this view)`}</p>
+     {batchBlocker&&!bulkBusy&&<p role="status" id="conversation-library-batch-blocker">Deletion unavailable. {batchBlocker}</p>}
      {filter==='trashed'&&!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
       onClick={()=>void applyBulk(makePlan('restore',bulkSelection))}>Restore selected</button>}
-     {!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
+     {!bulkRetry&&<button type="button" disabled={batchDisabled} aria-describedby={batchBlocker&&!bulkBusy?"conversation-library-batch-blocker":undefined}
       onClick={()=>setDeletePlan(makePlan('delete',bulkSelection))}>Delete selected permanently</button>}
     </>}
     {bulkRetry&&<>
@@ -242,29 +257,30 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    </div>}
    {lifecycleNotice&&<p role="status">{lifecycleNotice}</p>}
    {listError&&<p role="alert">{listError}<button type="button" onClick={()=>void loadList()}>Retry list</button></p>}
-   <div className="conversation-library__list"><ul>{(listOwner===worldId?items:[]).map(item=><li key={item.conversation_id} className={bulkMode?'conversation-library__selectable-row':undefined}>
-    {bulkMode&&<input type="checkbox" aria-label={`Select ${item.title}`} checked={bulkSelection.has(item.conversation_id)}
+   <div className="conversation-library__list"><ul>{visibleItems.map(item=><li key={item.conversation_id} className={onBulkLifecycle?'conversation-library__selectable-row':undefined}>
+    {onBulkLifecycle&&<input type="checkbox" aria-label={`Select ${item.title}`} checked={bulkSelection.has(item.conversation_id)}
      disabled={libraryBusy||Boolean(bulkRetry)} onChange={()=>toggleBulkSelection(item)}/>}
     <button type="button" disabled={libraryBusy} aria-pressed={selected===item.conversation_id} title={item.title} onClick={()=>void select(item.conversation_id)}>
     <strong>{item.title}</strong><span><span className={item.status==='active'?'conversation-library__current':undefined}>{item.status==='active'?'Current':item.status==='trashed'?'Trash':item.library_archived?'Archived':'Saved'}</span> · {item.turn_count} {item.turn_count===1?'turn':'turns'} · {new Date(item.updated_at).toLocaleDateString()}</span></button></li>)}</ul>
    {listing&&<p role="status">Loading conversations…</p>}{!listing&&!items.length&&!listError&&<p>{filter==='trashed'?'Trash is empty.':filter==='explicitly_archived'?'No archived conversations.':'No recent conversations.'}</p>}
+   {!listing&&items.length>0&&!visibleItems.length&&<p>No loaded conversations match.</p>}
    {next&&<button type="button" className="conversation-library__more" disabled={listing||libraryBusy} onClick={()=>void loadList(true)}>More conversations</button>}</div>
   </nav><section className="conversation-library__reader" aria-label="Selected conversation">
    {ownDetail&&<header className="conversation-library__conversation-header">
     <div className="conversation-library__heading"><h3 title={ownDetail.title}>{ownDetail.title}</h3><p>{ownDetail.status==='active'?'Current conversation':ownDetail.status==='trashed'?'In Trash':ownDetail.library_archived?'Archived conversation':'Saved conversation'} · Read-only transcript</p></div>
     <div className="conversation-library__actions">
-     {onContinue&&ownDetail.status==='archived'&&<button type="button" className="conversation-library__primary" aria-label="Continue conversation" title={continueDisabledReason??'Your unsent message and references are kept. Saved pages and previous actions stay unchanged.'} disabled={loading||libraryBusy||bulkMode||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected()}>{continuing?'Continuing…':'Continue conversation'}</button>}
-     {onLifecycle&&ownDetail.status==='trashed'&&<button type="button" className="conversation-library__primary" disabled={loading||lifecycleDisabled||bulkMode||Boolean(bulkRetry)||Boolean(pendingResume.current
+     {onContinue&&ownDetail.status==='archived'&&<button type="button" className="conversation-library__primary" aria-label="Continue conversation" title={continueDisabledReason??'Your unsent message and references are kept. Saved pages and previous actions stay unchanged.'} disabled={loading||libraryBusy||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected()}>{continuing?'Continuing…':'Continue conversation'}</button>}
+     {onLifecycle&&ownDetail.status==='trashed'&&<button type="button" className="conversation-library__primary" disabled={loading||lifecycleDisabled||Boolean(bulkRetry)||Boolean(pendingResume.current
        && (pendingResume.current.conversation_id!==ownDetail.conversation_id||pendingOperation.current!=='restore'))} onClick={()=>void continueSelected('restore')}>{continuing?'Restoring…':'Restore conversation'}</button>}
      <details key={`${worldId}:${ownDetail.conversation_id}`} ref={actionMenu} className="conversation-library__action-menu"><summary aria-label="Conversation actions" title="Conversation actions">•••</summary><div className="conversation-library__menu">
       <button type="button" disabled={loading||libraryBusy} onClick={()=>{setRenaming(true);if(actionMenu.current)actionMenu.current.open=false;}}>Rename conversation</button>
       {onBulkLifecycle&&<button type="button"
-       disabled={loading||batchDisabled||bulkMode||Boolean(bulkRetry)} onClick={()=>
+       disabled={loading||batchDisabled||Boolean(bulkRetry)} onClick={()=>
         setDeletePlan(makePlan('delete',new Map([[ownDetail.conversation_id,ownDetail.title]])))}>
        Delete permanently
       </button>}
       <fieldset className="conversation-library__exports" disabled={loading||libraryBusy}><ConversationExport key={`${worldId}:${ownDetail.conversation_id}`} worldId={worldId} conversationId={ownDetail.conversation_id}/></fieldset>
-      {onLifecycle&&ownDetail.status!=='trashed'&&!ownDetail.library_archived&&<button type="button" disabled={loading||libraryBusy||bulkMode||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected('archive')}>Archive conversation</button>}
+      {onLifecycle&&ownDetail.status!=='trashed'&&!ownDetail.library_archived&&<button type="button" disabled={loading||libraryBusy||!pointer||Boolean(continueDisabledReason)} onClick={()=>void continueSelected('archive')}>Archive conversation</button>}
      </div></details>
     </div>
     {continueDisabledReason&&<p className="conversation-library__availability" role="status">{continueDisabledReason}</p>}

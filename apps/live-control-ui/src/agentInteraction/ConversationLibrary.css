@@ -123,3 +123,20 @@
   border-color: var(--ui-accent-danger);
   font-weight: 600;
 }
+
+.conversation-library__bulk > label {
+  display: grid;
+  gap: var(--ui-space-1);
+  margin-bottom: var(--ui-space-2);
+}
+
+.conversation-library__bulk input[type="search"] {
+  min-width: 0;
+  width: 100%;
+}
+
+.conversation-library__batch-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--ui-space-2);
+}

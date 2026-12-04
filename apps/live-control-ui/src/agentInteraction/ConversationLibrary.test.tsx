@@ -156,11 +156,13 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  });
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onBulkLifecycle={onBulkLifecycle}/>);
  await screen.findByText('Current question');
- fireEvent.click(screen.getByRole('button',{name:'Select conversations'}));
  fireEvent.click(screen.getByRole('checkbox',{name:'Select Current piece'}));
  fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
- fireEvent.click(await screen.findByRole('checkbox',{name:'Select Archived piece'}));
- expect(screen.getByText('2 selected in Recent')).toBeVisible();
+ await screen.findByRole('checkbox',{name:'Select Archived piece'});
+ fireEvent.change(screen.getByRole('searchbox',{name:'Filter loaded conversations'}),{target:{value:'Archived'}});
+ fireEvent.click(screen.getByRole('button',{name:'Select shown'}));
+ expect(screen.queryByRole('checkbox',{name:'Select Current piece'})).not.toBeInTheDocument();
+ expect(screen.getByText('2 selected in Recent (1 outside this view)')).toBeVisible();
  fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
  fireEvent.click(within(screen.getByRole('dialog',{name:'Permanently delete 2 conversations?'})).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('1 permanently deleted. 1 failed. 0 skipped.');
@@ -174,7 +176,23 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  expect(screen.getByText('Archived piece: This conversation has a reply in progress.')).toBeInTheDocument();
  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
  expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
- expect(screen.getByRole('button',{name:'Select conversations'})).toBeVisible();
+ expect(screen.getByRole('button',{name:'Select shown'})).toBeDisabled();
+});
+
+it('explains why a checked conversation cannot be deleted while history loads',async()=>{
+ const onBulkLifecycle=vi.fn(),onRefreshHistory=vi.fn();
+ const props={worldId:'world-one',onClose:()=>{},onBulkLifecycle,onRefreshHistory};
+ const viewer=render(<ConversationLibrary {...props} continueDisabledReason="Conversation history is still loading."/>);
+ fireEvent.click(await screen.findByRole('checkbox',{name:'Select Current piece'}));
+ const deleteSelected=screen.getByRole('button',{name:'Delete selected permanently'});
+ expect(deleteSelected).toBeDisabled();
+ expect(deleteSelected).toHaveAccessibleDescription('Deletion unavailable. Conversation history is still loading.');
+ fireEvent.click(screen.getByRole('button',{name:'Refresh conversations'}));
+ expect(onRefreshHistory).toHaveBeenCalledTimes(1);
+ viewer.rerender(<ConversationLibrary {...props} pointer={{revision:8,activeId:current}}/>);
+ expect(deleteSelected).toBeEnabled();
+ expect(screen.getByRole('checkbox',{name:'Select Current piece'})).toBeChecked();
+ expect(onBulkLifecycle).not.toHaveBeenCalled();
 });
 
 const batch:BulkConversationPlan={
@@ -363,7 +381,6 @@ it('confirms cross-page Trash targets and retries unconfirmed deletion with the 
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:null}} onBulkLifecycle={onBulkLifecycle}/>);
  fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
  await screen.findByText('Current question');
- fireEvent.click(screen.getByRole('button',{name:'Select conversations'}));
  fireEvent.click(screen.getByRole('checkbox',{name:'Select Current piece'}));
  fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
  fireEvent.click(await screen.findByRole('checkbox',{name:'Select Archived piece'}));
