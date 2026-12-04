@@ -1,0 +1,344 @@
+{
+  "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+  "candidate_revision": "da26949802e5a68f97f3ea64f5442ea33f13a0cc",
+  "cases": {
+    "Q03": {
+      "baseline": {
+        "app_rows_original": 102,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 126,
+          "connection": 169,
+          "execution_validation": 70,
+          "sql_mutation": 120,
+          "sql_select": 1351,
+          "turn_decode_validation": 50
+        },
+        "covered": 0,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 3433.51,
+          "app_storage_outside_above": 7273.51,
+          "controller_prep_outside_above": 1849.02,
+          "dispatch_to_first_jev": 239.2,
+          "jev_dispatch_to_headers": 3228.9,
+          "jev_headers_to_sdk_result": 1102.3,
+          "unassigned": 824.61,
+          "writer_prep_outside_above": 2.06
+        },
+        "dispatch_to_first_jev_ms": 240.08,
+        "dispatch_to_local_writer_transport_ms": 18546.66,
+        "dispatch_to_verified_ready_ms": 17953.98,
+        "duplicate_exact_recap_transfers": 5,
+        "exact_citation_reopens": 337,
+        "jev_calls": 7,
+        "jev_input_tokens": 86440,
+        "jev_metered_calls": 7,
+        "jev_output_tokens": 20336,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 162640,
+        "recap_range_transfers": 221,
+        "required": 5,
+        "retained_jev_transport_attempts": 7,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": false
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 3,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 4
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 174616
+      },
+      "candidate": {
+        "app_rows_original": 64,
+        "app_rows_retained": 64,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 77,
+          "connection": 105,
+          "execution_validation": 39,
+          "sql_mutation": 73,
+          "sql_select": 802,
+          "turn_decode_validation": 32
+        },
+        "covered": 3,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 2268.82,
+          "app_storage_outside_above": 4068.37,
+          "controller_prep_outside_above": 541.78,
+          "dispatch_to_first_jev": 345.5,
+          "jev_dispatch_to_headers": 1911.3,
+          "jev_headers_to_sdk_result": 584.0,
+          "unassigned": 507.96,
+          "writer_prep_outside_above": 1.78
+        },
+        "dispatch_to_first_jev_ms": 346.26,
+        "dispatch_to_local_writer_transport_ms": 10475.18,
+        "dispatch_to_verified_ready_ms": 10230.26,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 275,
+        "jev_calls": 4,
+        "jev_input_tokens": 34191,
+        "jev_metered_calls": 4,
+        "jev_output_tokens": 8652,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 151061,
+        "recap_range_transfers": 202,
+        "required": 5,
+        "retained_jev_transport_attempts": 4,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": true
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 129242
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 3,
+      "previous_items_lost": 0
+    },
+    "Q06": {
+      "baseline": {
+        "app_rows_original": 112,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 129,
+          "connection": 173,
+          "execution_validation": 71,
+          "sql_mutation": 123,
+          "sql_select": 1402,
+          "turn_decode_validation": 53
+        },
+        "covered": 4,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 3796.76,
+          "app_storage_outside_above": 8889.54,
+          "controller_prep_outside_above": 1342.8,
+          "dispatch_to_first_jev": 266.1,
+          "jev_dispatch_to_headers": 4158.4,
+          "jev_headers_to_sdk_result": 2305.7,
+          "unassigned": 2716.0,
+          "writer_prep_outside_above": 22.8
+        },
+        "dispatch_to_first_jev_ms": 266.8,
+        "dispatch_to_local_writer_transport_ms": 24193.68,
+        "dispatch_to_verified_ready_ms": 23498.8,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 418,
+        "jev_calls": 9,
+        "jev_input_tokens": 97179,
+        "jev_metered_calls": 9,
+        "jev_output_tokens": 18970,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 154281,
+        "recap_range_transfers": 214,
+        "required": 8,
+        "retained_jev_transport_attempts": 9,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": false
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 3,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 3
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 199486
+      },
+      "candidate": {
+        "app_rows_original": 123,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 131,
+          "connection": 178,
+          "execution_validation": 71,
+          "sql_mutation": 123,
+          "sql_select": 1416,
+          "turn_decode_validation": 54
+        },
+        "covered": 4,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 5510.45,
+          "app_storage_outside_above": 7682.09,
+          "controller_prep_outside_above": 2802.91,
+          "dispatch_to_first_jev": 231.4,
+          "jev_dispatch_to_headers": 4440.7,
+          "jev_headers_to_sdk_result": 1581.6,
+          "unassigned": 2633.22,
+          "writer_prep_outside_above": 22.44
+        },
+        "dispatch_to_first_jev_ms": 232.05,
+        "dispatch_to_local_writer_transport_ms": 25518.69,
+        "dispatch_to_verified_ready_ms": 24905.45,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 395,
+        "jev_calls": 10,
+        "jev_input_tokens": 115517,
+        "jev_metered_calls": 10,
+        "jev_output_tokens": 22425,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 152956,
+        "recap_range_transfers": 208,
+        "required": 8,
+        "retained_jev_transport_attempts": 10,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": true
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 3,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 4
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 204058
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 1,
+      "previous_items_lost": 1
+    },
+    "Q08": {
+      "baseline": {
+        "app_rows_original": 120,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 126,
+          "connection": 172,
+          "execution_validation": 73,
+          "sql_mutation": 120,
+          "sql_select": 1380,
+          "turn_decode_validation": 53
+        },
+        "covered": 4,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 4888.57,
+          "app_storage_outside_above": 9408.32,
+          "controller_prep_outside_above": 2846.15,
+          "dispatch_to_first_jev": 244.0,
+          "jev_dispatch_to_headers": 4193.2,
+          "jev_headers_to_sdk_result": 1605.8,
+          "unassigned": 2885.64,
+          "writer_prep_outside_above": 25.23
+        },
+        "dispatch_to_first_jev_ms": 244.96,
+        "dispatch_to_local_writer_transport_ms": 26808.46,
+        "dispatch_to_verified_ready_ms": 26097.86,
+        "duplicate_exact_recap_transfers": 13,
+        "exact_citation_reopens": 539,
+        "jev_calls": 9,
+        "jev_input_tokens": 103918,
+        "jev_metered_calls": 9,
+        "jev_output_tokens": 21006,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 173319,
+        "recap_range_transfers": 249,
+        "required": 5,
+        "retained_jev_transport_attempts": 9,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": false
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 4,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 3
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 257978
+      },
+      "candidate": {
+        "app_rows_original": 120,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 126,
+          "connection": 172,
+          "execution_validation": 73,
+          "sql_mutation": 120,
+          "sql_select": 1380,
+          "turn_decode_validation": 53
+        },
+        "covered": 4,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 4201.46,
+          "app_storage_outside_above": 6459.55,
+          "controller_prep_outside_above": 2210.95,
+          "dispatch_to_first_jev": 232.7,
+          "jev_dispatch_to_headers": 4358.2,
+          "jev_headers_to_sdk_result": 993.8,
+          "unassigned": 2349.49,
+          "writer_prep_outside_above": 20.35
+        },
+        "dispatch_to_first_jev_ms": 233.38,
+        "dispatch_to_local_writer_transport_ms": 21403.98,
+        "dispatch_to_verified_ready_ms": 20827.18,
+        "duplicate_exact_recap_transfers": 10,
+        "exact_citation_reopens": 256,
+        "jev_calls": 9,
+        "jev_input_tokens": 107715,
+        "jev_metered_calls": 9,
+        "jev_output_tokens": 21544,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 118203,
+        "recap_range_transfers": 138,
+        "required": 5,
+        "retained_jev_transport_attempts": 9,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": true
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 3,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 4
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 171198
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 1,
+      "previous_items_lost": 1
+    }
+  },
+  "core_revision": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "epoch": 299,
+  "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+  "indexed_passages": 464,
+  "matched_publication_receipt_sha256": {
+    "cap-publication.json": "a607c36a0d6997f2575b644c74d15ea5d2bfb499ef995bece6f692184e169ba2",
+    "prepared-terms.json": "075e379b124d2b9d2844f8493fe56bcf671530c57fdd6658a515efae55bed806"
+  },
+  "observation_scope": "matched_corpus_and_question_with_live_jev",
+  "retained_executable_revision": "9df62ec3bdf832de29de68b7cbce1d6166b0dbcc",
+  "retained_revision": "24b2fa9136fb2a44cbb8d3cdc8f4dc10da2d9973",
+  "schema": "mixed_ballot_ordinary_writer_off_v1",
+  "verification": {
+    "app_and_core_fixtures_removed": true,
+    "authenticated_writer_frames": 3,
+    "browser_timing_measured": false,
+    "exact_citation_reopens": 926,
+    "failed_or_missing_packets": 0,
+    "production_serving_test": false,
+    "test_conversations_deleted": 3
+  },
+  "writer_provider_calls": 0
+}
