@@ -134,6 +134,14 @@ range, digest and source length. The selected range spends from the same
 allowance as later lexical and Graph reads. An older proper span can still
 qualify if its source has a verified substantive extent. An empty or
 unmatched request produces an unavailable read.
+
+Use the same-attempt lexical capture when fresh Core nomination returns its
+exact pin under the same authority and source epoch. Rebuild the direct
+observation with current source presentation. The allowance charges the same
+admitted range, preserving later grants and refusals. Skip the second Core
+text transfer. Changed authority or an unmatched pin requires the ordinary
+fresh path. Saved citation reopening still checks current access and bytes.
+
 Limits can leave other evidence unexplored. App keeps the same grant and
 settlement boundaries and stores the chosen passage identity with the exact
 text. The saved citation viewer reopens that range under current access.

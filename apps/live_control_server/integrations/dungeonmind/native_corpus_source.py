@@ -13,6 +13,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from dungeonmind.application.vnext import (
+    NativeTextPassage,
     list_admitted_native_text_sources,
     open_admitted_native_evidence_spans,
     open_admitted_native_span,
@@ -627,8 +628,16 @@ class NativeRecapTransferBudget:
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+        return self._reserve_extent(key, proof.start_byte, proof.end_byte, body_size)
+
+    def reserve_pinned(self, pin, body_size):
+        """Keep the same admission when nominated bytes are already captured."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        return self._reserve_extent(key, pin.start_byte, pin.end_byte, body_size)
+
+    def _reserve_extent(self, key, start, end, body_size):
         with self._lock:
-            reservation = self._reservation(key, proof.start_byte, proof.end_byte, body_size)
+            reservation = self._reservation(key, start, end, body_size)
             if reservation is None:
                 return False
             self._charged[key], self._covered[key] = reservation
@@ -840,7 +849,7 @@ def _recap_passage_planning(access, pin):
     return 'unknown'
 
 
-def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
+def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None):
     from collections import Counter
     from itertools import batched
     import re
@@ -893,9 +902,18 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
         if winner is None:
             return None
         pin = pins[winner]
-        passage, = open_admitted_native_evidence_spans(
-            fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
-        ).passages
+        captured = captured_passages.get(pin.evidence_ref_id) if captured_passages else None
+        reserve_pinned = getattr(reserve_transfer, 'reserve_pinned', None)
+        if (reserve_pinned is not None and captured is not None
+                and captured[0].authority == fresh.authority and captured[0].span_pin == pin):
+            catalog, text = captured
+            if not reserve_pinned(pin, catalog.body_bytes):
+                return None
+            passage = NativeTextPassage(pin, text, catalog.source.proof_epoch, catalog.body_bytes)
+        else:
+            passage, = open_admitted_native_evidence_spans(
+                fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
+            ).passages
         if passage is None:
             return None
         if passage.pin != pin:
@@ -944,10 +962,11 @@ def _registered_recap_passage(prepared, source, passage):
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants using one original and one fresh catalog."""
 
-    def __init__(self, prepared, authority, scope, *, reserve_transfer=None):
+    def __init__(self, prepared, authority, scope, *, reserve_transfer=None, captured_passages=None):
         self.prepared = prepared
         self.authority = authority
         self.reserve_transfer = reserve_transfer
+        self.captured_passages = captured_passages
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -977,7 +996,8 @@ class DirectNativeSourceBatch:
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         if is_recap_artifact(eligible.source_artifact):
-            result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer)
+            result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
+                                        captured_passages=self.captured_passages)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
@@ -1029,7 +1049,7 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
         texts = [None] * len(catalogs)
         misses = []
         for index, catalog in enumerate(catalogs):
-            captured = (captured_passages or {}).get(catalog.catalog_sha256)
+            captured = (captured_passages or {}).get(catalog.source.evidence_ref_id)
             if captured is not None and captured[0] == catalog and catalog.authority == fresh.authority:
                 texts[index] = captured[1]
             else:

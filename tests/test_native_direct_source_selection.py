@@ -109,7 +109,7 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=reservation)
         assert batch.read(user_text='Who repaired the bridge?', **selection) is None
-    captured = {catalog.catalog_sha256: (catalog, excerpt.text)}
+    captured = {catalog.source.evidence_ref_id: (catalog, excerpt.text)}
     before = len(requested)
     reopen = dict(authority=context.authority, catalogs=(catalog,), principal=GM,
                   reserve_transfer=reservation, captured_passages=captured)
@@ -190,6 +190,66 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     assert next_excerpt.text.strip() == 'The party searched the tower.'
     assert core.reopen_published_recap_passage(context, authority=context.authority,
         catalog=next_catalog, principal=GM) == next_excerpt.text
+
+
+def test_direct_published_recap_reuses_captured_bytes_only_at_matching_epoch(lane, monkeypatch):
+    from hashlib import sha256
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
+    text = 'The watchkeeper raised the drawbridge.'
+    body = f'{text}\n\nThe following day brought heavy rain and the festival was postponed.\n'
+    raw = body.encode()
+    digest = sha256(raw).hexdigest()
+    receipt = admit(lane, 'recap-direct-reuse', body=body, recap=True,
+        spans=_recap_source_spans(body, raw, digest))
+    context = prepared(lane)
+    source, = context.admitted_source_metadata
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    query = dict(source_artifact_id=receipt.source_artifact_id,
+                 source_revision_id=receipt.source_revision_id, content_sha256=digest,
+                 user_text='Who raised the drawbridge?')
+
+    def captured_attempt(use_captured_bytes):
+        budget = core.NativeRecapTransferBudget(lambda: context.access)
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM,
+            prepared=context, user_text=query['user_text'], reserve_transfer=budget)
+        (catalog, excerpt), = capture.published_recaps
+        assert excerpt.text.strip() == text
+        cached = {catalog.source.evidence_ref_id: (catalog, excerpt.text)} if use_captured_bytes else None
+        with ExitStack() as scope:
+            batch = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=budget,
+                                                captured_passages=cached)
+            result = batch.read(**query)
+        assert result == (catalog, excerpt)
+        return budget, result
+
+    previous, expected = captured_attempt(False)
+    assert len(requested) == 2
+    requested.clear()
+    reused, actual = captured_attempt(True)
+    assert len(requested) == 1 and actual == expected
+    assert previous._charged == reused._charged and previous._covered == reused._covered
+    catalog, excerpt = actual
+    assert core.reopen_published_recap_passage(context, authority=context.authority,
+        catalog=catalog, principal=GM) == excerpt.text
+
+    admit(lane, 'advance-source-authority')
+    requested.clear()
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope,
+            reserve_transfer=core.NativeRecapTransferBudget(lambda: context.access),
+            captured_passages={catalog.source.evidence_ref_id: (catalog, excerpt.text)})
+        refreshed, reopened = batch.read(**query)
+        assert reopened.text == excerpt.text and refreshed.span_pin == catalog.span_pin
+        assert refreshed.authority.acquisition_epoch > catalog.authority.acquisition_epoch
+        assert len(requested) == 1
+
+        lane.repo.withdraw_native_source(space_id=lane.bound.native_world_id,
+            source_artifact_id=source.source_artifact.source_artifact_id,
+            source_revision_id=source.source_revision.source_revision_id)
+        assert batch.read(**query) is None
+        assert len(requested) == 1
 
 
 @pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only'])
@@ -508,6 +568,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('direct-published', False, id='direct-published'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
+    pytest.param('broad-then-direct', False, id='broad-then-direct'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
@@ -531,6 +592,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
+    lexical_then_direct = route == 'broad-then-direct'
     published_geometry = route == 'direct-published' or route.startswith('broad')
     oversized = route == 'broad-oversized'
     if oversized:
@@ -612,7 +674,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
-        native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
+        native_body='direct_support', direct_source=('lexical-then-direct' if lexical_then_direct
+            else 'lexical-sections' if lexical else True),
         native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
     assert case.response.status_code == 200, case.response.text
     assert requested and published
@@ -630,13 +693,22 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         with pytest.raises(ValueError, match='Pending writer'):
             validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
     if published_geometry:
-        (evidence_ids, result), = nominations
+        evidence_ids, result = nominations[0]
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
         assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
+        assert len(nominations) == (2 if lexical_then_direct else 1)
     else:
         assert not nominations
-    if lexical:
+    if lexical_then_direct:
+        search, = (e for e in execution.events if e.kind == 'native_body_search_observed_v1')
+        grant, = (e for e in execution.events if isinstance(e, NativeDirectSourceAuthorizedV1))
+        read, = (e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1))
+        assert search.sequence < grant.sequence < read.sequence
+        assert read.authorization_event_id == grant.event_id and read.catalog in search.catalogs
+        assert read.excerpt.text.encode() == fragment
+        assert len(requested) == 1 and len(requested[0]) == 2
+    elif lexical:
         events = case.turn.graph_context_execution.events
         searches = [e for e in events if e.kind == 'native_body_search_observed_v1']
         grants = [e for e in events if e.kind == 'native_body_read_authorized_v1']

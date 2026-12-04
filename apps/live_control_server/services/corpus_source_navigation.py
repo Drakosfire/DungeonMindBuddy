@@ -654,7 +654,7 @@ class NativeBodyNavigation:
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         self._captured_recap_passages = {
-            catalog.catalog_sha256: (catalog, excerpt.text)
+            catalog.source.evidence_ref_id: (catalog, excerpt.text)
             for catalog, excerpt in capture.published_recaps
         }
 
@@ -1044,6 +1044,7 @@ class NativeBodyNavigation:
                         batch = DirectNativeSourceBatch(
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                            captured_passages=self._captured_recap_passages,
                         )
                         for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):

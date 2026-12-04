@@ -939,9 +939,22 @@ After lexical capture, 14 Q04 and eight Q09 direct observations used exact
 proofs already in the earlier lexical catalogs. The matching intervals had
 repeat physical transfers and account for 13,963 and 11,226 bytes respectively.
 The aggregate acquisition log does not identify each individual invocation.
-Use the existing same-attempt capture as the next reuse candidate, with the
-same freshness, exact pin, and durable read outcome checks. Neither deleting
-those bytes nor closing early has a measured end-to-end saving yet.
+
+The reuse candidate indexes the existing same-attempt capture by evidence
+reference. It performs the fresh source check and ordinary exact nomination.
+An unchanged authority, epoch and winning pin let the reader use the already
+verified excerpt bytes. It preserves the same allowance charge and constructs
+the observation from current metadata. A new epoch uses the ordinary open,
+and withdrawal keeps the source unavailable.
+
+Fixed-input replay removed all 14 and eight repeated opens at the stubbed
+Core transfer boundary. The total omitted bytes matched the 13,963 and 11,226
+recorded above. Both arms produced identical catalog and excerpt records and
+the same subsequent allowance. The preserved event records still validate
+against the retained writer requests of 242,231 and 114,411 bytes. A focused
+ordinary Build check verified lexical search, direct grant, reuse, settlement,
+and exact saved citation reopening. These checks establish parity and work
+removed at this boundary. They do not measure an end-to-end saving.
 
 The signed-in, unseen-case, and broader serving gates remain open.
 
