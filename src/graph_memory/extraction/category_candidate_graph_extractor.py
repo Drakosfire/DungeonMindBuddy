@@ -1898,9 +1898,10 @@ def _run_category_pipeline_impl(
     deferred_planning = deferred_source_rows(withheld_rows)
     original_client = client
     world_aliases = None
-    if active_profile.admitted_source_domains == frozenset({"worldbuilding"}):
+    if (active_profile.use_model_evidence_aliases
+            or active_profile.admitted_source_domains == frozenset({"worldbuilding"})):
         if options.source_text is None:
-            raise ValueError("Worldbuilding extraction requires the exact source text")
+            raise ValueError("Extraction with model evidence aliases requires the exact source text")
         from graph_memory.extraction.worldbuilding_prompt_aliases import WorldbuildingPromptAliases
         world_aliases = WorldbuildingPromptAliases(source_rows)
 
@@ -1908,8 +1909,13 @@ def _run_category_pipeline_impl(
         # Advisory review wraps the bounded client; capture mappings in the
         # existing exact-run private evidence store, never in the model request.
         owner = getattr(original_client, "client", original_client)
+        if world_aliases is None:
+            return
+        retain = getattr(owner, "retain_model_evidence_aliases", None)
+        if callable(retain):
+            retain(world_aliases.record())
         binding = getattr(owner, "execution_binding", None)
-        if world_aliases is not None and binding is not None:
+        if binding is not None:
             persist = getattr(owner, "_persist_capture", None)
             if not callable(persist):
                 raise RuntimeError("Worldbuilding alias evidence cannot be retained")

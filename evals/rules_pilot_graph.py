@@ -23,6 +23,8 @@ from graph_memory.evidence.source_artifact import GraphMemorySourceArtifact
 PROFILE = register_extraction_profile(replace(
     WORLDBUILDING_PLUMBING_PROFILE,
     profile_id="rulebook_pilot",
+    profile_version="0.4",
+    use_model_evidence_aliases=True,
     admitted_source_domains=frozenset({"rules"}),
     admitted_document_classes=frozenset({"rulebook_page"}),
     node_passes=(ExtractionPassSpec(
@@ -53,6 +55,10 @@ class MeteredPassClient:
     def __init__(self, delegate):
         self.delegate = delegate
         self.receipt = None
+        self.prompt_aliases = None
+
+    def retain_model_evidence_aliases(self, context):
+        self.prompt_aliases = context
 
     def run_pass(self, pass_name, **kwargs):
         started = perf_counter()
@@ -64,7 +70,10 @@ class MeteredPassClient:
             )})
             raw_path = self.receipt.with_name(self.receipt.stem + ".passes.jsonl")
             with raw_path.open("a") as stream:
-                stream.write(json.dumps({"pass": pass_name, "parsed": result["parsed"]}) + "\n")
+                stream.write(json.dumps({
+                    "pass": pass_name, "response_id": result.get("response_id"),
+                    "parsed": result["parsed"], "prompt_aliases": self.prompt_aliases,
+                }) + "\n")
             return result
         except Exception as error:
             entry.update(error_type=type(error).__name__,
@@ -87,7 +96,7 @@ def main():
     if args.variant:
         profile = register_extraction_profile(replace(
             PROFILE,
-            profile_version="0.2" if args.variant == "evidence-first" else "0.3",
+            profile_version="0.5" if args.variant == "evidence-first" else "0.6",
             edge_pass=replace(PROFILE.edge_pass, instruction=(
                 "Before emitting an edge, select the exact source lines that "
                 "establish the proposed relationship. Cite those lines on the "
@@ -106,11 +115,26 @@ def main():
     mode = args.variant or "initial"
     output = args.output / mode
     output.mkdir(parents=True, exist_ok=True)
+    pending = []
+    seen_pages = set()
     for packet in packets[:args.limit]:
         page = packet["pdf_page"]
+        if page in seen_pages:
+            parser.error(f"Duplicate source packet for PDF page {page}.")
+        seen_pages.add(page)
         receipt = output / f"page-{page:03}.json"
         if receipt.exists():
-            continue
+            previous = json.loads(receipt.read_text())
+            if (previous.get("profile") != profile.qualified_id
+                    or previous.get("source_artifact_id") != packet["source_artifact_id"]
+                    or previous.get("source_sha256") != packet["source_sha256"]):
+                parser.error(f"{receipt} uses another extraction profile or source. Use a fresh output directory.")
+            if previous.get("status") == "reviewable":
+                continue
+        pending.append((packet, receipt))
+
+    for packet, receipt in pending:
+        page = packet["pdf_page"]
         client = MeteredPassClient(pilot_runner(args, output / f"page-{page:03}.provider.jsonl"))
         client.receipt = output / f"page-{page:03}.usage.jsonl"
         source = NormalizedExtractionSource(
@@ -137,6 +161,9 @@ def main():
         ))
         receipt.write_text(json.dumps({
             "page": page,
+            "profile": profile.qualified_id,
+            "source_artifact_id": source.source_artifact_id,
+            "source_sha256": source.source_sha256,
             "run_id": result.run.run_id,
             "status": str(result.run.status),
             "failure_kind": result.failure_kind,

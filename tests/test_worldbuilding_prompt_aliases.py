@@ -156,3 +156,116 @@ def test_unresolved_vocabulary_caution_fails_before_provider_dispatch(target):
     with pytest.raises(ValueError, match="lacks a resolved label"):
         run_category_pipeline(client, options)
     assert client.calls == []
+
+
+@pytest.mark.parametrize("forged", [False, True])
+def test_rulebook_profile_resolves_pass_handles(forged, tmp_path):
+    from evals.rules_pilot_graph import PROFILE, MeteredPassClient
+    from graph_memory.extraction.category_candidate_graph_extractor import (
+        CategoryGraphExtractionOptions,
+        run_category_pipeline,
+    )
+
+    source = "Apply Fatigue when a March ends."
+    host_span = "private-rulebook:span-1"
+
+    class Client:
+        def run_pass(self, pass_name, *, user_content, **kwargs):
+            assert "private-rulebook" not in user_content
+            assert "candidate-march" not in user_content
+            handle = re.search(r"### (S[a-f0-9]+_1) / lines", user_content).group(1)
+            evidence = [{"source_span_ref_id": handle, "anchor_quotes": [source]}]
+            if pass_name == "object_pass":
+                parsed = {"observation_nodes": [
+                    {"node_id": f"candidate-{name.lower()}", "label": name, "node_type": "concept",
+                     "description": source, "evidence_refs": [dict(evidence[0])]}
+                    for name in ("March", "Fatigue")
+                ]}
+            else:
+                assert pass_name == "edge_pass"
+                left, right = re.findall(r'"node_id":\s*"(N[a-f0-9]+_\d+)"', user_content)
+                if forged:
+                    evidence = [{"source_span_ref_id": host_span, "anchor_quotes": [source]}]
+                parsed = {"observation_edges": [
+                    {"edge_id": "march-fatigue", "from_node_id": left, "to_node_id": right,
+                     "label": "triggers", "relationship_type": "causes", "evidence_refs": evidence},
+                ]}
+            return {"parsed": parsed, "usage": {}, "cost_usd": 0, "elapsed_ms": 0, "response_id": None}
+
+    options = CategoryGraphExtractionOptions(
+        campaign_id="", session_id=None, session_number=None, source_text=source,
+        source_artifact_id="private-rulebook", model_id="test-model", profile=PROFILE,
+        source_span_index={"source_artifact_id": "private-rulebook", "spans": [
+            {"source_span_ref_id": host_span, "text": source, "line_start": 1, "line_end": 1},
+        ]},
+    )
+    meter = MeteredPassClient(Client())
+    meter.receipt = tmp_path / "usage.jsonl"
+    if forged:
+        with pytest.raises(ValueError, match="unknown source evidence handle"):
+            run_category_pipeline(meter, options)
+    else:
+        result = run_category_pipeline(meter, options).candidate_graph
+    raw = [json.loads(line) for line in (tmp_path / "usage.passes.jsonl").read_text().splitlines()]
+    assert [row["pass"] for row in raw] == ["object_pass", "edge_pass"]
+    assert list(raw[1]["prompt_aliases"]["source_handles"].values()) == [host_span]
+    assert set(raw[1]["prompt_aliases"]["node_handles"].values()) == {"candidate-fatigue", "candidate-march"}
+    if forged:
+        assert raw[1]["parsed"]["observation_edges"][0]["evidence_refs"][0]["source_span_ref_id"] == host_span
+        return
+    assert len(result["nodes"]) == 2
+    edge, = result["edges"]
+    assert {edge["from_node_id"], edge["to_node_id"]} == {"candidate-march", "candidate-fatigue"}
+    assert edge["evidence_refs"][0]["source_span_ref_id"] == host_span
+
+
+@pytest.mark.parametrize("resume", [
+    "reviewable", "failed", "old profile", "different bytes", "different artifact", "duplicate page",
+])
+def test_rulebook_resume_preflights_receipts_before_provider_dispatch(resume, tmp_path, monkeypatch):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from evals import rules_pilot_graph as pilot
+
+    def packet(page):
+        text = f"Fixture rules on page {page}."
+        return dict(pdf_page=page, source_text=text, source_sha256=sha256(text.encode()).hexdigest(),
+                    source_artifact_id=f"rules:fixture:{page}", source_domain="rules",
+                    document_class="rulebook_page", source_uri=f"urn:fixture:{page}")
+
+    pages = [packet(page) for page in (1, 2)]
+    inputs = tmp_path / "source.json"
+    inputs.write_text(json.dumps([*pages, pages[0]] if resume == "duplicate page" else pages))
+    initial = tmp_path / "initial"
+    initial.mkdir()
+    previous = initial / "page-002.json"
+    previous.write_text(json.dumps(dict(
+        status="failed" if resume == "failed" else "reviewable",
+        profile="rulebook_pilot@0.1" if resume == "old profile" else pilot.PROFILE.qualified_id,
+        source_artifact_id=pages[0 if resume == "different artifact" else 1]["source_artifact_id"],
+        source_sha256=pages[0 if resume == "different bytes" else 1]["source_sha256"],
+    )))
+
+    def pilot_options(parser):
+        parser.set_defaults(packets=inputs, output=tmp_path)
+
+    checked = []
+
+    def extract(request):
+        checked.append(request.source.source_artifact_id)
+        return SimpleNamespace(run=SimpleNamespace(status="reviewable", run_id="test"),
+                               failure_kind=None, candidate_graph={}, diagnostics=[])
+
+    monkeypatch.setattr(pilot, "add_paid_arguments", pilot_options)
+    monkeypatch.setattr(pilot, "pilot_runner", lambda *args: object())
+    monkeypatch.setattr(pilot, "_register_page_source", lambda *args: None)
+    monkeypatch.setattr(pilot, "run_production_extraction", extract)
+    monkeypatch.setattr("sys.argv", ["rules_pilot_graph"])
+    if resume not in {"reviewable", "failed"}:
+        with pytest.raises(SystemExit) as caught:
+            pilot.main()
+        assert caught.value.code == 2 and checked == []
+    else:
+        pilot.main()
+        assert checked == [row["source_artifact_id"] for row in pages[:2 if resume == "failed" else 1]]
+        assert json.loads(previous.read_text())["status"] == "reviewable"
