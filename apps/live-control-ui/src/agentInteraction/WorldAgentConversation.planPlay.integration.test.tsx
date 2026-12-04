@@ -2445,7 +2445,29 @@ describe("one App-level World conversation host across Plan and Play", () => {
         }
         return new DOMRect();
       }) : null;
-    if (geometry) onTestFinished(() => geometry.mockRestore());
+    const originalResizeObserver = globalThis.ResizeObserver;
+    let resizePreview: ResizeObserverCallback | undefined;
+    if (geometry) {
+      const height = vi.spyOn(viewport, "clientHeight", "get").mockReturnValue(200);
+      const scrollHeight = vi.spyOn(viewport, "scrollHeight", "get").mockImplementation(() => assistantOffset + 200);
+      globalThis.ResizeObserver = class {
+        constructor(callback: ResizeObserverCallback) {
+          this.callback = callback;
+        }
+        private callback: ResizeObserverCallback;
+        observe(target: Element) {
+          if (target.matches("article")) resizePreview = this.callback;
+        }
+        unobserve() {}
+        disconnect() {}
+      };
+      onTestFinished(() => {
+        geometry.mockRestore();
+        height.mockRestore();
+        scrollHeight.mockRestore();
+        globalThis.ResizeObserver = originalResizeObserver;
+      });
+    }
     await act(async () => {
       transport?.onDispatch?.();
       reply?.({kind:"context_ready"});
@@ -2457,11 +2479,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
       await waitFor(() => expect(viewport.scrollTop).toBe(180));
       fireEvent.scroll(viewport);
       assistantOffset = 310;
+      expect(resizePreview).toBeDefined();
+      resizePreview?.([], {} as ResizeObserver);
+      await waitFor(() => expect(viewport.scrollTop).toBe(310));
     }
     await act(async () => reply?.({kind:"text",sequence:2,text:" lights the path."}));
     expect(screen.getByText(phrase).closest("[data-plan-reply-preview]")).toBe(preview);
-
-    if (geometry) await waitFor(() => expect(viewport.scrollTop).toBe(310));
 
     const saved = planResponse(request);
     const finalText = saved.answer.text!;
