@@ -2194,20 +2194,27 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it.each(["still", "away", "away and back"])("preserves Build follow intent when the reader stays %s", async scroll => {
+  it.each(["still", "away", "away and back", "above the latest before Send"])("preserves Build follow intent when the reader stays %s", async scroll => {
     vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(() => {}));
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", {name: "Open"}));
     const viewport = screen.getByLabelText("Conversation messages");
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
+    const aboveBeforeSend = scroll === "above the latest before Send";
+    if (aboveBeforeSend) {
+      Object.defineProperty(viewport, "scrollHeight", {value: 600});
+      Object.defineProperty(viewport, "clientHeight", {value: 200});
+    }
     fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
     fireEvent.click(screen.getByRole("button", {name: "Send message"}));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     Object.defineProperty(viewport, "scrollHeight", {value: 600});
     Object.defineProperty(viewport, "clientHeight", {value: 200});
-    if (scroll !== "still") viewport.scrollTop = 30;
-    fireEvent.scroll(viewport);
+    if (!aboveBeforeSend) {
+      if (scroll !== "still") viewport.scrollTop = 30;
+      fireEvent.scroll(viewport);
+    }
     if (scroll === "away and back") {
       viewport.scrollTop = 0;
       fireEvent.scroll(viewport);
@@ -2365,6 +2372,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(mark("terminal-received").startTime).toBeGreaterThan(mark("first-reply-render").startTime);
     expect(mark("terminal-received").detail).toEqual({ turnId: request.turn_id });
     expect(mark("reply-validated").startTime).toBeGreaterThanOrEqual(mark("terminal-received").startTime);
+    let settledGeometry: ReturnType<typeof vi.spyOn> | undefined;
     if (historyFirst) {
       expect(mark("saved-reply-render").startTime).toBeLessThan(mark("terminal-received").startTime);
       await act(async () => releaseFullReceipt?.());
@@ -2374,13 +2382,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(screen.getByRole("button", {name: "Send message"})).toBeDisabled();
       expect(screen.queryByText("Retry exact saved turn")).not.toBeInTheDocument();
       expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+      // The dock moves as pending status settles. The reply follows the viewport, not the old screen coordinate.
+      settledGeometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+        if (this === viewport) return new DOMRect(0, 100, 300, 200);
+        if (this.hasAttribute("data-build-reply-reading-space")) return new DOMRect(0, 160 - viewport.scrollTop, 300, 200);
+        return new DOMRect(0, 0, 300, 200);
+      });
       vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
       fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
     }
     await waitFor(() => expect(screen.getByText(savedAnswer).closest(".world-plan-agent-conversation__message--assistant")).toBe(preview));
     expect(preview).toHaveAttribute("data-build-reply-reading-space");
     expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument();
-    await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
+    try {
+      await waitFor(() => expect(mark("saved-reply-render")).toBeDefined());
+      if (settledGeometry) expect(viewport.scrollTop).toBe(60);
+    } finally {
+      settledGeometry?.mockRestore();
+    }
     if (!historyFirst) expect(mark("saved-reply-render").startTime).toBeGreaterThan(mark("terminal-received").startTime);
     const article = screen.getByText(savedAnswer).closest("article")!;
     fireEvent.click(within(article).getByText("Trace", {selector:"summary"}));

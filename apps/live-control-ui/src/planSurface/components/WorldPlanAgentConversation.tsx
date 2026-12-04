@@ -3050,12 +3050,12 @@ export function WorldPlanAgentConversation({
     idempotencyKey: string | null;
   } | null>(null);
   const buildReplyFollowOrigin = useRef<{
-    turnId: string; viewport: HTMLElement; scrollTop: number; moved: boolean;
+    turnId: string; viewport: HTMLElement; scrollTop: number; moved: boolean; following: boolean;
   } | null>(null);
   const buildReplyAwaitingHistory = useRef<string | null>(null);
   const buildReplyObserver = useRef<{token: symbol; scopeKey: string; conversationId: string | null} | null>(null);
   const previewSeenInViewport = useRef<{
-    turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; following: boolean;
+    turnId: string; node: HTMLDivElement; viewport: HTMLElement; top: number; scrollTop: number; scrollRange: number; following: boolean;
   } | null>(null);
   const replyTiming = useRef<BrowserReplyTiming | null>(null);
   useEffect(() => {
@@ -3397,16 +3397,22 @@ export function WorldPlanAgentConversation({
       if (origin?.viewport === viewport && origin.scrollTop !== viewport.scrollTop) origin.moved = true;
       const preview = previewSeenInViewport.current;
       if (preview?.viewport === viewport) {
+        const scrollRange = Math.max(0, viewport.scrollHeight - viewport.clientHeight);
+        const clamped = Math.min(preview.scrollTop, scrollRange);
+        const moved = Math.abs(viewport.scrollTop - clamped) > 1;
         if (viewport.contains(preview.node) && preview.node.hasAttribute("data-build-reply-preview")) {
-          const bounds = viewport.getBoundingClientRect();
-          const reply = preview.node.getBoundingClientRect();
-          preview.following = followsLatestRef.current
-            || (preview.following && reply.bottom > bounds.top && reply.top < bounds.bottom);
-          preview.top = reply.top;
-          preview.scrollTop = viewport.scrollTop;
-        } else if (!preview.node.isConnected) {
-          const clamped = Math.min(preview.scrollTop, Math.max(0, viewport.scrollHeight - viewport.clientHeight));
-          if (viewport.scrollTop < clamped - 1) preview.following = false;
+          // Track intentional scrolling. A shrinking pending area can clamp scrollTop without reader input.
+          if (moved || (scrollRange === preview.scrollRange && followsLatestRef.current)) {
+            const bounds = viewport.getBoundingClientRect();
+            const reply = preview.node.getBoundingClientRect();
+            preview.following = followsLatestRef.current
+              || (preview.following && reply.bottom > bounds.top && reply.top < bounds.bottom);
+            preview.top = reply.top - bounds.top;
+            preview.scrollTop = viewport.scrollTop;
+            preview.scrollRange = scrollRange;
+          }
+        } else if (!preview.node.isConnected && viewport.scrollTop < clamped - 1) {
+          preview.following = false;
         }
       }
       if (followsLatestRef.current) setNewReplyAvailable(false);
@@ -3451,19 +3457,24 @@ export function WorldPlanAgentConversation({
     const scrollToLatest = () => {
       if (observedConversationIdRef.current !== conversationId || !agent.paneState.isOpen) return;
       observedAssistantReplyKeyRef.current = replyKey;
-      if (followsLatestRef.current || (savedPreviewTurn && preview?.following)) {
+      const origin = buildReplyFollowOrigin.current;
+      const stayedBack = origin?.turnId === submittedMessage?.id && origin?.viewport === viewport
+        && !origin.following && !origin.moved;
+      if ((followsLatestRef.current && !stayedBack) || (savedPreviewTurn && preview?.following)) {
         if (!savedPreviewTurn) positionLatestAssistantReply(viewport);
         else if (preview && viewport === preview.viewport) {
           const saved = Array.from(viewport.querySelectorAll<HTMLElement>("[data-build-reply-reading-space]"))
             .find(node => node.closest("article")?.getAttribute("data-turn-id") === savedPreviewTurn.turn_id);
-          if (saved) viewport.scrollTop += saved.getBoundingClientRect().top - preview.top;
+          if (saved) {
+            viewport.scrollTop += saved.getBoundingClientRect().top - viewport.getBoundingClientRect().top - preview.top;
+          }
         }
         setNewReplyAvailable(false);
       } else {
         setNewReplyAvailable(true);
       }
     };
-    if (typeof window.requestAnimationFrame !== "function") {
+    if (savedPreviewTurn || typeof window.requestAnimationFrame !== "function") {
       scrollToLatest();
       return;
     }
@@ -4945,8 +4956,13 @@ export function WorldPlanAgentConversation({
     if (observeBuildReply) {
       buildReplyObserver.current = {token, scopeKey, conversationId: originConversationId};
       const viewport = presentationHosts?.messages?.parentElement;
-      buildReplyFollowOrigin.current = viewport && followsLatestRef.current
-        ? {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop, moved: false} : null;
+      if (viewport) {
+        followsLatestRef.current = viewport.scrollHeight - viewport.scrollTop - viewport.clientHeight <= 48;
+        buildReplyFollowOrigin.current = {turnId: request.turn_id, viewport, scrollTop: viewport.scrollTop,
+          moved: false, following: followsLatestRef.current};
+      } else {
+        buildReplyFollowOrigin.current = null;
+      }
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
@@ -7370,17 +7386,22 @@ export function WorldPlanAgentConversation({
       if (!viewport || !prose) return;
       const bounds = viewport.getBoundingClientRect();
       const origin = buildReplyFollowOrigin.current;
-      const following = followsLatestRef.current || (origin?.turnId === visibleBuildReply.turnId
-        && !origin.moved && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop);
+      const following = origin?.turnId === visibleBuildReply.turnId && !origin.moved
+        && origin.viewport === viewport && origin.scrollTop === viewport.scrollTop
+        ? origin.following : followsLatestRef.current;
       if (timing.needs("first-reply-render") && following) {
         viewport.scrollTop += node.getBoundingClientRect().top - bounds.top;
       }
       const shown = prose.getBoundingClientRect();
       if (shown.height > 0 && shown.bottom > bounds.top && shown.top < bounds.bottom) {
         const previous = previewSeenInViewport.current;
-        previewSeenInViewport.current = {turnId: visibleBuildReply.turnId, node, viewport,
-          top: node.getBoundingClientRect().top, scrollTop: viewport.scrollTop,
-          following: previous?.turnId === visibleBuildReply.turnId ? previous.following : following};
+        if (previous?.turnId !== visibleBuildReply.turnId || previous.viewport !== viewport) {
+          previewSeenInViewport.current = {turnId: visibleBuildReply.turnId, node, viewport,
+            top: node.getBoundingClientRect().top - bounds.top, scrollTop: viewport.scrollTop,
+            scrollRange: Math.max(0, viewport.scrollHeight - viewport.clientHeight), following};
+        } else {
+          previous.node = node;
+        }
         timing.mark("first-reply-render");
       }
     });
