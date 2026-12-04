@@ -325,6 +325,37 @@ Use a fixed writer-off pair to count the removed validation passes before
 accepting a latency improvement.
 [Retained timing partition](evidence/live-named-recap-lexical-c751a5269b.json) · [Pending App owner](../../src/application_state/agent_conversation/service.py) · [Selected body producers](../../src/application_state/agent_conversation/native_reads.py)
 
+#### Selected body transactions reuse the current owner
+
+Buddy #5878 is live on `0a8d67353ffe`. The fixed Build comparison removes one
+owner binding in the grant and one in the observation. Both arms produced the
+same source ballots, writer packets of 6,376 and 13,236 bytes, and exact saved
+citation. The mark before the fake writer was **1.293 → 1.107 s** in one
+ordered pair. The candidate ran second.
+[Fixed comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/5878#issuecomment-7405570461) · [Serving receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47295480366)
+
+The same fresh signed-in Build question reached the changed transactions and
+reopened its saved published passage. Both releases made five Jev calls.
+
+| Observed host operation | #5875 | #5878 |
+| --- | ---: | ---: |
+| Selected grant | 4.112 s | 2.916 s |
+| Selected observation | 3.076 s | 1.335 s |
+| Combined SELECT and commit tags | 46 / 2 | 46 / 2 |
+| Fourth Jev response body → fifth dispatch | 19.921 s | 18.701 s |
+| Ingress → verified writer-ready | 53.278 s | 71.256 s |
+
+The changed App intervals were **2.938 s** shorter in this observation.
+Before the fourth Jev dispatch, the trace was already **9.620 s** later.
+Fourth and fifth Jev response-body times added **3.061 s** and **1.509 s**
+respectively. The interval after the fifth response body and before verified
+writer-ready added **4.912 s**. Those disjoint trace-clock differences and
+the shorter source interval explain the direction of the total turn change.
+Browser saved render moved from **68.490 s to 88.964 s**. Different provider
+timings and selections limit this one production comparison. Keep the fixed
+proof of the removed work, and keep total latency qualification open.
+[Signed-in verification and joined host times](https://github.com/Drakosfire/DungeonMindBuddy/pull/5878#issuecomment-7405762212)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
