@@ -510,6 +510,22 @@ prepared ranges. Candidate survival under the live limits, passage
 acquisition across read owners, packet coverage, and dispatch-to-ready
 latency still need ordinary-path evidence. [Passage-only design](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
 
+Core #331 merged at `3875058b23746d86a58b5c2ea61b486e0b57d42b`. On the
+fixed 48-source synthetic case, the published-term reader returned the same
+432 ordered nominations as the slice reader. It extracted zero source
+bytes where the slice reader examined 422,796 bytes. Median repeat time
+was **29.612 → 22.370 ms**. This isolates Core nomination under a shared
+qualification path. Exact selected reads still verify source and slice
+digests. [Core implementation and evidence](https://github.com/Drakosfire/DungeonMind/pull/331)
+
+For Buddy adoption, apply Core migration `0025_native_span_terms` from
+the exact landed source tree to the WorldGraph authority. The Buddy
+dependency wheel does not contain Core's migrations. Prepare the retained
+published pins under the serving interpreter's Unicode term policy and
+confirm the runtime role can read the derived rows before switching Buddy's
+pin. Check both missing metadata and current authority through discovery
+and exact reopen. [Core cutover contract](https://github.com/Drakosfire/DungeonMind/blob/3875058b23746d86a58b5c2ea61b486e0b57d42b/Docs/Handoffs/HANDOFF-RETRIEVAL-core-event-passage-read.md#prepare-retained-passages-before-consumer-cutover)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
