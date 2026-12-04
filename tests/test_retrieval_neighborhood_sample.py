@@ -1,15 +1,20 @@
 from types import SimpleNamespace as Row
 
-from dungeonmind.application.vnext.records import ParsedEntityRefValue
+from dungeonmind.application.vnext.records import ParsedEntityRefValue, ParsedLiteralValue, ParsedTermRefValue
 from apps.live_control_server.services import retrieval_neighborhood_sample as sample
 
 
-def test_sample_reuses_only_same_scope_admitted_entities_and_non_walked_links(monkeypatch):
+def test_sample_reuses_only_same_scope_admitted_entities_and_non_walked_links():
     def edge(key, source, target):
-        return Row(assertion_id=key, subject_entity_id=source, value=ParsedEntityRefValue(target))
+        return Row(assertion_id=key, subject_entity_id=source, predicate='test:related',
+                   value=ParsedEntityRefValue(target))
 
     def entity(node, *edges, revision='rev', world='native'):
-        return Row(found=True, completeness=Row(status='complete'), assertions=edges,
+        display = (
+            Row(subject_entity_id=node, predicate='dnd5e:name', value=ParsedLiteralValue(node, '""')),
+            Row(subject_entity_id=node, predicate='dnd5e:classification', value=ParsedTermRefValue('dnd5e:location')),
+        )
+        return Row(found=True, completeness=Row(status='complete'), assertions=(*edges, *display),
                    identity=Row(entity_id=node, revision_id=revision, space_id=world))
 
     entities = {
@@ -20,8 +25,6 @@ def test_sample_reuses_only_same_scope_admitted_entities_and_non_walked_links(mo
         'foreign': entity('foreign', revision='older'),
         'elsewhere': entity('elsewhere', world='elsewhere'),
     }
-    monkeypatch.setattr(sample, 'map_entity_result', lambda _entity, identity, **_:
-                        Row(label=identity, kind='location'))
     result = sample.sample_admitted_neighborhood(
         world_id='native', revision_id='rev', entities=entities, roots={'root'},
         hops=[Row(relationship_id='walked')],
@@ -33,9 +36,9 @@ def test_sample_reuses_only_same_scope_admitted_entities_and_non_walked_links(mo
     }
 
 
-def test_sample_bounds_nodes_and_relationships(monkeypatch):
+def test_sample_bounds_nodes_and_relationships():
     root_edges = tuple(
-        Row(assertion_id=f'edge-{n:03}', subject_entity_id='root',
+        Row(assertion_id=f'edge-{n:03}', subject_entity_id='root', predicate='test:related',
             value=ParsedEntityRefValue(f'neighbor-{n // 2:03}')) for n in range(100)
     )
 
@@ -45,8 +48,6 @@ def test_sample_bounds_nodes_and_relationships(monkeypatch):
 
     entities = {'root': entity('root', root_edges)}
     entities.update({f'neighbor-{n:03}': entity(f'neighbor-{n:03}') for n in range(50)})
-    monkeypatch.setattr(sample, 'map_entity_result', lambda _entity, identity, **_:
-                        Row(label=identity, kind='location'))
     result = sample.sample_admitted_neighborhood(
         world_id='native', revision_id='rev', entities=entities, roots={'root'}, hops=(),
     )
