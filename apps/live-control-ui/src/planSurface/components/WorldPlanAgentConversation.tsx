@@ -3255,6 +3255,11 @@ export function WorldPlanAgentConversation({
   [observedReadOnlyRecoveries, verifiedWorldId]);
   const checkingReadOnly = useMemo(() => worldReadOnlyRecoveries.filter(recovery =>
     recovery.conversationId === history?.conversation_id), [worldReadOnlyRecoveries, history?.conversation_id]);
+  const readOnlyCheckKey = checkingReadOnly.length
+    ? JSON.stringify([verifiedWorldId, history?.conversation_id, checkingReadOnly.map(item => item.stored.request.turn_id)])
+    : null;
+  const [pausedReadOnlyCheck, setPausedReadOnlyCheck] = useState<{key: string; offline: boolean} | null>(null);
+  const resumeReadOnlyCheck = useRef<(() => void) | null>(null);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string) {
     try { setKeptTurns({world, ...readKeptTurns(world)}); }
@@ -4019,29 +4024,49 @@ export function WorldPlanAgentConversation({
       || (!checkingReadOnly.length && (!scopeMatches || !documentId || !unresolvedPlanAskKey))) return;
     let attempts = 0;
     let timer: number | undefined;
+    const pause = (offline: boolean) => {
+      if (readOnlyCheckKey) setPausedReadOnlyCheck({key: readOnlyCheckKey, offline});
+    };
+    const goOffline = () => {
+      if (timer !== undefined) window.clearTimeout(timer);
+      pause(true);
+    };
     const check = () => {
-      if (document.visibilityState === "hidden" || !navigator.onLine) return;
+      if (document.visibilityState === "hidden") return;
+      if (!navigator.onLine) {
+        pause(true);
+        return;
+      }
       if (historyReadBusy.current === null) setHistoryRefreshNonce((current) => current + 1);
       attempts += 1;
       if (attempts < 10) timer = window.setTimeout(check, Math.min(3000 * 2 ** (attempts - 1), 30000));
+      else pause(false);
     };
     const resume = () => {
       if (document.visibilityState === "hidden" || !navigator.onLine) return;
       if (timer !== undefined) window.clearTimeout(timer);
+      if (readOnlyCheckKey) setPausedReadOnlyCheck(null);
       attempts = 0;
       check();
     };
+    if (readOnlyCheckKey) {
+      resumeReadOnlyCheck.current = resume;
+      setPausedReadOnlyCheck(null);
+    }
     timer = window.setTimeout(check, 1000);
     window.addEventListener("online", resume);
+    window.addEventListener("offline", goOffline);
     window.addEventListener("focus", resume);
     document.addEventListener("visibilitychange", resume);
     return () => {
       if (timer !== undefined) window.clearTimeout(timer);
+      resumeReadOnlyCheck.current = null;
       window.removeEventListener("online", resume);
+      window.removeEventListener("offline", goOffline);
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [visible, scopeMatches, verifiedWorldId, documentId, sending, unresolvedPlanAskKey, checkingReadOnly]);
+  }, [visible, scopeMatches, verifiedWorldId, documentId, sending, unresolvedPlanAskKey, checkingReadOnly, readOnlyCheckKey]);
 
   useEffect(() => {
     if (!verifiedWorldId) {
@@ -8605,9 +8630,20 @@ export function WorldPlanAgentConversation({
       {sharedConversation?.worldId === worldId && sharedConversation.composerDraftWarning
         ? <p role="status">{sharedConversation.composerDraftWarning}</p> : null}
 
-      {!activityBusy && checkingReadOnly.length > 0
-        ? <p role="status">{checkingReadOnly.length === 1 ? "Buddy is checking saved history for this reply."
-          : "Buddy is checking saved history for earlier replies."}</p>
+      {!activityBusy && readOnlyCheckKey
+        ? readOnlyCheckKey === pausedReadOnlyCheck?.key
+          ? <div className="world-plan-agent-conversation__recovery-notice">
+            <p role="status">{pausedReadOnlyCheck.offline
+              ? "You're offline. Buddy will check saved history when you reconnect."
+              : checkingReadOnly.length === 1 ? "Buddy hasn't found a saved reply yet."
+                : "Buddy hasn't found all earlier replies yet."}</p>
+            {!pausedReadOnlyCheck.offline && <button type="button" onClick={event => {
+              event.currentTarget.closest("section")?.querySelector("textarea")?.focus({preventScroll: true});
+              resumeReadOnlyCheck.current?.();
+            }}>Check saved history again</button>}
+          </div>
+          : <p role="status">{checkingReadOnly.length === 1 ? "Buddy is checking saved history for this reply."
+            : "Buddy is checking saved history for earlier replies."}</p>
         : activityInComposer && replyActivity}
 
       {visibleBuildPlacementFailure ? <section aria-label="Page proposal unavailable">
