@@ -487,6 +487,29 @@ final cited intervals covered zero complete recaps. The largest cited
 union covered 99.92% of its body in Q04 and 94.60% in Q09.
 [Core nomination and read boundaries](https://github.com/Drakosfire/DungeonMind/blob/c4711ebb02c7c989fd0112b0e715521f709cd3ca/src/dungeonmind/application/vnext/native_source_access.py#L560) · [Published lexical owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
 
+#### Compute literal passage terms at publication
+
+Moving literal matching from Core Python into PostgreSQL eliminated passage
+prose in the nomination query result. It still read and checked all 422,796
+passage bytes during the request. On one disposable PostgreSQL fixture with
+48 sources, both implementations returned the same ordered hits for all 432
+candidate spans. The fastest SQL variant took **71.477 ms** on its first call
+and **32.269 ms** at the median of three repeats. The existing body reader
+took **28.057 ms** and **28.244 ms** respectively. These are component timings
+in one process, with no Jev calls. The first-call figures carry no cold-buffer
+claim. The SQL variant was discarded before merge.
+[Existing Core reader at the comparison base](https://github.com/Drakosfire/DungeonMind/blob/c4711ebb02c7c989fd0112b0e715521f709cd3ca/src/dungeonmind/application/vnext/native_source_access.py#L560)
+
+An offline read of the same 48 retained recap revisions used their 408 new
+exact ranges and verified 274,466 span bytes. Applying the existing literal
+word and case-fold rules during preparation produced 28,822 term-to-range
+memberships. The prepared terms reproduced the existing match on those
+specific ranges for Q04 (227 matching ranges, 413 term hits) and Q09
+(196 ranges, 348 hits). This checks literal match equivalence on the
+prepared ranges. Candidate survival under the live limits, passage
+acquisition across read owners, packet coverage, and dispatch-to-ready
+latency still need ordinary-path evidence. [Passage-only design](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
