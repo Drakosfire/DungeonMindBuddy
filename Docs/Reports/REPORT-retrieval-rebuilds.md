@@ -468,6 +468,13 @@ text-aware relevance and evidence coverage. Make the final decision
 justify its work with a fixed-input comparison. Passing all acquired text forward would also change packet
 size and relevance, so measure both. [Writer selection and closure](../../src/application_state/agent_conversation/writer_evidence_selection.py)
 
+The exact retained Q09 ballot used the same generic source label for all
+55 published recap units. Each unit already had a verified presentation
+name, campaign and session in its acquired catalog. The omitted witness
+unit had those fields too. Reuse that admitted label in the semantic ballot
+without acquiring more text. Compare outcomes on the same evidence and
+model before attributing the omission to the missing provenance.
+
 **Range-shaped calls still reassembled recaps.** The instrumented Core
 source view recorded zero whole-recap requests. It transferred 972 and
 850 recap range records, totaling 713,224 and 663,622 bytes during Q04
@@ -595,6 +602,10 @@ reader. The optional Event switch also disabled the tagged passage path.
 The retirement candidate removes both routes before Core prose acquisition.
 Direct source choices use the same recap classification, including sources
 without a registry origin. Unprepared recap coverage is reported as partial.
+Event scope includes admitted recap metadata independently of lexical matches.
+An Event-only hit needs a containing published proof before it can open an
+exact passage or become an offer. Missing containing proofs leave Event
+coverage partial and preserve the other verified offers.
 Exact saved citation reopens retain their original evidence.
 [Shared acquisition decision](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
 

@@ -368,7 +368,12 @@ def _event_passage_projection(capture, catalogs):
                 complete = False
             continue
         catalog = by_source.get(key)
-        if catalog is None or catalog.source.revision.content_sha256 != row.content_sha256:
+        if catalog is None:
+            # Core can nominate from admitted metadata before a containing
+            # published passage is available to Buddy.
+            complete = False
+            continue
+        if catalog.source.revision.content_sha256 != row.content_sha256:
             return None
         if key not in bodies:
             bodies[key] = capture.bodies[key].encode("utf-8")

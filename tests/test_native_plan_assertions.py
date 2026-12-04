@@ -301,14 +301,15 @@ def install_passage_reader(monkeypatch, view_type, requested):
     monkeypatch.setattr(view_type, 'read_native_evidence_terms', match_terms, raising=False)
 
     def span_metadata(view, keys):
-        assert len(keys) == 1
-        artifact, revision, span = keys[0]
-        source = view.get_native_text_source(
-            source_artifact_id=artifact, source_revision_id=revision, span_id=span,
-        )
-        return (None if source is None else SimpleNamespace(
-            proof=source.span_proof, body_size=len(source.body_bytes),
-        ),)
+        rows = []
+        for artifact, revision, span in keys:
+            source = view.get_native_text_source(
+                source_artifact_id=artifact, source_revision_id=revision, span_id=span,
+            )
+            rows.append(None if source is None else SimpleNamespace(
+                proof=source.span_proof, body_size=len(source.body_bytes),
+            ))
+        return tuple(rows)
 
     monkeypatch.setattr(view_type, 'get_native_span_metadata', span_metadata, raising=False)
 

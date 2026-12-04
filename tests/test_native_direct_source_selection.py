@@ -90,7 +90,7 @@ def prepared(lane):
         principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound)
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled'])
+@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
     from datetime import timedelta
@@ -103,7 +103,7 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
 
     published = route != 'named-legacy'
-    event_offers = route == 'event-enabled'
+    event_offers = route.startswith('event-')
     body = (('---\ntitle: Fixture recap\n---\n\n' if published else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n')
     raw = body.encode()
@@ -159,24 +159,48 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     if event_offers:
         event_scope = []
         monkeypatch.setenv('DMB_EVENT_PASSAGE_OFFERS_ENABLED', '1')
-        def event_metadata(prepared, members, source_order):
-            event_scope.extend(member.artifact.source_artifact_id for member in members)
+        def event_metadata(prepared, sources, source_order):
+            event_scope.extend(artifact.source_artifact_id for artifact, _ in sources)
+            if route != 'event-only':
+                return None
+            from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
+
+            start = raw.index(fragments[0].encode())
+            end = start + len('Éphanna'.encode())
+            hit = EventPassage(event_id='event', label='Bridge repair', placement_assertion_id='placement',
+                timeline_entity_id='timeline', evidence_ref_id='event-evidence',
+                source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
+                content_sha256=body_sha256, span_id='event-span', start_byte=start, end_byte=end,
+                slice_sha256=sha256(raw[start:end]).hexdigest())
+            return EventPassageResult(prepared.authority.revision_id, prepared.authority.acquisition_epoch,
+                True, (hit,))
         monkeypatch.setattr(core, '_capture_event_passages', event_metadata)
+    question = ('Where did the caravan disappear?' if route == 'event-only'
+                else 'What happened to the bridge?' if published
+                else 'What happened to the bridge in Session 9 recap?')
     capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
-        user_text='What happened to the bridge?' if published else 'What happened to the bridge in Session 9 recap?')
+        user_text=question)
     assert requested and capture.published_recaps_incomplete
-    assert {excerpt.text for _, excerpt in capture.published_recaps} == set(fragments)
+    expected = fragments[:1] if route == 'event-only' else fragments
+    assert {excerpt.text for _, excerpt in capture.published_recaps} == set(expected)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
     assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies
     if event_offers:
         assert set(event_scope) == {receipt.source_artifact_id, unrelated.source_artifact_id}
+    if route == 'event-only':
+        from application_state.agent_conversation.native_reads import _event_passage_projection
+
+        _, catalogs, matches = capture.lexical_search
+        assert not matches
+        projection = _event_passage_projection(capture, catalogs)
+        assert projection is not None and projection.complete and len(projection.passages) == 1
     from uuid import uuid4
     from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
     observed = NativeBodySearchObservedV1(event_id=uuid4(), sequence=0, authorization_event_id=uuid4(),
         catalogs=tuple(catalog for catalog, _ in capture.published_recaps), matches=(),
         unavailable_source_count=0, published_recaps_incomplete=True)
     restored = NativeBodySearchObservedV1.model_validate_json(observed.model_dump_json())
-    assert len(restored.catalogs) == 2 and restored.source_count == 1
+    assert len(restored.catalogs) == len(expected) and restored.source_count == 1
 
 
 def target(context):

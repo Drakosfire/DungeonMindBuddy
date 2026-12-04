@@ -132,7 +132,7 @@ def test_ordinary_search_leaves_unprepared_recaps_unexplored(lane, monkeypatch, 
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
 
     origin = {"namespace": "dungeonbuddy.app-recap-source.v1", "object_id": "recap", "revision_id": "1"}
-    admit(lane, recap=True, origin=origin if registered else None)
+    recap = admit(lane, recap=True, origin=origin if registered else None)
     ordinary = admit(lane, "ordinary", body="# Notes\n\nThe party returned.")
     opened = owner.open_admitted_native_text_batch
     whole_reads = []
@@ -143,14 +143,15 @@ def test_ordinary_search_leaves_unprepared_recaps_unexplored(lane, monkeypatch, 
         return opened(access, evidence_ids)
 
     monkeypatch.setattr(owner, "open_admitted_native_text_batch", read_body)
-    monkeypatch.setattr(owner, "_capture_event_passages", lambda _prepared, members, _rank:
-        event_sources.extend(member.artifact.source_artifact_id for member in members))
+    monkeypatch.setattr(owner, "_capture_event_passages", lambda _prepared, sources, _rank:
+        event_sources.extend(artifact.source_artifact_id for artifact, _ in sources))
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1" if event_offers else "0")
     result = capture(lane, user_text="What did the party report?")
     assert whole_reads == [ordinary.bindings[0].evidence_ref_id]
     assert result.published_recaps == () and result.published_recaps_incomplete
     assert set(result.bodies) == {(ordinary.source_artifact_id, ordinary.source_revision_id)}
-    assert set(event_sources) == ({ordinary.source_artifact_id} if event_offers else set())
+    expected = {ordinary.source_artifact_id, recap.source_artifact_id}
+    assert set(event_sources) == (expected if event_offers else set())
 
 
 def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkeypatch):
