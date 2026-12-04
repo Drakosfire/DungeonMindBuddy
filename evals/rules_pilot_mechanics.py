@@ -3,7 +3,9 @@ import argparse
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 import json
+from os import link
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 from time import perf_counter
 
 from evals.rules_pilot_cli import add_paid_arguments, pilot_runner
@@ -122,21 +124,21 @@ def propose(packet, args):
                     "source_branch_evidence": repeat_termination_evidence(source_text, page),
                 }, indent=2) + "\n")
         return
+    raw_path = output.with_suffix(".raw.json")
+    resume = raw_path.exists()
+    runner = None if resume else pilot_runner(args, output.with_suffix(".provider.jsonl"))
     lines, offsets, payload, instructions, user_content, input_sha = mechanics_input(packet, args)
     identity = receipt_identity(packet, args)
-    raw_path = output.with_suffix(".raw.json")
-    if raw_path.exists():
+    if resume:
         raw = read_resume(raw_path, input_sha, identity)
     else:
-        runner = pilot_runner(args, output.with_suffix(".provider.jsonl"))
         started = perf_counter()
         response = runner.extract(args.stage, instructions=instructions, user_content=user_content)
         raw = {"response_id": response["response_id"], "model": DEEPSEEK_FLASH,
                "elapsed_s": perf_counter() - started, "usage": response["usage"],
                "output_text": response["raw_text"], "parsed": response["parsed"],
                "input_sha256": input_sha, "physical_citation_input": identity}
-        with raw_path.open("x") as stream:
-            json.dump(raw, stream, indent=2)
+        publish_receipt(raw_path, raw)
     result = raw["parsed"]
     valid, rejected, bindings = bind_rules(result["rules"], payload["source"], lines, offsets, page)
     citation_fields = {}
@@ -145,14 +147,21 @@ def propose(packet, args):
         valid, rejected, bindings, contexts = citations.route(page, valid, bindings, rejected)
         citation_fields.update(physical_citation_input=identity, owner_context=contexts)
     result["rules"] = valid
-    with output.open("x") as f:
-        record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": raw["elapsed_s"],
-                  "usage": raw["usage"], "proposals": result,
-                  "bindings": bindings, "rejected": rejected, **citation_fields}
-        if args.explicit_branches:
-            record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
-        json.dump(record, f, indent=2)
+    record = {"page": page, "model": DEEPSEEK_FLASH, "elapsed_s": raw["elapsed_s"],
+              "usage": raw["usage"], "proposals": result,
+              "bindings": bindings, "rejected": rejected, **citation_fields}
+    if args.explicit_branches:
+        record["source_branch_evidence"] = repeat_termination_evidence(packet["source_text"], page)
+    publish_receipt(output, record)
     print(f"Page {page}: {len(bindings)} source-bound proposals, {raw['elapsed_s']:.2f}s")
+
+
+def publish_receipt(path, record):
+    """Publish complete JSON without replacing a concurrent receipt."""
+    with NamedTemporaryFile(mode="w", encoding="utf-8", dir=path.parent, prefix=f".{path.name}.") as stream:
+        json.dump(record, stream, indent=2)
+        stream.flush()
+        link(stream.name, path)
 
 
 def read_resume(path, input_sha, identity):

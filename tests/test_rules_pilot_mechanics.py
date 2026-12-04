@@ -97,6 +97,20 @@ def test_mechanics_cli_preserves_clause_and_physical_owner_separately(tmp_path, 
     monkeypatch.setattr(pilot, "add_paid_arguments", offline_options)
     monkeypatch.setattr(pilot, "pilot_runner", lambda *_: Runner())
     monkeypatch.setattr(sys, "argv", ["rules-mechanics", "--stage", "mechanics", "--physical-citations", str(citations), "7"])
+    original_dump = json.dump
+
+    def interrupt_final_write(record, stream, **kwargs):
+        if "proposals" in record:
+            stream.write("{")
+            raise OSError("interrupted final receipt write")
+        return original_dump(record, stream, **kwargs)
+
+    with monkeypatch.context() as interrupted:
+        interrupted.setattr(pilot.json, "dump", interrupt_final_write)
+        with pytest.raises(OSError, match="interrupted final receipt write"):
+            pilot.main()
+    assert not (tmp_path / "mechanics-page-007.json").exists()
+    assert (tmp_path / "mechanics-page-007.raw.json").exists()
     pilot.main()
     receipt = json.loads((tmp_path / "mechanics-page-007.json").read_text())
     assert [row["evidence_lines"] for row in receipt["proposals"]["rules"]] == [[3], [7]]
