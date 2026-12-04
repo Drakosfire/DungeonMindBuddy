@@ -236,6 +236,16 @@ export function displayNodeName(node: RetrievalStep['result']['nodes'][number]) 
   return hasRecordedName(node.label) ? node.label : 'Unnamed object'
 }
 
+function rimLines(name: string) {
+  const characters = Array.from(name)
+  if (characters.length <= 13) return [name]
+  const split = characters.slice(0, 14).lastIndexOf(' ')
+  const first = split > 5 ? split : 13
+  const rest = Array.from(characters.slice(first).join('').trimStart())
+  return [characters.slice(0, first).join(''),
+    rest.length <= 13 ? rest.join('') : rest.slice(0, 12).join('') + '…']
+}
+
 export function layoutTrail(steps: readonly {
   hop?: RetrievalStep['hop'];
   result: Pick<RetrievalStep['result'], 'nodes' | 'discovery_relationship_ids' | 'relationships'>;
@@ -269,7 +279,7 @@ export function layoutTrail(steps: readonly {
   // The first visit owns the slot, including when a hop revisits a node.
   const goldenAngle = Math.PI * (3 - Math.sqrt(5))
   for (const [offset, object] of [...objects.values()].entries()) {
-    const radius = 33 * Math.sqrt(offset)
+    const radius = 41 * Math.sqrt(offset)
     object.x = radius * Math.cos(offset * goldenAngle)
     object.y = radius * Math.sin(offset * goldenAngle)
   }
@@ -362,7 +372,7 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
   for (const {x, y} of [...visibleNodes, ...samplePoints.values()]) {
     bounds.left = Math.min(bounds.left, x - 52)
     bounds.right = Math.max(bounds.right, x + 52)
-    bounds.top = Math.min(bounds.top, y - 25)
+    bounds.top = Math.min(bounds.top, y - 29)
     bounds.bottom = Math.max(bounds.bottom, y + 43)
   }
   return <>
@@ -389,7 +399,7 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
           const dx = to.x - from.x
           const dy = to.y - from.y
           const distance = Math.hypot(dx, dy)
-          const inset = distance > 0 ? Math.min(13 / distance, 0.45) : 0
+          const inset = distance > 0 ? Math.min(16 / distance, 0.45) : 0
           const startX = from.x + dx * inset
           const startY = from.y + dy * inset
           const endX = to.x - dx * inset
@@ -404,17 +414,20 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
               ? `M ${startX} ${startY} Q ${controlX} ${controlY} ${endX} ${endY}`
               : `M ${startX} ${startY} L ${endX} ${endY}`} />
         }))}
-      {visibleNodes.map(({ node, visits, x, y }) => {
+      {visibleNodes.map(({ node, visits, x, y }, offset) => {
         const current = visits.includes(active)
         const position = visits[0]
         const presentation = resolve(node, current ? active : position)
         const kind = (sampleNodes.get(node.node_id)?.kind ?? presentation.kind).split(':').at(-1) ?? ''
         const name = displayNodeName(presentation)
+        const type = kind === 'object' || !kind ? 'Object' : kind === 'session_beat' ? 'Beat'
+          : kind.replace(/_/g, ' ')
+        const rim = `${arrow}-rim-${offset}`
         const state = pruned.has(node.node_id) ? 'pruned' : current ? 'current' : position < active ? 'visited' : 'upcoming'
         const canInspect = Boolean(inspect) && position <= active
         return <g key={node.node_id} transform={`translate(${x} ${y})`}
           data-visit={state} data-inspected={inspectedId === node.node_id || undefined} role={inspect ? "button" : "img"} tabIndex={inspect ? (canInspect ? 0 : -1) : undefined} aria-disabled={inspect && !canInspect || undefined}
-          aria-label={name} aria-description={state === 'pruned' ? 'Excluded' : state === 'current' ? 'In this step' : state === 'visited' ? 'Visited earlier' : 'Appears in a later step'} aria-pressed={inspect ? current : undefined}
+          aria-label={name} aria-description={`${type}. ${state === 'pruned' ? 'Excluded' : state === 'current' ? 'In this step' : state === 'visited' ? 'Visited earlier' : 'Appears in a later step'}`} aria-pressed={inspect ? current : undefined}
           aria-haspopup={canInspect ? "dialog" : undefined} onClick={event => {
             if (canInspect) inspect?.(node.node_id, event.currentTarget)
           }} onKeyDown={event => {
@@ -424,15 +437,23 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
             }
           }}>
           <title>{name}</title>
-          {current && <circle className="buddy-crawl__halo" r="15" />}
+          {current && <circle className="buddy-crawl__halo" r="19" />}
           {kind === 'source'
-            ? <rect className="buddy-crawl__node" data-kind={kind} x="-10" y="-10" width="20" height="20"
+            ? <rect className="buddy-crawl__node" data-kind={kind} x="-13" y="-13" width="26" height="26"
                 rx="3" />
-            : <circle className="buddy-crawl__node buddy-crawl__node--world" r="10"
+            : <circle className="buddy-crawl__node buddy-crawl__node--world" r="14"
                 style={{fill: graphTypeColor(kind)}} />}
-          {current && <text className="buddy-retrieval-replay__label" y="28" textAnchor="middle">
-            {name.length > 14 ? `${name.slice(0, 13)}…` : name}
-          </text>}
+          <defs>
+            <path id={rim} d="M -19 0 A 19 19 0 0 1 19 0" />
+            <path id={`${rim}-lower`} d="M -20 0 A 20 20 0 0 0 20 0" />
+          </defs>
+          {rimLines(name).map((line, index) => <text key={index} className="buddy-crawl__rim-name" aria-hidden="true"
+            textLength={Array.from(line).length >= 7 ? Math.min(53, Array.from(line).length * 5) : undefined}
+            lengthAdjust="spacingAndGlyphs">
+            <textPath href={`#${rim}${index ? '-lower' : ''}`} startOffset="50%" textAnchor="middle">{line}</textPath>
+          </text>)}
+          <text className="buddy-crawl__node-type" aria-hidden="true" textAnchor="middle" dominantBaseline="central"
+            textLength={type.length > 7 ? 24 : undefined} lengthAdjust="spacingAndGlyphs">{type}</text>
         </g>
       })}
     </svg>

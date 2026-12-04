@@ -518,6 +518,14 @@ it('uses a compact step control and keeps the graph on source beats in Evidence'
   expect(screen.getByRole('group', {name: 'Recorded graph nodes'})).toBeInTheDocument()
 })
 
+it('fits wide rim names within the arc while keeping the full accessible name', () => {
+  const name = 'WWWWWWWWWWWWW'
+  render(<BuddyRetrievalReplay steps={[lookup(1, name)]} graphFirst />)
+  const node = within(screen.getByRole('group', {name: 'Recorded graph nodes'})).getByRole('button', {name})
+  expect(node.querySelector('.buddy-crawl__rim-name')).toHaveAttribute('textLength', '53')
+  expect(node.querySelector('textPath')).toHaveTextContent(name)
+})
+
 it('fits every revealed endpoint as the trail grows and returns to its root', () => {
   const root = lookup(1, 'Root').result.nodes[0]
   const steps = Array.from({length: 32}, (_, index): RetrievalStep => {
@@ -533,6 +541,9 @@ it('fits every revealed endpoint as the trail grows and returns to its root', ()
   const graph = screen.getByRole('group', {name: 'Recorded graph nodes'})
   const startingView = graph.getAttribute('viewBox')
   const firstRoot = within(graph).getByRole('button', {name: 'Root'}).getAttribute('transform')
+  const rootGlyph = within(graph).getByRole('button', {name: 'Root'})
+  expect(rootGlyph.querySelector('textPath')).toHaveTextContent('Root')
+  expect(rootGlyph.querySelector('.buddy-crawl__node-type')).toHaveTextContent('person')
   const slider = screen.getByRole('slider', {name: 'Replay step'})
   fireEvent.change(slider, {target: {value: '32'}})
   expect(graph.getAttribute('viewBox')).not.toEqual(startingView)
