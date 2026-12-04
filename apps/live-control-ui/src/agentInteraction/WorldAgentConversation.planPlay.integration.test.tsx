@@ -2381,6 +2381,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input, {target: {value: "Describe Mirathorn"}});
     fireEvent.click(screen.getByRole("button", {name: "Send message"}));
     await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    if (aboveBeforeSend) expect(viewport.scrollTop).toBe(400);
     Object.defineProperty(viewport, "scrollHeight", {value: 600});
     Object.defineProperty(viewport, "clientHeight", {value: 200});
     if (!aboveBeforeSend) {
@@ -2403,7 +2404,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
         observe({kind: "text", sequence: 1, text: "A lantern lights the path."});
         await new Promise<void>(done => requestAnimationFrame(() => done()));
       });
-      if (scroll === "still") await waitFor(() => expect(viewport.scrollTop).toBe(260));
+      if (scroll === "still" || aboveBeforeSend) await waitFor(() => expect(viewport.scrollTop).toBe(260));
       else expect(viewport.scrollTop).toBe(scroll === "away" ? 30 : 0);
     } finally {
       geometry.mockRestore();
