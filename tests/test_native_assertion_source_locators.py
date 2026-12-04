@@ -30,9 +30,16 @@ def core_read(application_state_dsn, tmp_path, monkeypatch):
     return next(r for r in reads if r.assertion.predicate == 'dnd5e:summary')
 
 
-def test_complete_core_bytes_are_validated_before_only_the_copy_is_removed(core_read):
-    compact = compact_assertion_read(core_read)
+def test_complete_core_bytes_are_validated_before_only_the_copy_is_removed(core_read, monkeypatch):
+    historical = NativePlanAssertionReadV1.model_validate_json(core_read.model_dump_json())
+    prior_compact = NativePlanAssertionReadV2.model_validate(historical.model_dump(
+        exclude={'spans': {'__all__': {'text'}}}))
+    with monkeypatch.context() as codec:
+        codec.setattr(NativePlanAssertionReadV1, 'model_dump_json',
+            lambda *args, **kwargs: pytest.fail('Full assertion encoded as JSON during compaction'))
+        compact = compact_assertion_read(core_read)
     assert type(compact) is NativePlanAssertionReadV2
+    assert compact.model_dump_json(by_alias=True) == prior_compact.model_dump_json(by_alias=True)
     assert compact.assertion == core_read.assertion
     assert compact.evidence == core_read.evidence
     assert [s.model_dump() for s in compact.spans] == [s.model_dump(exclude={'text'}) for s in core_read.spans]
@@ -45,6 +52,27 @@ def test_complete_core_bytes_are_validated_before_only_the_copy_is_removed(core_
         compact_assertion_read(changed)
     # Historical records still decode with their exact text, without rewriting them.
     assert NativePlanAssertionReadV1.model_validate_json(core_read.model_dump_json()) == core_read
+
+
+def test_compact_pdf_region_keeps_exact_locator_and_revalidates_nested_region(core_read):
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
+    from application_state.agent_conversation.native_plan_assertions import NativeAssertionPdfRegionV1
+
+    evidence, = core_read.evidence
+    region = NativePdfRegionV1(source_revision_id=evidence.source_revision_id,
+        content_sha256='a' * 64, page=1, left=0.1, top=0.2, right=0.7, bottom=0.8)
+    reference = evidence.model_copy(update={'evidence_ref_id': 'pdf-region:fixture',
+        'source_span_ref_id': None, 'source_locator': region.model_dump_json()})
+    metadata = core_read.assertion.metadata.model_copy(update={'evidence_ref_ids': [reference.evidence_ref_id]})
+    assertion = core_read.assertion.model_copy(update={'metadata': metadata})
+    span = NativeAssertionPdfRegionV1(evidence_ref_id=reference.evidence_ref_id,
+        source_artifact_id=reference.source_artifact_id, source_revision_id=region.source_revision_id, region=region)
+    read = NativePlanAssertionReadV1(assertion=assertion, evidence=(reference,), spans=(span,))
+    historical = NativePlanAssertionReadV1.model_validate_json(read.model_dump_json())
+    assert compact_assertion_read(read) == NativePlanAssertionReadV2.model_validate(historical.model_dump())
+    changed = span.model_copy(update={'region': region.model_copy(update={'right': 0.05})})
+    with pytest.raises(ValidationError, match='positive width and height'):
+        compact_assertion_read(read.model_copy(update={'spans': (changed,)}))
 
 
 def test_large_history_preserves_compaction_and_writer_facts_through_app_reload(core_read, application_state_dsn):

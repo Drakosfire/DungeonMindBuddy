@@ -298,7 +298,7 @@ def compact_assertion_read(read):
     """Validate complete Core bytes before their redundant APP copy is removed."""
     if type(read) is not NativePlanAssertionReadV1:
         raise ValueError('Assertion capture requires complete native source materialization')
-    checked = NativePlanAssertionReadV1.model_validate_json(read.model_dump_json())
+    checked = NativePlanAssertionReadV1.model_validate(read.model_dump(round_trip=True))
     return NativePlanAssertionReadV2.model_validate(checked.model_dump(
         exclude={'spans': {'__all__': {'text'}}}))
 
