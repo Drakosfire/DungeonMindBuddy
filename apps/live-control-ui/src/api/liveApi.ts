@@ -1,4 +1,4 @@
-import { guestBuildActive, guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch } from "../guestWorld/guestBuildSession";
+import { guestBuildActive, guestBuildCsrf, guestBuildEpochCurrent, guestBuildRequestEpoch, markGuestBuildWorldStale } from "../guestWorld/guestBuildSession";
 import type { PdfLocator } from "./retainedPdfRegions";
 import {verifyNativeThreatReply,type NativeThreatReply,type PreparedNativeThreat,type PublishedNativeThreat} from './nativeThreatCreation';
 import {verifyWorldCreatureCatalog} from './worldMechanicsTypes';
@@ -1684,12 +1684,15 @@ async function authenticatedApiFetchOnce(path: string, init?: RequestInit, onDis
     if (guestEpoch !== null && !guestBuildEpochCurrent(guestEpoch)) {
       throw new LiveApiError("The guest session changed during this request.", 401, { code: "guest_session_changed" });
     }
-    if (guestCsrf && (response.status === 401 || response.status === 403)) {
+    if (guestEpoch !== null && (response.status === 401 || response.status === 403)) {
       const payload: unknown = await response.clone().json().catch(() => null);
       if (isRecord(payload) && isRecord(payload.detail)
           && ["csrf_rejected", "session_expired", "session_unknown", "session_required"].includes(String(payload.detail.code))) {
-        throw new LiveApiError("Your guest session changed. Copy any unsaved text, then reload Build to open the current session.",
-          response.status, { code: "guest_session_changed" });
+        markGuestBuildWorldStale(guestEpoch);
+        if (guestCsrf) {
+          throw new LiveApiError("Your guest session changed. Copy any unsaved text, then reload Build to open the current session.",
+            response.status, { code: "guest_session_changed" });
+        }
       }
     }
     if (guestEpoch !== null) {

@@ -1,4 +1,4 @@
-import { clearGuestBuildSession, openGuestBuildWorld } from "../guestWorld/guestBuildSession";
+import { clearGuestBuildSession, openGuestBuildWorld, reusableGuestBuildWorld } from "../guestWorld/guestBuildSession";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
 import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
@@ -275,16 +275,24 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
   const scope = useMemo(() => ({ explicit, worldId, documentId, runId, pathname }),
     [explicit, worldId, documentId, runId, pathname, retryGeneration, enabled]);
   const [loaded, setLoaded] = useState<{ scope: typeof scope; selection: SelectedWorldState }>();
-  const admission: SelectedWorldState = loaded?.scope === scope
-    ? loaded.selection : { kind: "loading", requestedWorldId: null };
+  const verifiedWorld = enabled ? reusableGuestBuildWorld() : null;
+  const currentWorld: VerifiedManagedWorld | null = verifiedWorld && (!explicit || worldId === verifiedWorld.worldId)
+    ? { kind: "managed", ...verifiedWorld, documentId: null, graphStatus: "active" } : null;
+  const admission: SelectedWorldState = loaded?.scope === scope ? loaded.selection
+    : currentWorld && !documentId ? currentWorld
+    : { kind: "loading", requestedWorldId: null };
+  const retryAfter = useRef(retryGeneration);
   const retry = useCallback(() => setRetryGeneration(value => value + 1), []);
   useEffect(() => {
     if (!enabled) return;
     const controller = new AbortController();
+    const retrying = retryAfter.current !== retryGeneration;
+    retryAfter.current = retryGeneration;
     void (async () => {
       try {
         const resumeExactSelection = scope.explicit || Boolean(scope.documentId || scope.runId);
-        const world = await openGuestBuildWorld(controller.signal, !resumeExactSelection);
+        const world = (!retrying && reusableGuestBuildWorld())
+          || await openGuestBuildWorld(controller.signal, !resumeExactSelection);
         if (controller.signal.aborted) return;
         guestWorldRef.current = world.worldId;
         if (scope.explicit && scope.worldId !== world.worldId) throw new Error("This document belongs to another World.");
@@ -305,7 +313,7 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
       }
     })();
     return () => { controller.abort(); };
-  }, [scope, enabled]);
+  }, [scope, enabled, retryGeneration]);
   useEffect(() => {
     if (!enabled) return;
     return () => {
@@ -324,7 +332,7 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
       guestWorldRef.current = null;
     };
   }, [enabled]);
-  return { state: admission, admission, retry };
+  return { state: admission.kind === "loading" && currentWorld ? currentWorld : admission, admission, retry };
 }
 
 export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, children }: {
