@@ -23,6 +23,8 @@ The [opening checkpoint check](../Docs/Design/DECISION-action-and-retrieval.md#u
 
 The [fresh Build claim check](../tests/test_surface_native_build_decision.py) keeps the working draft, trace origin and claim atomic. Compare the ordinary HTTP route with the same draft, provider inputs and citations. Check the locked draft reload separately from the claim and durable draft write. Race two claim attempts and fail after draft persistence to exercise the recovery boundaries.
 
+The [shared Graph offer check](../tests/test_native_plan_assertions.py) compares exact cold and warm query bytes under one immutable Graph pin. Count assertion wire conversions independently of Core search and entity admission. A changed Graph pin rebuilds the digests. A record outside the exact parsed snapshot is hashed independently. Selected reads and citation reopening use the committed grant and current evidence authority.
+
 The [prepared request capture check](../Docs/Design/DECISION-action-and-retrieval.md#capture-the-prepared-request-and-its-authorization-activity-together) verifies one App append for the required exact prompt reference and its authorization activity on native dispatch. It covers prompt-only capture at the trace capacity boundary.
 
 The [saved-scene Play control](../Docs/Design/DECISION-action-and-retrieval.md#saved-scene-play-answers) checks that a chat answer restricted to the loaded scene uses the discussion action. A separate source-required control checks that an allowed external lookup still prepares World sources and Graph.

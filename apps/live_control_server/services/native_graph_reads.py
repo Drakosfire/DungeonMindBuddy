@@ -7,11 +7,12 @@ share the same pinned authority and binding checks.
 """
 from collections import Counter
 from collections.abc import Callable
-from functools import partial
+from functools import lru_cache, partial
 from contextlib import nullcontext
 from dataclasses import dataclass
 import json
 import re
+from threading import Lock
 from dungeonmind.application.vnext import (
     SearchReadService, EntityReadService, EvidenceReadService, list_admitted_native_text_sources,
     open_admitted_native_evidence_spans, open_admitted_native_text,
@@ -126,7 +127,39 @@ def _subject_labels(statement_id, paths, entities, campaign, *, labels=None):
     return ', '.join(sorted(set(subjects)))
 
 
-def _assertion_matches(entities, *, excluded_subjects, name_scope=None, discovery_hops=None):
+def _wire_assertion_digest(assertion):
+    return digest(assertion_contract(assertion))
+
+
+@lru_cache(maxsize=1)
+def _revision_offer_digests(pin):
+    return {}, Lock()
+
+
+def _offer_digest_for_revision(revision):
+    identity = revision.identity
+    cached, lock = _revision_offer_digests((identity.space_id, identity.revision_id,
+        identity.graph_schema, identity.graph_payload_sha256))
+
+    def offer_digest(assertion):
+        key = assertion.assertion_id
+        if revision.get_assertion(key) is not assertion:
+            return _wire_assertion_digest(assertion)
+        with lock:
+            existing = cached.get(key)
+        if existing is not None:
+            return existing
+        value = _wire_assertion_digest(assertion)
+        with lock:
+            if len(cached) < 8192:
+                cached.setdefault(key, value)
+        return value
+
+    return offer_digest
+
+
+def _assertion_matches(entities, *, excluded_subjects, name_scope=None, discovery_hops=None,
+                       assertion_digest=_wire_assertion_digest):
     """Only assertions returned by Core's scoped complete-entity reads; no body IO."""
     found = {}
     scoped_labels = {}
@@ -139,15 +172,14 @@ def _assertion_matches(entities, *, excluded_subjects, name_scope=None, discover
                 continue  # Qualified source-statement semantics have their own contract.
             row = found.get(parsed.assertion_id)
             if row is None:
-                assertion = assertion_contract(parsed)
                 # Names are scoped to the assertion's campaign.
                 scope = name_scope if name_scope is not None else tuple(
                     (binding.axis, binding.value) for binding in parsed.metadata.scope
                 )
                 if scope not in scoped_labels:
                     scoped_labels[scope] = _navigation_labels(entities, scope=scope, complete_only=True)
-                row = (assertion, set(), scoped_labels[scope][assertion.subject_entity_id])
-                found[assertion.assertion_id] = row
+                row = (parsed, set(), scoped_labels[scope][parsed.subject_entity_id])
+                found[parsed.assertion_id] = row
             row[1].add(entity_id)
             if (discovery_hops is not None and len(discovery_hops) < 32
                     and parsed.subject_entity_id not in entities and parsed.subject_entity_id not in reached
@@ -161,11 +193,12 @@ def _assertion_matches(entities, *, excluded_subjects, name_scope=None, discover
                 reached.add(parsed.subject_entity_id)
     return tuple(NativePlanAssertionMatchV1(assertion_id=a.assertion_id,
         subject_entity_id=a.subject_entity_id, discovered_entity_ids=tuple(sorted(witnesses)),
-        assertion_sha256=digest(a), label=f'{label} · {a.predicate}')
+        assertion_sha256=assertion_digest(a), label=f'{label} · {a.predicate}')
         for a, witnesses, label in sorted(found.values(), key=lambda row: row[0].assertion_id))
 
 
-def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campaign_id, read_entity, prefetch_entities, discovery_hops=None):
+def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campaign_id, read_entity,
+                    prefetch_entities, assertion_digest, discovery_hops=None):
     """Compose one catalog from actual scoped Core entities, without body IO."""
     gaps = []
     routes, entities = {}, {}
@@ -234,7 +267,7 @@ def _entity_catalog(identities, pinned, *, space, revision_id, scope_mode, campa
                 + f"{logical['object_id']} — {payload['episode']} ({clause['campaign']})"))
     return (tuple(matches), _assertion_matches(entities, excluded_subjects=qualified_subjects,
             name_scope=((statements.CAMPAIGN_SCOPE_AXIS,campaign_id),) if scope_mode=='campaign' else None,
-            discovery_hops=discovery_hops),
+            discovery_hops=discovery_hops, assertion_digest=assertion_digest),
         tuple(sorted(set(gaps))), entities)
 
 
@@ -580,10 +613,15 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             )
         discovered = tuple(dict.fromkeys((*discovered, *timeline_events)))
     discovery_hops = []
+    # Cache only the wire digest of an immutable record already admitted by
+    # Core. Every query still runs scoped discovery, eligibility, and labels.
+    assertion_digest = (_offer_digest_for_revision(access.parsed)
+                        if source_context is not None and selective is None else _wire_assertion_digest)
     with measure("native_turn_graph_match_catalog"):
         matches, assertion_matches, entity_gaps, _entities = _entity_catalog(discovered, pinned,
             space=space, revision_id=revision_id, scope_mode=scope_mode, campaign_id=campaign_id,
-            read_entity=read_entity, prefetch_entities=prefetch_entities, discovery_hops=discovery_hops)
+            read_entity=read_entity, prefetch_entities=prefetch_entities,
+            assertion_digest=assertion_digest, discovery_hops=discovery_hops)
     gaps.extend(entity_gaps)
     replay_entities = {
         node: value for (revision, node), value in entities_by_revision.items()
@@ -594,7 +632,8 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         for ref in object_selections(authored_references):
             target_matches, target_assertions, target_gaps, entities = _entity_catalog(
                 (ref.node_id,), pinned, space=space, revision_id=revision_id,
-                scope_mode=scope_mode, campaign_id=campaign_id, read_entity=read_entity, prefetch_entities=prefetch_entities)
+                scope_mode=scope_mode, campaign_id=campaign_id, read_entity=read_entity,
+                prefetch_entities=prefetch_entities, assertion_digest=assertion_digest)
             entity = entities[ref.node_id]
             if not entity.found:
                 target_gaps = ('native_authored_entity_unavailable',)

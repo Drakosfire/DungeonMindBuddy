@@ -317,6 +317,16 @@ and duplicate-claim checks](../../tests/test_surface_native_build_decision.py) �
 
 #### Evidence selection, acquisition and recovery
 
+Graph discovery still asks Core which assertions the current query may offer.
+An assertion admitted by this query can reuse a wire digest computed when the
+same immutable record was offered before. The shared preparer keeps digests
+for one Graph snapshot, keyed by World, revision, schema and payload hash.
+It verifies membership in the actual parsed snapshot before looking up a
+digest and retains at most 8,192 hashes. Current access, Core admission, scoped
+labels and witnesses run per query. Selected reads still validate the exact
+grant and evidence. [Shared Graph reader](../../apps/live_control_server/services/native_graph_reads.py) ·
+[Digest parity and revision checks](../../tests/test_native_plan_assertions.py)
+
 | Material step and owner | What the ordinary route does and what it costs | Decision and regression check |
 | --- | --- | --- |
 | Offer projection and candidate catalog in `PlanJevDriver`, `NativeBodyNavigation.offered` and `native_object_navigation.object_candidates`. [Driver](../../apps/live_control_server/services/plan_jev_driver.py) · [Source navigation](../../apps/live_control_server/services/corpus_source_navigation.py) · [Graph navigation](../../apps/live_control_server/services/native_object_navigation.py) | The controller consumes eligible handles and the scope of already examined or admitted evidence. One retained Build source pass spent 3.043 s in settled offer projection after a selection. Stable ordered offers and updated read exclusions affect which passage gets selected. Saved-only exits avoid fresh offers. [Source selection ledger](../Reports/REPORT-send-to-saved-reply-observability.md#source-and-graph-ownership) | **Reuse the exact catalog within the admitted epoch.** Change in authority, scope, source or Graph pins, or newly admitted or unavailable evidence invalidates the affected offer set. Keep newly eligible sections available. A duplicate of an already received exact extent adds no evidence. Measure physical catalog opens and compare the first ballot and ordered follow-up offers before deleting or merging work. |

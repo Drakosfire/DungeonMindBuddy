@@ -102,6 +102,47 @@ def _object_catalog_query():
             for identity in ('A', 'B', 'empty')), authored_targets=(), status='complete', gap_codes=())
 
 
+def test_graph_offer_digests_reuse_only_exact_admitted_revision_records(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from apps.live_control_server.services import native_graph_reads as graph
+
+    world = lane.world.world_id
+    binding = bound(lane)
+    source_binding = SimpleNamespace(**vars(binding), provisioning_id=None)
+
+    def prepared_query():
+        source = prepare_native_source_context(managed_world_id=world, principal=GM,
+            repository=lane.repo, resolve_identity=lambda _: source_binding)
+        return source, graph.prepare_query(world, 'What did B do?', GM, source_context=source,
+            resolve_binding=lambda _: binding, scope_mode='campaign', campaign_id='c1')[1]
+
+    publish(lane)
+    baseline = query(lane)[1]
+    calls = []
+    contract = graph.assertion_contract
+    monkeypatch.setattr(graph, 'assertion_contract', lambda assertion: calls.append(assertion) or contract(assertion))
+    graph._revision_offer_digests.cache_clear()
+
+    source, cold = prepared_query()
+    assert baseline.model_dump_json() == cold.model_dump_json()
+    assert len(calls) == len(cold.assertion_matches) > 0
+    calls.clear()
+    _, warm = prepared_query()
+    assert warm.model_dump_json() == cold.model_dump_json() and not calls
+
+    parsed = source.access.parsed
+    record = parsed.get_assertion(cold.assertion_matches[0].assertion_id)
+    changed = replace(record, predicate='dnd5e:changed')
+    assert graph._offer_digest_for_revision(parsed)(changed) != cold.assertion_matches[0].assertion_sha256
+    assert calls == [changed]
+
+    calls.clear()
+    admit_unrelated(lane, 'new-revision-graph-offer')
+    _, current = prepared_query()
+    assert current.authority.revision_id != cold.authority.revision_id
+    assert len(calls) == len(current.assertion_matches) > 0
+
+
 @pytest.mark.parametrize('assertion,prefix', [(False, 'ent:'), (True, 'assertion:')])
 def test_object_catalog_preserves_global_order_overlap_attempts_and_unknowns(assertion, prefix):
     from application_state.agent_conversation.native_plan_assertions import (
