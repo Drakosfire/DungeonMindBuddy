@@ -2231,9 +2231,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
   });
 
-  it.each([false, true])("records visible Build reply timing when the history arrives before terminal=%s", async historyFirst => {
+  it.each(["terminal", "history", "disconnect"])("settles a visible Build reply after %s", async arrival => {
+    const historyFirst = arrival === "history";
     let resolve!: (response: Awaited<ReturnType<typeof postWorldBuildAgentTurn>>) => void;
-    vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise(done => { resolve = done; }));
+    let reject!: (reason: Error) => void;
+    vi.mocked(postWorldBuildAgentTurn).mockReturnValue(new Promise((done, fail) => { resolve = done; reject = fail; }));
     render(<Harness initial="build" />);
     fireEvent.click(await screen.findByRole("button", {name: "Open"}));
     const input = await screen.findByLabelText("Message DungeonBuddy");
@@ -2283,6 +2285,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
     let savedAnswer = "Saved Build answer";
     const savedHistory = (): WorldAgentConversationHistoryResponse => ({...history(), schema:"dmb_agent_conversation_history_v3",
       turns:[{...saved, assistant_text:savedAnswer, turn_id:"44444444-4444-4444-8444-444444444444", user_text:request.message, idempotency_key}]});
+    if (arrival === "disconnect") {
+      await act(async () => reject(new Error("Lost connection")));
+      await waitFor(() => expect(screen.queryByText("A lantern lights the path")).not.toBeInTheDocument());
+      await screen.findByText("The reply was interrupted. Your request was saved.");
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(savedHistory());
+      fireEvent.click(screen.getByRole("button", {name:"Refresh shared history fixture"}));
+      await waitFor(() => {
+        expect(screen.getByText(savedAnswer).closest(".world-plan-agent-conversation__message--assistant"))
+          .toHaveAttribute("data-build-reply-reading-space");
+        expect(screen.queryByText("The reply was interrupted. Your request was saved.")).not.toBeInTheDocument();
+      });
+      expect(screen.getAllByText(savedAnswer)).toHaveLength(1);
+      expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1);
+      return;
+    }
     let releaseFullReceipt: (() => void) | undefined;
     if (historyFirst) {
       const fullReceipt = new Promise<WorldAgentConversationHistoryResponse>(resolve => {
