@@ -139,7 +139,9 @@ def test_guest_world_endpoint_requires_its_session_and_is_default_off(hosted, mo
                            (b"cookie", f"{sessions.HOSTED_WORLD_COOKIE}=credential".encode())])
     response = index_graph._get_guest_world(req)
     assert response.status_code == 200
-    assert json.loads(response.body) == {"world_id": "guest-one", "name": "Sizzek World"}
+    payload = json.loads(response.body)
+    assert 0 < payload.pop("session_remaining_ms") <= timedelta(days=30).total_seconds() * 1000
+    assert payload == {"world_id": "guest-one", "name": "Sizzek World"}
     assert response.headers["cache-control"] == "no-store"
 
 

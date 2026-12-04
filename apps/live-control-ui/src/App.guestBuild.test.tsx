@@ -103,7 +103,7 @@ it("keeps a Build starting place and navigation visible during a guest outage", 
   expect(screen.getByRole("button", { name: "Open the example" })).toBeInTheDocument();
 });
 
-it.each(["wrong World", "expired session"])("reuses the guest World across Build, Plan and Play and handles a saved page with %s", async (failure) => {
+it.each(["wrong World", "expired session", "idle expiry"])("reuses the guest World across authoring tabs and handles %s", async (failure) => {
   vi.stubEnv("PROD", true);
   vi.stubEnv("VITE_HOSTED_GUEST_GRAPH", "1");
   vi.stubEnv("VITE_HOSTED_GUEST_BUILD", "1");
@@ -112,12 +112,20 @@ it.each(["wrong World", "expired session"])("reuses the guest World across Build
   const worldId = `guest-${"a".repeat(32)}`;
   const documentId = "792026bc-6600-4c2d-ae55-05c045d1502f";
   const documentPath = `/api/live/workspace-documents/${documentId}`;
+  let expired = false;
+  const now = Date.now();
+  vi.spyOn(Date, "now").mockImplementation(() => now + (expired ? 61_000 : 0));
   let finishDocument!: (value: Response) => void;
   const fetchMock = vi.fn(async (input: RequestInfo | URL) => {
     const path = String(input);
     if (path === "/api/auth/session") return response(401, { status: "signed_out" });
-    if (path === "/api/live/index-graph/session") return response(200, { csrf_token: "guest-csrf" });
-    if (path === "/api/live/index-graph/world") return response(200, { world_id: worldId, name: "Sizzek World" });
+    if (path === "/api/live/index-graph/session") return expired
+      ? response(401, { code: "session_expired" }) : response(200, { csrf_token: "guest-csrf" });
+    if (path === "/api/live/index-graph/session?restart_expired=1") return response(200, { csrf_token: "new-guest-csrf" });
+    if (path === "/api/live/index-graph/world") return response(200, {
+      world_id: expired ? `guest-${"b".repeat(32)}` : worldId,
+      name: expired ? "Fresh Sizzek World" : "Sizzek World", session_remaining_ms: 60_000,
+    });
     if (path === documentPath) return new Promise<Response>(resolve => { finishDocument = resolve; });
     if (path.startsWith("/api/live/workspace-documents/")) return response(200, { records: [], campaign_tags: [] });
     return response(404, {});
@@ -137,6 +145,15 @@ it.each(["wrong World", "expired session"])("reuses the guest World across Build
     expect(screen.queryByText("Verifying World selection…")).not.toBeInTheDocument();
   }
   expect(bootstrapRequests()).toEqual(["/api/live/index-graph/session", "/api/live/index-graph/world"]);
+  if (failure === "idle expiry") {
+    expired = true;
+    await user.click(within(header).getByRole("link", { name: "Plan", exact: true }));
+    await within(header).findByText("Fresh Sizzek World");
+    expect(bootstrapRequests().slice(2)).toEqual([
+      "/api/live/index-graph/session", "/api/live/index-graph/session?restart_expired=1", "/api/live/index-graph/world",
+    ]);
+    return;
+  }
 
   act(() => {
     window.history.pushState({}, "", `/build?world=${worldId}&documentId=${documentId}`);

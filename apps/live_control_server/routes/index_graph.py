@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+from datetime import UTC, datetime
 from typing import Any, Callable
 
 import psycopg
@@ -325,7 +326,9 @@ def _get_guest_world(request: Request) -> Response:
         _current_credential, current = _resolve_session(request, unsafe=True)
         if current != session:
             raise IndexGraphSessionError("session_expired", "The guest session has changed.")
-        return JSONResponse({"world_id": world.record.world_id, "name": world.record.name},
+        remaining_ms = max(0, int((current.expires_at - datetime.now(UTC)).total_seconds() * 1000))
+        return JSONResponse({"world_id": world.record.world_id, "name": world.record.name,
+                             "session_remaining_ms": remaining_ms},
                             headers={"Cache-Control": "no-store"})
     except HTTPException as exc:
         return _http_exception(exc)

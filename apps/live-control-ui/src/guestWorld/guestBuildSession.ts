@@ -1,7 +1,7 @@
 import { openGuestSession } from "./openGuestSession";
 
 /** In-memory guest session for the existing Build API, never a World authority. */
-let active: { csrf: string; worldId: string; name: string; reusable: boolean } | null = null;
+let active: { csrf: string; worldId: string; name: string; reusableUntil: number } | null = null;
 let epoch = 0;
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -16,11 +16,11 @@ export function clearGuestBuildSession(): void {
 export function guestBuildActive(): boolean { return active !== null; }
 
 export function reusableGuestBuildWorld(): { worldId: string; name: string } | null {
-  return active?.reusable ? { worldId: active.worldId, name: active.name } : null;
+  return active && Date.now() < active.reusableUntil ? { worldId: active.worldId, name: active.name } : null;
 }
 
 export function markGuestBuildWorldStale(requestEpoch: number): void {
-  if (active && epoch === requestEpoch) active.reusable = false;
+  if (active && epoch === requestEpoch) active.reusableUntil = 0;
 }
 
 export function guestBuildRequestEpoch(path: string, method: string): number | null {
@@ -85,6 +85,7 @@ export async function openGuestBuildWorld(signal: AbortSignal, recoverExpired = 
   if (!record(credentials) || typeof credentials.csrf_token !== "string" || !credentials.csrf_token) {
     throw new Error("Could not verify your guest session.");
   }
+  const requestedAt = Date.now();
   const response = await fetch("/api/live/index-graph/world", {
     ...init, headers: { "X-DMB-Index-Graph-CSRF": credentials.csrf_token },
   });
@@ -95,6 +96,10 @@ export async function openGuestBuildWorld(signal: AbortSignal, recoverExpired = 
     throw new Error("Could not verify your guest World.");
   }
   if (active && (active.worldId !== world.world_id || active.csrf !== credentials.csrf_token)) epoch += 1;
-  active = { csrf: credentials.csrf_token, worldId: world.world_id, name: world.name, reusable: true };
+  const remaining = world.session_remaining_ms;
+  // Count time from dispatch so transport delays cannot extend the server's lifetime.
+  const reusableUntil = typeof remaining === "number" && Number.isSafeInteger(remaining) && remaining > 0
+    ? requestedAt + remaining : 0;
+  active = { csrf: credentials.csrf_token, worldId: world.world_id, name: world.name, reusableUntil };
   return { worldId: active.worldId, name: active.name };
 }
