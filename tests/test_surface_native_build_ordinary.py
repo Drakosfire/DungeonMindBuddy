@@ -1303,6 +1303,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
                 selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+            if direct_source == 'lexical-sections':
+                selected = {i for i, c in enumerate(candidates)
+                    if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
+                                     'Exact source section'}}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))

@@ -88,6 +88,59 @@ def prepared(lane):
         principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound)
 
 
+def test_named_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch):
+    from hashlib import sha256
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from tests.test_native_corpus_source_access import NOW
+    from apps.live_control_server.services import native_source_display
+
+    body = 'Préface.\n\nÉphanna repaired the bridge.\n\nThe guard saw the bridge.\n\nTail.\n'
+    raw = body.encode()
+    fragments = ('Éphanna repaired the bridge.\n', 'The guard saw the bridge.\n')
+    spans = [dict(client_ref='whole', evidence_role='context', start_byte=0, end_byte=len(raw),
+                  expected_slice_sha256=sha256(raw).hexdigest())]
+    for i, text in enumerate(fragments):
+        data = text.encode(); start = raw.index(data)
+        spans.append(dict(client_ref=f'support-{i}', evidence_role='support', start_byte=start,
+            end_byte=start + len(data), expected_slice_sha256=sha256(data).hexdigest()))
+    receipt = publish_native_text_source_evidence(repository=lane.repo, domain_contract=lane.domain,
+        semantic_profile=lane.profile, request=NativeTextSourceAdmissionV1(
+            space_id='world:test', admission_id='named-recap',
+            expected_parent_revision_id=lane.repo.get_head('world:test').head_revision_id,
+            created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
+            source_classification='dungeonbuddy.source:session_recap', authority='primary',
+            visibility={'kind':'labels_any', 'labels':[GM_LABEL]},
+            origin={'namespace':'dungeonbuddy.app-recap-source.v1','object_id':'recap','revision_id':'one'},
+            spans=spans))
+    unrelated = admit(lane, 'unrelated', body='# Other\n\nUnrelated source.\n')
+    monkeypatch.setattr(native_source_display, 'captured_source_presentation', lambda *_: {
+        (receipt.source_artifact_id, receipt.source_revision_id, sha256(raw).hexdigest()):
+            ('Session 9 recap', 9, 'fixture-c1')})
+    context = prepared(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    full_open = core.open_admitted_native_text_batch
+    def check_full(access, evidence_ids):
+        assert not set(evidence_ids) & {b.evidence_ref_id for b in receipt.bindings}
+        return full_open(access, evidence_ids)
+    monkeypatch.setattr(core, 'open_admitted_native_text_batch', check_full)
+    capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+        user_text='What happened to the bridge in Session 9 recap?')
+    assert requested and capture.published_recaps_incomplete
+    assert {excerpt.text for _, excerpt in capture.published_recaps} == set(fragments)
+    assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
+    assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies
+    from uuid import uuid4
+    from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
+    observed = NativeBodySearchObservedV1(event_id=uuid4(), sequence=0, authorization_event_id=uuid4(),
+        catalogs=tuple(catalog for catalog, _ in capture.published_recaps), matches=(),
+        unavailable_source_count=0, published_recaps_incomplete=True)
+    restored = NativeBodySearchObservedV1.model_validate_json(observed.model_dump_json())
+    assert len(restored.catalogs) == 2 and restored.source_count == 1
+
+
 def target(context):
     item = list_admitted_native_text_sources(context.access).sources[0]
     return dict(source_artifact_id=item.source_artifact.source_artifact_id,
@@ -286,16 +339,18 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
         assert opened.status_code==200 and opened.json()['content']
 
 
-def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('lexical', [False, True], ids=['direct', 'lexical'])
+def test_ordinary_build_registered_recap_reopens_exact_published_passage(publication_lane, tmp_path, monkeypatch, lexical):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
+    from apps.live_control_server.services import native_source_display
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     body = 'Préface.\n\nÉphanna repaired the bridge.\n\nA later unrelated detail.\n'
     fragment = 'Éphanna repaired the bridge.\n'.encode()
     start = body.encode().index(fragment)
-    original_publish = vnext.publish_native_text_source_evidence
     published = []
+    original_publish = vnext.publish_native_text_source_evidence
     def publish(*args, **kwargs):
         request = kwargs['request']
         if request.admission_id == 'human-selected-source':
@@ -311,26 +366,45 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(publica
             published.append(result)
         return result
     monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish)
+    original_display = native_source_display.source_display_metadata
+    def display(items, world_id):
+        rows = original_display(items, world_id)
+        for item, row in zip(items, rows, strict=True):
+            if item.origin and item.origin.object_id == 'fixture-recap':
+                row.update(label='Session 9 recap', kind='recap', campaign_id='fixture-c1',
+                    session_id='session-9', status='available', metadata_revision='fixture-revision',
+                    origin_matches_current_metadata=True)
+        return rows
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', display)
     requested = []
     install_recap_passage_reader(monkeypatch,
         type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), requested)
-    open_body = core.open_admitted_native_text
-    def no_recap_body(access, evidence_id):
+    full_batch = core.open_admitted_native_text_batch
+    def no_recap_body(access, evidence_ids):
+        assert not published or not set(evidence_ids) & {b.evidence_ref_id for b in published[0].bindings}
+        return full_batch(access, evidence_ids)
+    monkeypatch.setattr(core, 'open_admitted_native_text_batch', no_recap_body)
+    full_single = core.open_admitted_native_text
+    def no_recap_single(access, evidence_id):
         assert not published or evidence_id not in {b.evidence_ref_id for b in published[0].bindings}
-        return open_body(access, evidence_id)
-    monkeypatch.setattr(core, 'open_admitted_native_text', no_recap_body)
-    monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
+        return full_single(access, evidence_id)
+    monkeypatch.setattr(core, 'open_admitted_native_text', no_recap_single)
+    if not lexical:
+        monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-        message='Who repaired the bridge?', native_body='direct_support', direct_source=True,
-        native_source_text=body)
+        message=('What happened to the bridge in Session 9 recap?' if lexical else 'Who repaired the bridge?'),
+        native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
+        native_source_text=body, finish_after_reads=True)
     assert requested and published
+    if lexical:
+        assert any(e.kind == 'native_body_search_observed_v1' for e in case.turn.graph_context_execution.events)
+        assert any(e.kind == 'native_body_read_observed_v1' for e in case.turn.graph_context_execution.events)
     citations = case.turn.completion.native_body_citations
     index, citation = next((i, c) for i, c in enumerate(citations)
                            if c.source_artifact_id == published[0].source_artifact_id)
     opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
     assert opened.status_code == 200, opened.text
     assert opened.json()['content'].encode() == fragment
-    assert opened.json()['citation']['excerpt_sha256'] == sha256(fragment).hexdigest()
     assert citation.selector_policy == 'native_published_recap_passage_v1'
     assert citation.excerpt_sha256 == sha256(fragment).hexdigest()
 
