@@ -271,7 +271,7 @@ it.each(['unrelated_producer','new_source','validated','failure','late_failure_u
       expected='The reply is assembled.'
     }else if(kind==='failure'||kind==='late_failure_usage'){
       observations.push({kind:'failure',phase:'delivery',code:'plan_writer_completion_rejected',sequence:2,elapsed_ms:2})
-      expected='This reply did not finish.'
+      expected='Getting the notes together…'
     }
     if(kind==='late_failure_usage'||kind==='late_validation_usage')observations.push({kind:'provider_call',provider:'openai',model:'writer',
       provider_attempt_id:attempt,outcome:'response_received',sequence:3,elapsed_ms:3})

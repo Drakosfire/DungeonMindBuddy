@@ -3224,6 +3224,14 @@ export function WorldPlanAgentConversation({
     catch(reason){setRejectedRequests(null);setRejectedRequestError(String(reason));}
   }
   const [pendingPlayTurn, setPendingPlayTurn] = useState<StoredPendingPlayTurn | null>(null);
+  const [observedReadOnlyRecovery, setObservedReadOnlyRecovery] = useState<{
+    stored: StoredPendingPlayTurn;
+    conversationId: string;
+  } | null>(null);
+  const checkingReadOnly = observedReadOnlyRecovery
+    && observedReadOnlyRecovery.stored.request.owner_scope.world_id === verifiedWorldId
+    && observedReadOnlyRecovery.conversationId === history?.conversation_id
+    ? observedReadOnlyRecovery : null;
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string) {
     try { setKeptTurns({world, ...readKeptTurns(world)}); }
@@ -3779,6 +3787,10 @@ export function WorldPlanAgentConversation({
         const keys = new Set<string>();
         const finishCorrelation = observe?.("pending-correlation");
         if (pendingPlayTurn) { const key = await pendingKey(pendingPlayTurn.request.turn_id); if (key) keys.add(key); }
+        if (checkingReadOnly && checkingReadOnly.conversationId === metadata.conversation_id) {
+          const key = await pendingKey(checkingReadOnly.stored.request.turn_id);
+          if (key) keys.add(key);
+        }
         if (sharedConversation?.pendingTurn) { const key = await pendingKey(sharedConversation.pendingTurn.turnId); if (key) keys.add(key); }
         if (submittedMessage?.scopeKey === scopeKey) { const key = submittedMessage.idempotencyKey ?? await pendingKey(submittedMessage.id); if (key) keys.add(key); }
         if (documentId && !isReadOnly) for (const stored of pendingAtRead) {
@@ -3788,7 +3800,9 @@ export function WorldPlanAgentConversation({
         for (const row of metadata.turns) {
           // The light row owns live activity. Only terminal receipts can settle recovery.
           if (row.lifecycle_status === "accepted" || row.lifecycle_status === "running") continue;
-          const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id;
+          const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id
+            || (checkingReadOnly?.conversationId === metadata.conversation_id
+              && row.turn_id === checkingReadOnly?.stored.request.turn_id);
           if ((!exactPendingTurn && !keys.has(row.idempotency_key))
             || page.turns.some(turn => sameSavedMessage(turn, row))) continue;
           const full = await readExactMessageTurn(metadata, row, controller.signal, observe);
@@ -3827,6 +3841,11 @@ export function WorldPlanAgentConversation({
             if (pendingPlayTurn.request.primary_work.kind === "build") buildCompose.refresh();
           }
 
+        }
+        if (checkingReadOnly && checkingReadOnly.conversationId === page.conversation_id
+          && await confirmedReadOnlyTurn(page, checkingReadOnly.stored)) {
+          if (!active || generation !== historyGenerationRef.current) return;
+          setObservedReadOnlyRecovery(current => current === checkingReadOnly ? null : current);
         }
         const uncertainNotice = uncertainPlayNoticeRef.current;
         if (uncertainNotice && readOnlyConfirmed && pendingPlayTurn?.request.turn_id === uncertainNotice.turnId) {
@@ -3935,7 +3954,7 @@ export function WorldPlanAgentConversation({
     return () => { if (historyReadBusy.current === generation) historyReadBusy.current = null; active = false;
       observedRefresh?.finish("aborted"); controller.abort(); olderHistoryReadRef.current?.abort(); };
   }, [historyRequested, scopeKey, scopeMatches, verifiedWorldId, documentId, historyRefreshNonce, sharedConversation?.historyRefreshNonce,
-    sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible]);
+    sharedConversation?.pendingTurn?.surface, pendingPlayTurn?.serialized, isReadOnly, visible, checkingReadOnly]);
 
   useEffect(() => {
     if (verifiedWorldId !== worldId || !sharedConversation?.pendingTurn) return;
@@ -3945,12 +3964,13 @@ export function WorldPlanAgentConversation({
 
   // Recovery reads history only. Absence from a page never proves failure or permits reposting.
   useEffect(() => {
-    if (!visible || !scopeMatches || !verifiedWorldId || !documentId || sending || !unresolvedPlanAskKey) return;
+    if (!visible || !verifiedWorldId || sending
+      || (!checkingReadOnly && (!scopeMatches || !documentId || !unresolvedPlanAskKey))) return;
     let attempts = 0;
     let timer: number | undefined;
     const check = () => {
       if (document.visibilityState === "hidden" || !navigator.onLine) return;
-      setHistoryRefreshNonce((current) => current + 1);
+      if (historyReadBusy.current === null) setHistoryRefreshNonce((current) => current + 1);
       attempts += 1;
       if (attempts < 10) timer = window.setTimeout(check, Math.min(3000 * 2 ** (attempts - 1), 30000));
     };
@@ -3970,7 +3990,7 @@ export function WorldPlanAgentConversation({
       window.removeEventListener("focus", resume);
       document.removeEventListener("visibilitychange", resume);
     };
-  }, [visible, scopeMatches, verifiedWorldId, documentId, sending, unresolvedPlanAskKey]);
+  }, [visible, scopeMatches, verifiedWorldId, documentId, sending, unresolvedPlanAskKey, checkingReadOnly]);
 
   useEffect(() => {
     if (!verifiedWorldId) {
@@ -5245,10 +5265,14 @@ export function WorldPlanAgentConversation({
           ? `The World Graph could not be resolved for this message. ${reason.message} Check World history or explicitly retry the exact saved request; Graph context will remain required.`
         : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Check World history or explicitly retry the saved request with its original IDs.`;
       retrievalInterrupted = !(reason instanceof LiveApiError);
-      if (timing) timing.failure = notice;
-      uncertainPlayNoticeRef.current = buildTargetUnavailable
+      const checking = originConversationId !== null && retrievalInterrupted;
+      if (checking) {
+        setObservedReadOnlyRecovery({stored, conversationId: originConversationId});
+      }
+      if (timing && !checking) timing.failure = notice;
+      uncertainPlayNoticeRef.current = checking || buildTargetUnavailable
         ? null : { turnId: request.turn_id, message: notice };
-      setError(notice);
+      setError(checking ? null : notice);
       sharedConversation?.setHistoryRefreshNonce((current) => current + 1);
     } finally {
       if (replyProseObserver.current?.token === token) replyProseObserver.current = null;
@@ -7618,7 +7642,8 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer answer={turn.assistant_text}/> : selectPassage ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.' : 'This reply did not finish.'}</p>)}
+          {showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer answer={turn.assistant_text}/> : selectPassage ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+            : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
@@ -8522,7 +8547,9 @@ export function WorldPlanAgentConversation({
       {sharedConversation?.worldId === worldId && sharedConversation.composerDraftWarning
         ? <p role="status">{sharedConversation.composerDraftWarning}</p> : null}
 
-      {activityInComposer && replyActivity}
+      {checkingReadOnly
+        ? <p role="status">Buddy is checking saved history for this reply.</p>
+        : activityInComposer && replyActivity}
 
       {visibleBuildPlacementFailure ? <section aria-label="Page proposal unavailable">
         <p role="alert">Buddy could not prepare a page proposal. {visibleBuildPlacementFailure.reason} Your message has not been sent.</p>
