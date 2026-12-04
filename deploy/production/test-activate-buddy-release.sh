@@ -12,6 +12,10 @@ printf -v rollback '%040d' 2
 printf -v candidate_id 'sha256:%064d' 1
 printf -v rollback_id 'sha256:%064d' 2
 export candidate rollback candidate_id rollback_id
+export original_candidate_id=$candidate_id original_rollback_id=$rollback_id
+printf -v successor '%040d' 8
+printf -v successor_id 'sha256:%064d' 8
+export successor successor_id
 printf -v obsolete '%040d' 3
 printf -v obsolete_id 'sha256:%064d' 3
 printf -v obsolete_digest 'sha256:%064d' 33
@@ -67,10 +71,12 @@ cat > "$scratch/bin/mv" <<'STUB'
 set -eu
 /usr/bin/mv "$@"
 if [[ ${INTERRUPT_RECEIPT:-0} == 1 ]]; then kill -TERM "$PPID"; fi
+if [[ ${INTERRUPT_ATTEMPT:-0} == 1 && ${*: -1} == "$TEST_ROOT/forward-attempt" ]]; then kill -TERM "$PPID"; fi
 STUB
 cat > "$scratch/bin/curl" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+candidate_id=$original_candidate_id
 if [[ ${*: -1} == https://buddy.dungeonmind.net/health/ready ]]; then
   printf '%s\n' "$(cat "$TEST_ROOT/serving")" >> "$TEST_ROOT/public-checks"
   [[ ${FAIL_PUBLIC:-0} != 1 || $(cat "$TEST_ROOT/serving") != "$candidate_id" ]] || exit 22
@@ -88,6 +94,7 @@ STUB
 cat > "$scratch/bin/docker" <<'STUB'
 #!/usr/bin/env bash
 set -eu
+candidate_id=$original_candidate_id rollback_id=$original_rollback_id
 case "$1 $2" in
   'buildx du')
     [[ "$*" == *"--builder default --filter id=$buddy_cache"* ]] || exit 101
@@ -104,6 +111,7 @@ case "$1 $2" in
     case "${*: -1}" in
       "dungeonmindbuddy:$candidate") printf '%s %s\n' "${CANDIDATE_PIN_OVERRIDE:-$candidate_id}" "$candidate" ;;
       "dungeonmindbuddy:$rollback") printf '%s %s\n' "$rollback_id" "$rollback" ;;
+      "dungeonmindbuddy:$successor") printf '%s %s\n' "$successor_id" "$successor" ;;
       "dungeonmindbuddy:$obsolete")
         [[ ! -e "$TEST_ROOT/tag-deleted" ]] || exit 1
         if [[ "$4" == *Created* ]]; then
@@ -159,8 +167,12 @@ case "$1 $2" in
     printf '%s\n' "${*: -1}" >> "$TEST_ROOT/removals" ;;
   'ps -aq') printf 'stopped-container\n' ;;
   'container ls')
+    if [[ "$*" == 'container ls --all --quiet --no-trunc --filter name=^/buddy-buddy-1$' ]]; then
+      if [[ -s "$TEST_ROOT/serving" ]]; then printf '%s\n' "$live_container"; fi
+      exit 0
+    fi
     [[ "$*" == 'container ls --all --quiet --no-trunc --filter label=com.docker.compose.project=buddy --filter label=com.docker.compose.service=buddy' ]] || exit 105
-    printf '%s\n' "$live_container" "$oneoff_container"
+    if [[ -s "$TEST_ROOT/serving" ]]; then printf '%s\n' "$live_container" "$oneoff_container"; fi
     if [[ ${TEST_FENCE_REMNANTS:-0} == 1 ]]; then
       for id in "$drained_container" "$recovery_container"; do
         [[ -e "$TEST_ROOT/removed-$id" ]] || printf '%s\n' "$id"
@@ -178,14 +190,19 @@ case "$1 $2" in
     else
       printf 'C /usr\nC /usr/sbin\nA /usr/sbin/docker-init\nC /var/lib\nA /var/lib/buddy\n'
     fi ;;
-  'compose ps') printf 'buddy-container\n' ;;
+  'compose ps') if [[ -s "$TEST_ROOT/serving" ]]; then printf 'buddy-container\n'; fi ;;
   'compose port') printf '127.0.0.1:8000\n' ;;
   'inspect --format')
     if [[ "$3" == *'org.opencontainers.image.revision'* && "${*: -1}" == buddy-buddy-1 ]]; then
-      printf '%s %s healthy\n' "$candidate" "$(cat "$TEST_ROOT/serving")"
+      id=$(cat "$TEST_ROOT/serving")
+      revision=$candidate
+      if [[ "$id" == "$successor_id" ]]; then revision=$successor; fi
+      printf '%s %s healthy\n' "$revision" "$id"
     elif [[ "$3" == *'.State.Status'* ]]; then
       case "${*: -1}" in
-        buddy-buddy-1) printf '%s /buddy-buddy-1 %s running no False 1\n' "$live_container" "$(cat "$TEST_ROOT/serving")" ;;
+        buddy-buddy-1)
+          [[ -s "$TEST_ROOT/serving" ]] || exit 1
+          printf '%s /buddy-buddy-1 %s %s no False 1\n' "$live_container" "$(cat "$TEST_ROOT/serving")" "${TEST_SLOT_STATUS:-running}" ;;
         "$drained_container")
           printf '%s /buddy-erasure215-stopped-%s %s %s no False 1\n' "$drained_container" "${drained_container:0:12}" "$referenced_id" "${DRAINED_STATUS:-exited}" ;;
         "$recovery_container")
@@ -198,6 +215,8 @@ case "$1 $2" in
       if [[ "${*: -1}" == "$recovery_container" && ${EXTRA_MOUNT:-0} == 1 ]]; then printf 'volume {"Type":"volume"}\n'; fi
     elif [[ "$3" == *'println .Destination'* ]]; then
       printf '/var/lib/buddy\n'
+    elif [[ "$3" == '{{range .Mounts}}'*'{{.Source}}{{end}}{{end}}' ]]; then
+      printf '%s\n' "${TEST_LIVE_ROOT:-/test/buddy}"
     elif [[ "${*: -1}" == stopped-container ]]; then
       printf '%s\n' "${TEST_CONTAINER_IMAGE:-$referenced_id}"
     elif [[ "${3:-}" == *'.Config.Env'* ]]; then
@@ -221,7 +240,10 @@ case "$1 $2" in
     elif [[ "${3:-}" == *'/run/buddy-guest-documents.json'* ]]; then
       printf '%s false\n' "$TEST_ROOT/guest-document-bundles/$TEST_DOCUMENT_SHA.json"
     else
-      printf '%s healthy /test/buddy\n' "$(cat "$TEST_ROOT/serving")"
+      id=$(cat "$TEST_ROOT/serving")
+      health=healthy
+      if [[ "$id" == "$rollback_id" ]]; then health=${TEST_SLOT_HEALTH:-healthy}; fi
+      printf '%s %s /test/buddy\n' "$id" "$health"
     fi ;;
   'compose -f')
     [[ "$*" == 'compose -f - up -d --no-deps --no-build --pull never --wait --wait-timeout 330 buddy' ]] || exit 93
@@ -232,6 +254,7 @@ case "$1 $2" in
     case "$payload" in
       *"image: dungeonmindbuddy:$candidate"*) id=$candidate_id ;;
       *"image: dungeonmindbuddy:$rollback"*) id=$rollback_id ;;
+      *"image: dungeonmindbuddy:$successor"*) id=$successor_id ;;
       *) exit 94 ;;
     esac
     printf '%s\n' "$payload" > "$TEST_ROOT/payload-$id"
@@ -249,7 +272,7 @@ reset() {
   : > "$scratch/public-checks"
 }
 run() {
-  bash "$scratch/activate" "$candidate" > "$scratch/stdout" 2> "$scratch/stderr"
+  bash "$scratch/activate" "${1:-$candidate}" > "$scratch/stdout" 2> "$scratch/stderr"
 }
 
 printf 'do not truncate\n' > "$scratch/protected"
@@ -541,4 +564,41 @@ sed -i '/^guest_document_sha=/d' "$scratch/releases/$candidate.conf"
 sed -i '/^guest_graph_enabled=/d' "$scratch/releases/$candidate.conf"
 if TEST_GUEST_BUILD_ENABLED=1 run; then echo 'Guest Build without Graph accepted' >&2; exit 1; fi
 grep -F 'guest Build requires guest Graph' "$scratch/stderr"
+sed -i '/^guest_build_enabled=/d' "$scratch/releases/$candidate.conf"
+printf 'forward_only=1\n' >> "$scratch/releases/$candidate.conf"
+rm -f -- "$scratch/completed/$candidate"
+reset "$rollback_id"
+if FAIL_PUBLIC=1 run; then exit 1; fi
+[[ $(<"$scratch/activations") == "$candidate_id" && ! -e "$scratch/completed/$candidate" ]]
+grep -F 'candidate did not become healthy; retry or recover forward' "$scratch/stderr"
+release_digest=$(sha256sum "$scratch/releases/$candidate.conf" | cut -d' ' -f1)
+grep -Fx "$candidate $candidate_id $release_digest $rollback_id" "$scratch/forward-attempt"
+reset "$referenced_id"
+if run; then exit 1; fi
+grep -F 'Buddy Compose slot differs from the pinned forward attempt' "$scratch/stderr"
+[[ ! -s "$scratch/activations" ]]
+reset ''
+: > "$scratch/serving"
+run || { cat "$scratch/stderr" >&2; exit 1; }
+[[ $(<"$scratch/activations") == "$candidate_id" && ! -e "$scratch/forward-attempt" ]]
+grep -Fx "BUDDY_LIVE $candidate $candidate_id" "$scratch/stdout"
+
+reset "$rollback_id"
+if PUBLIC_CANDIDATE_STATUS=503 run; then exit 1; fi
+printf 'candidate_tag=dungeonmindbuddy:%s\ncandidate_id=%s\nrollback_tag=dungeonmindbuddy:%s\nrollback_id=%s\nrollback_revision=%s\nforward_only=1\n' \
+  "$successor" "$successor_id" "$candidate" "$candidate_id" "$candidate" > "$scratch/releases/$successor.conf"
+reset "$candidate_id"
+if TEST_SLOT_STATUS=exited FAIL_READY=1 TEST_LIVE_ROOT=/test/foreign run "$successor"; then exit 1; fi
+[[ ! -s "$scratch/activations" && -f "$scratch/forward-attempt" ]]
+TEST_SLOT_STATUS=exited FAIL_READY=1 run "$successor" || { cat "$scratch/stderr" >&2; exit 1; }
+[[ $(<"$scratch/activations") == "$successor_id" && ! -e "$scratch/forward-attempt" ]]
+grep -Fx "BUDDY_LIVE $successor $successor_id" "$scratch/stdout"
+
+reset "$rollback_id"
+if INTERRUPT_ATTEMPT=1 run; then exit 1; fi
+[[ ! -s "$scratch/activations" && -f "$scratch/forward-attempt" ]]
+if INTERRUPT_ATTEMPT=1 run "$successor"; then exit 1; fi
+[[ ! -s "$scratch/activations" && -f "$scratch/forward-attempt" ]]
+TEST_SLOT_HEALTH=unhealthy run "$successor" || { cat "$scratch/stderr" >&2; exit 1; }
+[[ $(<"$scratch/activations") == "$successor_id" && ! -e "$scratch/forward-attempt" ]]
 printf 'Activation, no-op, rollback, image, guest baseline and cache retention checks passed.\n'

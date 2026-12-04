@@ -247,4 +247,9 @@ grep -F 'registry image does not match' "$scratch/stderr"
 TEST_GUEST_BUILD='review=0;page=0;home=;graph=1;build=1;plan=1;play=1;media=1;buddy=1;play-buddy=1;build-proposals=1' TEST_SERVING_PARENT="$rollback" run guest-build-proposals-documents-serving "$template_sha"
 grep -Fx 'guest_build_proposals_enabled=1' "$record"
 grep -Fx 'guest_play_buddy_enabled=1' "$record"
+rm "$record" "$scratch/tag"
+BUDDY_FORWARD_ONLY=1 run
+grep -Fx 'forward_only=1' "$record"
+BUDDY_FORWARD_ONLY=1 run
+if run; then echo 'Forward-only policy silently downgraded' >&2; exit 1; fi
 printf 'Staging, idempotency, conflict, guest mode and lock checks passed.\n'

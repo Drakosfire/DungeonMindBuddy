@@ -7,6 +7,8 @@ fail() { printf 'Buddy stage: %s\n' "$*" >&2; exit 1; }
 
 [[ $# == 5 || $# == 6 || $# == 7 ]] || fail "expected release pins, optional guest mode and optional document template digest"
 mode=${6:-default}
+forward_only=${BUDDY_FORWARD_ONLY:-0}
+[[ "$forward_only" == 0 || "$forward_only" == 1 ]] || fail "invalid forward-only setting"
 [[ "$mode" == default || "$mode" == guest-graph || "$mode" == guest-graph-serving || "$mode" == guest-build || "$mode" == guest-build-serving || "$mode" == guest-build-documents-serving || ( "$mode" == guest-plan-documents-serving || ( "$mode" == guest-play-media-documents-serving || ( "$mode" == guest-buddy-documents-serving || ( "$mode" == guest-play-buddy-documents-serving || "$mode" == guest-build-proposals-documents-serving ) ) ) ) ]] || fail "invalid staging mode"
 [[ ( ( "$mode" == guest-build-documents-serving || ( "$mode" == guest-plan-documents-serving || ( "$mode" == guest-play-media-documents-serving || ( "$mode" == guest-buddy-documents-serving || ( "$mode" == guest-play-buddy-documents-serving || "$mode" == guest-build-proposals-documents-serving ) ) ) ) ) && $# == 7 && "$7" =~ ^[0-9a-f]{64}$ ) || ( "$mode" != guest-build-documents-serving && ( "$mode" != guest-plan-documents-serving && ( "$mode" != guest-play-media-documents-serving && ( "$mode" != guest-buddy-documents-serving && ( "$mode" != guest-play-buddy-documents-serving && "$mode" != guest-build-proposals-documents-serving ) ) ) ) && $# != 7 ) ]] || fail "invalid guest document template digest"
 guest_config='review=0;page=0;home='
@@ -160,6 +162,9 @@ tmp=$(mktemp "$config_dir/releases/.stage.XXXXXX")
 trap 'cleanup_probe || printf "Buddy stage: document probe cleanup uncertain\n" >&2; rm -f -- "$tmp" "${bundle_tmp:-}"' EXIT
 printf 'candidate_tag=%s\ncandidate_id=%s\nrollback_tag=%s\nrollback_id=%s\nrollback_revision=%s\nregistry_digest=%s\n' \
   "$candidate_tag" "$candidate_id" "$rollback_tag" "$rollback_id" "$rollback_revision" "$digest" > "$tmp"
+if [[ "$forward_only" == 1 ]]; then
+  printf 'forward_only=1\n' >> "$tmp"
+fi
 if [[ "$mode" != default ]]; then
   printf 'guest_graph_enabled=1\nguest_graph_space=%s\nguest_graph_revision=%s\n' \
     "$guest_graph_space" "$guest_graph_revision" >> "$tmp"

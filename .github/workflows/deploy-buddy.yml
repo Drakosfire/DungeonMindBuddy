@@ -34,6 +34,10 @@ on:
         description: Approved guest document template SHA-256, when required
         type: string
         required: false
+      forward_only:
+        description: Recover forward if the candidate can write state the predecessor cannot read
+        type: boolean
+        default: false
 
 permissions: {}
 
@@ -58,6 +62,7 @@ jobs:
           ROLLBACK_ID: ${{ inputs.rollback_id }}
           RELEASE_MODE: ${{ inputs.release_mode }}
           DOCUMENT_DIGEST: ${{ inputs.document_digest }}
+          FORWARD_ONLY: ${{ inputs.forward_only }}
           DEPLOY_HOST: ${{ vars.BUDDY_DEPLOY_HOST }}
           DEPLOY_KEY: ${{ secrets.BUDDY_DEPLOY_KEY }}
           KNOWN_HOSTS: ${{ vars.BUDDY_DEPLOY_KNOWN_HOSTS }}
@@ -77,8 +82,11 @@ jobs:
             if [[ -n "$DOCUMENT_DIGEST" ]]; then
               request+=" $DOCUMENT_DIGEST"
             fi
+            if [[ "$FORWARD_ONLY" == true ]]; then
+              request+=' forward-only'
+            fi
           else
-            [[ "$RELEASE_MODE" == default && -z "$DOCUMENT_DIGEST" ]]
+            [[ "$RELEASE_MODE" == default && -z "$DOCUMENT_DIGEST" && "$FORWARD_ONLY" == false ]]
           fi
           [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
           : "${DEPLOY_KEY:?Set the Buddy production deploy key}"
