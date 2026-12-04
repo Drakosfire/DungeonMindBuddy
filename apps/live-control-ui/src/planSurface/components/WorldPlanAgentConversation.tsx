@@ -4760,7 +4760,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function keepSavedTurnForLater(stored: StoredPendingPlayTurn, automatic = false) {
+  async function preservePendingTurn(stored: StoredPendingPlayTurn) {
     if (verifiedWorldId !== stored.request.owner_scope.world_id || sending || requestRef.current !== null
       || buildCompose.busy || playCompose.busy) return;
     try {
@@ -4780,9 +4780,8 @@ export function WorldPlanAgentConversation({
       const notice = uncertainPlayNoticeRef.current;
       if (notice?.turnId === stored.request.turn_id) {
         uncertainPlayNoticeRef.current = null;
-        setError(current => current === notice.message ? (automatic ? 'The reply was interrupted. Your request was saved.' : null) : current);
+        setError(current => current === notice.message ? 'The reply was interrupted. Your request was saved.' : current);
       }
-      if (!automatic) setConversationNotice('Request kept for later. Nothing was cancelled or retried.');
     } catch (reason) { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)setError(reason instanceof Error ? reason.message : 'The pending request could not be kept for later.'); }
     finally { if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)refreshKeptTurns(stored.request.owner_scope.world_id); }
   }
@@ -4791,7 +4790,7 @@ export function WorldPlanAgentConversation({
     if (!pendingPlayTurn || pendingPlayTurn.storageKey === keptTurnKey(pendingPlayTurn)
       || pendingPlayLoadedWorldId !== verifiedWorldId || sending || composing || buildCompose.busy
       || playCompose.busy || requestRef.current !== null || newConversationSending) return;
-    void keepSavedTurnForLater(pendingPlayTurn, true);
+    void preservePendingTurn(pendingPlayTurn);
   }, [pendingPlayTurn, pendingPlayLoadedWorldId, verifiedWorldId, sending, composing,
     buildCompose.busy, playCompose.busy, newConversationSending]);
 
