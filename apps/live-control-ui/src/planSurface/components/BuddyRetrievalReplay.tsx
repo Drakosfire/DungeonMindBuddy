@@ -265,16 +265,15 @@ export function layoutTrail(steps: readonly {
       return from && to ? [{ id: edge.relationship_id, from, to, directed: false }] : []
     })
   })
-  // Keep the demo's branched arrangement as the trail grows, extending it
-  // downward in fixed groups so an arriving node cannot move earlier nodes.
-  const slots = [[79, 99], [259, 62], [259, 155], [438, 99], [438, 159], [79, 164]]
-  const rowHeight = 215
+  // Place the first root at the center and space later nodes evenly by area.
+  // The first visit owns the slot, including when a hop revisits a node.
+  const goldenAngle = Math.PI * (3 - Math.sqrt(5))
   for (const [offset, object] of [...objects.values()].entries()) {
-    const [x, y] = slots[offset % slots.length]
-    object.x = x
-    object.y = y + Math.floor(offset / slots.length) * rowHeight
+    const radius = 33 * Math.sqrt(offset)
+    object.x = radius * Math.cos(offset * goldenAngle)
+    object.y = radius * Math.sin(offset * goldenAngle)
   }
-  return { objects, edgesByStep, width: 528 }
+  return { objects, edgesByStep }
 }
 
 function replayNeighborhood(trace: BuddyTurnContextTrace | undefined, scope: string,
@@ -321,10 +320,9 @@ function keepStepVisible(pane: HTMLElement | null) {
 type ReplayIdentity = RetrievalStep['result']['nodes'][number]
 const emptyIdentities: ReadonlyMap<string, ReplayIdentity> = new Map()
 
-export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned, reveal, inspect, inspectedId, neighborhood }: {
+export const Trail = memo(function Trail({ layout, active, resolve, pruned, reveal, inspect, inspectedId, neighborhood }: {
   layout: ReturnType<typeof layoutTrail>
   active: number
-  wide: boolean
   resolve: (node: ReplayIdentity, position: number) => ReplayIdentity
   pruned: ReadonlySet<string>
   reveal: boolean
@@ -355,17 +353,22 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
     else if (anchor) {
       const angle = index * 2.4
       samplePoints.set(node.node_id, {
-        x: Math.min(layout.width - 18, Math.max(18, anchor.x + Math.cos(angle) * 64)),
-        y: Math.max(18, anchor.y + Math.sin(angle) * 54),
+        x: anchor.x + Math.cos(angle) * 52,
+        y: anchor.y + Math.sin(angle) * 48,
       })
     }
   }
-  const padding = 44
-  const bottom = [...visibleNodes, ...samplePoints.values()].reduce((bound, item) => Math.max(bound, item.y + padding), 215)
+  const bounds = {left: -118, top: -106, right: 118, bottom: 106}
+  for (const {x, y} of [...visibleNodes, ...samplePoints.values()]) {
+    bounds.left = Math.min(bounds.left, x - 52)
+    bounds.right = Math.max(bounds.right, x + 52)
+    bounds.top = Math.min(bounds.top, y - 25)
+    bounds.bottom = Math.max(bounds.bottom, y + 43)
+  }
   return <>
     {samplePoints.size > 0 && <p className="buddy-crawl__sample-label">Sample of nearby World Graph</p>}
     <div className="buddy-retrieval-replay__canvas">
-    <svg viewBox={`0 0 ${layout.width} ${bottom}`} preserveAspectRatio="xMidYMid meet"
+    <svg viewBox={`${bounds.left} ${bounds.top} ${bounds.right - bounds.left} ${bounds.bottom - bounds.top}`} preserveAspectRatio="xMidYMid meet"
       role="group" aria-label="Recorded graph nodes">
       <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
         <path d="M 0 0 L 10 5 L 0 10 z" fill="var(--crawl-gold)" />
@@ -378,7 +381,7 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
         })}
         {[...samplePoints.entries()].filter(([id]) => !shown.has(id)).map(([id, point]) => (
           <circle key={id} data-sample-node={id} cx={point.x} cy={point.y} r="7"
-            fill={graphTypeColor(sampleNodes.get(id)?.kind ?? '')} />
+            fill={graphTypeColor(sampleNodes.get(id)?.kind.split(':').at(-1) ?? '')} />
         ))}
       </g>}
       {layout.edgesByStep.slice(0, active + 1).flatMap((edges, position) =>
@@ -426,8 +429,8 @@ export const Trail = memo(function Trail({ layout, active, wide, resolve, pruned
             ? <rect className="buddy-crawl__node" data-kind={kind} x="-10" y="-10" width="20" height="20"
                 rx="3" />
             : <circle className="buddy-crawl__node buddy-crawl__node--world" r="10"
-                style={{fill: graphTypeColor(kind), stroke: graphTypeColor(kind)}} />}
-          {(wide || current) && <text className="buddy-retrieval-replay__label" y="28" textAnchor="middle">
+                style={{fill: graphTypeColor(kind)}} />}
+          {current && <text className="buddy-retrieval-replay__label" y="28" textAnchor="middle">
             {name.length > 14 ? `${name.slice(0, 13)}…` : name}
           </text>}
         </g>
@@ -678,7 +681,7 @@ export function BuddyRetrievalReplay({ steps, trace, active = true, graphFirst =
     <section className="buddy-retrieval-replay buddy-crawl" data-graph-first={graphFirst || undefined} aria-label="Retrieval replay">
       {graphFirst && step.intent && <RetrievalIntent {...step.intent} />}
       {!step.intent && (!step.source || graphFirst && rows.objects.size > 0) && <div data-wide={spacious || graphFirst}>
-        <Trail layout={rows} active={index} wide={spacious} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} neighborhood={neighborhood} reveal={steps.some(item => item.hop || item.pruning)} />
+        <Trail layout={rows} active={index} resolve={resolve} pruned={prunedIds} inspect={inspect} inspectedId={inspectedId} neighborhood={neighborhood} reveal={steps.some(item => item.hop || item.pruning)} />
       </div>}
       {step.source && <RetrievalSourceBeat {...step.source} />}
       <div className="buddy-retrieval-replay__controls">
