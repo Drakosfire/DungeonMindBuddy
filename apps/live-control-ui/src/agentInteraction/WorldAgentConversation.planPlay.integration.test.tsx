@@ -1170,7 +1170,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument());
   });
 
-  it("offers a history-only check when interrupted Play polling pauses", async () => {
+  it.each(["composer", "dock close"])("offers a history-only check when interrupted Play polling pauses, with focus on %s", async expectedFocus => {
     let disconnect!: (reason: Error) => void;
     vi.mocked(postWorldPlayAgentTurn).mockReturnValue(new Promise((_, fail) => { disconnect = fail; }));
     render(<Harness initial="play" />);
@@ -1180,18 +1180,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(input, {target:{value:"What happened at the gate?"}});
     fireEvent.click(screen.getByRole("button", {name:"Send message"}));
     await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
-    vi.useFakeTimers();
+    await act(async () => { disconnect(new Error("Connection lost")); });
+    expect(await screen.findByText("Buddy is checking saved history for this reply.")).toHaveAttribute("role", "status");
+    vi.useFakeTimers({shouldClearNativeTimers: true});
     try {
-      await act(async () => { disconnect(new Error("Connection lost")); });
-      expect(screen.getByText("Buddy is checking saved history for this reply.")).toHaveAttribute("role", "status");
+      fireEvent(window, new Event("focus"));
       await act(async () => { await vi.advanceTimersByTimeAsync(230_000); });
       expect(screen.getByText("Buddy hasn't found a saved reply yet.")).toHaveAttribute("role", "status");
       expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
       const readCount = vi.mocked(getWorldAgentConversationHistory).mock.calls.length;
+      if (expectedFocus === "dock close") (input as HTMLTextAreaElement).disabled = true;
       await act(async () => { fireEvent.click(screen.getByRole("button", {name:"Check saved history again"})); });
       expect(screen.getByText("Buddy is checking saved history for this reply.")).toBeVisible();
       expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.length).toBeGreaterThan(readCount);
-      expect(input).toHaveFocus();
+      const focusTarget = expectedFocus === "composer" ? input : screen.getByRole("button", {name:"Close conversation"});
+      expect(focusTarget).toHaveFocus();
 
       const online = vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
       try {

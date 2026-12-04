@@ -8638,7 +8638,11 @@ export function WorldPlanAgentConversation({
               : checkingReadOnly.length === 1 ? "Buddy hasn't found a saved reply yet."
                 : "Buddy hasn't found all earlier replies yet."}</p>
             {!pausedReadOnlyCheck.offline && <button type="button" onClick={event => {
-              event.currentTarget.closest("section")?.querySelector("textarea")?.focus({preventScroll: true});
+              const action = event.currentTarget;
+              const input = action.closest("section")?.querySelector<HTMLElement>("textarea:not(:disabled)");
+              const close = action.closest('[aria-label="World conversation"]')
+                ?.querySelector<HTMLElement>('button[aria-label="Close conversation"]');
+              (input ?? close)?.focus({preventScroll: true});
               resumeReadOnlyCheck.current?.();
             }}>Check saved history again</button>}
           </div>
