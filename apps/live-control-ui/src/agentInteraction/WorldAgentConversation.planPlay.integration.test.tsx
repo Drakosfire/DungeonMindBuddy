@@ -763,10 +763,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target: {value: 'Preserve this exact request'}});
     fireEvent.click(screen.getByRole('button', {name: 'Send message', exact: true}));
-    await screen.findByRole('button', {name: 'Keep for later', exact: true});
+    await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
     const request = post.mock.calls[0]![0];
     const key = canonicalPendingKey(WORLD, request.turn_id);
-    const bytes = localStorage.getItem(key);
+    const retained=`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+    await waitFor(()=>expect(localStorage.getItem(retained)).not.toBeNull());
+    const bytes = localStorage.getItem(retained);
     expect(JSON.parse(bytes!).request).toEqual(request);
     const legacyRequest = {...nativePlayRequestFixture(), client_thread_id: '11111111-1111-4111-8111-111111111111', turn_id: '99999999-9999-4999-8999-999999999999', message: 'Old tab request'};
     const legacyBytes = JSON.stringify({schema: 'dmb_world_play_pending_turn_v1', request: legacyRequest});
@@ -774,15 +776,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     view.unmount();
     render(<Harness initial={surface} buildBridge={surface === 'build' ? retryBridge() : undefined}/>);
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
-    await screen.findByRole('button', {name: 'Keep for later', exact: true});
-    expect(localStorage.getItem(key)).toBe(bytes);
+    await waitFor(()=>expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${legacyRequest.turn_id}`)).toBe(legacyBytes));
+    expect(localStorage.getItem(retained)).toBe(bytes);
+    expect(localStorage.getItem(key)).toBeNull();
     expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacyBytes);
     expect(post).toHaveBeenCalledTimes(1);
-    fireEvent.click(screen.getByRole('button', {name: 'Keep for later', exact: true}));
-    await waitFor(() => expect(localStorage.getItem(key)).toBeNull());
-    expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacyBytes);
-    expect(await screen.findByText(/Old tab request/)).toBeInTheDocument();
-    expect(screen.getByRole('button', {name: 'Send message', exact: true})).toBeDisabled();
   });
 
   it.each(['build','play'] as const)('preserves an old tab write during a new %s reservation', async surface => {
@@ -801,13 +799,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
       const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
       fireEvent.change(input,{target:{value:'New tab request'}});fireEvent.click(screen.getByRole('button',{name:'Send message',exact:true}));
-      await screen.findByRole('button',{name:'Keep for later',exact:true});
-      const request=post.mock.calls[0]![0],key=canonicalPendingKey(WORLD,request.turn_id),bytes=localStorage.getItem(key);
-      expect(JSON.parse(bytes!).request).toEqual(request);expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacyBytes);
-      fireEvent.click(screen.getByRole('button',{name:'Keep for later',exact:true}));
-      await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
-      expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacyBytes);
-      expect(await screen.findByText('Concurrent legacy request')).toBeInTheDocument();
+      await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
+      const request=post.mock.calls[0]![0],key=canonicalPendingKey(WORLD,request.turn_id);
+      const kept=`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+      await waitFor(()=>expect(localStorage.getItem(kept)).not.toBeNull());
+      expect(JSON.parse(localStorage.getItem(kept)!).request).toEqual(request);
+      expect(localStorage.getItem(key)).toBeNull();expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacyBytes);
       expect(post).toHaveBeenCalledTimes(1);
     } finally {spy.mockRestore();}
   });
@@ -819,7 +816,6 @@ describe("one App-level World conversation host across Plan and Play", () => {
     localStorage.setItem(key, bytes);
     const view = render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
-    fireEvent.click(await screen.findByRole('button', {name: 'Keep for later', exact: true}));
     const retainedKey = `${key}:retained:${request.turn_id}`;
     await waitFor(() => expect(localStorage.getItem(retainedKey)).toBe(bytes));
     expect(localStorage.getItem(key)).toBe(bytes);
@@ -835,19 +831,21 @@ describe("one App-level World conversation host across Plan and Play", () => {
   });
 
   it('preserves conflicting same-ID retained bytes and refuses an exact retry', async () => {
-    vi.mocked(postWorldPlayAgentTurn).mockRejectedValue(new Error('Transport interrupted'));
+    let reject!:(reason:Error)=>void;
+    vi.mocked(postWorldPlayAgentTurn).mockImplementation(()=>new Promise((_resolve,fail)=>{reject=fail;}));
     const view = render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
     const input = await screen.findByLabelText('Message DungeonBuddy');
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input, {target: {value: 'Original request'}});
     fireEvent.click(screen.getByRole('button', {name: 'Send message', exact: true}));
-    await screen.findByRole('button', {name: 'Keep for later', exact: true});
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
     const request = vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0];
     const key = canonicalPendingKey(WORLD, request.turn_id), bytes = localStorage.getItem(key)!;
     const retainedKey = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
     const conflicting = JSON.stringify({schema: 'dmb_world_play_pending_turn_v1', request: {...request, message: 'Different request'}});
     localStorage.setItem(retainedKey, conflicting);
+    await act(async()=>reject(new Error('Transport interrupted')));
     view.unmount();
     render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole('button', {name: 'Open', exact: true}));
@@ -868,15 +866,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     localStorage.setItem(key,bytes); localStorage.setItem(legacyPendingKey(WORLD),legacyBytes);
     const view=render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    fireEvent.click(await screen.findByRole('button',{name:'Keep for later',exact:true}));
     await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
     expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`)).toBe(bytes);
     expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacyBytes);
-    expect(await screen.findByText('Legacy saved request')).toBeInTheDocument();
-    expect(screen.getByRole('button',{name:'Send message',exact:true})).toBeDisabled();
+    await waitFor(()=>expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${legacyRequest.turn_id}`)).toBe(legacyBytes));
     view.unmount(); render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    expect(await screen.findByRole('button',{name:'Keep for later',exact:true})).toBeInTheDocument();
+    openConversationOptions();
+    expect(await screen.findByLabelText('Requests kept for later')).toHaveTextContent('Legacy saved request');
     expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
   });
 
@@ -893,15 +890,19 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const view=render(<Harness initial={surface} buildBridge={surface==='build'?retryBridge():undefined}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     openConversationOptions();
+    const retained=await screen.findByLabelText('Requests kept for later');
+    fireEvent.click(within(retained).getByText(/Kept for later/));
+    fireEvent.click(within(retained).getByRole('button',{name:'Restore request'}));
     fireEvent.click(await screen.findByRole('button',{name:'Retry exact saved turn'}));
     await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
     expect(post.mock.calls[0]![0]).toEqual(request);
-    await screen.findByText(/Synthetic connection loss/);
-    expect(localStorage.getItem(key)).toBe(bytes);
+    await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${ids.turn_id}`)).toBe(bytes);
     view.unmount();render(<Harness initial={surface} buildBridge={surface==='build'?retryBridge():undefined}/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    await screen.findByRole('button',{name:'Keep for later',exact:true});
-    expect(localStorage.getItem(key)).toBe(bytes);
+    openConversationOptions();
+    expect(await screen.findByLabelText('Requests kept for later')).toHaveTextContent(request.message);
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${ids.turn_id}`)).toBe(bytes);
     expect(post).toHaveBeenCalledTimes(1);
   });
 
@@ -914,11 +915,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
     localStorage.setItem(key,bytes);localStorage.setItem(legacyPendingKey(WORLD),legacy);
     vi.mocked(postWorldPlayAgentTurn).mockImplementation(async posted=>playResponse(posted));
     render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    openConversationOptions();fireEvent.click(await screen.findByRole('button',{name:'Retry exact saved turn'}));
+    openConversationOptions();
+    const retained=await screen.findByLabelText('Requests kept for later');fireEvent.click(within(retained).getByText(/Kept for later/));
+    await waitFor(()=>expect(within(retained).getAllByLabelText('Kept play request')).toHaveLength(2));
+    const first=within(retained).getAllByLabelText('Kept play request').find(node=>node.textContent?.includes(request.message))!;fireEvent.click(within(first).getByRole('button',{name:'Restore request'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Retry exact saved turn'}));
     await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledWith(request));
     await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
     expect(localStorage.getItem(legacyPendingKey(WORLD))).toBe(legacy);
-    expect(await screen.findByText('Other pending request')).toBeInTheDocument();
+    expect(retained).toHaveTextContent('Other pending request');
     expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
   });
 
@@ -940,7 +945,6 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const key=legacyPendingKey(WORLD),bytes=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
     localStorage.setItem(key,bytes);render(<Harness initial="play"/>);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
-    fireEvent.click(await screen.findByRole('button',{name:'Keep for later',exact:true}));
     await waitFor(()=>expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));
     expect(localStorage.getItem(key)).toBe(bytes);
     expect(localStorage.getItem(`${key}:retained:${request.turn_id}`)).toBe(bytes);
@@ -1031,6 +1035,143 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }finally{spy?.mockRestore();}
   });
 
+  it('unblocks after a visible completed Build reply', async () => {
+    const id='00000000-0000-4000-8000-000000000022', cid=history().conversation_id!;
+    const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:id,
+      surface:{surface_id:'build',instance_id:'build-instance'},owner_scope:{kind:'world',world_id:WORLD},
+      primary_work:{kind:'build',object_id:'source-one',expected_revision:2,expected_content_sha256:SHA},client_work_state:'saved_dirty',
+      graph_request:{mode:'world',world_id:WORLD,campaign_id:null,revision_pin:null,focus:{kind:'none',session_id:null,campaign_id:null}},graph_selection:null,message:'A completed request',
+      build_draft_context:{snapshot:draftSnapshot(),conversation_id:cid,expected_pointer_revision:1}};
+    const key=canonicalPendingKey(WORLD,id),bytes=JSON.stringify({schema:'dmb_world_play_pending_turn_v1',request});
+    localStorage.setItem(key,bytes);
+    const base=turn('plan',1,'Completed answer');
+    const terminal={...base,turn_id:id,idempotency_key:await expectedHistoryCorrelationKey(WORLD,id),lifecycle_status:'completed' as const,user_text:request.message,
+      provenance:{...base.provenance,surface_id:'build',primary_work:{...base.provenance.primary_work,kind:'build',object_id:'source-one',revision:'2',object_revision:2,content_sha256:SHA}}};
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history([terminal]),schema:'dmb_agent_conversation_history_v3'} as WorldAgentConversationHistoryResponse);
+    render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    await screen.findByText('Completed answer');
+    await waitFor(()=>expect(localStorage.getItem(key)).toBeNull());
+    await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
+    expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it('starts a new conversation while preserving an unresolved saved request', async () => {
+    vi.mocked(postWorldPlayAgentTurn).mockRejectedValue(new Error('Connection lost'));
+    vi.mocked(postWorldAgentNewConversation).mockImplementation(async (worldId, command) => {
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({...history(),conversation_id:'22222222-2222-4222-8222-222222222222',active_conversation_id:'22222222-2222-4222-8222-222222222222',pointer_revision:2});
+      return {schema:'dmb_agent_new_conversation_response_v1',world_id:worldId,conversation_id:'22222222-2222-4222-8222-222222222222',active_conversation_id:'22222222-2222-4222-8222-222222222222',pointer_revision:command.expected_pointer_revision+1};
+    });
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'My unresolved question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    const request=vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0],key=canonicalPendingKey(WORLD,request.turn_id);
+    const retainedKey=`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+    await waitFor(()=>expect(localStorage.getItem(retainedKey)).not.toBeNull());
+    const bytes=localStorage.getItem(retainedKey);
+    expect(JSON.parse(bytes!).request).toEqual(request);
+    expect(screen.queryByRole('button',{name:'Keep for later'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Check saved request'})).not.toBeInTheDocument();
+    const newConversation=screen.getByRole('button',{name:'New conversation'});
+    await waitFor(()=>expect(newConversation).toBeEnabled());fireEvent.click(newConversation);
+    await waitFor(()=>expect(postWorldAgentNewConversation).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`)).toBe(bytes);
+    expect(localStorage.getItem(key)).toBeNull();expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    await waitFor(()=>expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument());
+  });
+
+  it.each(['build','play'] as const)('allows a new %s message after an interrupted request without recovery controls', async surface => {
+    const send=surface==='build'?vi.mocked(postWorldBuildAgentTurn):vi.mocked(postWorldPlayAgentTurn);
+    send.mockRejectedValue(new Error('Connection lost'));
+    render(<Harness initial={surface} buildBridge={surface==='build'?retryBridge():undefined}/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'First question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(send).toHaveBeenCalledTimes(1));
+    const first=send.mock.calls[0]![0],retained=`${legacyPendingKey(WORLD)}:retained:${first.turn_id}`;
+    await waitFor(()=>expect(localStorage.getItem(retained)).not.toBeNull());
+    expect(await screen.findByText('The reply was interrupted. Your request was saved.')).toBeInTheDocument();
+    fireEvent.change(input,{target:{value:'A different question'}});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
+    expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Check saved request'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Keep for later'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+    expect(send.mock.calls[1]![0].message).toBe('A different question');
+    expect(send.mock.calls[1]![0].turn_id).not.toBe(first.turn_id);
+    expect(JSON.parse(localStorage.getItem(retained)!).request).toEqual(first);
+    const second=send.mock.calls[1]![0];
+    await waitFor(()=>expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${second.turn_id}`)).not.toBeNull());
+  });
+
+  it('allows a new Plan question after an uncertain request while keeping its original bytes', async () => {
+    vi.mocked(postWorldPlanAgentTurn).mockRejectedValue(new Error('Connection lost'));
+    render(<Harness/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'First Plan question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+    const key=Object.keys(localStorage).find(k=>k.startsWith('dmb:world-plan-pending-ask:v1:'))!,bytes=localStorage.getItem(key);
+    expect(bytes).not.toBeNull();
+    fireEvent.change(input,{target:{value:'Second Plan question'}});
+    await waitFor(()=>expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
+    expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(2));
+    expect(localStorage.getItem(key)).toBe(bytes);
+    await waitFor(()=>expect(screen.getByRole('button',{name:'New conversation'})).toBeEnabled());
+  });
+
+  it('does not retire a saved request while its retry is in flight', async () => {
+    let rejectFirst!:(reason:Error)=>void, rejectSecond!:(reason:Error)=>void;
+    vi.mocked(postWorldPlayAgentTurn).mockImplementationOnce(()=>new Promise((_resolve,reject)=>{rejectFirst=reject;}))
+      .mockImplementationOnce(()=>new Promise((_resolve,reject)=>{rejectSecond=reject;}));
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Original request'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    const request=vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0],key=canonicalPendingKey(WORLD,request.turn_id),bytes=localStorage.getItem(key);
+    let release!:()=>void;
+    void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());
+    await act(async()=>rejectFirst(new Error('Connection lost')));
+    openConversationOptions();
+    const recovery=await screen.findByRole('region',{name:'Saved turn recovery'});
+    fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(2));
+    await act(async()=>release());
+    expect(localStorage.getItem(key)).toBe(bytes);
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`)).toBeNull();
+    expect(screen.getByRole('button',{name:'New conversation'})).toBeDisabled();
+    await act(async()=>rejectSecond(new Error('Retry ended')));
+  });
+
+  it('preserves an interrupted request when New conversation is clicked while automatic saving waits', async () => {
+    let rejectFirst!:(reason:Error)=>void;
+    vi.mocked(postWorldPlayAgentTurn).mockImplementationOnce(()=>new Promise((_resolve,reject)=>{rejectFirst=reject;}));
+    vi.mocked(postWorldAgentNewConversation).mockImplementation(async (worldId, command)=>({schema:'dmb_agent_new_conversation_response_v1',world_id:worldId,
+      conversation_id:'22222222-2222-4222-8222-222222222222',active_conversation_id:'22222222-2222-4222-8222-222222222222',pointer_revision:command.expected_pointer_revision+1}));
+    render(<Harness initial="play"/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const input=await screen.findByLabelText('Message DungeonBuddy');await waitFor(()=>expect(input).toBeEnabled());
+    fireEvent.change(input,{target:{value:'Uncertain question'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
+    await waitFor(()=>expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    const request=vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0],key=canonicalPendingKey(WORLD,request.turn_id),bytes=localStorage.getItem(key);
+    let release!:()=>void;void navigator.locks.request(`dmb:world-pending-turn:${encodeURIComponent(WORLD)}`,()=>new Promise<void>(resolve=>{release=resolve;}));
+    await waitFor(()=>expect(release).toBeDefined());await act(async()=>rejectFirst(new Error('Connection lost')));
+    const button=screen.getByRole('button',{name:'New conversation'});await waitFor(()=>expect(button).toBeEnabled());fireEvent.click(button);
+    await waitFor(()=>expect(button).toHaveAttribute('title','A new conversation is already starting.'));
+    openConversationOptions();
+    const recovery=await screen.findByRole('region',{name:'Saved turn recovery'});
+    fireEvent.click(within(recovery).getByRole('button',{name:'Retry exact saved turn'}));
+    expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    await act(async()=>release());
+    await waitFor(()=>expect(postWorldAgentNewConversation).toHaveBeenCalledTimes(1));
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${request.turn_id}`)).toBe(bytes);
+    expect(localStorage.getItem(key)).toBeNull();expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    expect(await screen.findByLabelText('Requests kept for later')).toBeInTheDocument();
+  });
+
   it('does not apply old World history after terminal cleanup waits on a lock',async()=>{
     const clientTurn='00000000-0000-4000-8000-000000000022',failedId='22222222-2222-4222-8222-000000000001',cid=history().conversation_id!;
     const request:WorldBuildAgentTurnRequestV1={schema:'dmb_agent_turn_request_v1',client_thread_id:'00000000-0000-4000-8000-000000000021',turn_id:clientTurn,
@@ -1094,13 +1235,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(input).toBeEnabled());
     fireEvent.change(input,{target:{value:'Original question with selected material.'}});
     fireEvent.click(screen.getByRole('button',{name:'Send message'}));
-    await screen.findByRole('button',{name:'Keep for later',exact:true});
+    await waitFor(()=>expect(post).toHaveBeenCalledTimes(1));
     const request = post.mock.calls[0]![0], pendingKey = canonicalPendingKey(WORLD, request.turn_id);
-    const raw = localStorage.getItem(pendingKey)!, keptKey = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+    const keptKey = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
+    await waitFor(()=>expect(localStorage.getItem(keptKey)).not.toBeNull());
+    const raw = localStorage.getItem(keptKey)!;
     expect(JSON.parse(raw).replySend).toEqual(["same-entry", performance.timeOrigin, expect.any(Number)]);
     expect(request).not.toHaveProperty("replySend");
     fireEvent.change(input,{target:{value:'Keep my newer independent thought.'}});
-    fireEvent.click(screen.getByRole('button',{name:'Keep for later',exact:true}));
     await waitFor(() => expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));
     expect(localStorage.getItem(pendingKey)).toBeNull();
     expect(localStorage.getItem(keptKey)).toBe(raw);
@@ -1133,11 +1275,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(pendingTurnEntries(localStorage,WORLD)).toEqual([{key:pendingKey,bytes:raw}]);
     expect(input).toHaveValue('Keep my newer independent thought.');
     expect(localStorage.getItem(keptKey)).toBe(raw);
-    const retainedRecovery = await screen.findByLabelText('Saved turn recovery');
-    await waitFor(() => expect(within(retainedRecovery).getByRole('button',{name:'Keep for later'})).toBeEnabled());
-    fireEvent.click(within(retainedRecovery).getByRole('button',{name:'Keep for later'}));
-    expect(localStorage.getItem(keptKey)).toBe(raw);
     await waitFor(()=>expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));
+    expect(localStorage.getItem(keptKey)).toBe(raw);
     expect(localStorage.getItem(pendingKey)).toBeNull();
     expect(input).toHaveValue('Keep my newer independent thought.');
     await waitFor(() => expect(screen.getByRole('button',{name:'Send message'})).toBeEnabled());
@@ -3339,7 +3478,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(screen.getByRole("button", { name: "Send message" }));
     await waitFor(() => expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
     await waitFor(() => expect(composer).toHaveValue(request.message));
-    await waitFor(() => expect(screen.getByRole("button", { name: "New conversation" })).toBeDisabled());
+    await waitFor(() => expect(screen.getByRole("button", { name: "New conversation" })).toBeEnabled());
     const key = Object.keys(localStorage).find(key => key.startsWith("dmb:world-plan-pending-ask:v1:"))!;
     const envelope = localStorage.getItem(key);
     const context = await planGraphContext("plan_only_graph_unused", { request, completion: false, execution: {
@@ -3361,7 +3500,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     ));
     expect(getWorldAgentConversationHistory).not.toHaveBeenCalledWith(WORLD, expect.objectContaining({limit:1}));
     await waitFor(() => expect(screen.queryByRole("article", { name: "Submitted message" })).not.toBeInTheDocument());
-    expect(screen.getByRole("button", { name: "New conversation" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "New conversation" })).toBeEnabled();
     // A newer draft must survive reconciliation of the older request.
     fireEvent.change(composer, { target: { value: "What about Sara?" } });
     const terminalRow = { ...row, lifecycle_status: terminal };
@@ -3381,8 +3520,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(screen.getByRole("button", { name: "Refresh shared history fixture" }));
     await waitFor(()=>expect(vi.mocked(getWorldAgentConversationHistory).mock.calls.length).toBeGreaterThan(readsBeforeRefresh));
     if (scenario !== "failed" && scenario !== "interrupted") {
-      expect(await screen.findByText('Resolve the saved request in Conversation options before sending another.')).toBeInTheDocument();
-      expect(screen.getByRole("button", { name: "New conversation" })).toBeDisabled();
+      expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
+      if (scenario !== 'newer_pending') await waitFor(() => expect(screen.getByRole("button", { name: "New conversation" })).toBeEnabled());
       expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
       expect(localStorage.getItem(key)).not.toBeNull();
       if (['wrong_key','wrong_basis','wrong_conversation','duplicate'].includes(scenario)) expect(localStorage.getItem(key)).toBe(envelope);
