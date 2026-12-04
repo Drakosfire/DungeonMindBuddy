@@ -39,7 +39,7 @@ import {ConversationConnectedPageReview} from "./ConversationConnectedPageReview
 import {ConversationLorePageConfirmation} from "./ConversationLorePageConfirmation";
 import {ConversationLibrary} from '../../agentInteraction/ConversationLibrary';
 import {resumeConversation,changeConversationLifecycle,type ConversationLifecycleOperation,type ResumeConversationCommand} from '../../api/conversationLibraryApi';
-import {runBulkConversationLifecycle,type BulkConversationPlan} from '../../agentInteraction/conversationBulkLifecycle';
+import {runBulkConversationLifecycle,type BulkConversationOperation, type BulkConversationPlan} from '../../agentInteraction/conversationBulkLifecycle';
 import {ConversationExport} from '../../agentInteraction/ConversationExport';
 import {queueSurfaceConversationRequest,useSurfaceConversationRequests,claimSurfaceConversationRequest,acceptSurfaceConversationRequest,failSurfaceConversationRequest,retrySurfaceConversationRequest,cancelSurfaceConversationRequest,cancelSurfaceConversationTarget,ownsSurfaceConversationRequest,type SurfaceConversationRequest} from '../../agentInteraction/surfaceConversationRequests';
 import { groupConversationAttempts, isUnansweredFailure } from "../../agentInteraction/conversationAttemptGroups";
@@ -8025,23 +8025,21 @@ export function WorldPlanAgentConversation({
   const recoveryRecordCount = savedAskRecords.length + pendingCommands.filter((item) => item.envelope !== null || item.error).length
     + pendingAsks.filter((item) => item.error).length;
   const pendingNewConversation = pendingCommands.some((item) => item.envelope !== null);
-  const newConversationDisabledReason = conversationSwitching ? 'A conversation is being continued.' : newConversationSending
+  const libraryWriteDisabledReason = conversationSwitching ? "A conversation action is in progress." : newConversationSending
     ? "A new conversation is already starting."
-    : pendingNewConversation
-      ? "A previous new-conversation request is awaiting confirmation. Check its status before starting another."
     : surfacePreparing || sending || composing || Boolean(pendingPlayLoadError)
         || Boolean(sharedConversation?.pendingTurn && sharedConversation.pendingTurn.turnId !== pendingPlayTurn?.request.turn_id)
-        ? "Wait for the current message to finish before starting a new conversation."
-        : historyLoading
-          ? "Conversation history is still loading."
-          : !history
-            ? historyError
-              ? "Conversation history is unavailable. Refresh it before starting a new conversation."
-              : "Conversation history is not ready yet."
-            : null;
+      ? "Wait for the current message to finish."
+      : historyLoading ? "Conversation history is still loading."
+        : !history ? historyError ? "Conversation history is unavailable. Refresh it and try again."
+          : "Conversation history is not ready yet." : null;
+  const newConversationDisabledReason = libraryWriteDisabledReason ?? (pendingNewConversation
+    ? "A previous new-conversation request is awaiting confirmation. Check its status before starting another."
+    : null);
 
-  async function mutateLibrary<T>(worldId: string, mutate: () => Promise<T>, closeLibrary = false) {
-    if(conversationSwitchRef.current||newConversationDisabledReason||worldId!==verifiedWorldId)throw new Error('Wait for the current request and refresh conversation history.');
+  async function mutateLibrary<T>(worldId: string, mutate: () => Promise<T>, closeLibrary = false, operation?: BulkConversationOperation) {
+    const blocker = operation === "delete" ? libraryWriteDisabledReason : newConversationDisabledReason;
+    if(conversationSwitchRef.current||blocker||worldId!==verifiedWorldId)throw new Error(blocker??'Refresh conversation history and try again.');
     conversationSwitchRef.current=true;setConversationSwitching(true);
     try{
       const result=await mutate();
@@ -8064,7 +8062,7 @@ export function WorldPlanAgentConversation({
   }
 
   function changeManyConversations(plan:BulkConversationPlan,isCurrent:()=>boolean){
-    return mutateLibrary(plan.worldId,()=>runBulkConversationLifecycle(plan,isCurrent));
+    return mutateLibrary(plan.worldId,()=>runBulkConversationLifecycle(plan,isCurrent),false,plan.operation);
   }
   const activityInComposer = activityBusy || activityLifecycle !== 'completed'
     || Boolean(presentationHosts && !presentationHosts.header);
@@ -8175,7 +8173,7 @@ export function WorldPlanAgentConversation({
       {!activityInComposer && replyActivity}
       {verifiedWorldId&&<><button type="button" onClick={()=>setLibraryOpen(true)}>Conversations…</button>
         {history?.world_id===verifiedWorldId&&history.conversation_id&&<ConversationExport key={`${verifiedWorldId}:${history.conversation_id}`} worldId={verifiedWorldId} conversationId={history.conversation_id}/>}
-        {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} continueDisabledReason={newConversationDisabledReason}/>}</>}
+        {libraryOpen&&<ConversationLibrary key={verifiedWorldId} worldId={verifiedWorldId} onClose={()=>setLibraryOpen(false)} pointer={history?{revision:history.pointer_revision,activeId:history.active_conversation_id}:undefined} onContinue={continueConversation} onLifecycle={(command,operation)=>continueConversation(command,operation)} onBulkLifecycle={changeManyConversations} onRefreshHistory={refreshWorldHistory} deleteDisabledReason={libraryWriteDisabledReason} continueDisabledReason={newConversationDisabledReason}/>}</>}
 
       {playMode ? <div role="group" aria-label="Play message action">
           <button type="button" aria-pressed={!playEditMode} onClick={() => setPlayEditMode(false)}>Discuss</button>
