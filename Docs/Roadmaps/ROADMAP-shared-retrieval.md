@@ -40,6 +40,14 @@ Use this order for the active goal. For each executable slice, obtain independen
 | 3 | **Batch physical reads across source revisions.** Use [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) as evidence and adapt the held change to selected ranges under one verified authority. | For fixed selections, preserve exact ordered citations and the verified prefix on interruption. Count Core reads, App SELECTs and commits, and dispatch-to-ready. |
 | 4 | **Group issued source progress.** Recover [#5331](https://github.com/Drakosfire/DungeonMindBuddy/pull/5331) with one ordered progress append after each durable grant group. This slice can advance while a named passage dependency is held. | Preserve live queued and settled activity and reload across interruption. Count progress commits and exclusive foreground time on the same granted work. |
 
+The direct named recap part of step 2 is live across Build, Plan and Play. The
+same turns still made later lexical reads from the cited recap. Follow these
+offers and reads through the shared lexical owner. Reuse already admitted
+extents where they cover the same evidence, and replace whole-body discovery
+with bounded passage discovery. Keep Q04 and Q09 nomination coverage and exact
+writer evidence as checks on any changed selection.
+[Named-route release evidence](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages)
+
 If an external dependency holds a passage slice, record the exact gate and continue with the first independent slice in this sequence. Return to the held slice when it clears. Keep broader state-reuse and incidental latency work behind this restoration sequence. [Decision and verification boundaries](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Benchmarks and surviving mechanisms](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
 
 Use the [ordinary retrieval decision table](../Design/DECISION-action-and-retrieval.md#ordinary-retrieval-decision-table) to follow the anchored and source-required routes, find the measured owner of each step, and identify what still needs a matched check. The table links the surviving production wins and the open writer-off cohort and second-hop gates.
