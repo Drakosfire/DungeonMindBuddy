@@ -113,13 +113,19 @@ replacement after trimming terminal line breaks. Check the planned catalogue
 size against the ordinary search work limits before applying a plan.
 [Diagnosed publication omissions](https://github.com/Drakosfire/DungeonMindBuddy/blob/8ffd553d179352b84ae4bde151971a702a6d5c87/Docs/Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
 
-The read-only compatibility check over the 48 retained sources planned 34
-distinct replacements, taking the reconstructed catalogue from 464 to 498
-passages. Each replacement preserved the parent's indexed terms. All three
-known publication gaps had an exact planned passage matching the original
-question's terms. Two other collisions remained unresolved. This check
-qualifies the ranges for publication. Read back the actual index and run the
-ordinary retrieval checks before claiming serving coverage.
+Production publication added 34 exact ranges across the 48 recap sources,
+raising the searchable catalogue from 464 to 498. Each new range and its
+original citation reopened, and a second plan found zero publishable additions
+with two collisions still unresolved. The earlier compatibility check found
+literal matches for all three known publication gaps. Verify ordinary passage
+and writer admission under the cap separately. [Production readback](https://github.com/Drakosfire/DungeonMindBuddy/pull/5939#issuecomment-7424171103)
+
+The rare-name shortlist change is live. Keep chronological priority first and
+use the name rule if the passages eligible under the current reservation still
+exceed the 32-range shortlist. The held Q07 comparison recovered two of three
+missing intervals. The normal-writer production check exercised the shortlist
+and reopened its published citations. The full writer-off cohort and the
+remaining broad-source ranking and coverage checks remain open. [Serving evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5945#issuecomment-7424953437)
 
 The candidate automatic reader limits each range and the union of admitted ranges to
 the lesser of 4 KiB and 80% of the authenticated substantive byte extent. It

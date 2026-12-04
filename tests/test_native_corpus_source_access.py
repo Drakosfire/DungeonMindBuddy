@@ -543,21 +543,24 @@ def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch
 
 
 @pytest.mark.parametrize(
-    'total, name_matches, chronological, promoted',
-    [(34, 2, False, True), (34, 4, False, False), (34, 2, True, False), (32, 2, False, False)],
-    ids=['rare-name-before-cutoff', 'common-name', 'chronology-first', 'complete-shortlist'],
+    'total, name_matches, chronological, promoted, excluded',
+    [(34, 2, False, True, ()), (34, 4, False, False, ()), (34, 2, True, False, ()),
+     (32, 2, False, False, ()), (34, 2, False, False, (0, 1)), (34, 2, False, True, (33,))],
+    ids=['rare-name-before-cutoff', 'common-name', 'chronology-first', 'complete-shortlist',
+         'fits-after-reservation-check', 'rare-match-outside-reservation'],
 )
 def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
-    monkeypatch, total, name_matches, chronological, promoted,
+    monkeypatch, total, name_matches, chronological, promoted, excluded,
 ):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
     from apps.live_control_server.services import native_source_candidate_scope
 
     access = object()
-    transfer_budget = object()
     pair = ('artifact', 'revision')
     source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256='source-digest'))
     refs = tuple(f'passage-{index}' for index in range(total))
+    blocked = {refs[index] for index in excluded}
+    transfer_budget = SimpleNamespace(allows_pin=lambda pin: pin.evidence_ref_id not in blocked)
     names = set(refs[-name_matches:])
     matches = tuple(SimpleNamespace(
         pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=pair[0], source_revision_id=pair[1]),
@@ -589,7 +592,7 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     ordered = refs[-name_matches:] + refs[:-name_matches] if promoted else refs
     if chronological:
         ordered = refs[-1:] + refs[:-1]
-    assert passages == ordered[:32]
+    assert passages == tuple(ref for ref in ordered if ref not in blocked)[:32]
     assert incomplete is (total > 32)
     assert operations == ['nominate', 'open']
 
