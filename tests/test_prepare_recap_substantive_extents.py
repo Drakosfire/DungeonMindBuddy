@@ -23,10 +23,15 @@ RAW = BODY.encode()
 def lane(monkeypatch, request):
     mode = getattr(request, 'param', None)
     bounded = mode in ('bounded', 'multi')
+    legacy = mode in ('legacy-crlf', 'legacy-no-final-break')
     body = ('---\ntitle: Épisode\n---\n\n' + 'The party ' + 'journeyed ' * 600 + '\n') if bounded else BODY
     if mode == 'multi':
         paragraph = 'x' * 600 + '\n\n'
         body = '---\ntitle: Épisode\n---\n\n# First\n' + paragraph * 35 + '# Second\n' + paragraph * 35
+    if legacy:
+        body = '---\r\ntitle: Épisode\r\n---\r\n\r\n# First\r\nThe party met a dragon.\r\n# Second\r\nThey followed Élise.'
+        if mode == 'legacy-crlf':
+            body += '\r\n'
     raw = body.encode()
     repo = InMemoryNativeSourceEvidenceRepository()
     domain, profile = dungeonbuddy_world_domain_contract(), dungeonbuddy_dnd5e_custom_predicate_profile()
@@ -35,7 +40,7 @@ def lane(monkeypatch, request):
     def span(ref, start, end):
         return dict(client_ref=ref, evidence_role='context', start_byte=start, end_byte=end,
                     expected_slice_sha256=sha256(raw[start:end]).hexdigest())
-    content_start = raw.index(b'# First') if mode == 'multi' else raw.index(b'The party')
+    content_start = raw.index(b'# First') if mode == 'multi' or legacy else raw.index(b'The party')
     root = publish_native_text_source_evidence(repository=repo, domain_contract=domain, semantic_profile=profile,
         request=NativeTextSourceAdmissionV1(space_id=SPACE, admission_id='recap-root',
             expected_parent_revision_id=genesis.published_revision_id, created_at=NOW, body_text=body,
@@ -46,7 +51,7 @@ def lane(monkeypatch, request):
     tags = {'domain_metadata': [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
         payload={'context_type': 'recap_passage', 'planned': False})]} if bounded else {}
     content_spans = ([span('first', content_start, raw.index(b'# Second')) | tags,
-                      span('second', raw.index(b'# Second'), len(raw)) | tags] if mode == 'multi'
+                      span('second', raw.index(b'# Second'), len(raw)) | tags] if mode == 'multi' or legacy
                      else [span('content', content_start, len(raw)) | tags])
     prior = publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
         audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE, extension_id='prior',
@@ -201,3 +206,40 @@ def test_bounded_backfill_paginates_missing_proofs(lane):
     backfill.apply(second, repo, repo)
     assert backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)['items'] == []
     assert tuple(repo.get_native_source_evidence_extension_receipt(SPACE, 'prior').proofs) == originals
+
+
+@pytest.mark.parametrize(('lane', 'published', 'unresolved'), [
+    ('legacy-crlf', 2, 0), ('legacy-no-final-break', 1, 1),
+], indirect=['lane'])
+def test_publish_searchable_passages_for_equal_untagged_intervals(lane, published, unresolved):
+    from scripts.prepare_published_recap_terms import published_pins
+
+    repo = lane.repo
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    _, before = backfill.native.access_context(repo, SPACE)
+    assert list(published_pins(before)) == []
+    originals = tuple(repo.get_native_source_evidence_extension_receipt(SPACE, 'prior').proofs)
+    plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    assert plan['unresolved_registered_passages'] == unresolved
+    spans = plan['items'][0]['spans']
+    assert len(spans) == published
+    for span, original in zip(spans, originals[1:1 + published], strict=True):
+        assert span['start_byte'] == original.start_byte
+        assert span['end_byte'] == original.end_byte - 2
+        assert span['expected_slice_sha256'] == sha256(
+            lane.raw[span['start_byte']:span['end_byte']],
+        ).hexdigest()
+        assert span['domain_metadata'][0]['payload'] == {'context_type': 'recap_passage', 'planned': False}
+    backfill.apply(plan, repo, repo)
+    _, after = backfill.native.access_context(repo, SPACE)
+    assert tuple(repo.get_native_source_evidence_extension_receipt(SPACE, 'prior').proofs) == originals
+    pins, = published_pins(after)
+    assert len(pins) == published
+    for pin in pins:
+        reopened = open_admitted_native_text(after, pin.evidence_ref_id)
+        assert reopened.status == 'available'
+        assert (reopened.span_start_byte, reopened.span_end_byte, reopened.span_sha256) == (
+            pin.start_byte, pin.end_byte, pin.slice_sha256,
+        )
+    remaining = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    assert remaining['items'] == [] and remaining['unresolved_registered_passages'] == unresolved

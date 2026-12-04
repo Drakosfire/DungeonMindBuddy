@@ -102,6 +102,24 @@ candidates together. After a full extension batch, replan from the committed
 head to find any later missing proofs. Zero missing proofs alone cannot
 establish evidence coverage.
 
+An exact registered interval can still be missing from the searchable recap
+catalogue when its proof has no `recap_passage` annotation. If the generated
+passage ends in line breaks, publish its exact content through the existing
+extension owner with a shorter end coordinate, preserving its planning tag
+and the original proof. A rerun recognizes the searchable replacement.
+`unresolved_registered_passages` counts collisions without a free exact
+replacement after trimming terminal line breaks. Check the planned catalogue
+size against the ordinary search work limits before applying a plan.
+[Diagnosed publication omissions](https://github.com/Drakosfire/DungeonMindBuddy/blob/8ffd553d179352b84ae4bde151971a702a6d5c87/Docs/Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
+
+The read-only compatibility check over the 48 retained sources planned 34
+distinct replacements, taking the reconstructed catalogue from 464 to 498
+passages. Each replacement preserved the parent's indexed terms. All three
+known publication gaps had an exact planned passage matching the original
+question's terms. Two other collisions remained unresolved. This check
+qualifies the ranges for publication. Read back the actual index and run the
+ordinary retrieval checks before claiming serving coverage.
+
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the
 limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,
