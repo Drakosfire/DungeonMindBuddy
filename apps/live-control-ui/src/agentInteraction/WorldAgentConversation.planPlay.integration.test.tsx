@@ -1119,8 +1119,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(screen.queryByText(/Check the previous request before sending/)).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Check saved request'})).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Keep for later'})).not.toBeInTheDocument();
+    let rejectSecond!: (reason: Error) => void;
+    send.mockReturnValueOnce(new Promise((_, reject) => { rejectSecond = reject; }));
     fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(send).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('Buddy is checking saved history for this reply.')).not.toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Send message'})).toBeDisabled();
+    await act(async () => rejectSecond(new Error('Second connection lost')));
+    expect(await screen.findByText('Buddy is checking saved history for earlier replies.')).toHaveAttribute('role', 'status');
     expect(send.mock.calls[1]![0].message).toBe('A different question');
     expect(send.mock.calls[1]![0].turn_id).not.toBe(first.turn_id);
     expect(JSON.parse(localStorage.getItem(retained)!).request).toEqual(first);
@@ -2625,7 +2631,13 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(diagnostics).toHaveTextContent(`${(mark("saved-reply-render").startTime - mark("send").startTime).toFixed(1)} ms`);
     expect(within(diagnostics).getByRole("table", {name:"Browser history refreshes"}))
       .toHaveTextContent("Transcript message projection and validation");
-    if (!validReply) expect(diagnostics).toHaveTextContent("Reply validatedUnobserved");
+    if (!validReply) {
+      expect(diagnostics).toHaveTextContent("Reply validatedUnobserved");
+      if (surface === "play") {
+        expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
+        expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+      }
+    }
     const work = within(diagnostics).getByRole("table", {name:"Browser Send preparation"});
     const recovery = within(work).getByRole("row", {name:/Save recovery request/});
     const recoveryEnd = parseFloat(within(recovery).getAllByRole("cell")[1].textContent!);

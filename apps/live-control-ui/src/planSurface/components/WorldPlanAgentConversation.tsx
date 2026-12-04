@@ -3224,14 +3224,14 @@ export function WorldPlanAgentConversation({
     catch(reason){setRejectedRequests(null);setRejectedRequestError(String(reason));}
   }
   const [pendingPlayTurn, setPendingPlayTurn] = useState<StoredPendingPlayTurn | null>(null);
-  const [observedReadOnlyRecovery, setObservedReadOnlyRecovery] = useState<{
+  const [observedReadOnlyRecoveries, setObservedReadOnlyRecoveries] = useState<{
     stored: StoredPendingPlayTurn;
     conversationId: string;
-  } | null>(null);
-  const checkingReadOnly = observedReadOnlyRecovery
-    && observedReadOnlyRecovery.stored.request.owner_scope.world_id === verifiedWorldId
-    && observedReadOnlyRecovery.conversationId === history?.conversation_id
-    ? observedReadOnlyRecovery : null;
+  }[]>([]);
+  const checkingReadOnly = useMemo(() => observedReadOnlyRecoveries.filter(recovery =>
+    recovery.stored.request.owner_scope.world_id === verifiedWorldId
+    && recovery.conversationId === history?.conversation_id),
+  [observedReadOnlyRecoveries, verifiedWorldId, history?.conversation_id]);
   const [keptTurns, setKeptTurns] = useState<{world: string; items: StoredPendingPlayTurn[]; issues: number} | null>(null);
   function refreshKeptTurns(world: string) {
     try { setKeptTurns({world, ...readKeptTurns(world)}); }
@@ -3787,8 +3787,9 @@ export function WorldPlanAgentConversation({
         const keys = new Set<string>();
         const finishCorrelation = observe?.("pending-correlation");
         if (pendingPlayTurn) { const key = await pendingKey(pendingPlayTurn.request.turn_id); if (key) keys.add(key); }
-        if (checkingReadOnly && checkingReadOnly.conversationId === metadata.conversation_id) {
-          const key = await pendingKey(checkingReadOnly.stored.request.turn_id);
+        const recovering = checkingReadOnly.filter(item => item.conversationId === metadata.conversation_id);
+        for (const {stored} of recovering) {
+          const key = await pendingKey(stored.request.turn_id);
           if (key) keys.add(key);
         }
         if (sharedConversation?.pendingTurn) { const key = await pendingKey(sharedConversation.pendingTurn.turnId); if (key) keys.add(key); }
@@ -3801,8 +3802,7 @@ export function WorldPlanAgentConversation({
           // The light row owns live activity. Only terminal receipts can settle recovery.
           if (row.lifecycle_status === "accepted" || row.lifecycle_status === "running") continue;
           const exactPendingTurn = row.turn_id === pendingPlayTurn?.request.turn_id
-            || (checkingReadOnly?.conversationId === metadata.conversation_id
-              && row.turn_id === checkingReadOnly?.stored.request.turn_id);
+            || recovering.some(item => row.turn_id === item.stored.request.turn_id);
           if ((!exactPendingTurn && !keys.has(row.idempotency_key))
             || page.turns.some(turn => sameSavedMessage(turn, row))) continue;
           const full = await readExactMessageTurn(metadata, row, controller.signal, observe);
@@ -3842,11 +3842,12 @@ export function WorldPlanAgentConversation({
           }
 
         }
-        if (checkingReadOnly && checkingReadOnly.conversationId === page.conversation_id
-          && await confirmedReadOnlyTurn(page, checkingReadOnly.stored)) {
-          if (!active || generation !== historyGenerationRef.current) return;
-          setObservedReadOnlyRecovery(current => current === checkingReadOnly ? null : current);
+        const settled = new Set<(typeof checkingReadOnly)[number]>();
+        for (const item of checkingReadOnly) {
+          if (item.conversationId === page.conversation_id && await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
         }
+        if (!active || generation !== historyGenerationRef.current) return;
+        if (settled.size) setObservedReadOnlyRecoveries(current => current.filter(item => !settled.has(item)));
         const uncertainNotice = uncertainPlayNoticeRef.current;
         if (uncertainNotice && readOnlyConfirmed && pendingPlayTurn?.request.turn_id === uncertainNotice.turnId) {
           uncertainPlayNoticeRef.current = null;
@@ -3965,7 +3966,7 @@ export function WorldPlanAgentConversation({
   // Recovery reads history only. Absence from a page never proves failure or permits reposting.
   useEffect(() => {
     if (!visible || !verifiedWorldId || sending
-      || (!checkingReadOnly && (!scopeMatches || !documentId || !unresolvedPlanAskKey))) return;
+      || (!checkingReadOnly.length && (!scopeMatches || !documentId || !unresolvedPlanAskKey))) return;
     let attempts = 0;
     let timer: number | undefined;
     const check = () => {
@@ -5047,6 +5048,7 @@ export function WorldPlanAgentConversation({
     }
     let constructionRetired=false;
     let retrievalInterrupted = false;
+    let replyDelivered = false;
     sharedConversation?.setPendingTurn({ surface: request.surface.surface_id, turnId: request.turn_id });
     setError(null);
     try {
@@ -5100,6 +5102,7 @@ export function WorldPlanAgentConversation({
         : observeProse
           ? postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1, observeRetrieval, transportObserver, observeReply)
           : postWorldPlayAgentTurn(request as WorldPlayAgentTurnRequestV1));
+      replyDelivered = true;
 
       if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
       const mixed = response.schema === 'dmb_agent_rules_turn_response_v1' || response.schema === 'dmb_agent_play_rules_turn_response_v1';
@@ -5264,10 +5267,13 @@ export function WorldPlanAgentConversation({
         : buildTargetUnavailable ? reason.message : graphFailure
           ? `The World Graph could not be resolved for this message. ${reason.message} Check World history or explicitly retry the exact saved request; Graph context will remain required.`
         : `${reason instanceof Error ? reason.message : "The message outcome is unknown."} Check World history or explicitly retry the saved request with its original IDs.`;
-      retrievalInterrupted = !(reason instanceof LiveApiError);
+      retrievalInterrupted = !replyDelivered && !(reason instanceof LiveApiError);
       const checking = originConversationId !== null && retrievalInterrupted;
       if (checking) {
-        setObservedReadOnlyRecovery({stored, conversationId: originConversationId});
+        const recovery = {stored, conversationId: originConversationId};
+        setObservedReadOnlyRecoveries(current => [
+          ...current.filter(item => item.stored.request.turn_id !== request.turn_id), recovery,
+        ]);
       }
       if (timing && !checking) timing.failure = notice;
       uncertainPlayNoticeRef.current = checking || buildTargetUnavailable
@@ -8547,8 +8553,9 @@ export function WorldPlanAgentConversation({
       {sharedConversation?.worldId === worldId && sharedConversation.composerDraftWarning
         ? <p role="status">{sharedConversation.composerDraftWarning}</p> : null}
 
-      {checkingReadOnly
-        ? <p role="status">Buddy is checking saved history for this reply.</p>
+      {!activityBusy && checkingReadOnly.length > 0
+        ? <p role="status">{checkingReadOnly.length === 1 ? "Buddy is checking saved history for this reply."
+          : "Buddy is checking saved history for earlier replies."}</p>
         : activityInComposer && replyActivity}
 
       {visibleBuildPlacementFailure ? <section aria-label="Page proposal unavailable">
