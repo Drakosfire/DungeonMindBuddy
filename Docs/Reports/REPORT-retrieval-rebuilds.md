@@ -1003,6 +1003,26 @@ opens. Keep the existing fresh source, exact nomination, excerpt digest,
 grant, and successful-batch closure checks. The signed-in, unseen-case and
 broader serving gates remain open.
 
+Exact candidate `9df62ec3bdf` retained all 12 required items and reopened
+575 citations on the same pinned evaluator. Both cases used the existing
+prospective finish after pass 2. Both labeled conversations were deleted
+and both fixtures were removed. [Actual-byte qualification](evidence/shared-recap-physical-only-9df62ec3bdf.json)
+
+| Dispatch-clock measure | Q04 conservative → actual bytes | Q09 conservative → actual bytes |
+| --- | ---: | ---: |
+| Required items / exact reopens | 4/4 / 462 → 4/4 / 499 | 8/8 / 74 → 8/8 / 76 |
+| First Jev transport entry | 346 → 318 ms | 258 → 240 ms |
+| Verified writer-ready | 21.078 → 11.572 s | 7.713 → 8.015 s |
+| Local writer transport | 21.700 → 12.178 s | 7.928 → 8.231 s |
+| Jev calls / source groups | 8 / 7 → 4 / 4 | 4 / 4 → 4 / 6 |
+| App SELECT / commit tags before ready | ≥1,349 / ≥127 → 838 / 80 | 838 / 80 → 838 / 80 |
+| Recap ranges / transferred bytes | 257 / 178,955 → 255 / 174,309 | 62 / 63,125 → 63 / 64,486 |
+| Writer request bytes | 186,680 → 231,896 | 73,599 → 76,277 |
+
+The held Q04 closure establishes the removed failure mechanism. The fresh
+matched runs changed Jev selections, so the end-to-end deltas are observed
+differences. Source-admission changes still require the registered cohort.
+
 ##### Rank direct recap passages before transfer
 
 Buddy `c8069ef12ef` served the published terms for all 48 recap sources at

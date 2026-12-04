@@ -152,10 +152,13 @@ The first capped writer-off candidate passed the range invariant and reopened
 594 citations. Q04 stayed at 4/4 and Q09 fell from 8/8 to 6/8. Both misses
 were absent before the writer received the packet. The revised route window
 restored 12/12 with 636 exact reopens on the same pinned evaluator. Q09 spent
-20.123 s to writer-ready. The three additional controller rounds and their
-settled passes require scrutiny before treating this as the serving baseline.
-Verify the ordinary signed-in surfaces and retain the cohort gate.
-[Ordinary Build qualification and timing](../Reports/REPORT-retrieval-rebuilds.md#exact-route-window-candidate-restores-12-of-12-required-items)
+20.123 s to writer-ready in that run. The retained pass established that an
+already-covered range should stay eligible after the physical allowance is
+exhausted. The corrected head kept 12/12 with 575 exact reopens and used the
+existing successful-batch finish on both cases. Q04 reached verified
+writer-ready in 11.572 s and Q09 in 8.015 s. Qualify the changed admission
+against the registered cohort and verify the ordinary signed-in surfaces.
+[Ordinary Build qualification and timing](../Reports/REPORT-retrieval-rebuilds.md#reused-bytes-must-remain-available-when-new-transfer-is-exhausted)
 
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required
