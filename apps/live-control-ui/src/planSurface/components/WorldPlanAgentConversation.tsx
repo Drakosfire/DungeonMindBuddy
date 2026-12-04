@@ -5220,7 +5220,17 @@ export function WorldPlanAgentConversation({
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
       if (!visible || !admittedRun || admittedRun.worldId !== verifiedWorldId || !message
         || sending || playCompose.busy || requestRef.current || sharedConversation?.pendingTurn || pendingPlayTurn) return;
-      if (await playCompose.submit(message)) setComposerMessage(current => current === message ? "" : current);
+      const token = requestOwner.begin(requestOwnerId.current, scopeKey, requestFenceKey, "play-scene-edit");
+      if (!token) return;
+      try {
+        if (await playCompose.submit(message) && requestOwner.owns(token)
+          && latestRef.current.mounted && latestRef.current.verifiedWorldId === admittedRun.worldId
+          && latestRef.current.playRunFence === JSON.stringify(admittedRun)
+          && composerEditGenerationRef.current === composerGenerationAtSubmit)
+          setComposerMessage(current => current === message ? "" : current);
+      } finally {
+        requestOwner.finish(token);
+      }
       return;
     }
     if (isBuild) {
