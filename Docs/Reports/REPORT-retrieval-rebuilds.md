@@ -934,6 +934,15 @@ The existing prospective closure requires Jev to choose finish on successful
 reads and all of that batch's grants to settle successfully. Improve the
 choice and completed batch offered to that existing owner. Do not install a
 round limit or derive a runtime finish signal from the evaluation labels.
+
+After lexical capture, 14 Q04 and eight Q09 direct observations used exact
+proofs already in the earlier lexical catalogs. The matching intervals had
+repeat physical transfers and account for 13,963 and 11,226 bytes respectively.
+The aggregate acquisition log does not identify each individual invocation.
+Use the existing same-attempt capture as the next reuse candidate, with the
+same freshness, exact pin, and durable read outcome checks. Neither deleting
+those bytes nor closing early has a measured end-to-end saving yet.
+
 The signed-in, unseen-case, and broader serving gates remain open.
 
 ##### Rank direct recap passages before transfer
