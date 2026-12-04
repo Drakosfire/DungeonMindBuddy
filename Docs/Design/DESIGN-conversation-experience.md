@@ -1,0 +1,55 @@
+# The Buddy conversation experience
+
+Build, Plan, and Play give the GM one conversation in the context of their World. A GM preparing a scene can ask where a detail came from, watch Buddy follow the relevant sources, read the answer, and open its evidence without losing their place in the scene. During play, the first useful sentence may be all the GM has time to read.
+
+This companion to the [surface interaction architecture](ARCHITECTURE-surface-interaction-layer.md) defines the reading and interaction experience. The delivery table records the implementation at `dc65f813fbc`. The turn lifecycle and acceptance scenarios below describe the design target, including gaps in the current implementation. The [surface contributor map](../Guides/GUIDE-surface-contributor-map.md) identifies the owners of the surrounding workspaces.
+
+## Where the conversation belongs
+
+The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World, conversation, and originating work object still identify what the exchange concerns.
+
+| Entry point | Work in view | Delivery today |
+|---|---|---|
+| Build | A source, authored page, or draft | Eligible signed-in discussion requests can show both retrieval and incremental answer text. Construction events can separately update a proposed object. |
+| Plan | The session preparation document and relevant selection | A streamed Ask can show retrieval. Answer prose arrives with the completed result or saved history. |
+| Play | The admitted run and its session context | A streamed question can show retrieval. The completed answer becomes readable through the terminal or history path. |
+| Index | The Index question and its context | Its separate Ask controller waits for a JSON response. |
+| Hosted guest | The capabilities of the guest surface | The configured guest transport uses JSON. A guest can receive a complete reply without observing intermediate events. |
+
+See the [world conversation host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx), [placement preference](../../apps/live-control-ui/src/ui/conversationPlacement.ts), [World turn transport](../../apps/live-control-ui/src/api/liveApi.ts), and [Index controller](../../apps/live-control-ui/src/agentInteraction/IndexAgentConversation.tsx).
+
+## From Send to the next turn
+
+| Moment | What the GM should experience |
+|---|---|
+| Send | The submitted message appears once, in its originating conversation. A concise status acknowledges work while the answer space is empty. |
+| Gather context | Show the graph crawl when Buddy actually searches. The GM can collapse the trail, inspect a visited node, or keep reading earlier turns. A turn with no graph activity proceeds directly to its next real state. |
+| Begin answering | As soon as ordered, displayable prose is available, put it in the assistant message where the completed answer will remain. Let the GM read it even if the animation has queued steps. For terminal-only answers, keep a truthful working status until useful content arrives. |
+| Settle | Reconcile the provisional answer with the validated result for this turn. Present the final formatting, citations, and applicable review actions there. Keep retrieval details accessible. Preserve the reader’s line and any open inspection through the handoff. |
+| Continue | A reader following the exchange can see the answer begin. A reader reviewing earlier material gets a jump-to-reply affordance. Opening evidence, reviewing a proposal, or moving the dock preserves the conversation and its place in the workspace. |
+| Interrupt or reopen | If delivery stops, say what is known and check saved history for the original turn. Remove stale provisional output when changing World or conversation. Offer retry only when the saved state permits it. Reload and ordinary navigation must never silently resend the question. |
+
+Keyboard and assistive-technology users need the same milestones. Announce meaningful phase changes and completion once. Keep the final answer navigable as ordinary text. Under reduced motion, show the retrieval status and inspection controls without requiring animated playback to understand the answer.
+
+## How a turn reaches the screen
+
+1. The surface registers its context with the World conversation host. The shared controller captures the request identity and origin, presents the submitted message, and coordinates pending recovery. The dock provides presentation. [Host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) · [Controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx)
+2. The client selects JSON or server-sent events. Retrieval frames describe observed work. Construction events describe an object being built. Ordered reply fragments carry provisional prose. The reader checks event identity and sequence. A malformed optional preview can stop while the terminal result remains usable. [Transport](../../apps/live-control-ui/src/api/liveApi.ts) · [Stream reader](../../apps/live-control-ui/src/api/buildConstructionStream.ts)
+3. The server route enables reply events for eligible Build requests. The writer further restricts them to supported discussion tasks with ordered answer segments. Some structured answers can reorder content during settlement. Extending previews to another surface requires an ordered projection for its response type. [Route](../../apps/live_control_server/routes/agent.py) · [Writer](../../apps/live_control_server/services/plan_jev_writer.py) · [Event producer](../../apps/live_control_server/services/build_construction_stream.py)
+4. The controller validates the terminal response and reconciles saved history using the originating turn identity. History can arrive before the terminal callback. A transport interruption can also leave a completed turn on the server. Both arrival orders must converge on one reply. Details and evidence belong to the verified turn. [Controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx) · [Durable conversation service](../../src/application_state/agent_conversation/service.py)
+
+## The graph-to-answer handoff
+
+Today the graph advances one visible beat every 500 ms and pauses while a node is inspected. Its parent gates live presentation on pending state. Build renders provisional prose in a separate element, hidden from assistive technology. Saved history renders the completed message, and follow-latest can then align that message with the top of the transcript. These independent updates can remove a tall graph, replace readable text, and move the viewport during a single handoff. [Graph playback](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.tsx) · [Transcript controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx) · [Reply positioning](../../apps/live-control-ui/src/planSurface/components/conversationReplyPosition.ts)
+
+The desired handoff keeps one assistant message anchored to its turn. The first useful text takes precedence over queued graph beats. The trail can settle into a disclosure without displacing the sentence being read. If the GM has opened a node, let them finish inspecting it and return focus to a reachable control. A slow writer should leave an intelligible status after retrieval finishes. A fast writer should never wait for a cosmetic timer.
+
+## Acceptance at the screen
+
+- Send a source-backed question from Build, Plan, and Play. Record send, first visible retrieval, first readable answer text **inside the dock viewport**, terminal receipt, and saved reply. Identify whether that first text was provisional or final. For an eligible streamed answer, verify that successive readable updates appeared before completion.
+- Complete a turn while graph beats remain queued, after the last beat, with the trail collapsed, and while inspecting a node. Check focus, answer position, access to the trail, and the absence of duplicate user or assistant messages.
+- Follow the latest exchange, then repeat while scrolled back. Exercise a narrow side dock, bottom dock, and floating dock with a long answer. Check the first sentence stays readable and earlier history stays put until the reader chooses to jump.
+- Deliver history before the terminal and reverse the order. Disconnect after the first fragment, reload, and switch conversations during delivery. Verify one saved answer or an accurate recovery state, with no stale text in the destination and no automatic resend.
+- Exercise terminal-only guest and Index questions, an object-producing Build turn, keyboard inspection, and reduced motion. Check that status, evidence, and review controls correspond to the actual work performed.
+
+Existing [stream-reader tests](../../apps/live-control-ui/src/api/buildConstructionStream.test.ts), [graph playback tests](../../apps/live-control-ui/src/planSurface/components/BuddyLiveRetrieval.test.tsx), and [shared host integration tests](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.planPlay.integration.test.tsx) cover parts of this sequence. The [browser timing recorder](../../apps/live-control-ui/src/agentInteraction/browserReplyTiming.ts) and [production retrieval evidence](../Reports/evidence/retrieval-live-published-terms-4ac985e2d8.json) help locate delays. A render mark alone cannot establish that text was visible in the reader’s viewport. Use a real send and observe the handoff for that claim.
