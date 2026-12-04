@@ -764,3 +764,22 @@ def test_split_retry_reader_loads_exact_row_from_postgres(case, monkeypatch, app
     else:
         with pytest.raises(ApplicationStateIntegrityError, match='Stored native context failed typed validation'):
             service.inspect_turn(world_id=row['world_id'], turn_id=row['turn_id'])
+
+
+def test_fresh_build_source_ballot_distinguishes_corpus_research_from_anchored_context():
+    state = {
+        "user_question": "Check the recps: the page is named Copper House, what is it called in the recaps?",
+        "interaction": {},
+    }
+    old_menu = c.digest(c.question(guidance=c._IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE,
+                                  work_options=c._SCOPED_BUILD_WORK))
+    current = c.build_source_followup_wire(state, "discuss", menu_digest=c.SCOPED_BUILD_MENU_DIGEST)
+    previous = c.build_source_followup_wire(state, "discuss", menu_digest=old_menu)
+    guidance = current["questions"]["source_need"]["instructions"]
+    assert "research the World corpus" in guidance
+    assert "resolve competing names or accounts" in guidance
+    assert "without specifying where to look" in guidance
+    assert "minor misspellings" in guidance
+    assert "no new search" in guidance
+    assert previous["questions"]["source_need"] == c.source_need_question()
+    assert c.known_semantics(old_menu, c.SCOPED_BUILD_RESOLVER_DIGEST)

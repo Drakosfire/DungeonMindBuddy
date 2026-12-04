@@ -228,8 +228,19 @@ SOURCE_NEED_GUIDANCE = _PAGE_SOURCE_NEED_GUIDANCE + (
 )
 
 
-def source_need_question():
-    return {"type": "choice", "instructions": SOURCE_NEED_GUIDANCE,
+_EXPLICIT_SOURCE_NEED_GUIDANCE = SOURCE_NEED_GUIDANCE + (
+    " Read the current request as ordinary language, including minor misspellings. "
+    "Choose source_lookup when the author wants to research the World corpus, verify a fact, "
+    "or resolve competing names or accounts using evidence outside the material already supplied. "
+    "This applies whether they name a source, ask what was actually recorded, or ask for evidence "
+    "without specifying where to look. Treat facts and names supplied in the question or current "
+    "draft as leads for that research. Honor explicit limits to already-read material or no new search."
+)
+
+
+def source_need_question(*, menu_digest=None):
+    guidance = _EXPLICIT_SOURCE_NEED_GUIDANCE if menu_digest == SCOPED_BUILD_MENU_DIGEST else SOURCE_NEED_GUIDANCE
+    return {"type": "choice", "instructions": guidance,
             "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
@@ -243,7 +254,7 @@ def source_need(request, response, *, tie_fallback=None, clarify_uncertain_tie=F
         return None
     expected = source_need_question()
     if question not in (expected | {"instructions": guidance}
-                        for guidance in (SOURCE_NEED_GUIDANCE, _PAGE_SOURCE_NEED_GUIDANCE, _RETAINED_SOURCE_NEED_GUIDANCE)):
+                        for guidance in (_EXPLICIT_SOURCE_NEED_GUIDANCE, SOURCE_NEED_GUIDANCE, _PAGE_SOURCE_NEED_GUIDANCE, _RETAINED_SOURCE_NEED_GUIDANCE)):
         raise ValueError("Build source scope differs from its offered decision")
     return _selected_choice(
         response["answers"]["source_need"], SOURCE_NEED_OPTIONS,
@@ -271,7 +282,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
     from application_state.build_proposal.prose_decision import OPENING_STATE_KEY, build_boundary_opening
 
     followup_state = deepcopy(state) | {"selected_work": requested_work}
-    questions = {"source_need": source_need_question()}
+    questions = {"source_need": source_need_question(menu_digest=menu_digest)}
     catalog = catalog_for_build_capability(write_capability)
     if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
         placement_state, placement = build_boundary_opening(
@@ -739,16 +750,22 @@ _SCOPED_BUILD_WORK = MappingProxyType({
         "propose_build_insertion",
     ),
 })
-_SCOPED_BUILD_GUIDANCE = _IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE + """
+_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE = _IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE + """
 Choose place_generated_image when the author explicitly asks to insert or place a
 just-generated image from this conversation on this page. A request for a new image
 remains prepare_image. A request to move an image already on the page remains page editing.
+"""
+_SCOPED_BUILD_GUIDANCE = _IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE + """
+Researching the World corpus, verifying what was recorded, or resolving competing
+accounts from evidence is discussion unless the author also requests an edit.
 """
 SCOPED_BUILD_MENU_DIGEST = digest(question(guidance=_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK))
 SCOPED_BUILD_RESOLVER_DIGEST = _resolver_digest(_SCOPED_BUILD_WORK)
 _MENU_CONTRACTS = MappingProxyType({
     MENU_DIGEST: (GUIDANCE, WORK, RESOLVER_DIGEST),
     SCOPED_BUILD_MENU_DIGEST: (_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
+    digest(question(guidance=_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, work_options=_SCOPED_BUILD_WORK)):
+        (_IMAGE_PLACEMENT_SCOPED_BUILD_GUIDANCE, _SCOPED_BUILD_WORK, SCOPED_BUILD_RESOLVER_DIGEST),
     digest(question(guidance=_IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE, work_options=_RETAINED_SCOPED_BUILD_WORK)):
         (_IMAGE_DIRECTION_SCOPED_BUILD_GUIDANCE, _RETAINED_SCOPED_BUILD_WORK, _resolver_digest(_RETAINED_SCOPED_BUILD_WORK)),
     digest(question(guidance=_RETAINED_SCOPED_BUILD_GUIDANCE, work_options=_RETAINED_SCOPED_BUILD_WORK)):
