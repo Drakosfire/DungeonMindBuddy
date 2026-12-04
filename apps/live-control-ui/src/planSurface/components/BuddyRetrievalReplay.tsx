@@ -9,6 +9,7 @@ import { getWorldAgentReplayIdentities } from '../../api/liveApi'
 import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from 'react'
 import { BuddyReplayAssertion } from './BuddyReplayAssertion'
 import { BuddyHistoricalSourcePassage } from './BuddyHistoricalSourcePassage'
+import { retrievalEdgeLabel } from './retrievalEdgeLabel'
 import type { BuddyTraceGraphHop, BuddyTraceObservation, BuddyTraceSourcePassage, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import './BuddyRetrievalReplay.css'
 
@@ -350,6 +351,21 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
   neighborhood?: RetrievalNeighborhood
 }) {
   const arrow = useId()
+  const canvas = useRef<HTMLDivElement>(null)
+  const [viewport, setViewport] = useState<{width: number; height: number} | null>(null)
+  const [hoveredEdge, setHoveredEdge] = useState<string | null>(null)
+  const [focusedEdge, setFocusedEdge] = useState<string | null>(null)
+  useEffect(() => {
+    const element = canvas.current
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(([entry]) => {
+      const {width, height} = entry.contentRect
+      if (width > 0 && height > 0) setViewport(previous =>
+        previous?.width === width && previous.height === height ? previous : {width, height})
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [])
   const visibleNodes = [...layout.objects.values()].filter(item => !reveal || item.visits[0] <= active)
   const shown = new Set(visibleNodes.filter(item => item.visits[0] <= active).map(item => item.node.node_id))
   const sampleNodes = new Map(neighborhood?.nodes.map(node => [node.node_id, node]))
@@ -386,7 +402,7 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
   }
   return <>
     {samplePoints.size > 0 && <p className="buddy-crawl__sample-label">Sample of nearby World Graph</p>}
-    <div className="buddy-retrieval-replay__canvas">
+    <div className="buddy-retrieval-replay__canvas" ref={canvas}>
     <svg viewBox={`${bounds.left} ${bounds.top} ${bounds.right - bounds.left} ${bounds.bottom - bounds.top}`} preserveAspectRatio="xMidYMid meet"
       role="group" aria-label="Recorded graph nodes">
       <defs><marker id={arrow} viewBox="0 0 10 10" refX="9" refY="5" markerWidth="5" markerHeight="5" orient="auto">
@@ -421,23 +437,33 @@ export const Trail = memo(function Trail({ layout, active, resolve, pruned, reve
           const textId = `${arrow}-edge-${position}-${edgeIndex}`
           const phrase = hopPredicateCaption(predicate)
           const activeEdge = position === active
+          const edgeKey = `${position}:${id}`
+          const showLabel = activeEdge || hoveredEdge === edgeKey || focusedEdge === edgeKey
+          const label = phrase && directed && showLabel ? retrievalEdgeLabel(
+            {x: startX, y: startY}, {x: endX, y: endY}, {x: controlX, y: controlY},
+            phrase, bounds, viewport, visibleNodes,
+          ) : null
           const line = <path className="buddy-retrieval-replay__hop" aria-hidden="true"
             pathLength="1" data-current-hop={directed && position === active || undefined}
-            opacity={activeEdge ? 1 : 0.28} markerEnd={directed ? `url(#${arrow})` : undefined} d={path} />
-          if (!phrase || !directed) return <g key={`${position}:${id}`}>{line}</g>
-          const upright = dx < 0 || dx === 0 && dy < 0
-            ? `M ${endX} ${endY} ${curve} ${startX} ${startY}` : path
-          const arcRoom = Math.max(6, Math.hypot(distance * (1 - 2 * inset), bend) - 3)
-          return <g key={`${position}:${id}`} className="buddy-crawl__relationship" data-active={activeEdge || undefined}
+            opacity={activeEdge || Boolean(showLabel && phrase) ? 1 : 0.28}
+            markerEnd={directed ? `url(#${arrow})` : undefined} d={label?.path ?? path} />
+          if (!phrase || !directed) return <g key={edgeKey}>{line}</g>
+          return <g key={edgeKey} className="buddy-crawl__relationship" data-active={activeEdge || undefined}
             role="img" tabIndex={activeEdge ? undefined : 0}
+            onPointerEnter={() => setHoveredEdge(edgeKey)} onPointerLeave={() => setHoveredEdge(null)}
+            onFocus={() => setFocusedEdge(edgeKey)} onBlur={() => setFocusedEdge(null)}
             aria-label={predicateDirection === 'incoming' ? `${phrase}, followed in reverse` : phrase}>
-            <defs><path id={textId} d={upright} /></defs>
+            <title>{phrase}</title>
             {line}
             <path d={path} className="buddy-crawl__relationship-hit" />
-            <text className="buddy-crawl__relationship-label" aria-hidden="true" dy="-4"
-              textLength={Math.min(arcRoom, phrase.length * 5.5)} lengthAdjust="spacingAndGlyphs">
-              <textPath href={`#${textId}`} startOffset="50%" textAnchor="middle">{phrase}</textPath>
-            </text>
+            {label && <>
+              <defs><path id={textId} d={label.labelPath} /></defs>
+              <text className="buddy-crawl__relationship-label" aria-hidden="true"
+                dy={-label.fontSize / 3} style={{fontSize: label.fontSize}}
+                textLength={label.textLength} lengthAdjust="spacingAndGlyphs">
+                <textPath href={`#${textId}`} startOffset="50%" textAnchor="middle">{label.text}</textPath>
+              </text>
+            </>}
           </g>
         }))}
       {visibleNodes.map(({ node, visits, x, y }, offset) => {

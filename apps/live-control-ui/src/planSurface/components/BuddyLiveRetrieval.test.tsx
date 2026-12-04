@@ -2,6 +2,7 @@ import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { afterAll, afterEach, beforeAll, expect, it, vi } from 'vitest'
 import type { RetrievalFrame } from '../../api/buildConstructionStream'
 import BuddyLiveRetrieval from './BuddyLiveRetrieval'
+import { retrievalEdgeLabel } from './retrievalEdgeLabel'
 import { graphTypeColor } from '../../localWorld/worldGraphCanvas/graphTypeStyles'
 
 const dialogMethods = Object.getOwnPropertyDescriptors(HTMLDialogElement.prototype)
@@ -126,7 +127,28 @@ it('orients recorded relationship text independently from the directed arrow', (
   expect(screen.getByText('participated in (incoming)')).toBeInTheDocument()
   act(() => vi.advanceTimersByTime(500))
   expect(relationship).toHaveAttribute('tabindex', '0')
+  expect(container.querySelectorAll('.buddy-crawl__relationship-label')).toHaveLength(0)
+  fireEvent.focus(relationship)
   expect(container.querySelectorAll('.buddy-crawl__relationship-label')).toHaveLength(1)
+  fireEvent.blur(relationship)
+  fireEvent.pointerOver(relationship)
+  expect(relationship.querySelector('textPath')).toHaveTextContent('participated in')
+})
+
+it('routes a short reversed edge through a full-size readable span at narrow width', () => {
+  const bounds = {left: -240, top: -230, right: 240, bottom: 230}
+  const start = {x: 18, y: 0}
+  const end = {x: -8, y: 10}
+  const label = retrievalEdgeLabel(start, end, {x: 8, y: 35}, 'occurred at',
+    bounds, {width: 260, height: 320}, [])
+  const scale = 260 / 480
+  expect(label.fontSize * scale).toBeCloseTo(12)
+  expect(label.textLength * scale).toBeGreaterThan(75)
+  expect(label.path).toMatch(/^M 18 0 .+ -8 10$/)
+  expect(label.text).toBe('occurred at')
+  const [, left, row, , right] = label.labelPath.split(' ')
+  expect(Number(right) - Number(left)).toBeGreaterThan(label.textLength)
+  expect(Number(row)).toBeGreaterThan(bounds.top)
 })
 
 it('keeps the first neighborhood in place when a later root supplies another branch', () => {
