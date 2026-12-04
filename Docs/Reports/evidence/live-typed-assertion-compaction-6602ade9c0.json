@@ -1,0 +1,601 @@
+{
+  "fixed_ordinary_writer_off": {
+    "candidate": {
+      "commit_tags": 67,
+      "compaction_calls": 10,
+      "compaction_ms": 0.6640289211645722,
+      "first_jev_ms": 288.381364,
+      "jev_calls": 4,
+      "local_transport_ms": 1842.084677,
+      "removed_intermediate_bytes": 0,
+      "select_tags": 484,
+      "selected": 2,
+      "settlements": 1,
+      "writer_bytes": 4150,
+      "writer_ready_ms": 1777.261651,
+      "writer_sha256": "66277c3d58ffe2268bad5b2ebeb31af0c43b3dc738b2c3abb4a56b3f7e078d4a"
+    },
+    "exact_jev_writer_and_compact_wire_bytes": true,
+    "notes": "One owned App clone reset between arms. Test exercises two successful reads and refusal probes. The timed codec region excludes diagnostic serialization for exact parity and measurement. The parent encoded intermediate JSON inside this region; the candidate did not. Writer transport stopped at the real SDK guard; no provider I/O.",
+    "parent": {
+      "commit_tags": 67,
+      "compaction_calls": 10,
+      "compaction_ms": 0.7699331035837531,
+      "first_jev_ms": 343.909621,
+      "jev_calls": 4,
+      "local_transport_ms": 1943.707949,
+      "removed_intermediate_bytes": 17390,
+      "select_tags": 484,
+      "selected": 2,
+      "settlements": 1,
+      "writer_bytes": 4150,
+      "writer_ready_ms": 1881.923848,
+      "writer_sha256": "66277c3d58ffe2268bad5b2ebeb31af0c43b3dc738b2c3abb4a56b3f7e078d4a"
+    }
+  },
+  "live_case": "Reviewed Stafl identifies dragon scale Event attached through the ordinary Graph reference picker. One exact supporting fact requested. Per-surface scope and independent model choices vary. The three browser warnings are preserved with root cause unresolved; fixed output parity cannot identify the rejected exact-history field.",
+  "ordinary_signed_in": {
+    "build": {
+      "app_counts": {
+        "commit": 44,
+        "sql_mutation": 31,
+        "sql_select": 257
+      },
+      "assertion_app_trace_clock_ms": [
+        [
+          "capture_native_authored_references",
+          24134.0,
+          25995.9
+        ],
+        [
+          "authorize_native_authored_reference",
+          37223.2,
+          39863.8
+        ],
+        [
+          "observe_native_authored_reference",
+          39867.9,
+          42972.0
+        ]
+      ],
+      "batch_closures": 0,
+      "browser_ms_from_send": {
+        "context_ready_received": 63297.6,
+        "dispatch": 14.9,
+        "first_usable_reply": 72444.8,
+        "reply_validated": null,
+        "saved_render": 81661.5,
+        "terminal_response": 79665.4
+      },
+      "browser_send_utc_approx": "2026-12-04T00:36:53.336Z",
+      "citations": {
+        "exact_reopen_after_reload": 1,
+        "scope": "reviewed Graph supporting source",
+        "visible_graph_assertion_links": 1
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 3,
+        "usd": null
+      },
+      "hashes": {
+        "app_companion": null,
+        "post": "19606ebb6643bea11d72f7b82169cb5392f9f36867597490529a3578bcbb6384",
+        "trace": "342d816a2d0a251aa89cfbf6a2d0eebc679ed7d8b227f7abdabadbf655a9487b"
+      },
+      "image_config_id": "sha256:825c0aeb88b2539e8bc468101223723c663cf6816e1cda36010e1a8b70e5e86a",
+      "jev_attempts": 2,
+      "jev_dispatch_to_sdk_result_ms": 5064.7,
+      "jev_trace_clock_ms": [
+        [
+          32279.1,
+          34458.3
+        ],
+        [
+          50454.0,
+          53339.5
+        ]
+      ],
+      "notes": [
+        "Graph picker received an HTML error during the successor deployment before Build sent a request.",
+        "Restored authored compaction was unchanged in the frontend-only successor. Original settled pending Build V1 read path bypasses the compactor.",
+        "Bounded host logs contain another POST. This row joins the 79.388 s terminal POST beginning at the authored request's Send time and the retained author-reference observation."
+      ],
+      "post_ms": {
+        "durable_completion": 78172.9,
+        "first_jev": 32990.2,
+        "terminal_delivery": 79387.7,
+        "writer_dispatch": 70890.3,
+        "writer_ready": 67259.8
+      },
+      "pre_first_jev_named_app_rows_ms": [
+        [
+          "policy_active_conversation_read",
+          291.0
+        ],
+        [
+          "turn_opening_build_dialogue",
+          3236.3
+        ],
+        [
+          "durable_turn_accept",
+          2780.1
+        ],
+        [
+          "durable_turn_claim",
+          3791.9
+        ],
+        [
+          "capture_native_authored_references",
+          1861.9
+        ],
+        [
+          "record_build_draft_context",
+          2294.6
+        ],
+        [
+          "authorize_provider_attempt_v2",
+          1733.7
+        ],
+        [
+          "capture_prepared_prompt",
+          614.5
+        ],
+        [
+          "record_provider_outcome",
+          1493.2
+        ]
+      ],
+      "pre_first_jev_named_app_union_ms": 18097.2,
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "cached_input_tokens": null,
+            "input_tokens": 3210,
+            "output_tokens": 916,
+            "reasoning_tokens": null,
+            "status": "reported",
+            "total_tokens": 4126
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 1131,
+            "output_tokens": 101,
+            "status": "reported",
+            "total_tokens": 1232
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 1804,
+            "output_tokens": 219,
+            "reasoning_tokens": 133,
+            "status": "reported",
+            "total_tokens": 2023,
+            "uncached_input_tokens": 1804
+          }
+        }
+      ],
+      "reply_details_warning": "Exact history receipt rejected by browser. The saved reply and its citation reopened after reload.",
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 31,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 47,
+        "original_spans": 85,
+        "scope": "allowlisted_metadata"
+      },
+      "revision": "9d6c71df8bfd38939d68865ccc15742255f8bef4",
+      "source_materializations": 0,
+      "trace_id": "agent-trace-1ab7e542463a",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 6145,
+        "model_call_count": 3,
+        "output_tokens": 1236,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 7381,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 3
+      }
+    },
+    "plan": {
+      "app_counts": {
+        "commit": 55,
+        "sql_mutation": 43,
+        "sql_select": 369
+      },
+      "assertion_app_trace_clock_ms": [
+        [
+          "capture_native_authored_references",
+          6871.1,
+          8252.9
+        ],
+        [
+          "authorize_native_authored_reference",
+          13092.8,
+          15147.0
+        ],
+        [
+          "observe_native_authored_reference",
+          15149.8,
+          16213.1
+        ],
+        [
+          "authorize_native_read",
+          32385.1,
+          33684.8
+        ],
+        [
+          "observe_native_read",
+          36289.3,
+          37184.4
+        ]
+      ],
+      "batch_closures": 1,
+      "browser_ms_from_send": null,
+      "browser_send_utc_approx": "2026-12-04T00:29:33.574Z",
+      "citations": {
+        "exact_reopen_after_reload": 1,
+        "scope": "reviewed Graph supporting source",
+        "visible_graph_assertion_links": 1
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 3,
+        "usd": null
+      },
+      "hashes": {
+        "app_companion": null,
+        "post": "fa7792721331ddc61449855f0494e0d472efe19290bd33bc5a2bb1142faa074c",
+        "trace": "f4d5ac1715500230f90b91fa004345bd0180d0254f057d5cb113ed064dafa7f7"
+      },
+      "image_config_id": "sha256:d14a09f18f664670a48b7ba80b8917b1bdaf8023bfe1c8743c79806cfeea53af",
+      "jev_attempts": 2,
+      "jev_dispatch_to_sdk_result_ms": 2560.8,
+      "jev_trace_clock_ms": [
+        [
+          10724.8,
+          11624.3
+        ],
+        [
+          23253.1,
+          24914.4
+        ]
+      ],
+      "post_ms": {
+        "durable_completion": 59611.6,
+        "first_jev": 10846.8,
+        "terminal_delivery": 60670.9,
+        "writer_dispatch": 49278.2,
+        "writer_ready": 47426.3
+      },
+      "pre_first_jev_named_app_rows_ms": [
+        [
+          "policy_active_conversation_read",
+          29.1
+        ],
+        [
+          "turn_opening_conversation_history",
+          32.3
+        ],
+        [
+          "durable_turn_accept",
+          1113.5
+        ],
+        [
+          "durable_turn_claim",
+          907.9
+        ],
+        [
+          "capture_native_authored_references",
+          1381.8
+        ],
+        [
+          "authorize_plan_jev_provider",
+          1003.9
+        ],
+        [
+          "capture_prepared_prompt",
+          53.1
+        ],
+        [
+          "record_provider_outcome",
+          608.5
+        ]
+      ],
+      "pre_first_jev_named_app_union_ms": 5130.1,
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 533,
+            "output_tokens": 61,
+            "status": "reported",
+            "total_tokens": 594
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 15123,
+            "output_tokens": 2568,
+            "status": "reported",
+            "total_tokens": 17691
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 18396,
+            "output_tokens": 87,
+            "reasoning_tokens": 0,
+            "status": "reported",
+            "total_tokens": 18483,
+            "uncached_input_tokens": 18396
+          }
+        }
+      ],
+      "reply_details_warning": "Exact history receipt rejected by browser. The saved reply and its citation reopened after reload.",
+      "retention": {
+        "complete": true,
+        "original_app_storage_operations": 42,
+        "original_jev_transport_attempts": 2,
+        "original_model_calls": 3,
+        "original_retrieval_work_intervals": 61,
+        "original_spans": 79,
+        "scope": "allowlisted_metadata"
+      },
+      "revision": "6602ade9c06d73696c53216f08766e4df4e413ec",
+      "source_materializations": 5,
+      "trace_id": "agent-trace-af6c8bab8651",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 34052,
+        "model_call_count": 3,
+        "output_tokens": 2716,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 36768,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 3
+      }
+    },
+    "play": {
+      "app_counts": {
+        "commit": 83,
+        "sql_mutation": 61,
+        "sql_select": 594
+      },
+      "assertion_app_trace_clock_ms": [
+        [
+          "capture_native_authored_references",
+          6744.3,
+          7589.6
+        ],
+        [
+          "authorize_native_authored_reference",
+          12195.6,
+          12966.0
+        ],
+        [
+          "observe_native_authored_reference",
+          12968.8,
+          14088.7
+        ],
+        [
+          "authorize_native_read",
+          19791.4,
+          20517.0
+        ],
+        [
+          "observe_native_read",
+          22599.2,
+          23288.1
+        ]
+      ],
+      "batch_closures": 1,
+      "browser_ms_from_send": null,
+      "browser_send_utc_approx": "2026-12-04T00:32:10.284Z",
+      "citations": {
+        "exact_reopen_after_reload": 1,
+        "scope": "reviewed Graph supporting source",
+        "visible_graph_assertion_links": 1
+      },
+      "cost": {
+        "priced_call_count": 0,
+        "status": "unavailable",
+        "unpriced_call_count": 4,
+        "usd": null
+      },
+      "hashes": {
+        "app_companion": "ecfd9440bf677c6de056aeedeb1502d7335155dc48c64b505fa6ee2513d05b2f",
+        "post": "3e8bfec9da18a03bb08ae46cdb13b9e0be1f282d905f34938863e9920921eab2",
+        "trace": "ae28e32c6298a671d42590df8e0083f9c4b7b6c91228d20e655d0250ff98fae2"
+      },
+      "image_config_id": "sha256:d14a09f18f664670a48b7ba80b8917b1bdaf8023bfe1c8743c79806cfeea53af",
+      "jev_attempts": 3,
+      "jev_dispatch_to_sdk_result_ms": 4472.6,
+      "jev_trace_clock_ms": [
+        [
+          9341.1,
+          11263.4
+        ],
+        [
+          17527.3,
+          18819.0
+        ],
+        [
+          30024.0,
+          31282.6
+        ]
+      ],
+      "post_ms": {
+        "durable_completion": 65524.0,
+        "first_jev": 9931.5,
+        "terminal_delivery": 67103.8,
+        "writer_dispatch": 55238.8,
+        "writer_ready": 51868.7
+      },
+      "pre_first_jev_named_app_rows_ms": [
+        [
+          "policy_active_conversation_read",
+          31.8
+        ],
+        [
+          "turn_opening_conversation_history",
+          32.0
+        ],
+        [
+          "durable_turn_accept",
+          1333.3
+        ],
+        [
+          "durable_turn_claim",
+          1434.8
+        ],
+        [
+          "capture_native_authored_references",
+          845.3
+        ],
+        [
+          "authorize_plan_jev_provider",
+          731.6
+        ],
+        [
+          "capture_prepared_prompt",
+          133.5
+        ],
+        [
+          "record_provider_outcome",
+          781.3
+        ]
+      ],
+      "pre_first_jev_named_app_union_ms": 5323.6,
+      "provider_usage": [
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 524,
+            "output_tokens": 60,
+            "status": "reported",
+            "total_tokens": 584
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 12852,
+            "output_tokens": 2927,
+            "status": "reported",
+            "total_tokens": 15779
+          }
+        },
+        {
+          "cost": {},
+          "provider": "typesafe",
+          "requested_model": "jev-1.14.0",
+          "response_model": "jev-1.14.0",
+          "usage": {
+            "input_tokens": 21821,
+            "output_tokens": 5000,
+            "status": "reported",
+            "total_tokens": 26821
+          }
+        },
+        {
+          "cost": {},
+          "provider": "openai",
+          "requested_model": "gpt-6-luna",
+          "response_model": "gpt-6-luna",
+          "usage": {
+            "cached_input_tokens": 0,
+            "input_tokens": 62590,
+            "output_tokens": 88,
+            "reasoning_tokens": 0,
+            "status": "reported",
+            "total_tokens": 62678,
+            "uncached_input_tokens": 62590
+          }
+        }
+      ],
+      "reply_details_warning": "Exact history receipt rejected by browser. The saved reply and its citation reopened after reload.",
+      "retention": {
+        "complete": false,
+        "original_app_storage_operations": 69,
+        "original_jev_transport_attempts": 3,
+        "original_model_calls": 4,
+        "original_retrieval_work_intervals": 105,
+        "original_spans": 80,
+        "scope": "allowlisted_metadata"
+      },
+      "revision": "6602ade9c06d73696c53216f08766e4df4e413ec",
+      "source_materializations": 21,
+      "trace_id": "agent-trace-c7565feb0c3c",
+      "usage": {
+        "available": true,
+        "cache_write_input_tokens": null,
+        "cached_input_tokens": null,
+        "input_tokens": 97787,
+        "model_call_count": 4,
+        "output_tokens": 8075,
+        "reasoning_tokens": null,
+        "status": "reported",
+        "total_tokens": 105862,
+        "uncached_input_tokens": null,
+        "usage_reported_call_count": 4
+      }
+    }
+  },
+  "release": {
+    "deployed": "6602ade9c06d73696c53216f08766e4df4e413ec",
+    "deployed_utc": "2026-12-04T00:28:07.0660694Z",
+    "deployment_run": 47236247517,
+    "image_config_id": "sha256:d14a09f18f664670a48b7ba80b8917b1bdaf8023bfe1c8743c79806cfeea53af",
+    "publication_run": 47235953155,
+    "pull_request": 5841,
+    "registry_digest": "sha256:a4cd1189b24d8c6180636054a38d33bcb1ba931ff32023fe1849fa85f9f49d29",
+    "reviewed": "82c2d07d032281600bb33f390ec39e24864e36fe",
+    "serving_parent": "dc2bd2fbf775ba127cc090a19c8268fbd61836cf",
+    "successor": "9d6c71df8bfd38939d68865ccc15742255f8bef4",
+    "successor_deployment_run": 47237235788
+  }
+}
