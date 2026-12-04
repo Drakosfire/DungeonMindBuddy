@@ -110,14 +110,14 @@ it('restores legacy Trash entries without continuing',async()=>{
   items:(filter==='recent'?status!=='trashed':filter===status)?[{...meta(current,world),status}]:[],next_before:null,
  }));
  const view=render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onContinue={onContinue} onLifecycle={onLifecycle}/>);
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});await screen.findByText('In Trash · Read-only transcript');
+ fireEvent.click(screen.getByRole('button',{name:'Trash',exact:true}));await screen.findByText('In Trash · Read-only transcript');
  expect(screen.queryByRole('button',{name:'Continue conversation',exact:true})).not.toBeInTheDocument();
  view.rerender(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:9,activeId:null}} onContinue={onContinue} onLifecycle={onLifecycle}/>);
  fireEvent.click(screen.getByRole('button',{name:'Restore conversation'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(1));
  expect(onLifecycle.mock.calls[0]).toEqual([expect.objectContaining({expected_pointer_revision:9,expected_active_conversation_id:null}),'restore']);expect(onContinue).not.toHaveBeenCalled();
  await screen.findByText('Conversation restored to Recent.');
  expect(screen.queryByRole('button',{name:/Current piece/})).not.toBeInTheDocument();
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'recent'}});
+ fireEvent.click(screen.getByRole('button',{name:'Trash',exact:true}));
  await screen.findByText('Saved conversation · Read-only transcript');
 });
 it('keeps switched chats in Recent and moves only explicitly archived chats into Archived',async()=>{
@@ -130,7 +130,7 @@ it('keeps switched chats in Recent and moves only explicitly archived chats into
   next_before:null,
  }));
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onContinue={vi.fn()} onLifecycle={onLifecycle}/>);
- expect(screen.getByLabelText('Show')).toHaveValue('recent');
+ expect(screen.getByRole('checkbox',{name:'Show archived'})).not.toBeChecked();
  fireEvent.click(await screen.findByRole('button',{name:/Archived piece Saved/}));
  await screen.findByText('Saved conversation · Read-only transcript');
  fireEvent.click(screen.getByText('•••'));
@@ -138,7 +138,7 @@ it('keeps switched chats in Recent and moves only explicitly archived chats into
  await screen.findByText('Conversation archived.');
  expect(onLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({conversation_id:old,expected_active_conversation_id:current}),'archive');
  expect(screen.queryByRole('button',{name:/Archived piece/})).not.toBeInTheDocument();
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'explicitly_archived'}});
+ fireEvent.click(screen.getByRole('checkbox',{name:'Show archived'}));
  await screen.findByText('Archived conversation · Read-only transcript');
  expect(screen.getByRole('button',{name:'Continue conversation',exact:true})).toBeVisible();
 });
@@ -159,10 +159,18 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  fireEvent.click(screen.getByRole('checkbox',{name:'Select Current piece'}));
  fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
  await screen.findByRole('checkbox',{name:'Select Archived piece'});
- fireEvent.change(screen.getByRole('searchbox',{name:'Filter loaded conversations'}),{target:{value:'Archived'}});
+ expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Search conversations'}));
+ const search=screen.getByRole('searchbox',{name:'Search loaded conversations'});
+ expect(search).toHaveFocus();
+ fireEvent.change(search,{target:{value:'Archived'}});
  fireEvent.click(screen.getByRole('button',{name:'Select shown'}));
  expect(screen.queryByRole('checkbox',{name:'Select Current piece'})).not.toBeInTheDocument();
  expect(screen.getByText('2 selected in Recent (1 outside this view)')).toBeVisible();
+ fireEvent.keyDown(search,{key:'Escape'});
+ expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
+ expect(screen.getByRole('button',{name:'Search conversations'})).toHaveFocus();
+ expect(screen.getByRole('checkbox',{name:'Select Current piece'})).toBeChecked();
  fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
  fireEvent.click(within(screen.getByRole('dialog',{name:'Permanently delete 2 conversations?'})).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('1 permanently deleted. 1 failed. 0 skipped.');
@@ -174,8 +182,8 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  expect(screen.getByRole('checkbox',{name:'Select Archived piece'})).toBeChecked();
  fireEvent.click(screen.getByText('Results by conversation',{exact:true}));
  expect(screen.getByText('Archived piece: This conversation has a reply in progress.')).toBeInTheDocument();
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
- expect(screen.queryByRole('checkbox')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Trash',exact:true}));
+ expect(screen.queryByRole('checkbox',{name:/^Select /})).not.toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Select shown'})).toBeDisabled();
 });
 
@@ -248,7 +256,7 @@ it('retries an uncertain restore of a legacy Trash entry with the same command',
   items:status==='trashed'?[{...meta(old,world),status:'trashed'}]:[meta(current,world)],next_before:null,
  }));
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:current}} onLifecycle={onLifecycle}/>);
- await screen.findByText('Current question');fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
+ await screen.findByText('Current question');fireEvent.click(screen.getByRole('button',{name:'Trash',exact:true}));
  fireEvent.click(await screen.findByRole('button',{name:'Restore conversation'}));await screen.findByRole('alert');
  fireEvent.click(screen.getByRole('button',{name:'Restore conversation'}));await waitFor(()=>expect(onLifecycle).toHaveBeenCalledTimes(2));
  expect(onLifecycle.mock.calls[1]).toEqual(onLifecycle.mock.calls[0]);
@@ -285,7 +293,7 @@ it('aborts a superseded list read on filter change and the active read on close'
   return new Promise(()=>{});
  });
  const {unmount}=render(<ConversationLibrary worldId="world-one" onClose={()=>{}}/>);
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'explicitly_archived'}});
+ fireEvent.click(screen.getByRole('checkbox',{name:'Show archived'}));
  expect(requests.map(signal=>signal.aborted)).toEqual([true,false]);
  unmount();
  expect(requests.map(signal=>signal.aborted)).toEqual([true,true]);
@@ -385,7 +393,7 @@ it('confirms cross-page Trash targets and retries unconfirmed deletion with the 
   .mockResolvedValueOnce({pointer_revision:10,active_conversation_id:null});
  const onBulkLifecycle=vi.fn((plan:BulkConversationPlan,isCurrent:()=>boolean)=>runBulkConversationLifecycle(plan,isCurrent,change));
  render(<ConversationLibrary worldId="world-one" onClose={()=>{}} pointer={{revision:8,activeId:null}} onBulkLifecycle={onBulkLifecycle}/>);
- fireEvent.change(screen.getByLabelText('Show'),{target:{value:'trashed'}});
+ fireEvent.click(screen.getByRole('button',{name:'Trash',exact:true}));
  await screen.findByText('Current question');
  fireEvent.click(screen.getByRole('checkbox',{name:'Select Current piece'}));
  fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
@@ -396,7 +404,7 @@ it('confirms cross-page Trash targets and retries unconfirmed deletion with the 
  expect(change).not.toHaveBeenCalled();
  fireEvent.click(within(confirm).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('1 permanently deleted. 0 failed. 1 unconfirmed or waiting.');
- expect(screen.getByLabelText('Show')).toBeDisabled();
+ expect(screen.getByRole('checkbox',{name:'Show archived'})).toBeDisabled();
  fireEvent.click(screen.getByRole('button',{name:'Retry unconfirmed action'}));
  await screen.findByText('2 permanently deleted. 0 failed. 0 skipped.');
  expect(change.mock.calls[2]).toEqual(change.mock.calls[1]);
