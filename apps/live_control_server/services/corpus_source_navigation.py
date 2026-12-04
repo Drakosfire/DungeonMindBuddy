@@ -901,7 +901,9 @@ class NativeBodyNavigation:
                 authority=authority, member=member, principal=context.principal, prepared=context,
             )
 
-        from .native_retrieval_activity import observe_native_retrieval, observe_native_retrieval_completions
+        from .native_retrieval_activity import (
+            observe_native_retrieval, observe_native_retrieval_completions, observed_native_source_reads,
+        )
         completed_handles = set()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered:
@@ -994,8 +996,7 @@ class NativeBodyNavigation:
                 try:
                     with ExitStack() as direct_scope:
                         batch = DirectNativeSourceBatch(context, direct_group[0][1].authority, direct_scope)
-                        for h, grant, label in direct_group:
-                            observe_native_retrieval(a, operation, h, label=label)
+                        for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):
                                 result = batch.read(source_artifact_id=grant.source_artifact_id,
                                     source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256)
@@ -1012,8 +1013,7 @@ class NativeBodyNavigation:
                 captures = {}
                 reads = []
                 try:
-                    for h, grant, label in body_group:
-                        observe_native_retrieval(a, operation, h, label=label)
+                    for _, grant, _ in observed_native_source_reads(a, operation, body_group):
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             member = catalogs[digest].source
