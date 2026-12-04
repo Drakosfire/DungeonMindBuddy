@@ -369,10 +369,9 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        named_recaps, published_sources = _recap_search_sources(
-            prepared, pairs, user_text, use_published_geometry=not event_offers_enabled,
-        )
-        for pair in named_recaps.keys() | published_sources.keys():
+        recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, user_text)
+        published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
+        for pair in recaps:
             del pairs[pair]
         if pairs or named_recaps or published_sources:
             if prepared.resolve_identity(managed_world_id) != prepared.binding:
@@ -380,9 +379,10 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             with access.source_view.read_scope() as source_view:
                 scoped_access = replace(access, source_view=source_view)
                 if named_recaps:
-                    published_recaps, published_recaps_incomplete = _capture_named_recap_passages(
+                    published_recaps, incomplete = _capture_named_recap_passages(
                         prepared, scoped_access, named_recaps,
                     )
+                    published_recaps_incomplete |= incomplete
                 if published_sources:
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
@@ -532,39 +532,47 @@ def _direct_source_index(access):
     return index
 
 
+def is_recap_artifact(artifact):
+    return artifact.source_classification == 'dungeonbuddy.source:session_recap'
+
+
 def is_registered_recap(item):
-    return (item.source_artifact.source_classification == 'dungeonbuddy.source:session_recap'
+    return (is_recap_artifact(item.source_artifact)
             and item.origin is not None and item.origin.namespace == 'dungeonbuddy.app-recap-source.v1')
 
 
-def _recap_search_sources(prepared, pairs, user_text, *, use_published_geometry):
+def _recap_search_sources(prepared, pairs, user_text):
     from ...services.native_source_candidate_scope import explicit_source_pairs
 
-    if not pairs or not user_text:
-        return {}, {}
-    sources, displays, published = {}, {}, {}
+    if not pairs:
+        return {}, {}, {}
+    recaps, sources, displays, published = {}, {}, {}, {}
     for item in prepared.admitted_source_metadata:
         revision = item.source_revision
         pair = (item.source_artifact.source_artifact_id, revision.source_revision_id)
-        if pair not in pairs or not is_registered_recap(item):
+        if pair not in pairs or not is_recap_artifact(item.source_artifact):
             continue
-        if use_published_geometry:
-            passage_refs, publication_complete = [], None
-            for ref in sorted(item.evidence_ref_ids):
-                for metadata in _recap_annotations(prepared.access, ref):
-                    if metadata.get('context_type') == 'recap_passage':
-                        passage_refs.append(ref)
-                    elif metadata.get('context_type') == 'recap_passage_coverage':
-                        publication_complete = metadata.get('complete') is True
-            if publication_complete is not None or passage_refs:
-                published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete is True)
-                continue
+        recaps[pair] = item
+        if not user_text:
+            continue
+        passage_refs, publication_complete = [], None
+        for ref in sorted(item.evidence_ref_ids):
+            for metadata in _recap_annotations(prepared.access, ref):
+                if metadata.get('context_type') == 'recap_passage':
+                    passage_refs.append(ref)
+                elif metadata.get('context_type') == 'recap_passage_coverage':
+                    publication_complete = metadata.get('complete') is True
+        if publication_complete is not None or passage_refs:
+            published[pair] = (item, tuple(dict.fromkeys(passage_refs)), publication_complete is True)
+            continue
+        if not is_registered_recap(item):
+            continue
         name, session, campaign = prepared.source_presentation.get((*pair, revision.content_sha256), (None, None, None))
         if name and name != 'Source name unavailable' and isinstance(session, int) and campaign:
             sources[pair] = item
             displays[pair] = {'label': name}
-    named = explicit_source_pairs(user_text, displays)
-    return {pair: sources[pair] for pair in sorted(named)}, published
+    named = explicit_source_pairs(user_text, displays) if user_text else ()
+    return recaps, {pair: sources[pair] for pair in sorted(named)}, published
 
 
 def _search_published_recaps(prepared, scoped_access, sources, user_text):
@@ -592,7 +600,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text):
         by_ref.update((ref, source) for ref in refs)
         incomplete |= not complete or not refs
     if not tokens or not by_ref:
-        return (), incomplete
+        return (), True
     ordered_sources = sorted(sources, key=lambda pair: (positions.get(pair, ('', -1)), pair))
     candidates = tuple(ref for wave in zip_longest(*(sources[pair][1] for pair in ordered_sources))
                        for ref in wave if ref is not None)
@@ -652,7 +660,7 @@ def _recap_passage_planning(access, pin):
     return 'unknown'
 
 
-def _read_registered_recap(fresh, source, user_text):
+def _read_recap_passage(fresh, source, user_text):
     from collections import Counter
     import re
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
@@ -734,8 +742,8 @@ class DirectNativeSourceBatch:
         eligible = self.fresh_index.get(key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
-        if is_registered_recap(eligible):
-            result = _read_registered_recap(fresh, eligible, user_text)
+        if is_recap_artifact(eligible.source_artifact):
+            result = _read_recap_passage(fresh, eligible, user_text)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)

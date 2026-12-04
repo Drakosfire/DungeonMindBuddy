@@ -587,6 +587,28 @@ when judging whether that authorization repeats a proof available earlier.
 The broader writer-off cohort, cumulative recap exposure and Q09 evidence
 coverage still require qualification.
 
+##### Whole-body lexical fallback retirement
+
+With the publication-term reader deployed, the shared lexical producer
+still sent recap revisions without tagged passages to the generic full-body
+reader. The optional Event switch also disabled the tagged passage path.
+The retirement candidate removes both routes before Core prose acquisition.
+Direct source choices use the same recap classification, including sources
+without a registry origin. Unprepared recap coverage is reported as partial.
+Exact saved citation reopens retain their original evidence.
+[Shared acquisition decision](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps)
+
+The production catalog at `rev:411f545f871957f493621ed3e7e98662`, epoch 1234,
+contains 48 admitted recap revisions. All have the registered recap origin.
+Only two have tagged passages and prepared terms. The read-only inventory
+examined metadata. Switching off the fallback on that state would remove
+46 revisions from broad lexical discovery. All 48 artifact, revision and
+digest triples match the retained publication plan. Its 396 planned ranges
+cover the 46 remaining revisions, each with at least one planned range.
+Reuse that plan and qualify required Q04 and Q09 evidence before switching
+the serving path. Authored references and the cumulative acquisition limit
+across separate Graph and source reads remain separate verification boundaries.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

@@ -37,7 +37,8 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
 
 
 @pytest.mark.parametrize('match', [True, False], ids=['published-support', 'no-match'])
-def test_registered_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, match):
+@pytest.mark.parametrize('registered', [True, False])
+def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, match, registered):
     from hashlib import sha256
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
@@ -56,8 +57,8 @@ def test_registered_direct_recap_reads_only_matching_published_passage(lane, mon
             created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
             source_classification='dungeonbuddy.source:session_recap', authority='primary',
             visibility={'kind': 'labels_any', 'labels': [GM_LABEL]},
-            origin={'namespace': 'dungeonbuddy.app-recap-source.v1',
-                    'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'},
+            origin=({'namespace': 'dungeonbuddy.app-recap-source.v1',
+                     'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'} if registered else None),
             spans=[dict(client_ref='support', evidence_role='support', start_byte=start,
                         end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest())],
         ),
@@ -67,7 +68,7 @@ def test_registered_direct_recap_reads_only_matching_published_passage(lane, mon
     view_type = type(context.access.source_view)
     install_recap_passage_reader(monkeypatch, view_type, requested)
     monkeypatch.setattr(core, 'open_admitted_native_text',
-                        lambda *_: pytest.fail('registered recap opened a whole body'))
+                        lambda *_: pytest.fail('recap opened a whole body'))
     selection = dict(source_artifact_id=receipt.source_artifact_id,
                      source_revision_id=receipt.source_revision_id, content_sha256=sha256(raw).hexdigest())
     result = core.read_direct_native_source(context, authority=context.authority,
@@ -151,30 +152,24 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
     full_open = core.open_admitted_native_text_batch
     def check_full(access, evidence_ids):
-        if not event_offers:
-            assert all(access.parsed.get_evidence(ref).source_artifact_id != receipt.source_artifact_id
-                       for ref in evidence_ids)
+        assert all(access.parsed.get_evidence(ref).source_artifact_id != receipt.source_artifact_id
+                   for ref in evidence_ids)
         return full_open(access, evidence_ids)
     monkeypatch.setattr(core, 'open_admitted_native_text_batch', check_full)
     if event_offers:
         event_scope = []
         monkeypatch.setenv('DMB_EVENT_PASSAGE_OFFERS_ENABLED', '1')
-        monkeypatch.setattr(core, 'search_admitted_native_spans',
-            lambda *args, **kwargs: pytest.fail('Event scope was limited by lexical nomination'))
         def event_metadata(prepared, members, source_order):
             event_scope.extend(member.artifact.source_artifact_id for member in members)
         monkeypatch.setattr(core, '_capture_event_passages', event_metadata)
-        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
-            user_text='Where did the caravan disappear?')
-        assert not capture.published_recaps
-        assert set(event_scope) == {receipt.source_artifact_id, unrelated.source_artifact_id}
-        return
     capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
         user_text='What happened to the bridge?' if published else 'What happened to the bridge in Session 9 recap?')
     assert requested and capture.published_recaps_incomplete
     assert {excerpt.text for _, excerpt in capture.published_recaps} == set(fragments)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
     assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies
+    if event_offers:
+        assert set(event_scope) == {receipt.source_artifact_id, unrelated.source_artifact_id}
     from uuid import uuid4
     from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
     observed = NativeBodySearchObservedV1(event_id=uuid4(), sequence=0, authorization_event_id=uuid4(),

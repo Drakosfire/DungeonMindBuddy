@@ -8,7 +8,7 @@ from application_state.errors import ApplicationStateError
 from apps.live_control_server.services import native_source_inspection as inspector
 from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 from apps.live_control_server.models.native_graph_inspection import InspectionScope
-from apps.live_control_server.integrations.dungeonmind.native_corpus_source import capture_native_sources
+from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member
 from application_state.agent_conversation.native_corpus import build_native_body_catalog
 from tests.test_native_source_inspection import (
     inspection as inspection, source_lane as source_lane, registered, recap_metadata, SCOPE,  # noqa: F401
@@ -19,9 +19,8 @@ from tests.test_agent_native_corpus_sources import source_adapter as source_adap
 
 def navigation(case):
     context, _ = inspector._pinned(InspectionScope(**SCOPE), GM)
-    capture = capture_native_sources(managed_world_id='managed', principal=GM, prepared=context)
-    member = capture.members[0]
-    body = capture.bodies[(member.artifact.source_artifact_id, member.revision.source_revision_id)]
+    source, = context.admitted_source_metadata
+    member, body = open_native_corpus_member(context, source.evidence_ref_ids[0])
     catalog = build_native_body_catalog(context.authority, member, body)
     turn = SimpleNamespace(user_text='What happened?', graph_context_receipt=SimpleNamespace(
         source_authority=context.authority), graph_context_execution=SimpleNamespace(events=[]))
@@ -77,12 +76,13 @@ def test_capture_and_navigation_share_only_pinned_core_metadata(inspection, monk
     ('By the end of Session 9, what happened?', False),
     ('What happened in Session 9?', True),
 ])
-def test_capture_applies_explicit_session_cutoff_before_opening_bodies(lane, monkeypatch, question, keep_later):
+def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane, monkeypatch, question, keep_later):
     from hashlib import sha256
     from uuid import UUID, uuid4
 
     from application_state.agent_conversation.types import SurfaceNativeContextReceiptV1
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from tests.test_native_corpus_source_access import BODY, admit
 
     sources_by_name = {}
@@ -91,9 +91,10 @@ def test_capture_applies_explicit_session_cutoff_before_opening_bodies(lane, mon
                                                       ('stale', 11, False)), 1):
         revision = str(UUID(int=index))
         body = BODY + '\n' + name
-        sources_by_name[name] = admit(lane, name, body=body, origin={
+        digest = sha256(body.encode()).hexdigest()
+        sources_by_name[name] = admit(lane, name, body=body, recap=True, origin={
             'namespace': 'dungeonbuddy.app-recap-source.v1', 'object_id': name, 'revision_id': revision,
-        })
+        }, spans=_recap_source_spans(body, body.encode(), digest))
         app_metadata.append(recap_metadata(source_artifact_id=name, source_revision_id=revision,
             session_id=f'session-{session}', content_sha256=sha256(body.encode()).hexdigest() if current else '0'*64))
     monkeypatch.setattr(sources, 'get_source_revision_metadata', lambda **_: app_metadata)
@@ -104,26 +105,26 @@ def test_capture_applies_explicit_session_cutoff_before_opening_bodies(lane, mon
     navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
     opened = []
     observed = []
-    batch = owner.open_admitted_native_text_batch
-
-    def record(access, evidence_ids):
-        opened.extend(evidence_ids)
-        return batch(access, evidence_ids)
+    def nominate(_context, _access, recap_sources, _text):
+        opened.extend(recap_sources)
+        return (), True
 
     def commit(method, **fields):
         assert method == 'observe_native_body_search' and fields['authorization_event_id'] == grant.event_id
         observed.append(fields['capture'])
 
-    monkeypatch.setattr(owner, 'open_admitted_native_text_batch', record)
+    monkeypatch.setattr(owner, '_search_published_recaps', nominate)
+    monkeypatch.setattr(owner, 'open_admitted_native_text_batch',
+        lambda *_: pytest.fail('Recap cutoff used full source reads'))
     monkeypatch.setattr(navigation, '_commit', commit)
     grant = SimpleNamespace(event_id=uuid4())
     navigation._capture_search(grant, 'managed', context)
     expected = {'earlier', 'stale'} | ({'later'} if keep_later else set())
-    expected_ids = {sources_by_name[name].bindings[0].evidence_ref_id for name in expected}
-    assert len(opened) == len(expected_ids) and set(opened) == expected_ids
+    expected_pairs = {(sources_by_name[name].source_artifact_id, sources_by_name[name].source_revision_id)
+                      for name in expected}
+    assert len(opened) == len(expected_pairs) and set(opened) == expected_pairs
     settled, = observed
-    assert {member.evidence_ref_id for member in settled.members} == expected_ids
-    assert settled.unavailable_source_count == 0
+    assert not settled.members and settled.published_recaps_incomplete
 
 
 @pytest.mark.parametrize('changes', [
@@ -165,19 +166,20 @@ def test_newer_page_name_is_marked_as_navigation_not_selected_revision(inspectio
 
 @pytest.fixture
 def labelled_adapter(request, monkeypatch):
+    from application_state.content import pages
     from tests import test_native_corpus_source_access as fixture_owner
-    from tests.test_native_corpus_source_access import BODY
-    from hashlib import sha256
     from tests.test_native_source_inspection import APP_REVISION
     original = fixture_owner.publish_native_text_source_evidence
     def publish(**kwargs):
         request = kwargs['request']
         raw = request.model_dump(mode='json')
-        raw['origin'] = dict(namespace='dungeonbuddy.app-recap-source.v1', object_id='recap', revision_id=APP_REVISION)
+        raw['origin'] = dict(namespace='dungeonbuddy.workspace-document-registry',
+                             object_id=APP_REVISION, revision_id='registry-revision:1')
         return original(**(kwargs | {'request':type(request).model_validate(raw)}))
     monkeypatch.setattr(fixture_owner, 'publish_native_text_source_evidence', publish)
-    monkeypatch.setattr(sources, 'get_source_revision_metadata', lambda **_: [recap_metadata(
-        world_id='world:one', content_sha256=sha256(BODY.encode()).hexdigest())])
+    page = SimpleNamespace(work_object_id=APP_REVISION, world_id='world:one', title='World notes',
+                           object_revision=1, campaign_id=None)
+    monkeypatch.setattr(pages, 'page_inventory', lambda **_: [SimpleNamespace(page=page)])
     return request.getfixturevalue('source_adapter')
 
 
@@ -198,7 +200,7 @@ def test_actual_retrieval_wire_uses_joined_names_without_changing_read_identity(
     documents = [c for call in wire.calls for c in call['state']['candidates']
                  if c['kind']=='Explicit full-document read']
     assert len(documents)==1
-    assert documents[0]['label'].startswith('Read full document: Session 8 recap · campaign: c1 · session: session-8')
+    assert documents[0]['label'].startswith('Read full document: World notes')
     reads = selected_body_reads(a.fence.turn.graph_context_execution)
     assert len(reads)==1 and reads[0].excerpt.selector_policy=='native_full_document_v1'
     from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1

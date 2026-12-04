@@ -39,23 +39,24 @@ def lane():
     return SimpleNamespace(repo=repo, domain=domain, profile=profile, bound=bound)
 
 
-def admit(lane, name="first", *, body=BODY, multiple=False, origin=None):
+def admit(lane, name="first", *, body=BODY, multiple=False, origin=None, recap=False, spans=None):
     raw = body.encode()
     first = len(body.splitlines(keepends=True)[0].encode())
-    spans = [dict(client_ref="opening", evidence_role="support", start_byte=0,
+    default_spans = [dict(client_ref="opening", evidence_role="support", start_byte=0,
         end_byte=first, expected_slice_sha256=sha256(raw[:first]).hexdigest())]
     if multiple:
-        spans.append(dict(client_ref="later", evidence_role="context", start_byte=first,
+        default_spans.append(dict(client_ref="later", evidence_role="context", start_byte=first,
             end_byte=len(raw), expected_slice_sha256=sha256(raw[first:]).hexdigest()))
     return publish_native_text_source_evidence(repository=lane.repo,
         domain_contract=lane.domain, semantic_profile=lane.profile,
         request=NativeTextSourceAdmissionV1(space_id="world:test", admission_id=name,
             expected_parent_revision_id=lane.repo.get_head("world:test").head_revision_id,
             created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
-            source_classification="dungeonbuddy.source:session_recap", authority="primary",
+            source_classification=("dungeonbuddy.source:session_recap" if recap
+                                   else "dungeonbuddy.source:worldbuilding"), authority="primary",
             visibility={"kind": "labels_any", "labels": [GM_LABEL]},
             origin=origin or {"namespace": "test.source", "object_id": name, "revision_id": "1"},
-            spans=spans))
+            spans=default_spans if spans is None else spans))
 
 
 def capture(lane, **options):
@@ -123,6 +124,33 @@ def test_event_scope_cap_does_not_truncate_ordinary_capture(lane, monkeypatch):
     assert pin.content_sha256 == sha256(preferred.encode()).hexdigest()
     assert set(captured.bodies.values()) == {preferred, BODY + "\n## Later\n\nThe party returned."}
     assert captured.event_passages is not None and not captured.event_passages.complete
+
+
+@pytest.mark.parametrize("event_offers", [False, True])
+@pytest.mark.parametrize("registered", [False, True])
+def test_ordinary_search_leaves_unprepared_recaps_unexplored(lane, monkeypatch, event_offers, registered):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    origin = {"namespace": "dungeonbuddy.app-recap-source.v1", "object_id": "recap", "revision_id": "1"}
+    admit(lane, recap=True, origin=origin if registered else None)
+    ordinary = admit(lane, "ordinary", body="# Notes\n\nThe party returned.")
+    opened = owner.open_admitted_native_text_batch
+    whole_reads = []
+    event_sources = []
+
+    def read_body(access, evidence_ids):
+        whole_reads.extend(evidence_ids)
+        return opened(access, evidence_ids)
+
+    monkeypatch.setattr(owner, "open_admitted_native_text_batch", read_body)
+    monkeypatch.setattr(owner, "_capture_event_passages", lambda _prepared, members, _rank:
+        event_sources.extend(member.artifact.source_artifact_id for member in members))
+    monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1" if event_offers else "0")
+    result = capture(lane, user_text="What did the party report?")
+    assert whole_reads == [ordinary.bindings[0].evidence_ref_id]
+    assert result.published_recaps == () and result.published_recaps_incomplete
+    assert set(result.bodies) == {(ordinary.source_artifact_id, ordinary.source_revision_id)}
+    assert set(event_sources) == ({ordinary.source_artifact_id} if event_offers else set())
 
 
 def test_current_acquisition_freezes_one_exact_source_name_snapshot(lane, monkeypatch):
@@ -341,12 +369,12 @@ def test_captured_provenance_cannot_be_mutated_through_core_models(lane):
     member = capture(lane).members[0]
     before = member.model_dump_json()
     exposed = member.artifact
-    exposed.source_classification = "dungeonbuddy.source:worldbuilding"
+    exposed.source_classification = "dungeonbuddy.source:session_recap"
     exposed.foreign_refs.append("injected:reference")
     exposed.visibility.labels.append("injected:audience")
     member.revision.content_sha256 = "0" * 64
     assert member.model_dump_json() == before
-    assert member.artifact.source_classification == "dungeonbuddy.source:session_recap"
+    assert member.artifact.source_classification == "dungeonbuddy.source:worldbuilding"
     assert "injected:reference" not in member.artifact.foreign_refs
     member.verify_body(BODY)
 
@@ -374,7 +402,19 @@ def test_native_catalog_exact_utf8_crlf_and_existing_markdown_selectors(lane, bo
     assert "assertion_id" not in catalog.model_dump()
 
 
-def test_shared_recap_search_omits_metadata_and_splits_played_and_planned_bytes(lane):
+def archived_recap_capture(lane, body):
+    from application_state.agent_conversation.native_corpus import NativeCorpusCapture
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import open_native_corpus_member
+
+    receipt = admit(lane, body=body, recap=True)
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    member, text = open_native_corpus_member(prepared, receipt.bindings[0].evidence_ref_id)
+    return NativeCorpusCapture(prepared.authority, (member,),
+        {(receipt.source_artifact_id, receipt.source_revision_id): text}, 0)
+
+
+def test_archived_recap_catalog_omits_metadata_and_splits_played_and_planned_bytes(lane):
     from application_state.agent_conversation.native_corpus import (
         build_native_body_catalog, select_native_body_excerpt,
     )
@@ -387,8 +427,7 @@ def test_shared_recap_search_omits_metadata_and_splits_played_and_planned_bytes(
         "# Looking Ahead: Plan the next scene\r\nThey may meet the rival.\r\n\r\n"
         "**Recap:** Éphanna negotiated the agreement.\r\n\r\nThe party recorded its terms.\r\n"
     )
-    admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_recap_capture(lane, body)
     catalogs, matches = score_native_body_search(captured, captured.authority, "Élderwyld secret agreement rival")
     catalog, = catalogs
     metadata, _, plan, played = catalog.sections
@@ -408,7 +447,7 @@ def test_shared_recap_search_omits_metadata_and_splits_played_and_planned_bytes(
 
 
 @pytest.mark.parametrize("separator", ["\r\n", "\r\n\r\n"])
-def test_shared_recap_search_offers_a_heading_free_passage(lane, separator):
+def test_archived_recap_catalog_reconstructs_a_heading_free_citation(lane, separator):
     from application_state.agent_conversation.native_corpus import (
         NativeBodyReadObservedV1, NativeBodySearchObservedV1, NativeBodySupport,
         body_citation, resolve_retained_body_citation, select_native_body_excerpt,
@@ -416,8 +455,7 @@ def test_shared_recap_search_offers_a_heading_free_passage(lane, separator):
     from application_state.agent_conversation.native_reads import score_native_body_search
 
     body = f"The party left at sunrise.{separator}Éphanna found the agreement.\r\n"
-    admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_recap_capture(lane, body)
     catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
     catalog, = catalogs
     match, = matches
@@ -441,8 +479,7 @@ def test_shared_recap_event_projection_reports_cross_boundary_span_as_unexplored
     from application_state.agent_conversation.native_reads import _event_passage_projection, score_native_body_search
 
     body = "First fact.\n\nÉphanna found the agreement.\nThird line of proof.\n"
-    admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_recap_capture(lane, body)
     catalogs, matches = score_native_body_search(captured, captured.authority, "agreement")
     catalog, = catalogs
     raw = body.encode()
@@ -660,8 +697,7 @@ def test_recap_planning_ranges_use_full_body_before_clipping(lane):
         select_native_full_document,
     )
     body = "# Played\r\nÉphanna waited.\r\n## Looking Ahead\r\nA reward.\r\n### Next scene\r\nThe party returns.\r\n"
-    admit(lane, body=body)
-    captured = capture(lane)
+    captured = archived_recap_capture(lane, body)
     member = captured.members[0].model_copy(update={"session_scope": 9})
     catalog = build_native_body_catalog(captured.authority, member, body)
     selected = select_native_body_excerpt(catalog, body, catalog.sections[-1].section_id)
