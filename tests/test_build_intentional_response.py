@@ -456,8 +456,8 @@ def test_tied_source_need_does_not_override_build_clarification(monkeypatch):
     monkeypatch.setattr(c, "_captured_semantics", lambda _: (None, None, c.SCOPED_BUILD_MENU_DIGEST, None))
     menu = c.opening_work_question(c.SCOPED_BUILD_MENU_DIGEST)["criteria"]
     request = {"questions": {"source_need": c.source_need_question()}}
-    source_vote = {"selected": "uncertain", "probabilities": {
-        "anchored": .24, "source_lookup": .38, "uncertain": .38,
+    source_vote = {"selected": "source_lookup", "probabilities": {
+        "anchored": .5, "source_lookup": .5,
     }}
 
     def response(label):
@@ -594,7 +594,7 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
         },
         "source_need": {
             "selected": "source_lookup",
-            "probabilities": {"anchored": .24, "source_lookup": .61, "uncertain": .15},
+            "probabilities": {"anchored": .39, "source_lookup": .61},
         },
     }}
 
@@ -603,7 +603,7 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
         policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
         split_label = c.resolve_question_retry_work(policy, "write_current_page")
         combined = c.opening_work(policy, request, ballot, None)
-        assert (split_label, "source_lookup") == combined
+        assert (split_label, ballot["answers"]["source_need"]["selected"]) == combined
         return combined
 
     assert opening(question_only=True) == ("write_current_page", "source_lookup")
@@ -613,6 +613,58 @@ def test_question_retry_routes_stafl_write_vote_to_chat_with_the_same_sources(mo
     ).model_dump()
     with pytest.raises(ValueError, match="requires a question-only retry"):
         RetryTurnReference(turn_id=uuid4(), revision=1, answer_in_conversation=True)
+
+    ballot["answers"]["source_need"] = {"selected": "source_lookup", "probabilities": {
+        "anchored": .5, "source_lookup": .5,
+    }}
+    with pytest.raises(c.UnresolvedDiscussionSource):
+        opening(question_only=True, answer_in_conversation=True)
+
+
+def test_build_scope_requires_binary_choice_for_new_ballot_and_keeps_retained_proof():
+    from copy import deepcopy
+    from types import SimpleNamespace
+    from uuid import uuid4
+
+    from application_state.agent_conversation.jev_retrieval_contract import MODEL
+    from application_state.agent_conversation.types import RetryTurnReference
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+
+    menu = c.SCOPED_BUILD_MENU_DIGEST
+    retry = RetryTurnReference(turn_id=uuid4(), revision=1, question_only=True, answer_in_conversation=True)
+    policy = SimpleNamespace(action=SimpleNamespace(intent=SimpleNamespace(retry_of=retry)))
+    opening = {"model": MODEL, "state": {"user_question": "What happened at the bridge?", "interaction": {}},
+               "questions": {"requested_work": c.opening_work_question(menu)}}
+    observation = InferenceObservation(provider="typesafe", resolved_model=MODEL, response_model=MODEL,
+        latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)
+    opening_response = DecisionResult(answers={"requested_work": ChoiceDecisionAnswer(
+        selected="write_current_page", probabilities={key: float(key == "write_current_page")
+            for key in opening["questions"]["requested_work"]["criteria"]})},
+        observation=observation).model_dump(mode="json")
+    scope = c.build_source_followup_wire(opening["state"], "write_current_page", menu_digest=menu)
+    assert tuple(scope["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup")
+    historical = DecisionResult(answers={"source_need": ChoiceDecisionAnswer(
+        selected="uncertain", probabilities={"anchored": .20, "source_lookup": .30, "uncertain": .50})},
+        observation=observation).model_dump(mode="json")
+    tied = DecisionResult(answers={"source_need": ChoiceDecisionAnswer(
+        selected="source_lookup", probabilities={"anchored": .5, "source_lookup": .5})},
+        observation=observation).model_dump(mode="json")
+
+    def verify(wire, response):
+        return c.verify_build_source_followup(opening, opening_response,
+            menu_digest=menu, wire=wire, response=response, policy=policy)
+
+    with pytest.raises(ValueError, match="Invalid actual semantic selection"):
+        verify(scope, historical)
+    with pytest.raises(c.UnresolvedDiscussionSource):
+        verify(scope, tied)
+
+    retained = deepcopy(scope)
+    retained["questions"]["source_need"] = c._retained_source_need_question(c._DISCUSSION_SOURCE_NEED_GUIDANCE)
+    assert verify(retained, historical) == "uncertain"
+    retained["state"]["user_question"] = "Use a different request."
+    with pytest.raises(ValueError, match="differs from the verified intent context"):
+        verify(retained, historical)
 
 
 @pytest.mark.parametrize("retry_mode,opening,resolved,allowed", [

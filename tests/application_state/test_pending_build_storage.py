@@ -155,7 +155,7 @@ def test_fresh_pending_build_post_completes_captured_routes(application_state_ds
         return client.post('/api/live/agent/turn', json=body)
     case = _fresh_case(lane, tmp_path, monkeypatch, 'used_rules' if mode == 'rules' else None, True, False, False, dispatch=send,
         requested_work='clarify_creation' if clarify_mode else 'discuss',
-        source_need='uncertain' if clarify_mode else 'source_lookup', capture_pending=True,
+        source_need='anchored' if clarify_mode else 'source_lookup', capture_pending=True,
         native_body='direct_support' if mode == 'body' else None, direct_source=mode == 'body',
         message='Can I end my move in an occupied space?' if mode == 'rules' else 'What does the source say?' if mode == 'body'
             else 'Please make a new page. Ask me what it should describe.')

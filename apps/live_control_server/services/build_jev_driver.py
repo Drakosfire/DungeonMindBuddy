@@ -596,7 +596,7 @@ class BuildJevDriver:
         if fresh and not self.split_opening:
             from application_state.agent_conversation.build_intentional_response import source_need_question
 
-            source_question = source_need_question(menu_digest=SCOPED_BUILD_MENU_DIGEST)
+            source_question = source_need_question()
             questions += (DecisionQuestion(name="source_need", kind=source_question["type"],
                                            question=source_question["instructions"],
                                            options=tuple(source_question["criteria"])),)

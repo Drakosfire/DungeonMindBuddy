@@ -213,7 +213,8 @@ def test_effective_retrieval_selections_are_attempt_bounded_and_use_host_event()
     assert effective_retrieval_selections(None, start=0, stop=None) == []
 
 
-def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monkeypatch):
+@pytest.mark.parametrize('scope', ('source_lookup', 'uncertain'))
+def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monkeypatch, scope):
     from contextlib import nullcontext
     from datetime import UTC, datetime
     from unittest.mock import Mock
@@ -227,7 +228,7 @@ def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monke
               observations=[]) for i, start in ((1, 0), (2, 5))]
     execution = {'events': [
         {'kind': 'build_requested_work_resolved_v1', 'sequence': 1, 'event_id': 'work',
-         'resolution': {'source_scope': 'source_lookup'}},
+         'resolution': {'source_scope': scope}},
         {'kind': 'native_retrieval_selected_v1', 'sequence': 2, 'event_id': 'first-choice', 'controller_attempt_id': 'first',
          'operation': 'select_candidates', 'selected_handles': ['one']},
         {'kind': 'native_build_source_settled_v1', 'sequence': 3, 'event_id': 'source', 'work_event_id': 'work'},
@@ -250,8 +251,8 @@ def test_trace_reader_projects_durable_selections_into_the_correct_attempt(monke
     assert [(s.operation, s.selected_count) for s in result[0].effective_retrieval_selections] == [('select_candidates', 1)]
     assert [(s.operation, s.selected_count) for s in result[1].effective_retrieval_selections] == [('finish_retrieval', 0)]
 
-    assert result[0].retrieval_intent.selected == 'source_lookup'
-    assert result[0].retrieval_intent.options == ['anchored', 'source_lookup', 'uncertain']
+    assert result[0].retrieval_intent.selected == scope
+    assert result[0].retrieval_intent.options == [scope]
     assert result[1].retrieval_intent is None
     assert result[0].retrieval_exclusion_steps is None
     assert result[1].retrieval_exclusion_steps[0].candidates[0].label == 'Mossglade'

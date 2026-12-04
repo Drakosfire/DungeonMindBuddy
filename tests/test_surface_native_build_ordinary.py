@@ -65,8 +65,10 @@ def test_fresh_build_default_factory_answers_human_reference_and_reopens_exact_s
     _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal)
 
 
-@pytest.mark.parametrize("work", ["clarify_request", "discuss"])
-def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monkeypatch, work):
+@pytest.mark.parametrize("work, scope_failure", [
+    ("clarify_request", None), ("discuss", "discussion_source_tie"),
+], ids=["clarification", "tied-discussion-scope"])
+def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monkeypatch, work, scope_failure):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import build_related_pages, plan_source_turn
 
@@ -83,7 +85,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
         return client.post("/api/live/agent/turn", json=body)
 
     case = _fresh_case(
-        lane, tmp_path, monkeypatch, "discussion_source_tie" if work == "discuss" else None,
+        lane, tmp_path, monkeypatch, scope_failure,
         True, False, False, message="Make that work.", requested_work=work,
         dispatch=send, capture_pending=True,
     )
@@ -92,6 +94,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
         assert case.response.status_code == 409, case.response.text
         assert case.response.json()["detail"]["code"] == "build_discussion_source_uncertain"
         assert [set(call["questions"]) for call in calls] == [{"requested_work"}, {"source_need"}]
+        assert tuple(calls[1]["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup")
         assert not case.writer.calls
         return
     assert case.response.status_code == 200, case.response.text
@@ -1344,8 +1347,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         probabilities={key: float(key == chosen) for key in choices})
                     continue
                 if name == "source_need" and failure == "discussion_source_tie":
-                    answers[name] = dict(type="choice", choice="uncertain", confidence=.07,
-                                         probabilities={"anchored": .24, "source_lookup": .38, "uncertain": .38})
+                    answers[name] = dict(type="choice", choice="source_lookup", confidence=0,
+                                         probabilities={"anchored": .5, "source_lookup": .5})
                     continue
                 if name.startswith("image_move_"):
                     assert image_move and "Harbour map" in str(body["state"]["interaction"]["image_move"])
