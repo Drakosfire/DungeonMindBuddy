@@ -2744,7 +2744,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       return {...base,play_context:context,answer:{...base.answer,text:savedAnswer,graph_grounded:acquired},graph} as Awaited<ReturnType<typeof postWorldPlayAgentTurn>>;
     });
 
-    const mounted = render(<Harness initial={surface} />);
+    let mounted = render(<Harness initial={surface} />);
     fireEvent.click(await screen.findByRole("button", {name:"Open"}));
     const input = await screen.findByLabelText("Message DungeonBuddy");
     await waitFor(() => expect(input).toBeEnabled());
@@ -2760,7 +2760,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const retained = `${legacyPendingKey(WORLD)}:retained:${request.turn_id}`;
       expect(localStorage.getItem(retained)).not.toBeNull();
       reopened.unmount();
-      render(<Harness initial="play" />);
+      mounted = render(<Harness initial="play" />);
       fireEvent.click(await screen.findByRole("button", {name:"Open"}));
     }
     if (disconnect || reload) {
@@ -2788,6 +2788,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect.objectContaining({limit:1,beforeSequence:2,includeTurnCorrelation:true})));
     await waitFor(() => expect(screen.queryByText("Loading reply details…")).not.toBeInTheDocument());
     expect(within(article).queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
+    if (reload) {
+      mounted.unmount();
+      current = history([turn("play", 2, "Newer saved answer on the active page.")]);
+      render(<Harness initial="play" />);
+      fireEvent.click(await screen.findByRole("button", {name:"Open"}));
+      await screen.findByText("Newer saved answer on the active page.");
+      expect(screen.queryByText("Buddy is checking saved history for this reply.")).not.toBeInTheDocument();
+      expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    }
   });
 
   it("shows recovery only after an active Build request becomes uncertain, including after remount", async () => {

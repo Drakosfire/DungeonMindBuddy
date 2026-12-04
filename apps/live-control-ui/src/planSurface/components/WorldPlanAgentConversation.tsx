@@ -471,6 +471,15 @@ function readPendingPlayTurn(worldId: string, serialized?: string|null): StoredP
 function keptTurnKey(stored: StoredPendingPlayTurn): string {
   return `${pendingPlayTurnStorageKey(stored.request.owner_scope.world_id)}:retained:${stored.request.turn_id}`;
 }
+function observedTurnSettlementKey(stored: StoredPendingPlayTurn): string {
+  return `${keptTurnKey(stored)}:observed-terminal`;
+}
+
+function observedTurnSettled(stored: StoredPendingPlayTurn): boolean {
+  try { return sessionStorage.getItem(observedTurnSettlementKey(stored)) === "1"; }
+  catch { return false; }
+}
+
 function readKeptTurns(world: string): { items: StoredPendingPlayTurn[]; issues: number } {
   const prefix = `${pendingPlayTurnStorageKey(world)}:retained:`;
   const items: StoredPendingPlayTurn[] = [];
@@ -3703,8 +3712,10 @@ export function WorldPlanAgentConversation({
         conversationId: stored.originConversationId ?? ("build_draft_context" in stored.request
           ? stored.request.build_draft_context?.conversation_id ?? null : null),
       }], pendingReadStartedAt);
-      const recoveries = [stored, ...readKeptTurns(verifiedWorldId).items].flatMap(item =>
-        item?.originConversationId ? [{stored: item, conversationId: item.originConversationId}] : []);
+      const retained = readKeptTurns(verifiedWorldId);
+      setKeptTurns({world: verifiedWorldId, ...retained});
+      const recoveries = [stored, ...retained.items].flatMap(item =>
+        item?.originConversationId && !observedTurnSettled(item) ? [{stored: item, conversationId: item.originConversationId}] : []);
       if (recoveries.length) {
         setObservedReadOnlyRecoveries(current => {
           const byTurn = new Map(current.map(item => [item.stored.request.turn_id, item]));
@@ -3721,7 +3732,7 @@ export function WorldPlanAgentConversation({
         setPendingPlayLoadError(reason instanceof Error ? reason.message : "Saved Play request recovery is unavailable.");
         setPendingPlayLoadedWorldId(verifiedWorldId);
       }
-    } finally { if(active){refreshRejectedRequests(verifiedWorldId); refreshKeptTurns(verifiedWorldId);} }
+    } finally { if(active)refreshRejectedRequests(verifiedWorldId); }
     })();
     return ()=>{active=false;};
   }, [verifiedWorldId, sharedConversation?.setPendingTurn]);
@@ -3865,7 +3876,13 @@ export function WorldPlanAgentConversation({
           if (await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
         }
         if (!active || generation !== historyGenerationRef.current) return;
-        if (settled.size) setObservedReadOnlyRecoveries(current => current.filter(item => !settled.has(item)));
+        if (settled.size) {
+          for (const item of settled) {
+            try { sessionStorage.setItem(observedTurnSettlementKey(item.stored), "1"); }
+            catch { /* A missing browser checkpoint cannot undo saved history. */ }
+          }
+          setObservedReadOnlyRecoveries(current => current.filter(item => !settled.has(item)));
+        }
         const uncertainNotice = uncertainPlayNoticeRef.current;
         if (uncertainNotice && readOnlyConfirmed && pendingPlayTurn?.request.turn_id === uncertainNotice.turnId) {
           uncertainPlayNoticeRef.current = null;
