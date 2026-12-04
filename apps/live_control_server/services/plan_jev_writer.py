@@ -538,7 +538,8 @@ class PlanJevWriter:
         from .build_construction_stream import reply_sink
 
         self._reply_sink = (
-            reply_sink.get() if task in ("build_discussion", "scoped_discussion")
+            reply_sink.get() if not rule_frame.lookups
+            and task in ("build_discussion", "scoped_discussion", "plan_contextual_discussion")
             and "answer_segments" in self.output_format["schema"].get("properties", {}) else None
         )
         single_variant_base = self.shared and variant_format and len(variant_sources(self.work_frame)) == 1

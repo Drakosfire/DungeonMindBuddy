@@ -2565,7 +2565,8 @@ def post_agent_turn(body: AgentTurnRequest, request: Request):
     if streamed:
         from apps.live_control_server.services.build_construction_stream import turn_stream
         return turn_stream(lambda: _execute_agent_turn(body, request), body.turn_id,
-                           include_reply=kind == "build" and request.headers.get("x-buddy-reply-stream") == "1",
+                           include_reply=(kind == "build" or (body.surface.surface_id, kind) == ("plan", "plan"))
+                           and request.headers.get("x-buddy-reply-stream") == "1",
                            include_retrieval=include_retrieval, include_construction=kind == "build",
                            timing=timing)
     return _execute_agent_turn(body, request)
