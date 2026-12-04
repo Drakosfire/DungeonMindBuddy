@@ -457,6 +457,78 @@ def test_live_discovery_attaches_context_only_once_and_only_for_its_own_query():
     assert [frame.get('neighborhood') for frame in frames] == [None, None, sample, None]
 
 
+def test_live_discovery_defers_unresolved_names_until_after_publishing_hops(monkeypatch):
+    from types import SimpleNamespace as Row
+    from apps.live_control_server.services import retrieval_hop_names
+
+    frames, jobs = [], []
+    query = Row(object_matches=[Row(entity_id='root', label='Caelynn')], matches=[],
+        assertion_matches=[Row(subject_entity_id='target', label='Unnamed object 2 · attacks')],
+        discovery_hops=[Row(from_node_id='root', to_node_id='target')])
+    context = Row(query=query)
+    def load(actual_context, nodes):
+        assert actual_context is context
+        assert nodes == ('target',)
+        return {'target': 'Red gnat swarm'}
+    monkeypatch.setattr(retrieval_hop_names, 'read_retrieval_hop_names', load)
+    token = stream.retrieval_sink.set(frames.append)
+    names_token = stream.retrieval_names_sink.set(jobs.append)
+    try:
+        stream.observe_native_discovery(query, context=context)
+    finally:
+        stream.retrieval_names_sink.reset(names_token)
+        stream.retrieval_sink.reset(token)
+    assert [frame['stage'] for frame in frames] == ['hop']
+    assert len(jobs) == 1
+    assert jobs[0]() == {'target': 'Red gnat swarm'}
+
+
+def test_slow_live_names_do_not_hold_the_terminal_reply():
+    started = threading.Event()
+    released = threading.Event()
+    finished = threading.Event()
+
+    def load_names():
+        started.set()
+        try:
+            released.wait(timeout=3)
+            return {'target': 'Mossglade'}
+        finally:
+            finished.set()
+
+    def execute():
+        stream.retrieval_names_sink.get()(load_names)
+        assert started.wait(timeout=2)
+        return {'answer': 'saved'}
+
+    async def run():
+        response = stream.turn_stream(execute, 'slow-names', include_retrieval=True)
+        return [json.loads(frame[6:]) async for frame in response.body_iterator if frame.startswith('data: ')]
+
+    try:
+        result = asyncio.run(asyncio.wait_for(run(), timeout=2))
+        assert [event['kind'] for event in result] == ['result']
+        assert started.is_set() and not released.is_set()
+    finally:
+        released.set()
+        assert finished.wait(timeout=2)
+
+
+def test_hop_names_require_the_exact_world_revision_and_subject():
+    from types import SimpleNamespace as Row
+    from dungeonmind.application.vnext.records import ParsedLiteralValue
+    from apps.live_control_server.services.retrieval_hop_names import admitted_hop_names
+
+    row = Row(identity=Row(entity_id='target', space_id='world', revision_id='pinned'),
+        found=True, completeness=Row(status='complete'), assertions=[
+            Row(subject_entity_id='target', predicate='dnd5e:name', value=ParsedLiteralValue('Mossglade', '""')),
+            Row(subject_entity_id='different', predicate='dnd5e:name', value=ParsedLiteralValue('Other name', '""')),
+        ])
+    assert admitted_hop_names((row,), ('target',), world_id='world', revision_id='pinned') == {'target': 'Mossglade'}
+    with pytest.raises(ValueError, match='pinned identity'):
+        admitted_hop_names((row,), ('target',), world_id='world', revision_id='newer')
+
+
 def test_pruning_projects_bounded_actual_exclusions_only():
     from types import SimpleNamespace as Row
 

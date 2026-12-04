@@ -79,6 +79,19 @@ it('opens a visited node after the last hop and restores focus on Escape', () =>
   expect(node).toHaveFocus()
 })
 
+it('updates names in place without playing a separate beat', () => {
+  const frames: RetrievalFrame[] = [
+    { sequence: 1, stage: 'hop', from_id: 'a', to_id: 'b', from_label: 'Caelynn', to_label: null },
+  ]
+  const pending = render(<BuddyLiveRetrieval frames={frames} />)
+  const unnamed = screen.getByRole('button', { name: 'Unnamed object' })
+  pending.rerender(<BuddyLiveRetrieval frames={[...frames,
+    { sequence: 2, stage: 'names', labels: { b: 'Mossglade' } },
+  ]} />)
+  expect(screen.getByRole('button', {name: 'Mossglade'})).toBe(unnamed)
+  expect(screen.getByText('Hop 1')).toBeInTheDocument()
+})
+
 it('shows bounded nearby links behind the real hop without turning them into steps', () => {
   const frames: RetrievalFrame[] = [
     {sequence: 1, stage: 'hop', from_id: 'root', to_id: 'hop', from_label: 'Root', to_label: 'Hop target',

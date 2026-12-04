@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import nullcontext
 from contextvars import ContextVar
 import json
@@ -19,6 +20,11 @@ deferred_construction_sink: ContextVar[Callable[[Callable[[], dict]], None] | No
 )
 reply_sink: ContextVar[Callable[[str | None], None] | None] = ContextVar("build_reply_sink", default=None)
 retrieval_sink: ContextVar[Callable[[dict], None] | None] = ContextVar('retrieval_sink', default=None)
+retrieval_names_sink: ContextVar[Callable[[Callable[[], dict]], None] | None] = ContextVar(
+    'retrieval_names_sink', default=None,
+)
+_name_worker = ThreadPoolExecutor(max_workers=1, thread_name_prefix='retrieval-names')
+_name_slot = Lock()
 _MAX_RETRIEVAL_FRAMES = 40
 _STREAM_HEARTBEAT_SECONDS = 15
 _running: set[asyncio.Task] = set()
@@ -72,6 +78,16 @@ def observe_native_discovery(query, *, context=None) -> None:
                 'to_label': labels.get(hop.to_node_id),
                 **({'neighborhood': sample} if index == 0 and sample else {}),
             })
+        publish_names = retrieval_names_sink.get()
+        if publish_names is not None and getattr(context, 'query', None) is query:
+            missing = tuple(dict.fromkeys(node for hop in query.discovery_hops
+                for node in (hop.from_node_id, hop.to_node_id)
+                if not labels.get(node) or labels[node].startswith('Unnamed object')))
+            if missing:
+                from functools import partial
+                from .retrieval_hop_names import read_retrieval_hop_names
+
+                publish_names(partial(read_retrieval_hop_names, context, missing[:32]))
     except Exception:
         pass  # Presentation cannot interrupt the admitted query.
 
@@ -235,6 +251,9 @@ def turn_stream(
         reply_sequence = 0
         retrieval_frames: list[dict] = []
         retrieval_sequence = 0
+        retrieval_beats = 0
+        retrieval_generation = 0
+        names_scheduled = False
 
         def publish(value, *, final=False):
             nonlocal latest, terminal, wake_pending
@@ -266,20 +285,50 @@ def turn_stream(
                     wake_pending = True
                     loop.call_soon_threadsafe(wake.set)
 
-        def publish_retrieval(value: dict) -> None:
-            nonlocal retrieval_sequence, wake_pending
+        def publish_retrieval(value: dict, *, generation=None) -> None:
+            nonlocal retrieval_sequence, retrieval_beats, retrieval_generation, wake_pending
             with lock:
-                if retired or retrieval_sequence >= _MAX_RETRIEVAL_FRAMES or loop.is_closed():
+                is_name_update = value.get('stage') == 'names'
+                if (retired or terminal is not None or not is_name_update and retrieval_beats >= _MAX_RETRIEVAL_FRAMES
+                        or loop.is_closed() or generation is not None and generation != retrieval_generation):
                     return
+                if value.get('stage') == 'native_retrieval':
+                    retrieval_generation += 1
+                if not is_name_update:
+                    retrieval_beats += 1
                 retrieval_sequence += 1
                 retrieval_frames.append({'sequence': retrieval_sequence, **value})
                 if not wake_pending:
                     wake_pending = True
                     loop.call_soon_threadsafe(wake.set)
 
+        def publish_names(build: Callable[[], dict]) -> None:
+            nonlocal names_scheduled
+            with lock:
+                if retired or terminal is not None or names_scheduled or not _name_slot.acquire(blocking=False):
+                    return
+                generation = retrieval_generation
+                names_scheduled = True
+
+            def load():
+                try:
+                    names = build()
+                    if names:
+                        publish_retrieval({'stage': 'names', 'labels': names}, generation=generation)
+                except Exception:
+                    pass  # Optional names cannot affect the reply or turn.
+                finally:
+                    _name_slot.release()
+
+            try:
+                _name_worker.submit(load)
+            except RuntimeError:
+                _name_slot.release()
+
         def work():
             reply_token = reply_sink.set(publish_reply if include_reply else None)
             retrieval_token = retrieval_sink.set(publish_retrieval if include_retrieval else None)
+            names_token = retrieval_names_sink.set(publish_names if include_retrieval else None)
             token = construction_sink.set(publish if include_construction else None)
             deferred_token = deferred_construction_sink.set(publish if include_construction else None)
             result = {'kind': 'error', 'status': 500, 'detail': {'code': 'turn_stream_failed',
@@ -291,6 +340,7 @@ def turn_stream(
             except Exception:
                 pass  # The route/service already owns durable uncertainty and diagnostics.
             finally:
+                retrieval_names_sink.reset(names_token)
                 retrieval_sink.reset(retrieval_token)
                 reply_sink.reset(reply_token)
                 deferred_construction_sink.reset(deferred_token)
