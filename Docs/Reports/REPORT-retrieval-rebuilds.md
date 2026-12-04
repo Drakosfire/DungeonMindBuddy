@@ -526,6 +526,24 @@ confirm the runtime role can read the derived rows before switching Buddy's
 pin. Check both missing metadata and current authority through discovery
 and exact reopen. [Core cutover contract](https://github.com/Drakosfire/DungeonMind/blob/3875058b23746d86a58b5c2ea61b486e0b57d42b/Docs/Handoffs/HANDOFF-RETRIEVAL-core-event-passage-read.md#prepare-retained-passages-before-consumer-cutover)
 
+The [preparation command](../../scripts/prepare_published_recap_terms.py)
+pins the current Graph and source epoch, discovers published recap passage
+proofs, and emits a preparation digest. Apply that digest with the serving
+Python and runtime role. The command uses Core's exact-pin preparation and
+checks a literal nomination and exact reopen for each source with searchable
+terms. It emits counts and identifiers for the authority, while source text
+stays in the process. The current serving reader found **12 passages in two
+sources** at `rev:411f545f871957f493621ed3e7e98662`, epoch 1234. This covers
+already published passages. It authorizes no broader corpus publication.
+
+The isolated migration rehearsal started on `0024_selective_read_projection`
+with two published recaps and four proper passages. The generated Core DDL
+applied atomically with `SELECT`, `INSERT` and `UPDATE` on the derived table
+for `dmb_graph_runtime`. The current reader returned identical exact hits
+after migration. Preparation refused a changed plan, produced identical
+results on retry, preserved the Graph head and source epoch, and gave the new
+reader the same exact hits and reopens. The disposable database was removed.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph
