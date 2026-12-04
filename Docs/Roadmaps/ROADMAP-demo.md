@@ -25,9 +25,9 @@ printf '%s  %s\n' '7a379fc9025635b1862b6af7eb5a43dd1ee9387b51cf63ba505491fffe7e6
 This pin identifies human-normalized Markdown. Production PDF parsing requires
 its own evidence.
 
-## Next product goal — stream Buddy’s reply text
+## Stream Buddy’s reply text
 
-Selected on 2026-11-24. Start with an ordinary Ask from Build on signed-in hosted
+Selected on 2026-11-24. The guarded streaming path and active-conversation rendering merged in [#4656](https://github.com/Drakosfire/DungeonMindBuddy/pull/4656) and [#4658](https://github.com/Drakosfire/DungeonMindBuddy/pull/4658). Outstanding acceptance remains tracked in #3838. Start with an ordinary Ask from Build on signed-in hosted
 Buddy. Show answer text as it arrives, with progress updates displayed
 separately. Stream only user-facing answer text. The saved reply and citations
 remain authoritative after completion and reload.
