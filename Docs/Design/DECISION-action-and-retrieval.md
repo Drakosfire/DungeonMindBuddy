@@ -383,6 +383,14 @@ Grant and observation use the same source-owner and current-selection proof. The
 
 The preceding live Build grant spent **1,882.455 ms** with about **784 ms** in the owner, selection and authority scopes, which include both repeated and necessary work. Keep storage loading and acknowledgement separate from the producer proof in the matched comparison. [Live grant partition](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-direct-source-grant-into-observation)
 
+#### Reuse the locked owner for selected Graph observation
+
+After an authorized Graph read returns from Core, the pending Build observation already reads and validates the current Turn under the App lock. With the closed World access owner, the observation reuses that exact receipt and execution to find the current selection, check the unique retained grant, and construct the typed observation. The earlier path encoded and decoded the full Turn at App entry, at observation entry, during selection lookup, and again when constructing the observation. Plan and Play use the same typed observation constructor through their existing App owners. [App entry](../../src/application_state/agent_conversation/service.py) · [Observation owner](../../src/application_state/agent_conversation/native_reads.py)
+
+Keep the exact grant commit before Core I/O, the current lock and claim check after I/O, and a fresh check before persisting the observation. A different controller or grant cannot settle an earlier result. An identical prior outcome replays, while a changed outcome refuses. The generic access callback still gets a detached guard because it can change the Turn. Reuse ends with this transaction and is invalid after a changed claim, pointer, or event prefix. The suffix validator and storage compare-and-set still own the append.
+
+The fixed writer-off Build Graph replay removed **four → zero** repeated full Turn codecs at one observation and held three assertion reads, four exact Jev requests, a **7,262-byte** writer packet, one batch close, and 59 commit tags unchanged. The observation took **16.229 → 12.720 ms**. The wider dispatch-to-ready difference includes other work. [Ordinary exact citation and lock check](../../tests/test_surface_native_build_ordinary.py)
+
 ### Use the shared checkpoint from ordinary Build's opening authorization
 
 In the deployed Build recap turn, the first two controller outcome mutations rewrote the inline execution in **215.1 and 280.4 ms**. Later checkpoint outcome mutations each took **4.9–5.2 ms**. The later calls ran at different phases with different prefixes. Compare the same request, packet and source reads across the change before attributing elapsed savings. [Production trace](../Reports/evidence/live-shared-prompt-activity-75b9c5fae52.json)

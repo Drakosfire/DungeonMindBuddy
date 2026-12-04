@@ -4106,10 +4106,12 @@ class AgentConversationService:
         family = "batch" if closing_batch else operation.timing_family
         access_metric = f"native_{family}_access" if family else None
         closed_access = type(authorize_current_access) is PendingBuildWorldAccess
-        reuse_source_owner = closed_access and producer in (authorize_direct_sources_locked, observe_direct_sources_locked)
+        reuse_locked_owner = closed_access and producer in (
+            authorize_direct_sources_locked, observe_direct_sources_locked, observe_selected_read_locked,
+        )
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
-            if reuse_source_owner and producer is observe_direct_sources_locked:
+            if closed_access and producer is observe_direct_sources_locked:
                 guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
                     expected_revision, expected_attempt, final_event_type=NativeDirectSourceAuthorizedV1)
             else:
@@ -4120,7 +4122,7 @@ class AgentConversationService:
                 guarded_prefix=guarded_prefix)
             try:
                 with storage_phase("execution_validation"):
-                    owner = pending_native_owner(turn, reuse_locked_turn=reuse_source_owner)
+                    owner = pending_native_owner(turn, reuse_locked_turn=reuse_locked_owner)
                     validated_receipt, validated_execution, _ = owner
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
@@ -4142,7 +4144,7 @@ class AgentConversationService:
                 except (ValueError, TypeError, KeyError, AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
             else:
-                if reuse_source_owner:
+                if reuse_locked_owner:
                     operation = _NativeReadOperation(producer, arguments | {"_admitted_pending_owner": owner})
                 produced = operation(conn, turn)
             events = produced if type(produced) is tuple else (produced,)
