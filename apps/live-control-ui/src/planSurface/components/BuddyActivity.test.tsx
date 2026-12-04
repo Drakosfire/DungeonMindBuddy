@@ -108,7 +108,7 @@ it('shows one arrival per identified call without changing raw evidence or regre
   fireEvent.click(screen.getByText('Checking the response…'))
   await screen.findByText(/Observable execution · attempt 1/)
   expect(within(screen.getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(3)
-  expect(screen.getByText('0.0s')).toBeInTheDocument()
+  expect(within(screen.getByRole('list', {name:'Recorded activity'})).getByText('0.0s')).toBeInTheDocument()
   expect(screen.getByText(/usage updated at 0.3s/)).toBeInTheDocument()
 })
 it('preserves anonymous observations, different models, other outcomes and every failure',()=>{
@@ -148,7 +148,8 @@ it('keeps every recorded event available in Diagnostics',async()=>{
   const diagnostics = screen.getByText('Diagnostics', {selector: 'summary'}).closest('details')!;
   diagnostics.open = true;
   expect(within(within(diagnostics).getByRole('list', {name:'Recorded activity'})).getAllByRole('listitem')).toHaveLength(18);
-  expect(screen.getByText(/recorded_0$/)).toBeInTheDocument();expect(screen.getByText(/recorded_17$/)).toBeInTheDocument();
+  const recorded = within(within(diagnostics).getByRole('list', {name:'Recorded activity'}));
+  expect(recorded.getByText(/recorded_0$/)).toBeInTheDocument();expect(recorded.getByText(/recorded_17$/)).toBeInTheDocument();
   expect(screen.queryByText('Prompts and technical details')).toBeNull();
   expect(document.querySelector('.buddy-activity__body > ol')).toBeNull();
   expect(loadPrompt).not.toHaveBeenCalled();
@@ -172,7 +173,7 @@ it('keeps issued native source progress through generic model updates and adopts
   ]))
   await screen.findByText('Reading selected source section…')
   fireEvent.click(screen.getByText('Reading selected source section…'))
-  await waitFor(()=>expect(screen.getAllByText('Reading selected source section…')).toHaveLength(2))
+  expect(within(await screen.findByRole('list', {name:'What happened'})).getByText('Reading selected source section…')).toBeInTheDocument()
   expect(loadPrompt).not.toHaveBeenCalled()
 })
 

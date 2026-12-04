@@ -13,6 +13,14 @@ const questions: Record<string, string> = {
   operation: 'Choose the next retrieval action',
   selected_handles: 'Choose which candidates to read',
   post_read_plan: 'Decide what to do after reading the sources',
+  source_use: 'Decide whether the request needs outside sources',
+  page_edit_intent: 'Interpret the requested page edit',
+  location_relation: 'Interpret where the edit belongs',
+  existing_scope: 'Choose the part of the existing page to use',
+  adjudicated_scope: 'Resolve which context applies',
+  placement_relation: 'Choose where the text belongs',
+  paragraph_scope: 'Decide how much of the paragraph to change',
+  scope_qualifier: 'Clarify the scope of the edit',
 }
 
 const choices: Record<string, string> = {
@@ -54,17 +62,26 @@ function decisionAnswers(text: string) {
       return [{ question: questions.operation, result: choices[payload.operation] }]
     }
     const answers = asRecord(payload?.answers)
-    return Object.entries(answers ?? {}).flatMap(([key, value]) => {
+    const entries = Object.entries(answers ?? {})
+    const candidates = entries.filter(([key]) => /^candidate_\d+$/.test(key))
+    const details = entries.filter(([key]) => !/^candidate_\d+$/.test(key)).flatMap(([key, value]) => {
       const answer = asRecord(value)
       if (typeof answer?.selected === 'string' && /^[a-z][a-z_]{0,63}$/.test(answer.selected)) {
         const label = choiceLabel(answer.selected)
-        return [{ question: Object.hasOwn(questions, key) ? questions[key] : 'Make a recorded decision', result: label }]
+        const question = key === 'operation' && candidates.length ? 'Choose a fallback if no candidates are relevant'
+          : Object.hasOwn(questions, key) ? questions[key] : 'Make a recorded decision'
+        return [{ question, result: label }]
       }
       const selections = answer?.selected
       return Array.isArray(selections) && selections.every(item => typeof item === 'string')
         ? [{ question: Object.hasOwn(questions, key) ? questions[key] : 'Choose from the available options', result: `${selections.length} selected` }]
         : []
     })
+    if (candidates.length) {
+      const included = candidates.filter(([, value]) => asRecord(value)?.selected === 'include').length
+      details.unshift({ question: 'Judge which candidates are relevant', result: `${included} of ${candidates.length} marked for inclusion` })
+    }
+    return details
   } catch {
     return []
   }
@@ -142,7 +159,8 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
     const jev = call.provider === 'typesafe' || /^jev(?:[-.]|$)/i.test(call.model)
     const result = outcome === 'response_received' ? 'A response arrived. Its result was not captured here.'
       : outcome === 'failed' ? 'The call failed.' : outcome === 'denied' ? 'The call was denied.' : 'No result was captured.'
-    const accepted = selection ? retrievalActions[selection.operation] : action ? actionLabels[action.action] : undefined
+    const accepted = selection ? selection.operation === 'select_candidates'
+      ? `Buddy selected ${selection.selected_count} candidates to read.` : retrievalActions[selection.operation] : action ? actionLabels[action.action] : undefined
     const retainedChoice = action?.choice ? choiceLabel(action.choice) : undefined
     rows.push({ sequence: call.sequence, elapsed: call.elapsed_ms, heading: jev ? 'Ask Jev' : 'Ask the answer writer',
       detail: <>
