@@ -389,7 +389,7 @@ After an authorized Graph read returns from Core, the pending Build observation 
 
 Keep the exact grant commit before Core I/O, the current lock and claim check after I/O, and a fresh check before persisting the observation. A different controller or grant cannot settle an earlier result. An identical prior outcome replays, while a changed outcome refuses. The generic access callback still gets a detached guard because it can change the Turn. Reuse ends with this transaction and is invalid after a changed claim, pointer, or event prefix. The suffix validator and storage compare-and-set still own the append.
 
-The fixed writer-off Build Graph replay removed **four → zero** repeated full Turn codecs at one observation and held three assertion reads, four exact Jev requests, a **7,262-byte** writer packet, one batch close, and 59 commit tags unchanged. The observation took **16.229 → 12.720 ms**. The wider dispatch-to-ready difference includes other work. [Ordinary exact citation and lock check](../../tests/test_surface_native_build_ordinary.py)
+The fixed writer-off Build Graph replay removed **four → zero** repeated full Turn codecs at one observation and held three assertion reads, four exact Jev requests, a **7,262-byte** writer packet, one batch close, and 59 commit tags unchanged. The observation took **16.229 → 12.720 ms**. The wider dispatch-to-ready difference includes other work. [Ordinary exact citation and lock check](../../tests/test_surface_native_build_ordinary.py) · [Merged and serving evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-locked-graph-observation-owner)
 
 ### Use the shared checkpoint from ordinary Build's opening authorization
 
