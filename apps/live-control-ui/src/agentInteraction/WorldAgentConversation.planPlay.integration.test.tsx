@@ -4377,6 +4377,32 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByText("A clearer gate scene.")).toBeInTheDocument();
     expect(composer).toHaveValue("A newer draft");
     await waitFor(() => expect(screen.getByRole("button", { name: "New conversation" })).toBeEnabled());
+    let finishLate!: (record: PlaySceneEditRecord) => void;
+    vi.mocked(listPlaySceneEdits).mockResolvedValue([record]);
+    vi.mocked(proposePlaySceneEdit).mockReturnValueOnce(new Promise(resolve => { finishLate = resolve; }));
+    vi.useFakeTimers();
+    try {
+      fireEvent.click(screen.getByRole("button", { name: "Send message", exact: true }));
+      expect(proposePlaySceneEdit).toHaveBeenCalledTimes(2);
+      await act(async () => { await vi.advanceTimersByTimeAsync(60_000); });
+      expect(screen.getByRole("button", { name: "New conversation" })).toBeEnabled();
+      expect(composer).toHaveValue("A newer draft");
+      expect(screen.getByText(/scene edit is still taking longer than expected/)).toBeInTheDocument();
+    } finally { vi.useRealTimers(); }
+    let rejectPlan!: (error: Error) => void;
+    vi.mocked(postWorldPlanAgentTurn).mockImplementationOnce(() => new Promise((_resolve, reject) => { rejectPlan = reject; }));
+    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    const planComposer = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(planComposer).toBeEnabled());
+    fireEvent.change(planComposer, { target: { value: "A separate Plan request" } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message", exact: true }));
+    await waitFor(() => expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1));
+    await act(async () => finishLate(record));
+    expect(screen.getByRole("button", { name: "New conversation" })).toBeDisabled();
+    await act(async () => rejectPlan(new Error("Plan request interrupted")));
+    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    expect(await screen.findByText("A clearer gate scene.")).toBeInTheDocument();
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("A newer draft");
     expect(screen.getByRole("table")).toHaveTextContent("Lantern");
     expect(screen.getByText("The blue lantern glows.")).toBeInTheDocument();
     expect(document.querySelector('[data-media-asset-id="dddddddd-dddd-4ddd-8ddd-dddddddddddd"]')).not.toBeNull();
