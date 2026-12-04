@@ -751,6 +751,48 @@ exact source scope after the selection grant. Keep an explicit recovery
 check for changed authority or missing in-memory state. The fixed-input
 byte reduction alone did not qualify the first cap for rollout.
 
+The reuse candidate at `b287e2ae64` kept the transfer limit and restored
+all eight Q09 items at acquisition. The final Jev ballot received both
+exact occurrences of the historical missing item in the same 4,110-byte
+passage. It sent 47 units and 99,763 bytes. Jev classified the passage
+`irrelevant` and dropped it, leaving 7/8 in the writer packet. This is
+the same downstream loss observed in the earlier published-range
+capture. The fixture used the same Graph revision and source epoch.
+Citation readback verified each included assertion's original exact proof
+without requiring the historical reopen to reproduce earlier budget
+denials. All 674 offered citations reopened. Both isolated fixtures
+were removed.
+
+| Writer-off measure | Q04 | Q09 |
+| --- | ---: | ---: |
+| Dispatch → first Jev / verified writer-ready | 316 ms / 14.958 s | 239 ms / 20.898 s |
+| Dispatch → local writer transport | 15.266 s | 21.427 s |
+| Jev calls / source grant groups | 6 / 4 | 12 / 10 |
+| Retained App SELECT / commit tags before ready | 1,011 / 97 | ≥1,435 / ≥131 |
+| Writer bytes / required items / exact reopens | 228,084 / 4 of 4 / 609 | 85,689 / 7 of 8 / 65 |
+| Recap transfer bytes / distinct bytes | 207,520 / 181,715 | 214,896 / 176,174 |
+| Whole requests / full cumulative recap transfers | 0 / 0 | 0 / 0 |
+
+Q09 retained 96 of 146 App operations. The pair used 190,597 Jev input and
+36,605 output tokens. Provider cost was unavailable. The new arms made
+fresh choices, so their wall times are observations. The ordinary
+provider-free route verified exact reuse with no second physical passage
+batch. A focused test verified bounded reopening after an epoch advance. The production
+switch still requires full writer-packet evidence on the capped path.
+[Reuse qualification](evidence/recap-discovery-reuse-b287e2ae64.json)
+
+On the same retained acquisitions, the existing passage projection can
+forward all exact acquired evidence, including the missing Q09 support.
+It sends no whole recap rows. Removing the final eligibility request and
+forwarding the larger writer projection would reduce combined request
+bytes from 249,714 to 245,523 for Q04 and from 185,452 to 166,378 for Q09.
+The writer request alone grows from 228,084 to 245,523 and from 85,689 to
+166,378 bytes. This is offline packet composition. The final vote still
+compresses the writer's input, and the smaller combined footprint
+supports testing whether the extra decision pays for itself when the
+passage packet already fits. Measure writer-off readiness and signed-in
+reply delivery separately before replacing the current handoff.
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

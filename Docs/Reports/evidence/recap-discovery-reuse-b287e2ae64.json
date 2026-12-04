@@ -1,0 +1,98 @@
+{
+  "revision": "b287e2ae64b9d8326c97fdd56d6daab72ad6073e",
+  "geometry_preparation": {
+    "migration": "0025_native_span_terms",
+    "graph": "rev:47b0b4ccb43405f0c8f2c79b3e27b514",
+    "epoch": 242,
+    "passages": 408,
+    "sources_with_exact_nomination": 48
+  },
+  "private_qualification_sha256": "3f919aac8924ca859447100c0c6a6c9e5686b845416f8925a6880fee611ffff6",
+  "source_tree_sha256": "d5b0fd03a567ce8353857ec9200fe5639f5565be57b23fdcaded4ebe904fa29d",
+  "stable_graph": true,
+  "app_clone_cleaned": true,
+  "core_clone_cleaned": true,
+  "cases": {
+    "Q04": {
+      "qualified": true,
+      "covered": 4,
+      "required": 4,
+      "exact_citations": 609,
+      "jev_calls": 6,
+      "jev_metered_calls": 6,
+      "jev_input_tokens": 50974,
+      "jev_output_tokens": 11871,
+      "writer_ready_ms": 14957.537846,
+      "transport_ms": 15265.610986,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 301,
+        "range_transfer_bytes": 207520,
+        "distinct_range_bytes": 181715,
+        "full_union_sources": 0,
+        "max_retained_recap_fraction": 0.9992457099754856,
+        "cumulative_body_size_sources": 0
+      },
+      "writer_bytes": 228084,
+      "writer_request_sha256": "d79b89c582d5f3a2137adaca9d4d2f84d8e18005e71ccba89fcc5dab48f6801f",
+      "dispatch_to_first_jev_transport_ms": 315.770542,
+      "source_groups": 4,
+      "body_grants": 9,
+      "direct_grants": 11,
+      "app_pre_ready_count": {
+        "commit": 97,
+        "sql_select": 1011,
+        "sql_mutation": 91
+      },
+      "app_retained_rows": 77,
+      "app_original_rows": 77
+    },
+    "Q09": {
+      "qualified": true,
+      "covered": 7,
+      "required": 8,
+      "exact_citations": 65,
+      "jev_calls": 12,
+      "jev_metered_calls": 12,
+      "jev_input_tokens": 139623,
+      "jev_output_tokens": 24734,
+      "writer_ready_ms": 20898.00595,
+      "transport_ms": 21427.097173,
+      "acquisition": {
+        "whole_body_requests": 0,
+        "range_records": 232,
+        "range_transfer_bytes": 214896,
+        "distinct_range_bytes": 176174,
+        "full_union_sources": 0,
+        "max_retained_recap_fraction": 0.9633573441904165,
+        "cumulative_body_size_sources": 0
+      },
+      "writer_bytes": 85689,
+      "writer_request_sha256": "65507220a79fcfa3c8e4f95e10f4a07dada1913b59bc996e9041e0e9048adc9c",
+      "dispatch_to_first_jev_transport_ms": 238.537085,
+      "source_groups": 10,
+      "body_grants": 19,
+      "direct_grants": 30,
+      "app_pre_ready_count": {
+        "commit": 131,
+        "sql_select": 1435,
+        "sql_mutation": 123
+      },
+      "app_retained_rows": 96,
+      "app_original_rows": 146,
+      "required_covered_before_final_selection": 8,
+      "missing_exact_support_final_request": {
+        "sha256": "8eb888021704b9871bd7cbb435203abd809b0137e2477e869b671036a246fa57",
+        "candidate_units": 47,
+        "request_bytes": 99763,
+        "witnesses_sent": 2,
+        "passage_bytes": 4110,
+        "judgment": "irrelevant",
+        "included": false
+      }
+    }
+  },
+  "schema": "buddy_recap_reuse_qualification_v1",
+  "writer_provider_calls": 0,
+  "reported_cost": null
+}
