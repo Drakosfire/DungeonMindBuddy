@@ -1092,6 +1092,48 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(await screen.findByRole("button", {name:"Open", exact:true})).toHaveFocus();
   });
 
+  it("keeps Play scrollback when prose arrives after the dock remounts", async () => {
+    vi.mocked(postWorldPlayAgentTurn).mockReturnValue(new Promise(() => {}));
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(history([turn("play", 1, "Earlier Play answer")]));
+    render(<Harness initial="play" />);
+    fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    await screen.findByText("Earlier Play answer");
+    const input = screen.getByRole("textbox", {name:"Message DungeonBuddy"});
+    await waitFor(() => expect(input).toBeEnabled());
+    fireEvent.change(input, {target:{value:"What happened at the gate?"}});
+    fireEvent.click(screen.getByRole("button", {name:"Send message"}));
+    await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    const [, , transport, reply] = vi.mocked(postWorldPlayAgentTurn).mock.calls[0]!;
+    transport?.onDispatch?.();
+
+    fireEvent.click(screen.getByRole("button", {name:"Close conversation", exact:true}));
+    fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
+    const viewport = await screen.findByRole("log", {name:"Conversation messages"});
+    Object.defineProperties(viewport, {
+      scrollHeight: {value: 900},
+      clientHeight: {value: 200},
+    });
+    viewport.scrollTop = 75;
+    fireEvent.scroll(viewport);
+    const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
+      return new DOMRect(0, this === viewport ? 0 : 230, 300, this === viewport ? 200 : 40);
+    });
+    try {
+      await act(async () => {
+        reply!({kind:"context_ready"});
+        reply!({kind:"text", sequence:1, text:"The gate opens."});
+      });
+      await screen.findByText("The gate opens.");
+      await act(async () => {
+        await new Promise<void>(done => requestAnimationFrame(() => requestAnimationFrame(() => done())));
+      });
+      expect(viewport.scrollTop).toBe(75);
+      expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    } finally {
+      geometry.mockRestore();
+    }
+  });
+
   it("preserves navigation focus when Play mounts an already-open dock", async () => {
     const user = userEvent.setup();
     render(<Harness initial="plan" />);
