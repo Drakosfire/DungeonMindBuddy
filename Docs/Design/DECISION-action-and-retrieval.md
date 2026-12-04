@@ -325,7 +325,8 @@ It verifies membership in the actual parsed snapshot before looking up a
 digest and retains at most 8,192 hashes. Current access, Core admission, scoped
 labels and witnesses run per query. Selected reads still validate the exact
 grant and evidence. [Shared Graph reader](../../apps/live_control_server/services/native_graph_reads.py) ·
-[Digest parity and revision checks](../../tests/test_native_plan_assertions.py)
+[Digest parity and revision checks](../../tests/test_native_plan_assertions.py) ·
+[Pinned and deployed offer timings](../Reports/REPORT-retrieval-rebuilds.md#reuse-immutable-graph-offer-digests-across-surfaces)
 
 | Material step and owner | What the ordinary route does and what it costs | Decision and regression check |
 | --- | --- | --- |
