@@ -91,13 +91,18 @@
 .buddy-retrieval-replay__canvas [data-visit="pruned"] .buddy-crawl__node { stroke: var(--crawl-quiet); stroke-dasharray: 3 4; }
 .buddy-retrieval-replay__canvas [role="button"]:focus-visible .buddy-crawl__node,
 .buddy-retrieval-replay__canvas [data-inspected] .buddy-crawl__node { stroke: var(--crawl-gold); stroke-width: 3; }
-.buddy-retrieval-replay__label {
+.buddy-crawl__rim-name,
+.buddy-crawl__node-type {
   fill: var(--crawl-ink);
-  font: 500 12px/1.2 system-ui;
+  font: 700 8px system-ui;
+  pointer-events: none;
+}
+.buddy-crawl__rim-name {
   paint-order: stroke;
   stroke: var(--crawl-map);
-  stroke-width: 3px;
+  stroke-width: 2px;
 }
+.buddy-crawl__node-type { text-transform: capitalize; }
 
 .buddy-retrieval-replay__steps button { width: 100%; text-align: start; overflow-wrap: normal; }
 .buddy-retrieval-replay { container-type: inline-size; }
