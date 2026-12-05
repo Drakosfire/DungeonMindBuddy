@@ -1,3 +1,5 @@
+import { InlineSavedStatblock } from "../statblocks/InlineSavedStatblock";
+import { admittedSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import { InlinePreparedRoll } from "../preparedTables/InlinePreparedRoll";
 import {PreparedTableNode} from "../preparedTables/PreparedTableNode";
 import {parseTableFence} from "../preparedTables/tableGrammar";
@@ -192,6 +194,21 @@ export function isReadableBodyContent(content: readonly JSONContent[]): boolean 
   } catch { return false; }
 }
 
+function withSavedStatblockSlots(html: string) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const link of template.content.querySelectorAll<HTMLAnchorElement>("p > a[data-web-source-link]")) {
+    const paragraph = link.parentElement!;
+    const href = link.getAttribute("href") ?? "";
+    if (paragraph.childNodes.length !== 1 || !admittedSavedStatblockTarget(href)) continue;
+    const slot = document.createElement("div");
+    slot.dataset.savedStatblock = href;
+    slot.dataset.statblockLabel = link.textContent ?? "";
+    paragraph.replaceWith(slot);
+  }
+  return template.innerHTML;
+}
+
 export function ReadOnlyBodyContent({
   content,
   fallbackText,
@@ -200,6 +217,7 @@ export function ReadOnlyBodyContent({
   testId,
   onActivateGraphNode,
   preparedRollScope,
+  sceneWorldId,
 }: {
   content?: readonly JSONContent[];
   fallbackText?: string;
@@ -207,6 +225,7 @@ export function ReadOnlyBodyContent({
   unsupportedMessage?: string;
   testId?: string;
   preparedRollScope?: string;
+  sceneWorldId?: string | null;
   /** Opt-in only; callers without a World-scoped handler retain inert reference spans. */
   onActivateGraphNode?: (nodeId: string, trigger?: HTMLElement) => void;
 }) {
@@ -217,21 +236,22 @@ export function ReadOnlyBodyContent({
     if (!content?.length) return null;
     if (unsupportedBodyContentReason(content)) return "";
     try {
-      return generateHTML(
+      const rendered = generateHTML(
         { type: "doc", content: [...content] },
         activatable ? ACTIVATABLE_READ_ONLY_BODY_EXTENSIONS : READ_ONLY_BODY_EXTENSIONS,
       );
+      return sceneWorldId ? withSavedStatblockSlots(rendered) : rendered;
     } catch {
       return "";
     }
-  }, [activatable, contentKey]);
+  }, [activatable, contentKey, sceneWorldId]);
 
   const renderedHtml = useMemo(() => ({ __html: html ?? "" }), [html]);
   const body = useRef<HTMLDivElement>(null);
   const [slots, setSlots] = useState<{ html: string; elements: HTMLElement[] } | null>(null);
   useLayoutEffect(() => {
     if (!html || !body.current) { setSlots(null); return; }
-    setSlots({ html, elements: Array.from(body.current.querySelectorAll<HTMLElement>("span[data-media-asset-id],span[data-md-ref-type=citation],div[data-prepared-roll-source]")) });
+    setSlots({ html, elements: Array.from(body.current.querySelectorAll<HTMLElement>("span[data-media-asset-id],span[data-md-ref-type=citation],div[data-prepared-roll-source],div[data-saved-statblock]")) });
   }, [html]);
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -268,6 +288,12 @@ export function ReadOnlyBodyContent({
       dangerouslySetInnerHTML={renderedHtml}
     />
     {slots?.html === html ? slots.elements.map((element, index) => {
+      if (element.dataset.savedStatblock && sceneWorldId) {
+        const target = admittedSavedStatblockTarget(element.dataset.savedStatblock);
+        return target ? createPortal(<InlineSavedStatblock target={target} worldId={sceneWorldId}
+          label={element.dataset.statblockLabel || "Saved statblock"} />, element,
+          JSON.stringify([sceneWorldId, element.dataset.savedStatblock, index])) : null;
+      }
       const rollSource = element.dataset.preparedRollSource;
       if (rollSource !== undefined) {
         if (!preparedRollScope) return null;

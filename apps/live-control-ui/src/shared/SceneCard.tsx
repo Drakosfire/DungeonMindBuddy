@@ -218,7 +218,7 @@ export function SceneCard({ identity, scene, choices, variant, kicker, titlePref
         {context}{status}{sceneActions}
       </header>
       <div className={`shared-scene-card__content${plan ? " world-plan-scene-reader__content" : ""}`}>
-        <ReadOnlyBodyContent content={scene.bodyContent} fallbackText={scene.bodyText}
+        <ReadOnlyBodyContent content={scene.bodyContent} fallbackText={scene.bodyText} sceneWorldId={identity.worldId}
           preparedRollScope={plan || rollRunId ? JSON.stringify([identity.worldId, identity.campaignId,
             identity.documentId, identity.sceneId, rollRunId ?? "plan"]) : undefined}
           className={plan ? "shared-scene-card__body world-plan-card__content" : "shared-scene-card__body play-body play-scene-board-body"}
