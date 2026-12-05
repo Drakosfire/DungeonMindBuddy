@@ -53,6 +53,7 @@ export function ProjectionHost({
   const showModalBackdrop = !usesPeek && isOpen && active?.kind === "tool";
   const drawerClass = projectionDrawerClass(active?.size);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
+  const launchFocusRef = useRef<HTMLElement | null>(null);
   const rootClass = [
     "surface-projection-host",
     isOpen ? "surface-projection-host--open" : "",
@@ -70,6 +71,19 @@ export function ProjectionHost({
       document.body.classList.remove("surface-projection-open");
     };
   }, [isOpen, usesPeek]);
+
+  useEffect(() => {
+    if (isOpen) {
+      const focused = document.activeElement;
+      launchFocusRef.current = focused instanceof HTMLElement && focused !== document.body ? focused : null;
+      return;
+    }
+    const launcher = launchFocusRef.current;
+    launchFocusRef.current = null;
+    if (launcher?.isConnected && document.activeElement === document.body) {
+      launcher.focus({ preventScroll: true });
+    }
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;

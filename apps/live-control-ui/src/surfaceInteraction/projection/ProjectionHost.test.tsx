@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -347,6 +348,27 @@ describe("ProjectionHost shell", () => {
     await user.click(screen.getByRole("button", { name: "Party Registry" }));
     expect(onNavigate).toHaveBeenCalledWith("party-registry");
     expect(onNavigate).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns keyboard focus to a direct launcher when the projection closes", async () => {
+    const user = userEvent.setup();
+    function Workspace() {
+      const [opened, setOpened] = useState(false);
+      return <>
+        <button type="button" onClick={() => setOpened(true)}>Open reference</button>
+        <ProjectionHost active={opened ? toolActive : null} navigationItems={navigationItems}
+          labels={NEUTRAL_LABELS} body={<p>Body</p>} onClose={() => setOpened(false)}
+          onNavigate={() => undefined} />
+      </>;
+    }
+    render(<Workspace />);
+    const launcher = screen.getByRole("button", { name: "Open reference" });
+    await user.tab();
+    expect(launcher).toHaveFocus();
+    await user.keyboard("{Enter}");
+    expect(screen.getByRole("button", { name: NEUTRAL_LABELS.closeLabel })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(launcher).toHaveFocus();
   });
 
   it("focuses the close button when the projection overlay opens", () => {
