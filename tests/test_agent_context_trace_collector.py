@@ -66,58 +66,6 @@ def test_observations_use_current_execution_revision_and_assigned_sequence():
     assert [item["expected_revision"] for item in store.bindings] == [4, 9]
 
 
-def test_progress_batch_keeps_last_trace_slot_and_marks_capacity():
-    from application_state.agent_conversation.context_trace import MAX_CONTEXT_TRACE_OBSERVATIONS, TraceContextDecision
-    from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
-    from apps.live_control_server.services.native_retrieval_activity import observe_native_retrieval_completions
-
-    trace = AgentTurnTraceBuilder(agent_thread_id=None, turn_id="turn",
-        runtime="test", backend="test", mode="graph")
-    capture, store, _ = collector(trace)
-    row = dict(kind="context_decision", action="retrieved", item_ids=["one"],
-               reason_code="question_relevance", policy_version="native_source_section_read_progress_v2")
-    prior = [TraceContextDecision(sequence=index, elapsed_ms=0, **row)
-             for index in range(MAX_CONTEXT_TRACE_OBSERVATIONS - 1)]
-    capture.trace = store.trace = store.trace.model_copy(update={"observations": prior})
-    observe_native_retrieval_completions(SimpleNamespace(context_capture=capture, trace=trace),
-        'source_section_read', (('fits', None, False), ('past-limit', None, False)))
-    assert len(store.trace.observations) == MAX_CONTEXT_TRACE_OBSERVATIONS
-    assert store.trace.observations[-1].item_ids == ["fits"]
-    assert store.trace.capture_failure_code == "trace_event_limit"
-    assert len(store.bindings) == 1
-    [operation] = trace._app_storage
-    assert operation["operation"] == "record_native_source_progress"
-    assert operation["metrics"]["context_trace_observation_validation"]["count"] == 1
-    assert len(operation["storage_intervals"]["context_trace_observation_validation"]) == 1
-
-
-@pytest.mark.parametrize('operation', ['source_document_read', 'source_section_read'])
-def test_group_issues_one_append_before_reads_and_records_only_settled_prefix(monkeypatch, operation):
-    from apps.live_control_server.services import build_construction_stream
-    from apps.live_control_server.services.native_retrieval_activity import (
-        observe_native_retrieval_completions, observed_native_source_reads,
-    )
-
-    capture, store, _ = collector()
-    adapter = SimpleNamespace(context_capture=capture)
-    live = []
-    monkeypatch.setattr(build_construction_stream, 'observe_retrieval', live.append)
-    selected = (('one', object(), 'First'), ('two', object(), 'Second'), ('three', object(), 'Third'))
-    reads = observed_native_source_reads(adapter, operation, selected)
-
-    assert next(reads) == selected[0]
-    assert len(store.bindings) == 1
-    assert [(row.policy_version, row.action, row.item_ids) for row in store.trace.observations] == [
-        (f'native_{operation}_progress_v3', 'expanded', [handle, label]) for handle, _, label in selected
-    ]
-    assert next(reads) == selected[1]
-    reads.close()  # Second read started and interrupted the group.
-    observe_native_retrieval_completions(adapter, operation, (('one', 'First', False),))
-    assert [event['label'] for event in live] == ['First', 'Second']
-    assert len(store.bindings) == 2
-    assert [row.item_ids[0] for row in store.trace.observations if row.action == 'retrieved'] == ['one']
-
-
 def test_trace_observations_keep_first_jev_timing_before_transport_only():
     from apps.live_control_server.services.agent_turn_trace import AgentTurnTraceBuilder
 

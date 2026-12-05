@@ -775,7 +775,9 @@ def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=Non
     if type(receipt) is not SurfaceNativeContextReceiptV1 and not uses_build_source_observation(execution):
         raise ValueError("Direct source selection requires its actual native owner")
     fields = {"event_id", "source_artifact_id", "source_revision_id", "content_sha256"}
-    if not isinstance(grants, tuple) or not grants or any(type(row) is not dict or set(row) != fields for row in grants):
+    if not isinstance(grants, tuple) or not grants or any(
+        type(row) is not dict or set(row) - {"presentation_name"} != fields for row in grants
+    ):
         raise ValueError("Direct source grants require a nonempty closed batch")
     handles = [native_direct_source_handle(authority,
         row["source_artifact_id"], row["source_revision_id"], row["content_sha256"]) for row in grants]

@@ -32,7 +32,7 @@ from application_state.errors import (
 )
 from application_state.storage_observation import storage_phase
 from application_state.unit_of_work import unit_of_work
-from .native_replay import native_assertion_steps, native_discovery_replay, native_graph_read_progress
+from .native_replay import native_assertion_steps, native_discovery_replay, native_graph_read_progress, native_source_read_progress
 from .trace_decision_projection import trace_decision_actions
 from .neighborhood_replay import effective_retrieval_selections
 from .neighborhood_replay import replay_exclusion_steps, replay_retrieval_intent
@@ -617,8 +617,11 @@ class TurnContextTraceStore:
                 exclusion_steps = replay_exclusion_steps(
                     turn[0], start=trace.execution_start_sequence, stop=next_start,
                 )
+                source_progress = native_source_read_progress(
+                    turn[0], start=trace.execution_start_sequence, stop=next_start,
+                )
                 graph_order = None
-                if native_steps or exclusion_steps:
+                if native_steps or exclusion_steps or source_progress:
                     sequences = {event["event_id"]: event["sequence"] for event in turn[0].get("events", [])}
                     graph_order = {
                         event.sequence: sequences[str(event.execution_event_id)]
@@ -633,6 +636,7 @@ class TurnContextTraceStore:
                     "native_graph_read_progress": native_graph_read_progress(
                         turn[0], start=trace.execution_start_sequence, stop=next_start,
                     ) or None,
+                    "native_source_read_progress": source_progress or None,
                     "native_discovery_replay": native_discovery_replay(turn[2], turn[0], stop=next_start) if trace.attempt == 1 else None,
                     "retrieval_intent": replay_retrieval_intent(turn[0], start=trace.execution_start_sequence, stop=next_start),
                     "retrieval_exclusion_steps": exclusion_steps or None,

@@ -1,5 +1,5 @@
 import './BuddyActivity.css'
-import { nativeGraphReadActivity, nativeRetrievalActivity } from './nativeRetrievalActivity'
+import { nativeGraphReadActivity, nativeRetrievalActivity, nativeSourceReadActivity } from './nativeRetrievalActivity'
 import type { AgentConversationTurnLifecycleV1 } from '../../api/types'
 import type { BuddyTraceObservation } from '../../api/buddyContextTraceTypes'
 import { useBuddyTurnInspection } from './BuddyTurnInspection'
@@ -90,12 +90,14 @@ export function BuddyActivity({ worldId, conversationId, turnId, lifecycle, onIn
       || candidate.kind === 'provider_call' && candidate.provider === 'typesafe') ? focus : candidate
   const failed = lifecycle === 'failed' || lifecycle === 'interrupted' || trace?.terminal_status === 'failed' || trace?.terminal_status === 'interrupted'
   const currentGraphRead = trace?.native_graph_read_progress?.find(read => read.current)
+  const currentSourceRead = trace?.native_source_read_progress?.find(read => read.current)
   // A failed reply already has its own Trace disclosure alongside Retry.
   if (failed && !inspection.running) return null
   let label = 'Reply details'
   if (inspection.running) {
     label = 'Getting the notes together…'
-    if (!failed && currentGraphRead) label = nativeGraphReadActivity(currentGraphRead, true)
+    if (!failed && currentSourceRead) label = nativeSourceReadActivity(currentSourceRead, true)
+    else if (!failed && currentGraphRead) label = nativeGraphReadActivity(currentGraphRead, true)
     else if (!failed && progress && progress.kind !== 'failure') label = activity(progress)
   }
   return <button type="button" className="buddy-activity buddy-activity--shortcut" data-running={inspection.running} onClick={onInspect}>

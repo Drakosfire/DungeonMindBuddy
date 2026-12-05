@@ -137,29 +137,6 @@ class ContextTraceCollector:
         except ApplicationStateValidationError:
             self._mark_incomplete_locked("trace_observation_rejected")
 
-    def observe_progress(self, fields):
-        """Append the informational outcomes of one settled source group."""
-        with observed_claim_lock(self.fence.renewer._lock):
-            if not fields or self._capture_exhausted():
-                return
-            start = len(self.trace.observations)
-            if 1 < len(fields) <= MAX_CONTEXT_TRACE_OBSERVATIONS - start:
-                elapsed = self.elapsed_ms
-                with storage_phase("context_trace_observation_validation"):
-                    observations = tuple(_OBSERVATION.validate_python({
-                        **row, "sequence": start + index, "elapsed_ms": elapsed,
-                    }) for index, row in enumerate(fields))
-                try:
-                    self.trace = self._append_observation_locked(
-                        observations[0], following_decisions=observations[1:])
-                    return
-                except ApplicationStateValidationError:
-                    # The atomic batch did not append. Keep the ordinary
-                    # per-observation capacity and incomplete-marker handling.
-                    pass
-            for row in fields:
-                self._observe_locked(row)
-
     def authored_reference(self, event: Any) -> None:
         """Observe only after its APP append; never create read/provider authority."""
         self.observe({'kind': 'authored_graph_reference_v1',

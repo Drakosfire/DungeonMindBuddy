@@ -48,6 +48,78 @@ def native_graph_read_progress(execution, *, start, stop):
     return list(grants.values())
 
 
+class NativeSourceReadProgress(BaseModel):
+    sequence: int
+    operation: Literal['search', 'read']
+    status: Literal['granted', 'complete', 'partial', 'unavailable']
+    current: bool
+    label: str | None = None
+
+
+def _source_progress_label(catalog, section=None):
+    source = catalog['source']
+    parts = [source.get('presentation_name') or catalog['sections'][0]['label']]
+    if campaign := source.get('registered_campaign_id'):
+        parts.append(f'campaign: {campaign}')
+    if type(session := source.get('session_scope')) is int:
+        parts.append(f'session: session-{session}')
+    if section is not None:
+        parts.extend((section['label'], f"lines {section['line_start']}–{section['line_end']}"))
+    return ' · '.join(parts)
+
+
+def native_source_read_progress(execution, *, start, stop):
+    """Read the settled prefix and outstanding grants without opening a source."""
+    events = execution.get('events', []) if isinstance(execution, dict) else []
+    grants, searches, catalogs, sections = {}, {}, {}, {}
+    for event in events:
+        sequence, kind = event['sequence'], event['kind']
+        if stop is not None and sequence >= stop:
+            break
+        if kind == 'native_body_search_observed_v1':
+            # A retry can still have an admitted selection against this catalog.
+            searches[event['event_id']] = event['catalogs']
+        if sequence < start:
+            continue
+        current = event is events[-1]
+        if kind in ('native_body_search_observed_v1', 'native_body_read_observed_v1', 'native_direct_source_observed_v1'):
+            grant = grants.get(event['authorization_event_id'])
+            if grant is not None:
+                if kind == 'native_body_search_observed_v1':
+                    grant.status = ('partial' if event['unavailable_source_count']
+                                    or event.get('published_recaps_incomplete') else 'complete')
+                else:
+                    grant.status = 'complete' if event['excerpt'] is not None else 'unavailable'
+                    if grant.label is None and (catalog := event.get('catalog')) is not None:
+                        grant.label = _source_progress_label(catalog)
+                grant.current = current
+            continue
+        label = None
+        if kind == 'native_body_search_authorized_v1':
+            operation = 'search'
+        elif kind == 'native_direct_source_authorized_v1':
+            operation, label = 'read', event.get('presentation_name')
+        elif kind == 'native_body_read_authorized_v1':
+            operation = 'read'
+            search_id, digest = event['search_event_id'], event['catalog_sha256']
+            if search_id not in catalogs:
+                catalogs[search_id] = {row['catalog_sha256']: row for row in searches[search_id]}
+            catalog = catalogs[search_id][digest]
+            section = None
+            if (section_id := event['section_id']) is not None:
+                key = search_id, digest
+                if key not in sections:
+                    sections[key] = {row['section_id']: row for row in catalog['sections']}
+                section = sections[key][section_id]
+            label = _source_progress_label(catalog, section)
+        else:
+            continue
+        grants[event['event_id']] = NativeSourceReadProgress(
+            sequence=sequence, operation=operation, status='granted', current=current, label=label,
+        )
+    return list(grants.values())
+
+
 class NativeReplayAssertionStep(BaseModel):
     sequence: int
     revision_id: str

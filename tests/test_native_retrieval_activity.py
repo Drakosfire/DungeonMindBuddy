@@ -1,95 +1,71 @@
-"""Issued native requests remain inspectable before IO; no new evidence path."""
-from types import SimpleNamespace
+"""Committed native reads remain inspectable before I/O and after reload."""
 
 import pytest
-from pydantic import TypeAdapter
-from application_state.agent_conversation.context_trace import ContextTraceObservation
-from apps.live_control_server.services.native_retrieval_activity import observe_native_retrieval
 from tests.test_native_plan_assertions import lane as lane  # noqa: F401
 from tests.application_state.test_native_plan_statements import native_read_admission_probes as native_read_admission_probes  # noqa: F401
-
-
-def test_existing_trace_codec_preserves_unavailable_without_claiming_retrieval():
-    rows=[]
-    adapter=SimpleNamespace(context_capture=SimpleNamespace(observe=rows.append))
-    observe_native_retrieval(adapter,'source_section_read','native-body:selected',completed=True,unavailable=True)
-    row=TypeAdapter(ContextTraceObservation).validate_python({**rows[0],'sequence':0,'elapsed_ms':1})
-    assert row.action=='retained' and row.reason_code=='unavailable'
-    assert row.item_ids==['native-body:selected']
-    assert row.kind=='context_decision'  # Existing stored-event codec, no new reader contract.
-    observe_native_retrieval(SimpleNamespace(),'source_search','native-corpus-search:selected')
-
-
-
-@pytest.mark.parametrize('operation,label', [
-    ('source_search', 'What happened near the old tower?'),
-    ('source_section_read', 'Session 8 recap · campaign: c1 · Arrival · lines 12–19'),
-    ('source_document_read', 'Session 8 recap · campaign: c1'),
-])
-def test_named_source_progress_uses_existing_codec_and_preserves_exact_target(operation,label):
-    rows=[]
-    adapter=SimpleNamespace(context_capture=SimpleNamespace(observe=rows.append))
-    for options in ({}, {'completed':True}, {'completed':True,'unavailable':True}):
-        observe_native_retrieval(adapter,operation,'native:selected',label=label,**options)
-    parsed=[TypeAdapter(ContextTraceObservation).validate_python({**row,'sequence':i,'elapsed_ms':i}) for i,row in enumerate(rows)]
-    assert [row.action for row in parsed]==['expanded','retrieved','retained']
-    assert all(row.item_ids==['native:selected',label] for row in parsed)
-    assert all(row.policy_version==f'native_{operation}_progress_v2' for row in parsed)
-    assert parsed[-1].reason_code=='unavailable'
 
 
 @pytest.mark.parametrize("direct_source",[False,True])
 def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lock(lane,tmp_path,monkeypatch,direct_source):
     from apps.live_control_server.services import agent_turn_trace
-    from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
     from tests.test_surface_native_build_ordinary import _fresh_case
-    captures=[]; before_io=[]
+    adapters, before_io = [], []
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
-    original_observe=ContextTraceCollector.observe
-    def observe(self,fields):
-        if fields.get('policy_version','').endswith('_progress_v2'):
-            assert self.fence.renewer._lock.acquire(blocking=False), 'Progress re-entered the claim lock'
-            self.fence.renewer._lock.release()
-            captures.append(self)
-        return original_observe(self,fields)
-    monkeypatch.setattr(ContextTraceCollector,'observe',observe)
-    def inspect_before_io():
-        capture=captures[-1]
-        turn=capture.fence.renewer._turn
-        rows=capture.fence.service.list_context_trace_attempts(world_id=turn.world_id,turn_id=turn.turn_id)[-1].observations
-        progress=[row for row in rows if row.kind=='context_decision' and row.policy_version.endswith('_progress_v2')]
-        assert progress[-1].action=='expanded'
-        assert len(progress[-1].item_ids)==2 and progress[-1].item_ids[1].strip()
-        if progress[-1].policy_version=='native_source_search_progress_v2':
-            assert progress[-1].item_ids[1]==turn.user_text
-        before_io.append((progress[-1].policy_version,progress[-1].item_ids))
+    install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), [])
+    def inspect_before_io(operation, *, artifact_id=None):
+        adapter = adapters[-1]
+        turn = adapter.fence.turn
+        captured = adapter.service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1]
+        if artifact_id is None:
+            progress = captured.native_source_read_progress[-1]
+            assert progress.current
+        else:
+            events = turn.graph_context_execution.events
+            progress, = [row for row in captured.native_source_read_progress
+                         if row.status == 'granted' and getattr(events[row.sequence], 'source_artifact_id', None) == artifact_id]
+        assert progress.operation == operation and progress.status == 'granted'
+        if operation == 'read':
+            assert progress.label and progress.label.strip()
+        else:
+            assert progress.label is None
+        before_io.append(progress.sequence)
     original_search=core.capture_native_sources
     def search(**kwargs):
-        inspect_before_io()
+        inspect_before_io('search')
         return original_search(**kwargs)
     original_read=core.read_native_corpus_member
     def read(**kwargs):
-        inspect_before_io()
+        inspect_before_io('read')
         return original_read(**kwargs)
     monkeypatch.setattr(core,'capture_native_sources',search)
     monkeypatch.setattr(core,'read_native_corpus_member',read)
     original_direct=core.DirectNativeSourceBatch.read
     def direct(*args,**kwargs):
-        inspect_before_io()
+        inspect_before_io('read', artifact_id=kwargs['source_artifact_id'])
         return original_direct(*args,**kwargs)
     monkeypatch.setattr(core.DirectNativeSourceBatch,'read',direct)
-    case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body='direct_support',direct_source=direct_source)
-    rows=case.service.list_context_trace_attempts(world_id=case.world,turn_id=case.turn.turn_id)[-1].observations
-    progress=[r for r in rows if r.kind=='context_decision' and r.policy_version.endswith('_progress_v2')]
-    assert {policy for policy, _ in before_io} == ({'native_source_document_read_progress_v2'} if direct_source else {
-        'native_source_search_progress_v2', 'native_source_document_read_progress_v2'})
-    assert len(progress) == 2 * len(before_io)
-    for policy,items in before_io:
-        pair=[row for row in progress if row.policy_version==policy and row.item_ids==items]
-        assert [row.action for row in pair]==['expanded','retrieved']
+    case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body='direct_support',
+        direct_source=direct_source, before_provider=lambda adapter, _: adapters.append(adapter))
+    captured=case.service.list_context_trace_attempts(world_id=case.world,turn_id=case.turn.turn_id)[-1]
+    progress=captured.native_source_read_progress
+    assert not any(row.kind == 'context_decision' and row.policy_version.startswith('native_source_')
+                    and '_progress_v' in row.policy_version for row in captured.observations)
+    assert [row.operation for row in progress] == (['read'] * len(before_io) if direct_source else ['search', 'read'])
+    assert [row.sequence for row in progress] == before_io
+    events = case.turn.graph_context_execution.events
+    outcomes = {event.authorization_event_id: event for event in events
+                if event.kind in ('native_body_read_observed_v1', 'native_direct_source_observed_v1')}
+    for row in progress:
+        if row.operation == 'read':
+            outcome = outcomes[events[row.sequence].event_id]
+            assert row.status == ('complete' if outcome.excerpt is not None else 'unavailable')
+        else:
+            search = next(event for event in events if event.kind == 'native_body_search_observed_v1')
+            assert row.status == ('partial' if search.unavailable_source_count or search.published_recaps_incomplete else 'complete')
     assert case.turn.status=='completed' and case.turn.completion.native_body_citations
     trace, = [log for log in logs if log.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)
               and 'ready_offset_ms' in log.get('writer_timing', {})]
@@ -103,11 +79,7 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
     assert len(materialization) == len(before_io)
     assert all(any(grant['end_offset_ms'] <= read['start_offset_ms'] for grant in grants)
                for read in materialization)
-    recorded = [row for row in trace['app_storage'] if row['operation'] == 'record_native_source_progress']
-    assert len(recorded) == len(materialization) + len(grants)
-    assert all(row['metrics'].get('sql_select', {}).get('count', 0) > 0 for row in recorded)
-    assert recorded[0]['end_offset_ms'] <= materialization[0]['start_offset_ms']
-    assert materialization[-1]['end_offset_ms'] <= recorded[-1]['start_offset_ms']
+    assert not any(row['operation'] == 'record_native_source_progress' for row in trace['app_storage'])
     # _fresh_case also verifies exact ordinary replay makes no additional provider call,
     # and opens the accepted support through its existing citation owner.
 

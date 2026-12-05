@@ -676,6 +676,8 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
     source_artifact_id: str = Field(min_length=1)
     source_revision_id: str = Field(min_length=1)
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    presentation_name: str | None = Field(default=None, min_length=1,
+        exclude_if=lambda value: value is None)
 
 
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):

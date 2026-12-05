@@ -53,7 +53,6 @@ _APP_STORAGE_INTERVAL_OPERATIONS = frozenset({
     "authorize_native_direct_sources",
     "observe_native_direct_sources",
     "conclude_native_read_batch",
-    "record_native_source_progress",
     "authorize_native_writer",
     "authorize_pending_build_writer",
 })
@@ -83,7 +82,6 @@ _WRITER_WORK_OPERATIONS = frozenset({
 })
 _CLAIM_LOCK_WAIT_OPERATIONS = frozenset({
     "sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait", "native_batch_closure_claim_wait",
-    "source_progress_claim_wait",
 })
 _PRIORITY_WORK_OPERATIONS = _WRITER_WORK_OPERATIONS | _CLAIM_LOCK_WAIT_OPERATIONS
 _GRAPH_PREGRANT_WORK_OPERATIONS = frozenset({
