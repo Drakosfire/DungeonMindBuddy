@@ -21,7 +21,7 @@ Measure send-to-first-readable-text and send-to-saved-answer separately. Record 
 
 ## Cross-surface recovery goal checkpoint
 
-Recorded December 4, 2026. Goal status is **blocked**. The remaining acceptance
+Recorded December 4, 2026. The goal is active. The remaining acceptance
 requires a signed-in hosted transport drop after visible prose, saved-history
 recovery on the same page, and screen-reader playback for pending,
 interrupted, and saved states. Keep the original single-outcome, no-resend,
@@ -29,8 +29,8 @@ and conversation/Run isolation checks. Keyboard focus, ordinary Play reload,
 same-Run follow-up, and Play scrollback have hosted evidence. Focused checks
 cover both arrival orders and the Index complete-only control.
 
-Resume by setting up the controlled transport-drop and assistive-technology
-checks on a disposable signed-in conversation. Confirm the difference between
-a browser-retained request and a server-admitted turn in the UI. Record the
-exact tested release and remaining evidence alongside the
+Run the controlled transport-drop and assistive-technology checks on a
+disposable signed-in conversation. The device-local recovery copy now has
+its own wording. Record the exact tested release, what the dock displays,
+and what the screen reader announces alongside the
 [roadmap checkpoint](../Roadmaps/ROADMAP-conversation-experience.md#stopping-point--december-4-2026).
