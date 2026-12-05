@@ -672,6 +672,56 @@ def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(m
     assert incomplete is (count > 32 or not core_complete)
 
 
+@pytest.mark.parametrize('explicit_route', [False, True], ids=['inferred-admission-only', 'explicit-transfer-priority'])
+def test_published_recap_search_budget_protects_only_explicit_route_priority(monkeypatch, explicit_route):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.services import native_source_candidate_scope
+
+    sources = {}
+    pins = []
+    ranges = [('wide', 0, 3500), ('short', 3500, 4500)]
+    ranges.extend((f'passage-{index}', 0, 100) for index in range(32))
+    for index, (ref, start, stop) in enumerate(ranges):
+        source_index = max(index - 1, 0)
+        artifact = f'artifact-{source_index}'
+        revision = f'revision-{source_index}'
+        digest = f'digest-{revision}'
+        source, refs, _ = sources.setdefault((artifact, revision), (SimpleNamespace(
+            source_artifact=SimpleNamespace(source_artifact_id=artifact,
+                source_classification='dungeonbuddy.source:session_recap'),
+            source_revision=SimpleNamespace(source_revision_id=revision, content_sha256=digest)), [], True))
+        refs.append(ref)
+        pins.append(SimpleNamespace(evidence_ref_id=ref, source_artifact_id=artifact,
+            source_revision_id=revision, content_sha256=source.source_revision.content_sha256,
+            start_byte=start, end_byte=stop))
+
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents.update({pair: (source.source_revision.content_sha256, 8000, 0)
+                           for pair, (source, _, _) in sources.items()})
+    by_id = {pin.evidence_ref_id: pin for pin in pins}
+    matches = tuple(SimpleNamespace(pin=pin, matched_terms=('watch', 'tower')) for pin in pins)
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *_args, **_kwargs:
+        SimpleNamespace(matches=matches, complete=True))
+    monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+                        lambda *_: ({'wide'}, explicit_route))
+
+    def open_passages(_prepared, _access, by_ref, order, *, reserve_transfer):
+        assert set(order) >= {'wide', 'short'} and len(order) == 32
+        opened = tuple(ref for ref in order if reserve_transfer(
+            by_ref[ref].source_artifact, by_ref[ref].source_revision, by_id[ref], 8000))
+        return opened, len(opened) == len(order)
+
+    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), sources, 'Who watched the tower?',
+        reserve_transfer=budget,
+    )
+
+    assert opened[0] == ('wide' if explicit_route else 'short')
+    assert ('short' if explicit_route else 'wide') not in opened
+    assert len(opened) == 31 and incomplete
+
+
 @pytest.mark.parametrize('route_priority, transfer_order, expected_opened', [
     (False, ('p3', 'p1', 'p2', 'p5', 'p4', 'p0'), ('p3', 'p1', 'p2', 'p5', 'p4')),
     (True, ('p0', 'p1', 'p3', 'p2', 'p4', 'p5'), ('p0', 'p1', 'p3', 'p2', 'p4')),

@@ -814,8 +814,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     priority = chronology
     if len(eligible) > limit:
         if chronology and not explicit_route:
-            # An inferred episode breaks ties without reserving slots ahead of
-            # stronger literal evidence elsewhere in the admitted corpus.
+            # Inferred chronology breaks admission ties. It doesn't protect a
+            # wider range when sibling passages compete for transfer bytes.
             eligible.sort(key=lambda ref: (-len(hits[ref]), ref not in chronology))
             priority = ()
         elif not chronology:
