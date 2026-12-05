@@ -6619,7 +6619,7 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
             "model": "gpt-6-luna", "status": "completed", "output": [{
                 "type": "message", "id": "followup_reply", "role": "assistant", "status": "completed",
                 "content": [{"type": "output_text", "annotations": [], "text": json.dumps(
-                    {"route": "return_to_jev", "request": proposed_query, "basis": [1]})}],
+                    {"route": "return_to_jev", "request": proposed_query, "basis": [1], "search_text": "Exchange name"})}],
             }],
         })
 
@@ -6632,12 +6632,13 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is not None
     assert type(execution.events[-2]) is BuildReasoningOutcomeV1
     assert type(execution.events[-1]) is BuildReasoningSettledV1
-    assert lexical_query_text(execution, turn.user_text) == proposed_query
+    assert lexical_query_text(execution, turn.user_text) == "Exchange name"
     saved_opening, resolved = source_scope_opening(execution.events)
     state = {"user_question": turn.user_text, "interaction": {"current_page_title": "Exchange"}}
     followup = build_source_followup_wire(state, saved_opening.requested_work,
-        menu_digest=policy.action.requested_work_menu_sha256, contextual_query=resolved)
+        menu_digest=policy.action.requested_work_menu_sha256, contextual_query=resolved.query, contextual_search_text=resolved.search_text)
     assert followup["state"]["user_question"] == proposed_query
+    assert followup["state"]["search_text"] == "Exchange name"
     assert followup["state"]["original_followup"] == turn.user_text
     assert state["user_question"] == "Check again"
     from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
@@ -6659,18 +6660,20 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     fit = followup["questions"]["contextual_query_fit"]["criteria"]
     source_vote["answers"].update(vote("contextual_query_fit", fit, "preserves_request")["answers"])
     assert verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
-        wire=followup, response=source_vote, policy=policy, contextual_query=resolved) == "source_lookup"
-    tampered = deepcopy(followup)
-    tampered["state"]["user_question"] = "Read an unrelated note."
-    with pytest.raises(ValueError, match="differs from the verified intent"):
-        verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
-            wire=tampered, response=source_vote, policy=policy, contextual_query=resolved)
+        wire=followup, response=source_vote, policy=policy, contextual_query=resolved.query, contextual_search_text=resolved.search_text) == "source_lookup"
+    for field, forged_value in (("user_question", "Read an unrelated note."), ("search_text", "a different company")):
+        tampered = deepcopy(followup)
+        tampered["state"][field] = forged_value
+        with pytest.raises(ValueError, match="differs from the verified intent"):
+            verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
+                wire=tampered, response=source_vote, policy=policy, contextual_query=resolved.query,
+                contextual_search_text=resolved.search_text)
     from application_state.agent_conversation.build_intentional_response import UnresolvedDiscussionSource
 
     source_vote["answers"].update(vote("contextual_query_fit", fit, "needs_clarification")["answers"])
     with pytest.raises(UnresolvedDiscussionSource):
         verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
-            wire=followup, response=source_vote, policy=policy, contextual_query=resolved)
+            wire=followup, response=source_vote, policy=policy, contextual_query=resolved.query, contextual_search_text=resolved.search_text)
     assert turn.user_text == "Check again"
     assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is None
     assert len(transport_entries) == 1

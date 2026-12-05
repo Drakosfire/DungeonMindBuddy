@@ -24,7 +24,9 @@ class PendingBuildSourceScopeDriver:
         self.opening_response = opening_response
         self.image_move = image_move
         self.opening_wire = json.loads(opening_request)
-        self.intent, self.contextual_query = source_scope_opening(self.before.events)
+        self.intent, contextual = source_scope_opening(self.before.events)
+        self.contextual_query = contextual.query if contextual is not None else None
+        self.contextual_search_text = contextual.search_text if contextual is not None else None
         self.menu = self.before.policy.action.requested_work_menu_sha256
         self.graph_reference = has_explicit_build_graph_reference(getattr(self.before.policy.action.intent, "authored_references", None))
         self.discovered_pages = None
@@ -39,6 +41,7 @@ class PendingBuildSourceScopeDriver:
             self.opening_wire["state"], self.intent.requested_work, menu_digest=self.menu,
             write_capability=self.before.policy.action.write_capability, graph_reference=self.graph_reference,
             related_pages=self.related_pages, image_move=self.image_move, contextual_query=self.contextual_query,
+            contextual_search_text=self.contextual_search_text,
         )
         self.step = DecisionIntent(
             request_id="build-source-scope:" + digest(self.wire), phase="source_scope",
@@ -104,6 +107,7 @@ class PendingBuildSourceScopeDriver:
                 policy=self.before.policy,
                 write_capability=self.before.policy.action.write_capability, graph_reference=self.graph_reference,
             related_pages=self.related_pages, image_move=self.image_move, contextual_query=self.contextual_query,
+                contextual_search_text=self.contextual_search_text,
             )
         except UnresolvedDiscussionSource as exc:
             from .agent_turn_service import AgentTurnServiceError

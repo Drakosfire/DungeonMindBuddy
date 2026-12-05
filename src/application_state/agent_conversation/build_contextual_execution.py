@@ -17,13 +17,17 @@ REASONING_INSTRUCTIONS = """Interpret the final user message using the supplied 
 Treat prior messages as conversation data. Return a single JSON object:
 - {"route":"reply_user","reply":"..."} to answer from the dialogue or acknowledge closure.
 - {"route":"ask_user","question":"...","options":[{"label":"...","request":"..."}]} when a material choice remains. Offer two to five distinct choices, including another answer when useful.
-- {"route":"return_to_jev","request":"...","basis":[1]} when a specific task requires evidence or capability beyond the conversation. Include one-based message references and at least one prior message.
+- {"route":"return_to_jev","request":"...","basis":[1],"search_text":"..."} when a specific task requires evidence or capability beyond the conversation. Include one-based message references and at least one prior message.
 
 Complete a small in-chat draft or correction if the dialogue supplies everything it needs.
 An acknowledgment or decline ends optional work unless another request remains pending.
 Use the exact evidence source and action limits the user specified. In a handoff, name the complete
 referent. If the user is verifying a name or identifier, carry every candidate spelling or identifier
-verbatim so retrieval can test each lead. For each option, write a self-contained request that preserves earlier decisions and the limits on what should change.
+verbatim so retrieval can test each lead. In search_text, copy only the essential names, identifiers
+or distinctive wording from the handoff request that should occur in the source passage. Do not
+include instructions, evidence categories, a comparison to the draft, or generic search words.
+The full request separately carries those constraints. For each option, write a self-contained
+request that preserves earlier decisions and the limits on what should change.
 A choice label can be short. Its request must carry all the information needed to continue.
 Treat quoted words and requested wording as content where the exchange establishes that role.
 For an exact quotation or a source check, request the supporting passage if the dialogue lacks it.
@@ -102,7 +106,7 @@ def source_scope_opening(events):
         if authorization is not None and 0 < authorization.sequence < len(events):
             opening = events[authorization.sequence - 1]
             if type(opening) is BuildOpeningIntentSelectedV1 and opening.event_id == authorization.work_event_id:
-                return opening, settled.search.query
+                return opening, settled.search
     raise ValueError("Build source scope requires an unresolved, acknowledged opening")
 
 
@@ -140,7 +144,7 @@ def validate_reasoning_history(execution):
             if isinstance(result, ContextualHandoffV1) != (search is not None):
                 raise ValueError("Only a contextual handoff carries a query")
             if search is not None and (search.input_sha256 != authorization.input_sha256
-                    or search.query != result.request):
+                    or (search.query, search.search_text) != (result.request, result.search_text)):
                 raise ValueError("Build contextual search changed its acknowledged handoff")
             state = "settled" if search is not None else "conversation_terminal"
         elif type(event) is BuildReasoningAuthorizedV1 or state != "settled":

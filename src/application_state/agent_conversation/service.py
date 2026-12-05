@@ -3975,7 +3975,7 @@ class AgentConversationService:
             execution = turn.graph_context_execution
             try:
                 authorization = BuildSourceScopeAuthorizedV1.model_validate_json(authorization.model_dump_json())
-                intent, contextual_query = source_scope_opening(execution.events)
+                intent, contextual = source_scope_opening(execution.events)
                 opening = strict_json(initial_request_json)
                 expected = build_source_followup_wire(opening["state"], intent.requested_work,
                     menu_digest=execution.policy.action.requested_work_menu_sha256,
@@ -3983,7 +3983,9 @@ class AgentConversationService:
                     graph_reference=has_explicit_build_graph_reference(getattr(execution.policy.action.intent, "authored_references", None)),
                     related_pages=(authorization.discovered_pages if authorization.discovered_pages is not None
                                    else execution.policy.action.related_page_catalog),
-                    image_move=self._build_image_offer_locked(conn, turn), contextual_query=contextual_query)
+                    image_move=self._build_image_offer_locked(conn, turn),
+                    contextual_query=contextual.query if contextual is not None else None,
+                    contextual_search_text=contextual.search_text if contextual is not None else None)
                 validate_prepared(authorization, execution, request_json, host_phase="source_scope")
                 if strict_json(request_json) != expected:
                     raise ValueError('Build source scope differs from the admitted opening')
