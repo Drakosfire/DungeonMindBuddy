@@ -2,10 +2,13 @@
 
 from typing import Annotated, Literal
 from unicodedata import normalize
+from uuid import UUID
 
-from pydantic import AfterValidator, Field, TypeAdapter
+from pydantic import AfterValidator, Field, TypeAdapter, model_validator
 
+from .dialogue_projection import expand_dialogue
 from .native_statement_input import Strict
+from .rules_authority_types import canonical_sha256
 from .source_writer_output import strict_json
 
 
@@ -51,6 +54,77 @@ ContextualFollowupV1 = Annotated[
     Field(discriminator="route"),
 ]
 _RESULT = TypeAdapter(ContextualFollowupV1)
+_Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$")]
+
+
+class HostFollowupMessageV1(Strict):
+    """A dialogue occurrence. The turn identifier stays in App."""
+
+    turn_id: UUID
+    role: Literal["user", "assistant"]
+    text: str = Field(strict=True)
+
+
+class ContextualFollowupInputV1(Strict):
+    world_id: str = Field(min_length=1, strict=True)
+    conversation_id: UUID
+    pointer_revision: int = Field(ge=0, strict=True)
+    turn_id: UUID
+    dialogue: tuple[HostFollowupMessageV1, ...] = Field(min_length=2)
+
+    @model_validator(mode="after")
+    def original_request_last(self):
+        current = self.dialogue[-1]
+        if current.turn_id != self.turn_id or current.role != "user":
+            raise ValueError("Clarification must end with the original user request")
+        _nonblank(current.text)
+        occurrences = [(message.turn_id, message.role) for message in self.dialogue]
+        if len(set(occurrences)) != len(occurrences) or any(
+            message.turn_id == self.turn_id for message in self.dialogue[:-1]
+        ):
+            raise ValueError("Clarification history must identify distinct prior occurrences")
+        return self
+
+    def provider_messages(self) -> tuple[dict[str, str], ...]:
+        """Only user-visible dialogue crosses the provider boundary."""
+        return tuple({"role": message.role, "text": message.text} for message in self.dialogue)
+
+    def bind_result(self, raw: str) -> "BoundContextualFollowupV1":
+        result = decode_contextual_followup(raw, message_count=len(self.dialogue))
+        if isinstance(result, ContextualHandoffV1) and not any(
+            index < len(self.dialogue) and self.dialogue[index - 1].text.strip()
+            for index in result.basis
+        ):
+            raise ValueError("A contextual handoff needs a nonblank prior message")
+        return BoundContextualFollowupV1(input_sha256=canonical_sha256(self), result=result)
+
+
+class BoundContextualFollowupV1(Strict):
+    """A proposal tied to one App input, without action authority."""
+
+    input_sha256: _Digest
+    result: ContextualFollowupV1
+
+    def require_input(self, captured: ContextualFollowupInputV1) -> None:
+        if self.input_sha256 != canonical_sha256(captured):
+            raise ValueError("Clarification input changed after model dispatch")
+
+
+def build_followup_input(
+    *, world_id: str, conversation_id: UUID, pointer_revision: int, turn_id: UUID,
+    original_message: str, history: list[dict],
+) -> ContextualFollowupInputV1:
+    """Use Build's frozen history, including compressed repeated dialogue."""
+    dialogue = tuple(
+        HostFollowupMessageV1(turn_id=row["turn_id"], role=role, text=row[role])
+        for row in expand_dialogue(history)
+        for role in ("user", "assistant")
+    )
+    return ContextualFollowupInputV1(
+        world_id=world_id, conversation_id=conversation_id,
+        pointer_revision=pointer_revision, turn_id=turn_id,
+        dialogue=(*dialogue, HostFollowupMessageV1(turn_id=turn_id, role="user", text=original_message)),
+    )
 
 
 def decode_contextual_followup(raw: str, *, message_count: int) -> ContextualFollowupV1:
