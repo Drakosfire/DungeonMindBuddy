@@ -1,4 +1,4 @@
-import {planRootBoundaryPosition} from './planPlacementCatalog';
+import {firstPlanSuggestionPlacement,planRootBoundaryPosition} from './planPlacementCatalog';
 import {useEffect,useRef,useState} from 'react';
 import {SurfacePageProposal,SurfaceProposalReview} from '../../surface/SurfacePageProposal';
 import {canonical} from '../../shared/sourcePassageProtocol';
@@ -128,7 +128,8 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
     const host=current.current;
     if(!host.bridge.restoreAuthoring||!host.bridge.prepareAuthoring||!host.bridge.saveAuthoring||!host.bridge.authoringTitle)
       throw new Error('This Plan has no proposal Save owner. The suggestion is retained.');
-    const restored=await host.bridge.restoreAuthoring(saved.capture,host.identity);if(!alive(epoch))return;
+    const capture = placement ? firstPlanSuggestionPlacement(placement.target.editor, saved.capture) : saved.capture;
+    const restored=await host.bridge.restoreAuthoring(capture,host.identity);if(!alive(epoch))return;
     const prepared=await host.bridge.prepareAuthoring(restored.target,textRef.current,action,host.expectedBinding,host.getBinding);
     if(!alive(epoch))return;
     if (!prepared.composed) {
@@ -187,11 +188,14 @@ export function PlanPageProposal({proposal,bridge,identity,expectedBinding,getBi
   });}
   const locked=busy||disabled;
   const composed = review?.capture.schema === 'dmb_plan_authoring_slot_boundary_capture_v1';
+  const previewPlacement = placement && review ? firstPlanSuggestionPlacement(placement.target.editor, review.capture) : null;
+  const firstDraftBelowTitle = Boolean(previewPlacement && previewPlacement !== review?.capture);
   return <>
-    {placement&&review?.state==='editing'&&!conflict?<SurfacePageProposal editor={placement.target.editor} position={composed?placement.target.from:review.capture.from}
+    {placement&&review?.state==='editing'&&!conflict?<SurfacePageProposal editor={placement.target.editor} position={composed ? placement.target.from : previewPlacement?.from ?? review.capture.from}
       editorJson={review.capture.editor_json} placementId={`plan-proposal:${action}`} revealKey={1} busy={locked}
       onMove={!composed&&bridge.captureAuthoringAt?move:undefined}
       onStale={()=>{if(running.current)return;setPlacement(null);setError('The page changed. Inspect it and choose a new placement for this retained suggestion.');}}>
+      {firstDraftBelowTitle && <p className="plan-proposal-placement">This suggestion goes below the Plan title.</p>}
       <SurfaceProposalReview markdown={text} busy={locked||Boolean(pending)} error={error}
         onChange={next=>{try{cache(next,review.revision);setText(next);textRef.current=next;}catch(reason){setError(String(reason));}}}
         onSave={keep} onDiscard={()=>{void work(async(saved,epoch)=>{const result=await command(saved,{operation:'discard'},saved.origin_sha256,epoch);
