@@ -68,6 +68,16 @@ Two independent agents rehearsed the desktop workflow on December 4, 2026, on se
 
 For the next run, ask the author to hand over a ready-to-run adventure using the shipped controls and ordinary product help. Check that the GM can open an exact source reference for the pursuit, choose or bypass combat with a captured roster, and see the source conflict at the point of the wand decision. Verify player choices using the saved Plan and live session state. Keep this baseline as a record of the friction before those changes. [Serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47481972091)
 
+### December 4 production smoke
+
+Revision `10ca216a82dc5c48e72553c07133c91725f50479` went live after a production backup restore rehearsal and the App 0227 migration. The workflow verified public readiness and signed-out authentication. [Production cutover](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47488509099)
+
+- In the saved Sheep Plan, **Insert Scene before this one** placed a new draft scene ahead of the opening. Undo restored the original scene order. The smoke did not start a new Play session with the inserted scene.
+- While Play still showed the party at **Opening scene**, the GM inspected **Big Choices and Consequences**. Buddy named both scenes and quoted the cracked-wand cue from the inspected card. Looking ahead left the party’s location unchanged.
+- In Plan, Buddy flagged the conflict between the wand rules and the adventure conclusion. Separate citations opened the matching excerpts from the saved publisher v2 revision. The first citation needed keyboard activation during this smoke. Both labeled test conversations were archived.
+
+The final uncoached author and GM run, session-owned live forks, and live prepared-table verification remain open.
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
