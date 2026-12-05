@@ -48,7 +48,7 @@ it('attaches only the previewed section of an exact World revision', async () =>
 it('distinguishes repeated Actions headings while retaining their exact saved passage IDs', async () => {
   const id = '00000000-0000-0000-0000-000000000124';
   const world = 'world-1';
-  const markdown = '# Bed Dragon Wyrmling\n\n## Actions\nApe tactics.\n\n# Ahmed Noke\n\n## Actions\nMounted return.';
+  const markdown = '# Bed Dragon Wyrmling\n\n## Actions\nApe tactics.\n\n# Ahmed Noke\n\n## Actions\nMounted return.\n\n# Actions (after Bed Dragon Wyrmling)\nLiteral titled section.';
   const digest = createHash('sha256').update(markdown).digest('hex');
   const record = {document_id: id, title: 'Publisher source', world_id: world, kind: 'worldbuilding_source',
     status: 'active', content_status: 'committed'} as const;
@@ -62,10 +62,11 @@ it('distinguishes repeated Actions headings while retaining their exact saved pa
   fireEvent.click(screen.getByRole('button', {name: 'Load World sources'}));
   fireEvent.change(await screen.findByLabelText('Source document'), {target: {value: id}});
   const select = await screen.findByLabelText('Source section');
-  expect(screen.getByRole('option', {name: 'Actions (after Bed Dragon Wyrmling)'})).toHaveValue('1');
+  expect(screen.getByRole('option', {name: 'Actions (after Bed Dragon Wyrmling) · 2'})).toHaveValue('1');
+  expect(screen.getByRole('option', {name: 'Actions (after Bed Dragon Wyrmling)'})).toHaveValue('4');
   expect(screen.getByRole('option', {name: 'Actions (after Ahmed Noke)'})).toHaveValue('3');
   for (const [position, label, expected] of [
-    ['1', 'Actions (after Bed Dragon Wyrmling)', 'Ape tactics.'],
+    ['1', 'Actions (after Bed Dragon Wyrmling) · 2', 'Ape tactics.'],
     ['3', 'Actions (after Ahmed Noke)', 'Mounted return.'],
   ]) {
     fireEvent.change(select, {target: {value: position}});

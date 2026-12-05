@@ -23,14 +23,15 @@ export function savedSourceSectionLabels(sections: readonly {title: string}[]): 
   const counts = new Map<string, number>();
   for (const {title} of sections) counts.set(title, (counts.get(title) ?? 0) + 1);
 
-  const previous = new Map<string, number>();
+  const used = new Set([...counts].filter(([, count]) => count === 1).map(([title]) => title));
   return sections.map(({title}, index) => {
     if (counts.get(title) === 1) return title;
     const context = sections[index - 1]?.title;
-    const label = context ? `${title} (after ${context})` : `${title} (at start)`;
-    const occurrence = (previous.get(label) ?? 0) + 1;
-    previous.set(label, occurrence);
-    return occurrence === 1 ? label : `${label} · ${occurrence}`;
+    const base = context ? `${title} (after ${context})` : `${title} (at start)`;
+    let label = base;
+    for (let occurrence = 2; used.has(label); occurrence++) label = `${base} · ${occurrence}`;
+    used.add(label);
+    return label;
   });
 }
 
