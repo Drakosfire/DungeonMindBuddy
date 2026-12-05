@@ -114,6 +114,8 @@ _CREATURE_TERMS = frozenset({"ally", "allies", "enemy", "enemies", "creature", "
 def _occupancy_seed_covers(terms: set[str]) -> bool:
     """The seed is a single end-position rule, with Prone as a consequence."""
     terms = terms - {"s"}  # Tokenizer splits possessives such as “ally’s”.
+    if {"where", "standing"} <= terms and terms & _CREATURE_TERMS and terms & _END_POSITION_TERMS:
+        return True
     if terms & _SPACE_TERMS:
         has_occupant = bool(terms & (_OCCUPANCY_TERMS | _CREATURE_TERMS))
         if has_occupant and terms & _END_POSITION_TERMS:

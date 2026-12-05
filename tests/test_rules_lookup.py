@@ -76,6 +76,7 @@ def test_mixed_movement_question_retains_the_available_destination_rule():
     'Can I end a turn sharing an ally’s square if my original destination is blocked after I move?',
     'May I stop in my teammate’s hex?',
     'What happens if two creatures share the same square?',
+    'Can I willingly end my move where another creature is standing?',
 ])
 def test_occupancy_paraphrases_do_not_require_words_verbatim_from_the_passage(question):
     hit, = service.query_plan_rules(service.SEED_DIGEST, question)['hits']
