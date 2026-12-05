@@ -160,9 +160,9 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None, ad
                 for ref in source.evidence_ref_ids if ref not in published_passages
             )
             slots = min(MAX_NATIVE_TEXT_SPANS, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS - indexed)
-            if slots <= 0:
-                return extent, None, 0
             if adjacent_passages:
+                if slots <= 0:
+                    return extent, None, 0
                 primary = tuple(_recap_passage_spans(opened.body_text, body, sections, start))
                 replacements = []
                 for span in _recap_adjacent_spans(body, primary):

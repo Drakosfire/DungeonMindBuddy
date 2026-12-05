@@ -290,7 +290,7 @@ def test_publish_searchable_passages_for_equal_untagged_intervals(lane, publishe
 
 
 @pytest.mark.parametrize('lane', ['legacy-tag-conflict', 'legacy-crlf'], indirect=True)
-def test_bounded_backfill_reports_non_equivalent_searchable_passage(lane):
+def test_bounded_backfill_reports_non_equivalent_searchable_passage(lane, monkeypatch):
     repo, raw = lane.repo, lane.raw
     if lane.mode == 'legacy-crlf':
         # An already registered shorter passage without a boolean planning
@@ -312,6 +312,10 @@ def test_bounded_backfill_reports_non_equivalent_searchable_passage(lane):
     backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
     plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
     assert plan['unresolved_registered_passages'] == 1
+    with monkeypatch.context() as capped:
+        capped.setattr(backfill, 'MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS', plan['published_passages'])
+        deferred = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+        assert deferred['items'] == [] and deferred['unresolved_registered_passages'] == 1
     replacement, = plan['items'][0]['spans']
     assert replacement['start_byte'] == raw.index(b'# Second')
     backfill.apply(plan, repo, repo)
