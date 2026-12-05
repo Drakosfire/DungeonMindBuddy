@@ -1045,6 +1045,10 @@ class NativeBodyNavigation:
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                             captured_passages=self._captured_recap_passages,
+                            pending_section_handles=frozenset(
+                                h for h in handles[index + len(direct_group):]
+                                if h.startswith('native-body:') and h in offered and h not in completed_handles
+                            ),
                         )
                         for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):

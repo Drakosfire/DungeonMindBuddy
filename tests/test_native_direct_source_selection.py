@@ -10,7 +10,7 @@ from apps.live_control_server.integrations.dungeonmind import native_corpus_sour
 from application_state.agent_conversation.native_corpus import (
     NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
     NativeBodySearchAuthorizedV1, acquired_body_catalogs,
-    validate_native_body_events, native_direct_source_handle,
+    validate_native_body_events, native_body_handle, native_direct_source_handle,
 )
 from tests.test_native_corpus_source_access import lane as lane, admit, GM, BODY
 
@@ -37,8 +37,9 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
 
 
 @pytest.mark.parametrize('condition,expected', [
-    ('balanced', 'adjacent'),
-    ('unique-winner', 'cached'),
+    ('pending-exact-section', 'adjacent'),
+    ('no-pending-section', 'cached'),
+    ('different-pending-section', 'cached'),
     ('no-novel-term', 'cached'),
     ('overlap', 'cached'),
     ('gap', 'cached'),
@@ -46,7 +47,7 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     ('unavailable-alternative', 'cached'),
     ('stale-cache', 'cached'),
 ])
-def test_direct_recap_only_trades_a_reusable_winner_for_adjacent_term_coverage(monkeypatch, condition, expected):
+def test_direct_recap_only_trades_a_reusable_winner_with_pending_exact_section(monkeypatch, condition, expected):
     from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
 
     artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
@@ -71,9 +72,10 @@ def test_direct_recap_only_trades_a_reusable_winner_for_adjacent_term_coverage(m
     if condition == 'cap':
         assert budget.reserve(artifact, revision, pin('prior', 4500, 6350), 6500)
     captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256=p.evidence_ref_id, sections=(SimpleNamespace(section_id=p.span_id),),
         body_bytes=6500, authority=object() if condition == 'stale-cache' else authority), '')
         for p in (cached, peer)}
-    hits = {'cached': ('gate', 'wall'), 'peer': ('river',) if condition == 'unique-winner' else ('gate',),
+    hits = {'cached': ('gate', 'wall'), 'peer': ('river',),
             'adjacent': ('gate',) if condition == 'no-novel-term' else ('signal',)}
     calls = []
 
@@ -96,9 +98,13 @@ def test_direct_recap_only_trades_a_reusable_winner_for_adjacent_term_coverage(m
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
 
+    selected = peer if condition == 'different-pending-section' else cached
+    pending = () if condition == 'no-pending-section' else (
+        native_body_handle(selected.evidence_ref_id, selected.span_id),
+    )
     assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
-        reserve_transfer=budget, captured_passages=captured) == expected
-    if condition in ('balanced', 'unavailable-alternative'):
+        reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending) == expected
+    if condition in ('pending-exact-section', 'unavailable-alternative'):
         assert calls == ['terms', 'adjacent']
     elif condition == 'stale-cache':
         assert calls == ['terms', 'cached']

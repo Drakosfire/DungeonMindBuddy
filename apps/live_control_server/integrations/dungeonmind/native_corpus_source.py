@@ -952,12 +952,14 @@ def _recap_passage_planning(access, pin):
     return 'unknown'
 
 
-def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None):
+def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
+                       pending_section_handles=()):
     from collections import Counter
     from itertools import batched
     import re
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
     from application_state.agent_conversation.corpus_source_search import terms
+    from application_state.agent_conversation.native_corpus import native_body_handle
     from application_state.agent_conversation.native_reads import score_source_match
 
     query = set(terms(user_text))
@@ -1017,19 +1019,21 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
             return None
         cached_winner = winner if winner in reusable else None
         if cached_winner is not None and isinstance(reserve_transfer, NativeRecapTransferBudget):
-            peer_terms = set().union(*(matched_terms[key] for key in reusable if key != cached_winner))
-            cached_terms = peer_terms | matched_terms[cached_winner]
-            unique_winner_terms = len(matched_terms[cached_winner] - peer_terms)
-            alternatives = []
-            for key in eligible:
-                pin = pins[key]
-                new_terms = len(matched_terms[key] - cached_terms)
-                if (new_terms and new_terms >= unique_winner_terms
-                        and reserve_transfer.adjoins_covered_pin(pin)):
-                    alternatives.append((new_terms, len(matched_terms[key]),
-                                         pin.start_byte - pin.end_byte, -pin.start_byte, key))
-            if alternatives:
-                winner = max(alternatives)[-1]
+            catalog, _ = reusable[cached_winner]
+            section, = catalog.sections
+            if native_body_handle(catalog.catalog_sha256, section.section_id) in pending_section_handles:
+                # The same ballot separately selected the cached winner's exact
+                # section. Its pending body grant can use the captured bytes.
+                cached_terms = set().union(*(matched_terms[key] for key in reusable))
+                alternatives = []
+                for key in eligible:
+                    pin = pins[key]
+                    new_terms = len(matched_terms[key] - cached_terms)
+                    if new_terms and reserve_transfer.adjoins_covered_pin(pin):
+                        alternatives.append((new_terms, len(matched_terms[key]),
+                                             pin.start_byte - pin.end_byte, -pin.start_byte, key))
+                if alternatives:
+                    winner = max(alternatives)[-1]
 
         passage = None
         if winner not in reusable:
@@ -1089,11 +1093,13 @@ def _registered_recap_passage(prepared, source, passage):
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants using one original and one fresh catalog."""
 
-    def __init__(self, prepared, authority, scope, *, reserve_transfer=None, captured_passages=None):
+    def __init__(self, prepared, authority, scope, *, reserve_transfer=None, captured_passages=None,
+                 pending_section_handles=()):
         self.prepared = prepared
         self.authority = authority
         self.reserve_transfer = reserve_transfer
         self.captured_passages = captured_passages
+        self.pending_section_handles = pending_section_handles
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -1124,7 +1130,8 @@ class DirectNativeSourceBatch:
             return None  # Revoked or unavailable; never substitute a different source.
         if is_recap_artifact(eligible.source_artifact):
             result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
-                                        captured_passages=self.captured_passages)
+                                        captured_passages=self.captured_passages,
+                                        pending_section_handles=self.pending_section_handles)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
