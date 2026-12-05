@@ -132,6 +132,12 @@ A new author and a separate GM worked on serving revision `b829c3e81c99fc055777e
 
 The prepared path now survived an independent handoff and live traversal. The adventure passage requirement remains open. Make the next step visible when source search opens, and let the author add a verified passage directly to the intended scene. Keep the scoped reader and explicit user action. Verify the citation opens from the reopened Plan and from Play, then repeat the independent author and GM handoff. Keep the limited rules coverage and missing creature mechanics visible in the readiness decision.
 
+### December 5 fresh author after direct passage attachment
+
+On revision `13f8a1124a013fa037adc17f297f6467c5da5701`, another fresh author directed a signed-in browser operator and worked from the visible publisher extraction. The Plan reopened with six scenes, two outcomes sharing the tower as a destination, and two selected encounters. The town capture contains only Guz because the saved mechanics picker had no entries. The tower capture contains Noke and the wyrmling, with the delayed arrival described in the scene. No session was started for this Plan. [Reopened Plan](https://buddy.dungeonmind.net/plan?world=world-34f907f8b83f4b27a8f26c35cbe413e9&documentId=4d6629c5-f3df-4a92-a537-9eb4f72d5196)
+
+The author saw the composer’s exact attachment guidance and chose to skip the query, expecting the GM to open Build and find the cited pages manually. This trial therefore exercises discovery of the source search and repeats the connected preparation proof. Direct attachment and exact Play readback were verified separately in the smoke Plan. Make the difference between a saved passage link and a prose page reference visible at review. [Attachment smoke](https://github.com/Drakosfire/DungeonMindBuddy/pull/6029#issuecomment-7436786812)
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.

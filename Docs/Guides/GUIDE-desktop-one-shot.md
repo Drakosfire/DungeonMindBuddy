@@ -51,7 +51,9 @@ separate. If Buddy says the first Plan creation response was lost, choose
 recovered draft into this Plan** after checking it is the intended Plan.
 
 From **Review for Play**, **Connect a choice** opens the scene’s choice form,
-and **Find source passages** opens Buddy for that scene.
+and **Find source passages** opens Buddy for that scene. The review lists which
+scenes contain saved passage links. A title or page number in the notes requires
+the GM to look up the source separately.
 
 In scene prep, choose **Ask Buddy for sources**, type a question about the
 adventure, then choose **Find source passages**. When Buddy answers with a

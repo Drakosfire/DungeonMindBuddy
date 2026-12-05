@@ -22,7 +22,7 @@ import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/com
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
 import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, setPlanCardScope } from "./planCardEditing";
-import { PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
+import { countScenePassageLinks, PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
@@ -550,7 +550,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const encounterLauncherRef = useRef<HTMLButtonElement>(null);
   const sourceLauncherRef = useRef<HTMLButtonElement>(null);
   const [prepareSceneTarget,setPrepareSceneTarget] = useState<{ identity: string; sceneId: string } | null>(null);
-  const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};sceneId:string|null;routes:ReturnType<typeof planScenePaths>}|null>(null);
+  const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};sceneId:string|null;routes:ReturnType<typeof planScenePaths>;passageLinks:ReturnType<typeof countScenePassageLinks>}|null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const mountedRef = useRef(false);
@@ -2178,7 +2178,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     try {
       const verified = await verifySelectedSavedPlan(isCurrent);
       if (verified && isCurrent()) setSessionStart({documentId:verified.documentId,worldId:verified.worldId,
-        pin:verified.pin,sceneId:navigationSceneId,routes:planScenePaths(navigationScenes,navigationNodes)});
+        pin:verified.pin,sceneId:navigationSceneId,routes:planScenePaths(navigationScenes,navigationNodes),passageLinks:countScenePassageLinks(navigationScenes,navigationNodes)});
     } catch (reason) {
       if (isCurrent()) {
         setTourVerifiedPlan(null);
@@ -2595,7 +2595,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             title={canStartPlayFromSavedPlan ? "Review saved paths and encounters before starting Play" : "Save and reopen a clean, committed Plan before starting Play."}
             disabled={!canStartPlayFromSavedPlan} onClick={() => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} initialSceneId={sessionStart.sceneId}
-              planReview={{ routes: sessionStart.routes,
+              planReview={{ routes: sessionStart.routes, passageLinks: sessionStart.passageLinks,
                 onReviewScene: sceneId => { returnToPreparationScene(sceneId, "review"); },
                 onPrepareChoice: !composing && editor?.isEditable && !structureProtectionRef.current && !fidelityBlocked
                   && playableStructure.status === "ready"

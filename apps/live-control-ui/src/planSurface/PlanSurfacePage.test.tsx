@@ -3155,7 +3155,8 @@ it("downloads the exact saved Plan Markdown for a separate GM account", async ()
 });
 
 it.each(["review", "choice", "source"] as const)("opens shared session preparation from the exact saved Plan without unmounting its scene: %s", async action => {
-  const markdown = currentTwoScenePlanMarkdown.replace('<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->', `
+  const markdown = currentTwoScenePlanMarkdown.replace("### Warehouse", "### Warehouse\n\n[Read source](#dmb-ref:citation:passage_11111111-1111-4111-8111-111111111111_0)\n")
+    .replace('<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->', `
 <!-- dmb-playable-element:v2 kind=choice id=choice:gate scene=scene:arrival -->
 ### Where to?
 
@@ -3232,6 +3233,9 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   const review = within(await screen.findByRole('region',{name:'Session preparation'}));
   expect(await review.findByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
   expect(review.getByText('Follow the keeper → Warehouse')).toBeInTheDocument();
+  expect(review.getByText("1 of 2 scenes have saved passage links.")).toBeInTheDocument();
+  expect(review.getByText(/1 saved passage link$/)).toBeInTheDocument();
+  expect(review.getByText(/No saved passage links$/)).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Start session from Plan'})).toBeEnabled();
   const actionLabel = {review: "Review Arrival in Plan", choice: "Connect a choice for Arrival", source: "Find source passages for Arrival"}[action];
   const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
