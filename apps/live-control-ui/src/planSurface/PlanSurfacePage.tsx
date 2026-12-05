@@ -1,8 +1,6 @@
 import { SceneWorldReferencePicker } from "./components/SceneWorldReferencePicker";
 import { SavedSceneStatblockPicker } from "./components/SavedSceneStatblockPicker";
 import { PreparedRollTableForm } from "./components/PreparedRollTableForm";
-import { DownloadSavedPlan } from "./components/DownloadSavedPlan";
-import { RecapGraphModule } from "./graphPreview/RecapGraphModule";
 import {ConnectedPageReviewControl} from '../shared/ConnectedPageReviewControl';
 import {useStatblockWorkbenchProjection,STATBLOCK_WORKBENCH_TOOL,STATBLOCK_WORKBENCH_PROJECTION} from '../statblocks/statblockWorkbenchProjection';
 import {useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
@@ -168,7 +166,7 @@ function markdownFidelityDetails(warnings: readonly string[]): string {
 }
 
 function markdownFidelityWarningText(warnings: readonly string[]): string {
-  return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Markdown to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
+  return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit → Source editing to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
 }
 
 function markdownFidelityRejectionText(warnings: readonly string[]): string {
@@ -425,7 +423,6 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
-  const [recapsOpen, setRecapsOpen] = useState(false);
   const [localDraft] = useState(() => {
     const existing = readWorldPlanLocalDraft(worldId);
     const requestedDocumentId = new URLSearchParams(window.location.search).get("documentId")?.trim();
@@ -841,7 +838,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const destinationPanel = indexed?.status === "ready" && indexed.index.options.length ? (
       <details>
         <summary>Option destinations</summary>
-        {cardsViewActive ? <p>Open Document view to change option destinations.</p> : null}
+        {cardsViewActive ? <p>Turn off Cards to change option destinations.</p> : null}
         {indexed.index.options.map(option => (
           <details key={option.optionId}>
             <summary>{titles.get(option.choiceId) || "Choice"} · {titles.get(option.optionId) || "Option"}</summary>
@@ -881,6 +878,21 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     });
     return {
       sections: [
+        {
+          id: "world-plan-source",
+          title: "Source editing",
+          defaultOpen: true,
+          actions: [{
+            id: "world-plan-edit-source",
+            label: sourceEditing ? "Return to editor" : "Edit Markdown source",
+            disabled: status !== "ready" || composing || cardsViewActive,
+            onClick: () => {
+              if (status !== "ready" || composing || cardsViewActive) return;
+              setSourceEditing(!sourceEditing);
+              if (!sourceEditing) setEditorGeneration(value => value + 1);
+            },
+          }],
+        },
         {
           id: "world-plan-structure",
           title: "Playable structure",
@@ -927,7 +939,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         },
       ],
     };
-  }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive]);
+  }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive, composing]);
 
   useEffect(() => {
     let cancelled = false;
@@ -2075,7 +2087,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, workObject) : null, [status, saving, fidelityBlocked, createUncertain, recoveryConflict, uncertainCreateDraft,
     documentId, markdown, title, documentActions, toolbarModel, workObject, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Use Document to make it.") })], [worldId]);
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
   const documentEditingExtensions = useMemo(
     () => composing ? [SemanticMarkdownPaste, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
@@ -2193,7 +2205,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     if(!tourIsCurrent())return;
     if (!canStartPlayFromSavedPlan || !documentId) return;
     if (playableStructure.status !== "ready") {
-      setStartPlayError("This Plan's playable structure needs attention. Open Document view and review its headings before starting Play.");
+      setStartPlayError("This Plan's playable structure needs attention. Turn off Cards and review the editor headings before starting Play.");
       return;
     }
     if (needsPlayPreparation) {
@@ -2585,15 +2597,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     <WorldPlanGraphReferenceActivationProvider worldId={worldId} ownerKey={editorIdentity} editor={editor} enabled={status==='ready'}>
     <TourImageProvider worldId={worldId} documentId={documentId} blockedReason={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict ? "Open a ready Plan and resolve its recovery or fidelity block before using Image Studio." : null} verified={currentTourPlan?{pin:planPin(worldId,currentTourPlan.documentId,currentTourPlan.pin),assetIds:currentTourPlan.assetIds}:null}><AppChrome activeRoute="plan" editorTools={editorToolsGeneration} editToolboxLayout="dock" workspaceLayout="bounded">
       <PlanTourObservation label={title} verified={currentTourPlan} error={startPlayError} saved={tourPlanSave} registryRevision={savedBasis.status==="verified"?savedBasis.revision:null}/>
-      <button type="button" aria-expanded={recapsOpen} onClick={() => setRecapsOpen(open => !open)}>
-        Recaps
-      </button>
-      {recapsOpen && <RecapGraphModule context={{
-        campaignId: new URLSearchParams(window.location.search).get("campaign") ?? worldId,
-        liveSession: 1,
-        ingestSession: 1,
-        headerLabel: worldName,
-      }} />}
       <WorldPlanSurfaceContext
         worldId={worldId}
         worldName={worldName}
@@ -2604,20 +2607,36 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
+        {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
+          <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
+          {askSlot && <button ref={sourceLauncherRef} className="surface-context-action" type="button" onClick={() => {
+            const target = { kind: "scene" as const, id: sceneEncounterContext.sceneId };
+            selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
+            setPaneOpen(true);
+          }}>Ask Buddy for sources</button>}
+          {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={`sources:${cardScopeKey}`}
+            worldId={worldId} target={sceneCitationTarget} />}
+          {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
+            && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
+            <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
+              openRequested={documentSceneJump?.identity === editorIdentity
+                && documentSceneJump.sceneId === sceneEncounterContext.sceneId && documentSceneJump.preparation === "choice"}
+              disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
+              onSave={(label, outcomes) => {
+                const active = editorRef.current;
+                if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
+                  || authoringHoldRef.current || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
+                const issues = getLiveFidelityWarnings(active.getJSON());
+                if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+                addConnectedSceneChoice(active, active.state, sceneEncounterContext.sceneId, label, outcomes);
+                setMessage("Choice added. Follow either outcome in Flow outline.");
+              }} />
+          )}
+        </section>}
           <nav className="world-plan-view-switch" role="group" aria-label="Plan view" data-testid="world-plan-view-switch">
-            <button
-              type="button"
-              aria-pressed={!cardsViewActive && !sourceEditing}
-              onClick={() => { setSourceEditing(false); selectPlanView("document"); }}
-            >Document</button>
-            <button type="button" aria-pressed={!cardsViewActive && sourceEditing} title="Edit raw Markdown source"
-              disabled={status !== "ready" || composing}
-              onClick={() => { selectPlanView("document"); setSourceEditing(true); setEditorGeneration(value => value + 1); }}>Markdown</button>
-            <button
-              type="button"
-              aria-pressed={cardsViewActive}
+            <button type="button" aria-pressed={cardsViewActive}
               disabled={!documentId || status !== "ready" || !editor}
-              onClick={() => { setSourceEditing(false); selectPlanView("cards"); }}
+              onClick={() => { setSourceEditing(false); selectPlanView(cardsViewActive ? "document" : "cards"); }}
             >Cards</button>
           </nav>
           <button type="button" aria-label="Open Image Studio" data-guided-control="image" aria-expanded={Boolean(imageStudio.session)} disabled={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict}
@@ -2630,14 +2649,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               window.location.assign(`/plan?world=${encodeURIComponent(worldId)}`);
             }}
             />
-          {documentId ? <DownloadSavedPlan
-            key={`${worldId}:${documentId}:${savedBasis.status === "verified" ? savedBasis.revision : "unverified"}`}
-            title={serverTitleRef.current}
-            markdown={serverMarkdownRef.current}
-            disabled={!canStartPlayFromSavedPlan || durableSaveState !== "saved"}
-          /> : null}
           <span className="world-plan-context-toolbar__save">
-            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} />
+            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact />
           </span>
           {autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked ? (
             <SurfaceNavbarIconButton icon="save" label="Retry save" className="world-plan-context-toolbar__retry"
@@ -2694,7 +2707,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
           key={`${worldId}:${documentId}:${forkRequest.runId}:${forkRequest.forkId}`}
           worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId} scenes={navigationScenes}
-          disabledReason={cardsViewActive || sourceEditing ? "Open Document view to add this fork."
+          disabledReason={cardsViewActive || sourceEditing ? "Return to the editor to add this fork."
             : !editor || status !== "ready" || structureProtectionRef.current ? "Wait for the Plan to be ready to edit." : null}
           onKeep={fork=>{
             const active = editorRef.current;
@@ -2719,7 +2732,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
                 }
               }}>Prepare Plan for Play</button>
-            {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
+            {(sourceEditing || composing || cardsViewActive) && <p>Return to the editor to prepare the whole Plan.</p>}
           </section>
         ) : null}
         {documentId && canAddOpeningScene ? (
@@ -2737,7 +2750,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   setStartPlayError(cause instanceof Error ? cause.message : "Could not add an opening Scene.");
                 }
               }}>Add opening Scene</button>
-            {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
+            {(sourceEditing || composing || cardsViewActive) && <p>Return to the editor to prepare the whole Plan.</p>}
           </section>
         ) : null}
         {createUncertain ? (
@@ -2762,38 +2775,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         ) : null}
         {fidelityWarnings.length ? (
           <section role="alert" aria-label="Markdown preservation warning">
-            <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Markdown to resolve these constructs; the original and local recovery copy remain unchanged.</p>
+            <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit → Source editing to resolve these constructs; the original and local recovery copy remain unchanged.</p>
             <ul>{fidelityWarnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul>
           </section>
         ) : null}
 
-        {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
-          <strong>Prepare {navigationSceneTitle}</strong>
-          <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
-          {askSlot && <button ref={sourceLauncherRef} type="button" onClick={() => {
-            const target = { kind: "scene" as const, id: sceneEncounterContext.sceneId };
-            selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
-            setPaneOpen(true);
-          }}>Ask Buddy for sources</button>}
-          {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={`sources:${cardScopeKey}`}
-            worldId={worldId} target={sceneCitationTarget} />}
-          {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
-            && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
-            <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
-              openRequested={documentSceneJump?.identity === editorIdentity
-                && documentSceneJump.sceneId === sceneEncounterContext.sceneId && documentSceneJump.preparation === "choice"}
-              disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
-              onSave={(label, outcomes) => {
-                const active = editorRef.current;
-                if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
-                  || authoringHoldRef.current || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
-                const issues = getLiveFidelityWarnings(active.getJSON());
-                if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-                addConnectedSceneChoice(active, active.state, sceneEncounterContext.sceneId, label, outcomes);
-                setMessage("Choice added. Follow either outcome in Flow outline.");
-              }} />
-          )}
-        </section>}
         {status === "ready" && !guestBuildActive() && !cardsViewActive && !sourceEditing && !composing && <PlanSceneIdeas
             key={`ideas:${navigationIdentity}`} markdown={markdown} scenes={navigationScenes}
             disabled={saving || recoveryConflict || fidelityBlocked || !!presentationRef.current}

@@ -27,17 +27,23 @@ function formatTimestamp(value: Date): string {
 export function DurableSaveStatus({
   state,
   savedAt,
+  compact = false,
 }: {
   state: DurableSaveState;
   savedAt: string | null;
+  compact?: boolean;
 }) {
   const timestamp = parsedTimestamp(savedAt);
   const label = state === "saved" && !timestamp ? "Saved time unavailable" : LABELS[state];
   const showLastSaved = state !== "saved" && timestamp !== null;
 
   return (
-    <span className="durable-save-status" role="status" data-save-state={state}
+    <span className="durable-save-status" role="status" data-save-state={state} data-compact={compact || undefined}
       tabIndex={0} title={timestamp ? `${label} · ${showLastSaved ? "Last saved " : ""}${formatTimestamp(timestamp)}` : label}>
+      {compact && state === "saved" && <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        <path d="M4 3h13l4 4v14H3V3h1ZM7 3v6h10V3M7 21v-8h10v8M14 5v2" />
+      </svg>}
       <span className="durable-save-status__label">{label}</span>
       {timestamp ? (
         <time className="durable-save-status__time" dateTime={timestamp.toISOString()}>

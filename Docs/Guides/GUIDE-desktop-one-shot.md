@@ -64,7 +64,7 @@ In Plan’s **Document** view, open **Scene ideas**, enter a title, and choose
 When ready, choose **Place before**, select an existing scene, and choose
 **Place scene**. The idea becomes a playable card at that position.
 
-If you know the source, open **Browse saved sources** in scene prep. Load the
+If you know the source, open **Add source passage** in the Plan navbar. Load the
 World’s saved documents, choose a document and section, check the preview, and
 choose **Add passage to** the named scene. The link opens that section in Plan
 and Play. If the saved source changes, the link reports that the passage needs

@@ -23,7 +23,7 @@ it('attaches only the previewed section of an exact World revision', async () =>
   read.mockResolvedValue(snapshot as Awaited<ReturnType<typeof getCommittedPageSnapshot>>);
   const attach = vi.fn(() => true);
   render(<PlanSavedSourcePicker worldId={world} target={{identity: 'ending', label: 'Ending', attach}} />);
-  fireEvent.click(screen.getByText('Browse saved sources'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add source passage' }));
   fireEvent.click(screen.getByRole('button', {name: 'Load World sources'}));
   fireEvent.change(await screen.findByLabelText('Source document'), {target: {value: id}});
   fireEvent.change(await screen.findByLabelText('Source section'), {target: {value: '1'}});
@@ -43,6 +43,11 @@ it('attaches only the previewed section of an exact World revision', async () =>
   await expect(readSavedTextCitation(world, refId)).resolves.toEqual({title: 'Consequences', content: '## Consequences\nAn exact publisher passage.'});
   read.mockResolvedValueOnce({...snapshot, committed_content_sha256: 'a'.repeat(64)} as Awaited<ReturnType<typeof getCommittedPageSnapshot>>);
   await expect(readSavedTextCitation(world, refId)).rejects.toThrow('source changed');
+  expect(screen.getByRole('dialog', {name: 'Add a passage from a World document'})).toContainElement(add);
+  add.focus();
+  fireEvent.keyDown(add, {key: 'Escape'});
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', {name: 'Add source passage'})).toHaveFocus();
 });
 
 it('distinguishes repeated Actions headings while retaining their exact saved passage IDs', async () => {
@@ -58,7 +63,7 @@ it('distinguishes repeated Actions headings while retaining their exact saved pa
   } as Awaited<ReturnType<typeof getCommittedPageSnapshot>>);
   const attach = vi.fn(() => true);
   render(<PlanSavedSourcePicker worldId={world} target={{identity: 'tower', label: 'Tower', attach}} />);
-  fireEvent.click(screen.getByText('Browse saved sources'));
+  fireEvent.click(screen.getByRole('button', { name: 'Add source passage' }));
   fireEvent.click(screen.getByRole('button', {name: 'Load World sources'}));
   fireEvent.change(await screen.findByLabelText('Source document'), {target: {value: id}});
   const select = await screen.findByLabelText('Source section');
