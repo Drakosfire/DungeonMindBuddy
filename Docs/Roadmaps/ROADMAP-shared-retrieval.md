@@ -279,6 +279,14 @@ intervals leave a separate broad latency gap. Find the repeated locked
 loads and codecs in SDK entry and outcome settlement using the same
 acknowledged prefix, access and expiry probes.
 [Whole-article and writer boundary](../Reports/REPORT-retrieval-rebuilds.md#whole-non-recap-reads-triggered-the-extra-writer-ballots)
+
+The focused Q03 correction reached ordinary Build writer-ready with 5/5
+required items and 290 exact reopens in 9.552 s. The 3,360-byte passage
+accounts for all three recovered items. Exact reconstruction of the
+registered catalogs locates five other upstream items outside the shortlist
+and Q14 at the term nomination boundary. Keep the cap and the focused
+correction. The remaining cases and latency gate still hold the draft.
+[Q03 mechanism and ordinary receipt](../Reports/REPORT-retrieval-rebuilds.md#a-shorter-leading-range-blocked-all-three-q03-items)
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)

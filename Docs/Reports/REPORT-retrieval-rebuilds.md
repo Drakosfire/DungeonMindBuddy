@@ -2477,11 +2477,63 @@ shorter-first order. Within a contended pair in the same exact revision and
 priority tier, try the later range first when the disjoint leading range's
 terms are a strict subset. The held current-owner replay changed Q03 lexical
 coverage from 2/5 to 5/5. Its 30 opened ranges used 24,644 → 27,964 bytes.
-The other nine 498-pin controls kept their exact opened order and coverage,
-including Q10 at 6/6. This fixes a specific reservation order in the held
-comparison. It leaves ordinary writer-ready coverage, exact reopening
-under the new choices, and end-to-end timing to verify.
+The other nine controls in that replay kept their exact opened order and
+coverage, including Q10 at 6/6.
 [Exact order, refused bytes and control comparisons](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+Ordinary writer-off Build on reviewed `297fcc34106` returned **5/5**,
+up from **2/5**, and reopened all **290** offered citations. The 30 catalog
+pins matched the corrected fixed order exactly. The new 3,360-byte passage
+reopened once. Removing just its proof from the new packet would remove all
+three recovered items. The replay used the same Graph revision, epoch,
+658 indexed proofs and Jev model. The isolated fixtures were removed, and
+the dedicated test conversation was deleted and verified absent.
+
+| Measure | Registered Q03 → corrected ordinary Q03 |
+| --- | ---: |
+| Dispatch to first Jev | 0.240 → 0.309 s |
+| Jev calls / source grant groups | 4 / 4 → 4 / 4 |
+| App SELECT / mutation / commit tags | 802 / 73 / 77 → 802 / 73 / 77 |
+| Writer packet bytes | 134,904 → 135,150 |
+| Physical recap bytes | 142,014 → 145,955 |
+| Exact citation reopens | 296 → 290 |
+| Verified writer-ready | 8.446 → 9.552 s |
+| Local writer transport | 9.030 → 9.791 s |
+
+Both runs had zero whole-recap requests and zero observed cap violations.
+The commit tags include read-only transactions. The captured Jev choices
+differ, so the elapsed change leaves the cost of the reservation ordering
+itself unisolated. The corrected case still exceeds 6.54 s.
+[Ordinary Q03 and exact passage receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+###### Exact registered catalogs split the remaining upstream exclusions
+
+Digest-checked retained source bytes reproduced all 498 indexed primary
+slices and all 15 registered lexical catalogs in exact order. The corrected
+owner changes the opens in Q03, Q12, and Q13 on that held input. The Q12
+and Q13 changes leave every previously covered lexical item and every
+required item in the old writer packet covered in the projection.
+
+Five remaining upstream misses fall outside the 32-slot shortlist. Two
+are in Q15, and Q12, Q13, and Q16 have one each. A single covering Q16
+pin is rank 33 with four same-source pins already in the shortlist. Q12
+and Q13 have covering pins at ranks 51 and 36. Q15 includes a rank-61
+covering pin and an item whose unobserved part requires other matching pins
+alongside the retained evidence. Removing the 16-term ceiling in a held
+projection produced no new lexical coverage in Q12, Q13 or Q15.
+
+Q14's historical 4,110-byte passage covers the missing item with four
+literal matches. Its current admissible 863-byte child has zero matches.
+The same complete-line 3,829-byte prefix previously identified for Q10
+also covers Q14 and retains all four matches. The parent and that prefix
+both would be refused in the observed metadata schedule. Core has already
+charged 2,885 bytes to the 6,294-byte source. The largest complete-line
+prefix that fits the schedule there is 3,247 bytes and leaves the Q14
+item uncovered. The ordinary Q14 turn chose the source directly and read
+a different 1,804-byte passage. Keep the metadata and text transfer
+boundaries visible. A new bounded proof still needs to be nominated,
+selected, and reopened through the ordinary route.
+[Registered nomination, shortlist and reservation receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
@@ -2492,6 +2544,13 @@ with 434 ms in its inclusive envelopes. Outcome settlement logged 103
 SELECT tags and five full decode and validation passes, with 382 ms in its
 inclusive envelopes. Treat these as separate distributions and check
 overlap before using them in a foreground estimate.
+
+Joining exact native-retrieval authorization attempts to SDK transport
+intervals finds 48 corresponding entry operations and 48 full Turn decode
+and validation passes. These exclude the opening and final relevance
+authorizations. The median per-case entry envelopes total 405 ms, including
+124 ms of nested Turn decoding and validation. A local decode improvement
+alone leaves other App waits in the budget.
 
 Both transactions call the same pending Turn loader. Earlier writer and
 direct-source slices already pass an acknowledged in-memory prefix through
