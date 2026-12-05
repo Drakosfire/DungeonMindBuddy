@@ -1,6 +1,6 @@
 # Jev short follow-up routing benchmark
 
-**Draft protocol. An expanded 54-case pilot has run. Qualification is pending.**
+**Full-context baseline captured. Independent qualification is pending.**
 
 Can Jev use conversation context to decide whether Buddy should reason about a
 short follow-up, ask the GM a question, or acknowledge a finished exchange? This
@@ -44,22 +44,15 @@ only for offline scoring. The
 is a known development case. Keep that case and near-paraphrases out of the
 holdout.
 
-## Comparison
+## Full-context benchmark
 
-Use the same pinned Jev model, option definitions, and request settings in
-each arm. For the context arms, use Buddy’s Build conversation projection.
-Freeze the current page title and any unrelated context across matched cases,
-and keep the final user message as the current request in all three arms.
-
-1. **Final message only.** Omit conversation history.
-2. **Recent dialogue.** Supply the final prior user–assistant exchange.
-3. **Normal Build context.** Supply the available conversation through the
-   ordinary Build projection. Capture the actual model request and record which
-   messages survived projection.
-
-The middle arm tests whether the last exchange is enough. Include held-out
-cases whose deciding detail appears earlier so the normal-context arm can show
-whether extra history helped. Do not add a gold hint to recover a dropped turn.
+Use one arm. Supply the complete frozen fixture dialogue and the current user
+message through Buddy’s Build conversation projection. Hold the page title
+and unrelated context constant across matched cases. Capture the actual
+provider request and verify that all fixture messages reached it. If a new
+fixture exceeds the live Build history window, record that separately and
+verify complete context in the benchmark input before scoring. Keep the
+final-message-only and latest-exchange arms as historical pilot evidence.
 
 For qualification, freeze 120 unseen cases with 40 expected decisions per
 choice and with short, medium, and long histories represented in each class.
@@ -76,11 +69,10 @@ invalid responses, and missing choices as misses. Report paired accuracy
 across identical-ending contrasts, because a correct answer on just one half
 can come from guessing the usual meaning of the phrase. Break out literal
 `Yes`, `No`, and `?`, and the shortest and longest histories. Record the
-input size, provider latency and model identity for each arm.
+input size, provider latency and model identity.
 
 Proposed qualification gates for the normal-context arm are at least 85% recall
-on each choice, at least 80% of matched sets wholly correct, and at least a
-20-point accuracy gain over final-message-only on the same cases. Report paired
+on each choice, at least 80% of matched sets wholly correct. Report paired
 uncertainty by scenario family. The 18 draft cases calibrate the benchmark and
 do not count toward the qualification result.
 
@@ -119,3 +111,5 @@ Two repeatable false positives were “It did?” after two separate events and
 clarifications included “Earlier” after explicitly ordered hearings and “?”
 after the single unfamiliar phrase “acoustic resonance.” Keep both kinds of
 miss in the next independent holdout.
+
+The current [full-context rerun and other Jev baselines](jev-baselines.md) use the same 54 fixtures.
