@@ -1,5 +1,6 @@
 """Exact capability selection/admission and retained proof; provider-free."""
 from collections import Counter
+from dataclasses import replace
 from hashlib import sha256
 import json
 from types import SimpleNamespace
@@ -9,7 +10,7 @@ from generationengine.decision_dispatch import DecisionContextMode, PreparedDeci
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation import build_decision_context as context
 from apps.live_control_server.services.build_jev_accounting import ExperimentalAccounting, DecisionCapacityError
-from apps.live_control_server.services.build_jev_dispatch import prepared_view
+from apps.live_control_server.services.build_jev_dispatch import PreparedDecisionCapacity, prepared_view
 
 
 def body(policy, phase="navigate", questions=1):
@@ -278,6 +279,55 @@ def test_clean_navigation_still_refuses_excess_capacity():
     with pytest.raises(DecisionCapacityError):
         prepared_view(prepared(value, DecisionContextMode.LONG_CONTEXT), value["state"],
             accounting=constant(262002), host_phase="navigate")
+
+
+@pytest.mark.parametrize("estimate", [8000, 70000])
+def test_prepared_capacity_reuses_exact_request_and_counter(estimate):
+    calls = []
+
+    def count_tokens(text):
+        calls.append(text)
+        return (estimate - 4096) // 2
+
+    policy = ExperimentalAccounting("synthetic", count_tokens)
+    value = dict(model="jev-1.14.0", state={"question": "Find the source"},
+        questions={f"q{i}": {"type": "noul", "instructions": f"Find witness {i}"} for i in range(2)})
+    initial = prepared(value)
+    measured = PreparedDecisionCapacity.measure(initial, policy, host_phase="navigate")
+    actual = replace(initial, context_mode=DecisionContextMode.DEFAULT if estimate == 8000
+                     else DecisionContextMode.LONG_CONTEXT)
+    expected = prepared_view(actual, value["state"], accounting=policy, host_phase="navigate")
+    assert len(calls) == 6
+    calls.clear()
+    view = prepared_view(actual, value["state"], accounting=policy, host_phase="navigate", measured=measured)
+    assert view == expected
+    assert view["requestInputTokens"] == estimate
+    assert calls == []
+
+    changed = value | {"state": {"question": "Find another source"}}
+    for request, state in (
+        (replace(actual, attempt_id=str(uuid4())), value["state"]),
+        (replace(prepared(changed, actual.context_mode), attempt_id=actual.attempt_id), changed["state"]),
+    ):
+        prepared_view(request, state, accounting=policy, host_phase="navigate", measured=measured)
+        assert len(calls) == 3
+        calls.clear()
+
+    another_policy = constant(estimate)
+    assert another_policy == policy
+    assert measured.for_request(actual, another_policy, "navigate") is None
+    assert measured.for_request(actual, policy, "writer_selection") is None
+
+
+def test_measured_prepared_capacity_still_refuses_excess():
+    value = dict(model="jev-1.14.0", state={"question": "Find the source"},
+        questions={"q": {"type": "noul", "instructions": "Relevant?"}})
+    policy = constant(262002)
+    measured = PreparedDecisionCapacity.measure(prepared(value), policy, host_phase="navigate")
+    with pytest.raises(DecisionCapacityError) as refusal:
+        prepared_view(measured.request, value["state"], accounting=policy,
+                      host_phase="navigate", measured=measured)
+    assert refusal.value.code == "decision_question_capacity_exceeded"
 
 
 def test_navigation_dispatch_rejects_counter_different_from_frozen_policy():

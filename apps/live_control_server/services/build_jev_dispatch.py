@@ -3,11 +3,13 @@ from __future__ import annotations
 
 import hashlib
 import json
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, Mapping
 from uuid import UUID
 
-from .build_jev_accounting import ExperimentalAccounting
+from generationengine.decision_dispatch import DecisionContextMode, PreparedDecisionDispatch
+
+from .build_jev_accounting import DecisionCapacity, ExperimentalAccounting
 from .build_initial_packet_codec import canonical
 
 PROVIDER = "typesafe"
@@ -116,7 +118,31 @@ def validate_body(payload: str, expected_state: Mapping[str, Any], *,
     return body
 
 
-def prepared_view(prepared: Any, expected_state: Mapping[str, Any], *, accounting: ExperimentalAccounting | None = None, host_phase=None) -> dict:
+@dataclass(frozen=True)
+class PreparedDecisionCapacity:
+    """A host estimate bound to one immutable SDK request and counter."""
+
+    request: PreparedDecisionDispatch
+    accounting: ExperimentalAccounting
+    host_phase: str | None
+    capacity: DecisionCapacity
+
+    @classmethod
+    def measure(cls, prepared: PreparedDecisionDispatch, accounting: ExperimentalAccounting,
+                *, host_phase: str | None) -> PreparedDecisionCapacity:
+        capacity = accounting.measure_capacity(_decode(prepared.body), host_phase=host_phase)
+        return cls(replace(prepared, context_mode=DecisionContextMode(capacity.mode)),
+                   accounting, host_phase, capacity)
+
+    def for_request(self, prepared, accounting, host_phase) -> DecisionCapacity | None:
+        if prepared == self.request and accounting is self.accounting and host_phase == self.host_phase:
+            return self.capacity
+        return None
+
+
+def prepared_view(prepared: Any, expected_state: Mapping[str, Any], *,
+                  accounting: ExperimentalAccounting | None = None, host_phase=None,
+                  measured: PreparedDecisionCapacity | None = None) -> dict:
     if (prepared.provider != PROVIDER or prepared.provider_transport != "vercel_ai_gateway"
             or prepared.model != MODEL or prepared.method != "POST" or prepared.url != ENDPOINT
             or type(prepared.body) is not bytes or prepared.body_size != len(prepared.body)
@@ -124,7 +150,6 @@ def prepared_view(prepared: Any, expected_state: Mapping[str, Any], *, accountin
         raise ValueError("Prepared decision wire identity differs")
     UUID(prepared.attempt_id)
     payload = prepared.body.decode("utf-8")
-    from generationengine.decision_dispatch import DecisionContextMode
     mode = prepared.context_mode
     if type(mode) is not DecisionContextMode:
         raise ValueError("Prepared context capability is invalid")
@@ -135,10 +160,11 @@ def prepared_view(prepared: Any, expected_state: Mapping[str, Any], *, accountin
     context = {}
     if accounting is not None:
         from application_state.agent_conversation.build_decision_context import identity
-        context_phase, question_tokens = accounting.validate(body, prepared.body, context_mode=mode.value,
-            host_phase=host_phase, require_selected_mode=True)
-        context = dict(contextMode=mode.value, contextPhase=context_phase,
-            maxQuestionInputTokens=question_tokens,
+        capacity = accounting.validate(body, prepared.body, context_mode=mode.value,
+            host_phase=host_phase, require_selected_mode=True,
+            measured=measured.for_request(prepared, accounting, host_phase) if measured is not None else None)
+        context = dict(contextMode=mode.value, contextPhase=capacity.phase_name,
+            requestInputTokens=capacity.request_tokens, maxQuestionInputTokens=capacity.question_tokens,
             dispatchIdentitySha256=identity(envelope_sha256=prepared.body_sha256, provider=PROVIDER,
                 model=MODEL, api_mode=API_MODE, context_mode=mode.value))
     else:

@@ -259,6 +259,7 @@ class PlanJevDispatch:
         self.call = None
         self.response_received = False
         self._sdk_preparation = ExitStack()
+        self._prepared_capacity = None
 
     @classmethod
     def requested_work(cls, adapter, *, page_title, dialogue=(), candidates=(), examined_candidates=(),
@@ -374,16 +375,22 @@ class PlanJevDispatch:
         measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
         with measure("controller_context_mode_selection"):
             from generationengine.decision_dispatch import DecisionContextMode
-            if self._native_accounting() is None:
+            from .build_jev_dispatch import PreparedDecisionCapacity
+
+            self._prepared_capacity = None
+            descriptor = self._native_accounting()
+            if descriptor is None:
                 return DecisionContextMode.DEFAULT
             accounting = self.adapter._build_jev_accounting
-            if accounting.descriptor != self._native_accounting():
+            if accounting.descriptor != descriptor:
                 raise ValueError("Native Build decision counter differs from its actual policy")
-            return DecisionContextMode(accounting.context_mode(json.loads(prepared.body), host_phase=self._host_phase()))
+            self._prepared_capacity = PreparedDecisionCapacity.measure(prepared, accounting, host_phase=self._host_phase())
+            return self._prepared_capacity.request.context_mode
 
     def authorize(self, prepared):
         # This callback follows SDK preparation of the actual wire request.
         self._sdk_preparation.close()
+        measured, self._prepared_capacity = getattr(self, "_prepared_capacity", None), None
         trace = getattr(self.adapter, "trace", None)
         measure = trace.measure_host_work if trace is not None else lambda _: nullcontext()
         with measure("controller_authorization"), ExitStack() as preparation:
@@ -416,7 +423,7 @@ class PlanJevDispatch:
                 try:
                     with measure("controller_envelope_accounting"):
                         view = prepared_view(prepared, json.loads(prepared.body)["state"],
-                            accounting=a._build_jev_accounting, host_phase=self._host_phase())
+                            accounting=a._build_jev_accounting, host_phase=self._host_phase(), measured=measured)
                 except DecisionCapacityError as exc:
                     if not pending:
                         raise
@@ -457,9 +464,11 @@ class PlanJevDispatch:
             self.parent = self.parent.model_copy(update={"parent_attempt_id": UUID(prepared.attempt_id),
                 "scope_sha256": dispatch_scope})
             raw = view["payloadJson"]
-            with measure("controller_input_size_estimate"):
-                estimate = (a._build_jev_accounting.estimate(json.loads(raw)) if native_build else
-                    len(raw.encode()) + 64 * (1 + _json_node_count(json.loads(raw))))
+            if native_build:
+                estimate = view["requestInputTokens"]
+            else:
+                with measure("controller_input_size_estimate"):
+                    estimate = len(raw.encode()) + 64 * (1 + _json_node_count(json.loads(raw)))
             if not native_build and a.budget["contextLimitTokens"] is not None and estimate + a.budget["outputReserveTokens"] > a.budget["contextLimitTokens"]:
                 raise ValueError("Plan Jev actual request exceeds the existing provider context allowance")
             from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativePlanOpeningAuthorizedV1
