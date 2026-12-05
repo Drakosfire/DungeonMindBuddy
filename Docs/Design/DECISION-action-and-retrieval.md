@@ -98,6 +98,16 @@ smaller-first rule for other contended same-revision ranges still apply.
 [Held shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#use-named-evidence-before-the-published-passage-cutoff)
 [Fixed and ordinary shortlist verification](../Reports/REPORT-retrieval-rebuilds.md#shortlist-source-prevalence-recovered-the-repaired-catalogue-losses)
 
+Treat a passage acquired for lexical navigation, one shown in a decision,
+and one selected as writer evidence as separate boundaries. Keep metadata
+offers as the ordinary default. A bounded preview must reuse an exact,
+currently scoped capture, preserve every eligible choice and still require
+the selected-read grant. Prove that its prompt cost buys evidence or avoids
+work before using it on ordinary turns. The parked comparative producer
+grew the search record and hid choices. The Q15 offline result proves that
+short prefixes can expose the missing text and leaves selection unverified.
+[Preview evidence and costs](../Reports/REPORT-retrieval-rebuilds.md#bound-the-q15-preview-idea-before-adding-prompt-work)
+
 Qualify shortlist admission after a publication change even when source
 digests and existing term matches remain identical. The #5939 repair
 exposed useful new evidence and displaced earlier passages at the 32-slot

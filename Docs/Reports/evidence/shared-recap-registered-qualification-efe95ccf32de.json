@@ -5602,7 +5602,179 @@
             "observed_exact_host_exclusion": false,
             "observed_host_selection": false
           }
-        ]
+        ],
+        "first_post_search_selection": {
+          "sections": 12,
+          "graph_objects": 1,
+          "saved_pages": 1,
+          "sections_before_target": 12,
+          "exact_revision_siblings": 3,
+          "same_campaign_adjacent": 2,
+          "second_ballot_selected": 0
+        },
+        "offline_preview_window": {
+          "capture_catalogue_rows": 10,
+          "capture_catalogue_bytes": 6677,
+          "source_revisions": 3,
+          "whole_previews_in_retained_order": [
+            {
+              "budget": 1024,
+              "rows": 2,
+              "includes_target": false
+            },
+            {
+              "budget": 2048,
+              "rows": 4,
+              "includes_target": false
+            },
+            {
+              "budget": 4096,
+              "rows": 6,
+              "includes_target": false
+            }
+          ],
+          "exact_body_and_slice_digests_checked": true,
+          "live_or_paid_calls": 0,
+          "creates_database": false,
+          "unchanged_offer_selection_budget_scope": "Profiles alter only a reconstructed subset of archived wire rows. Two ambiguous labels excluded; no provider or admission verification was performed.",
+          "wire_profiles": [
+            {
+              "profile": "full_existing_window",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 4046,
+              "max_preview_bytes": 863,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 4407,
+              "missing_witness_fully_visible": true
+            },
+            {
+              "profile": "historical_two_normalized_windows",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 4107,
+              "max_preview_bytes": 796,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 4448,
+              "target_witness_complete_text_visible_after_whitespace_normalization": true
+            },
+            {
+              "profile": "prefix_1024",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 724,
+              "max_preview_bytes": 113,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 1067,
+              "missing_witness_fully_visible": false
+            },
+            {
+              "profile": "term_sentence_1024",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 724,
+              "max_preview_bytes": 113,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 1067,
+              "missing_witness_fully_visible": false
+            },
+            {
+              "profile": "prefix_2048",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 1408,
+              "max_preview_bytes": 227,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 1753,
+              "missing_witness_fully_visible": false
+            },
+            {
+              "profile": "term_sentence_2048",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 1408,
+              "max_preview_bytes": 227,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 1755,
+              "missing_witness_fully_visible": false
+            },
+            {
+              "profile": "prefix_4096",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 2776,
+              "max_preview_bytes": 455,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 3121,
+              "missing_witness_fully_visible": true
+            },
+            {
+              "profile": "term_sentence_4096",
+              "catalogue_window": 10,
+              "projected_window": 9,
+              "provider_window_joined": 7,
+              "provider_labels_ambiguous": 2,
+              "entire_section_order_matches": false,
+              "total_sections": 28,
+              "matched_archive_revisions": 3,
+              "rows_with_preview": 7,
+              "preview_bytes": 2727,
+              "max_preview_bytes": 455,
+              "wire_bytes_before": 38608,
+              "wire_added_bytes": 3078,
+              "missing_witness_fully_visible": false
+            }
+          ],
+          "archive_manifest_pin": {
+            "sha256": "84dcf84d6979810b4b7fe249ce5beb7d35856a8a4499f53c8d711439a0694641",
+            "graph": "rev:ab3993ec9269a1ef6333d45a191689c3",
+            "epoch": 379
+          },
+          "capture_revision": "11899be382d55b28b5fe1ef69dabc4fe99cb586b",
+          "wire_verified_against_provider_authorization": true
+        }
       },
       "Q16": {
         "covering_proof_bytes": 863,

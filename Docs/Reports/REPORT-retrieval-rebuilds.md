@@ -2888,6 +2888,55 @@ check still owns admission when Jev selects a passage.
 [Existing preview wire and boundary](../Plans/HANDOFF-RETRIEVAL-native-section-preview-wire.md)
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+###### Bound the Q15 preview idea before adding prompt work
+
+The first post-search Q15 ballot chose 12 exact sections, one Graph object,
+and one saved page. All 12 chosen sections preceded the missing passage.
+Three were from the same exact revision and two came from adjacent recaps
+in the same campaign. Jev then chose no new candidate and finished. The
+existing standalone cutoff window already includes the missing passage.
+It contains ten captured ranges across three revisions, totaling 6,677
+bytes. Taking whole previews in retained order under 1, 2 or 4 KiB never
+reaches the missing passage. Its term set is unique within its revision
+and shared across three revisions in the window.
+
+An offline comparison verified the archived body and slice digests for
+all ten ranges, with no database restore or provider call. Nine sections
+survived the held first-ballot projection. Seven joined uniquely to the
+authenticated wire. Two repeated labels could not be disambiguated from
+the retained ordering, so the estimate covers only the seven joined rows.
+The 38,608-byte request had no unopened previews. Divide each candidate
+budget evenly over the nine projected sections and only attach verified
+text to the seven joined rows.
+
+| Offline shape | Preview text bytes | Added serialized bytes | Missing witness fully visible |
+| --- | ---: | ---: | --- |
+| Full text of seven existing spans | 4,046 | 4,407 | Yes |
+| Historical two-window sentence extraction | 4,107 | 4,448 | Yes, with whitespace normalization |
+| Equal prefix allowance, 1 KiB | 724 | 1,067 | No |
+| Equal prefix allowance, 2 KiB | 1,408 | 1,753 | No |
+| Equal prefix allowance, 4 KiB | 2,776 | 3,121 | Yes |
+| Matched-term-centered allowance, 4 KiB | 2,727 | 3,078 | No |
+
+Only local scoring used the witness. These projections establish what text
+would be visible and its request size. They leave Jev's choice, packet
+coverage and end-to-end cost unverified. In this case a literal-term-centered
+slice can hide the material even with enough room for a prefix to expose it.
+Keep the current wire until a bounded change earns a place on the ordinary
+path. The smallest useful check preserves all ballot choices, the source
+and Graph caps, grant-before-read and exact citation reopening. It uses
+already captured bytes, has no new source read or durable preview record,
+and accounts for the additional prompt bytes and any change in Jev calls.
+
+The older comparative producer reached 3/3 on Q13 in 20.23 s with six
+Jev calls, compared with 35.67 s and seven calls in the older ordinary
+control. That comparison bundled a different selection menu and removal
+of a writer ballot. The search record grew by 59,070 bytes, and exact-head
+review found that the producer suppressed eligible mixed and expansion
+choices. The PR was parked. The merged wire seam and the parked producer
+provide different evidence. [Merged wire #5204](https://github.com/Drakosfire/DungeonMindBuddy/pull/5204)
+[Parked comparative producer #5258](https://github.com/Drakosfire/DungeonMindBuddy/pull/5258)
+
 The archived term index confirms that the existing adjacent publication
 supplies no covering Q14 proof of the exact selected source. Its one
 adjacent proof reopens and its term binding matches. This leaves the
