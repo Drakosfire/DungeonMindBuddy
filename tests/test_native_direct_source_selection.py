@@ -855,9 +855,37 @@ def test_direct_source_catalogue_is_available_after_scan_without_duplicate_full_
     assert any(c.kind=='Exact source section' for c in offered)
 
 
-def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_read(publication_lane,tmp_path,monkeypatch):
+@pytest.mark.parametrize('drop_handoff', [False, True])
+def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_read(
+        publication_lane, tmp_path, monkeypatch, drop_handoff):
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
+    from application_state.agent_conversation.native_reads import (
+        authorize_body_search_locked, authorize_direct_sources_locked,
+    )
+    from application_state.storage_observation import observe_storage
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+
+    continuation = []
+    read_operation = AgentConversationService._pending_native_read_operation
+
+    def inspect_grant(service, *args, **kwargs):
+        handoff = kwargs.get('checkpoint_handoff')
+        prefix = handoff.committed if handoff is not None else None
+        if (kwargs['producer'] not in (authorize_body_search_locked, authorize_direct_sources_locked)
+                or prefix is None or type(prefix[0].graph_context_execution.events[-1]) not in (
+                    NativeDirectSourceObservedV1, NativeBodySearchObservedV1)):
+            return read_operation(service, *args, **kwargs)
+        if drop_handoff:
+            handoff.committed = None
+        with observe_storage() as storage:
+            result = read_operation(service, *args, **kwargs)
+        decodes = storage.get('turn_decode_validation')
+        continuation.append((decodes.count if decodes is not None else 0, storage['commit'].count))
+        return result
+
+    monkeypatch.setattr(AgentConversationService, '_pending_native_read_operation', inspect_grant)
     case=_fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='mixed')
     execution=case.turn.graph_context_execution
@@ -867,6 +895,7 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     pairs=[(r.catalog.source.artifact.source_artifact_id,r.catalog.source.revision.source_revision_id) for r in reads]
     assert len(pairs)==len(set(pairs))
     assert case.turn.status=='completed'
+    assert continuation == [(int(drop_handoff), 1)]
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
