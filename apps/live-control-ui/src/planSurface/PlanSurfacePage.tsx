@@ -166,7 +166,7 @@ function markdownFidelityDetails(warnings: readonly string[]): string {
 }
 
 function markdownFidelityWarningText(warnings: readonly string[]): string {
-  return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit → Source editing to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
+  return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit Markdown source under Plan document controls to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
 }
 
 function markdownFidelityRejectionText(warnings: readonly string[]): string {
@@ -2775,7 +2775,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         ) : null}
         {fidelityWarnings.length ? (
           <section role="alert" aria-label="Markdown preservation warning">
-            <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit → Source editing to resolve these constructs; the original and local recovery copy remain unchanged.</p>
+            <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit Markdown source under Plan document controls to resolve these constructs; the original and local recovery copy remain unchanged.</p>
             <ul>{fidelityWarnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul>
           </section>
         ) : null}
