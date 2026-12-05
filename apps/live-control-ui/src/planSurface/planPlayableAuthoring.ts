@@ -9,6 +9,7 @@ import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
 import { planCardScopeKey } from './planCardEditing';
+import type { PlaySessionFork } from '../api/types';
 
 type Kind = 'scene' | 'beat' | 'choice' | 'option';
 type Version = 'v1' | 'v2';
@@ -323,6 +324,72 @@ function decisionInsertionEnd(state:EditorState,ownerId:string):number {
   });
   if(!found)throw new Error('The selected decision owner is no longer present.');
   return end??state.doc.content.size;
+}
+
+export function keepPlayedFork(editor: Editor, fork: PlaySessionFork): "added" | "already" {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("Open the editable Plan Document to keep the session fork.");
+  }
+  if (!/^fork:[0-9a-f]{32}$/.test(fork.fork_id) || !fork.visited || !fork.rejoin_scene_id) {
+    throw new Error("Play the fork and choose where it rejoins before keeping it.");
+  }
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== "ready") throw new Error("Fix the playable structure before keeping the fork.");
+  const from = before.index.scenes.find(scene => scene.sceneId === fork.from_scene_id);
+  const to = before.index.scenes.find(scene => scene.sceneId === fork.rejoin_scene_id);
+  if (!from || !to) throw new Error("The starting or rejoin scene is missing from the current Plan.");
+  const suffix = fork.fork_id.slice("fork:".length);
+  const beatId = `beat:fork-${suffix}`, sceneId = `scene:fork-${suffix}`;
+  const enterChoice = `choice:fork-enter-${suffix}`, exitChoice = `choice:fork-exit-${suffix}`;
+  const enterOption = `option:fork-enter-${suffix}`, exitOption = `option:fork-exit-${suffix}`;
+  const samePath = (index: PlayableStructureIndexV2) =>
+    index.beats.some(entry => entry.beatId === beatId && entry.beatKind === "optional")
+    && index.scenes.some(entry => entry.sceneId === sceneId && entry.beatId === beatId)
+    && index.choices.some(entry => entry.choiceId === enterChoice && entry.sceneId === from.sceneId)
+    && index.choices.some(entry => entry.choiceId === exitChoice && entry.sceneId === sceneId)
+    && index.options.some(entry => entry.optionId === enterOption && entry.choiceId === enterChoice && entry.activates.includes(beatId))
+    && index.options.some(entry => entry.optionId === exitOption && entry.choiceId === exitChoice && entry.activates.includes(to.sceneId));
+  if (samePath(before.index)) return "already";
+  const ids = [beatId, sceneId, enterChoice, exitChoice, enterOption, exitOption];
+  if (before.index.elements.some(entry => ids.includes(entry.id))) {
+    throw new Error("Part of this fork is already in the Plan. Review the existing cards before changing them.");
+  }
+
+  const { schema, state } = editor;
+  const heading = (kind: "beat" | "scene" | "choice", id: string, title: string, attrs = {}) =>
+    schema.nodes.heading.create({level:kind === "beat" ? 2 : 3,playableElementKind:kind,
+      playableElementId:id,playableElementVersion:"v2",...attrs},schema.text(title));
+  const option = (id: string, label: string, target: string) => schema.nodes.bulletList.create(null,
+    schema.nodes.listItem.create({playableElementKind:"option",playableElementId:id,
+      playableElementVersion:"v2",playableActivates:[target]},
+      schema.nodes.paragraph.create(null,schema.text(label))));
+  const title = fork.title.trim().replace(/\s+/g, " ");
+  if (!title) throw new Error("Give the fork a title before keeping it.");
+  const cue = fork.cue.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+    .map(line=>schema.nodes.paragraph.create(null,schema.text(line)));
+  const tr = state.tr.insert(decisionInsertionEnd(state, from.sceneId), [
+    heading("choice",enterChoice,"Take a detour",{playableSceneId:from.sceneId}),
+    option(enterOption,title,beatId),
+  ]);
+  tr.insert(tr.doc.content.size, [
+    heading("beat",beatId,title,{playableBeatKind:"optional"}),
+    heading("scene",sceneId,title),
+    ...cue,
+    heading("choice",exitChoice,"Return to the adventure",{playableSceneId:sceneId}),
+    option(exitOption,"Rejoin the prepared scene",to.sceneId),
+  ]);
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== "ready" || !samePath(after.index)) {
+    throw new Error("The fork could not be connected to the prepared route.");
+  }
+  const next = ownership(after.index);
+  for (const [id, relation] of ownership(before.index)) {
+    if (next.get(id) !== relation) throw new Error("Keeping this fork would change an existing playable link.");
+  }
+  verifyRoundtrip(editor,tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the fork change. Open Document.");
+  return "added";
 }
 
 function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedState:EditorState){

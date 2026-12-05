@@ -12,6 +12,10 @@ export function playRunbookAuthoringHref(
   return `/plan${workspaceDocumentSelectionSearch(currentSearch, documentId)}`;
 }
 
+export function keepSessionForkHref(worldId: string, documentId: string, runId: string, forkId: string): string {
+  return `/plan?${new URLSearchParams({world:worldId, documentId, keepFork:forkId, fromRun:runId})}`;
+}
+
 /**
  * Product-side campaign guard for Edit Runbook.
  * Unknown/absent Play campaign does not block navigation; Plan admission remains

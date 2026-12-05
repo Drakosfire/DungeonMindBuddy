@@ -4,11 +4,46 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addOpeningSceneToSingleBeat, insertPlanStructure, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
 function insert(kind:'scene'|'beat') {return insertPlanStructure(editor,kind,editor.state);}
+it("keeps a played fork as one optional route with its original departure and rejoin",()=>{
+ mount([
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','',
+  '<!-- dmb-playable-element:v2 kind=option id=option:secret activates=scene:secret -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:secret -->','### Secret room','','Keep that cue.',
+ ].join('\n'));
+ const suffix='a'.repeat(32);
+ const fork={fork_id:`fork:${suffix}`,from_scene_id:'scene:arrival',rejoin_scene_id:'scene:secret',
+   title:'Follow the runner',cue:'The runner drops a key.',visited:true};
+ const original=editor.getJSON().content!;
+ expect(()=>keepPlayedFork(editor,{...fork,rejoin_scene_id:'scene:missing'})).toThrow('missing from the current Plan');
+ expect(editor.getJSON().content).toEqual(original);
+ expect(keepPlayedFork(editor,fork)).toBe('added');
+ const saved=tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toContain('Keep this cue.');
+ expect(saved).toContain('Keep that cue.');
+ expect(saved).toContain('The runner drops a key.');
+ const index=indexPlayableStructureV2(markdownToTiptapDoc(saved).doc);
+ expect(index).toMatchObject({status:'ready',index:{
+   beats:[{beatId:'beat:one',beatKind:'spine'},{beatId:`beat:fork-${suffix}`,beatKind:'optional'}],
+   choices:expect.arrayContaining([
+     expect.objectContaining({choiceId:`choice:fork-enter-${suffix}`,sceneId:'scene:arrival',beatId:'beat:one'}),
+     expect.objectContaining({choiceId:`choice:fork-exit-${suffix}`,sceneId:`scene:fork-${suffix}`,beatId:`beat:fork-${suffix}`}),
+   ]),
+   options:expect.arrayContaining([
+     expect.objectContaining({optionId:'option:secret',activates:['scene:secret']}),
+     expect.objectContaining({optionId:`option:fork-enter-${suffix}`,activates:[`beat:fork-${suffix}`]}),
+     expect.objectContaining({optionId:`option:fork-exit-${suffix}`,activates:['scene:secret']}),
+   ]),
+ }});
+ expect(keepPlayedFork(editor,fork)).toBe('already');
+ expect(tiptapJsonToSemanticMarkdown(editor.getJSON())).toBe(saved);
+});
 it('inserts before the selected first Scene and retains the authored branch on reopen',()=>{
  const source=[
   '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',

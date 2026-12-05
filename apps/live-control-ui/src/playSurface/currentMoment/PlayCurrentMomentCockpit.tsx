@@ -18,6 +18,7 @@ import type { AnyPlayRunRecord, PlayRunProgress, WorldPlayRunRecordV2 } from "..
 import { ReadOnlyBodyContent } from "../../markdownReader/ReadOnlyBodyContent";
 import { FloatingSceneNotes } from "./FloatingSceneNotes";
 import { SessionForkControls, SessionForkRejoin } from "./SessionForkControls";
+import { keepSessionForkHref } from "../playRunbookAuthoringHref";
 import { SceneCard, type SceneCardChoice, type SceneCardChoiceActions, type SceneCardIdentity } from "../../shared/SceneCard";
 import {
   canonicalizePlayRunProgress,
@@ -483,6 +484,8 @@ export function PlayCurrentMomentCockpit({
     return () => onInspectedSceneChange?.(null);
   }, [inspectedSceneId, onInspectedSceneChange]);
   const worldOwnedRun = run.schema_version === "dmb_world_play_run_record_v2";
+  const planSource = "kind" in deck.snapshot ? deck.snapshot.kind === "plan"
+    : "record" in deck.snapshot && deck.snapshot.record.kind === "plan";
   useTourNavigationOwner(worldOwnedRun?{role:'panel',worldId:run.world_id,surface:'play',objectId:run.run_id,parent:guidedRunPins(run).parent,inspections:[{
     id:'play-scene-notes',step:'progress',label:'Open current scene notes',target:guidedRunPins(run).target,impact:'projection',unavailable:!currentScene?'Select a current scene through the ordinary controls.':undefined,
     perform:request=>{if(request.isCurrent())setNotesOpen(true);},
@@ -1044,6 +1047,7 @@ export function PlayCurrentMomentCockpit({
               {worldOwnedRun ? <SessionForkControls key={currentScene.id} currentScene={currentScene}
                 forks={run.progress.session_forks ?? []} scenes={preparedScenes}
                 disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
+                keepHref={planSource ? fork=>keepSessionForkHref(run.world_id, run.playable_artifact_id, run.run_id, fork.fork_id) : undefined}
                 onSave={(fork, enter, onSaved) => void replaceProgress({
                   ...run.progress, session_forks: [...(run.progress.session_forks ?? []), fork],
                   active_fork_id: enter ? fork.fork_id : undefined,

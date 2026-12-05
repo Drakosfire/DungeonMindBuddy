@@ -20,12 +20,13 @@ import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
 import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, setPlanCardScope } from "./planCardEditing";
 import { PlanCardDeck } from "./components/PlanCardDeck";
+import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addOpeningSceneToSingleBeat, insertPlanStructure, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -434,6 +435,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const [initialDocumentId] = useState(() =>
     new URLSearchParams(window.location.search).get("documentId")?.trim() || localDraft?.document_id || null,
   );
+  const [forkRequest] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    const runId = params.get("fromRun");
+    const forkId = params.get("keepFork");
+    if (!runId || !forkId || !/^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/.test(runId)
+      || !/^fork:[0-9a-f]{32}$/.test(forkId)) return null;
+    return { runId, forkId };
+  });
   const initialLocalDraft = localDraft?.document_id === initialDocumentId ? localDraft : null;
   const [records, setRecords] = useState<WorldOwnedPlanRecordV2[]>([]);
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId);
@@ -2552,6 +2561,18 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
+        {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
+          worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId}
+          disabledReason={cardsViewActive || sourceEditing ? "Open Document view to add this fork."
+            : !editor || status !== "ready" || structureProtectionRef.current ? "Wait for the Plan to be ready to edit." : null}
+          onKeep={fork=>{
+            const active = editorRef.current;
+            if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
+              || sourceEditingRef.current || cardsViewActive) throw new Error("Open the intended editable Plan Document first.");
+            const issues=getLiveFidelityWarnings(active.getJSON());
+            if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+            return keepPlayedFork(active,fork);
+          }} /> : null}
         {documentId && markdown.trim() && needsPlayPreparation ? (
           <section aria-label="Prepare Plan for Play">
             <p>Turn these notes into playable sections. Your existing text stays in place.</p>

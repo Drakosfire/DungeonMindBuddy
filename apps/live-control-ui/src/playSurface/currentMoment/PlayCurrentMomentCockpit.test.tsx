@@ -197,7 +197,7 @@ function readyDeck(run: PlayRunRecord = runRecord(), markdown: string = MARKDOWN
   return admitted;
 }
 
-function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord()) {
+function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord(), kind: "runbook" | "plan" = "runbook") {
   const scenes = [
     { scene_id: "scene:tunnel", beat_id: "beat:survive" },
     { scene_id: "scene:north-gate", beat_id: "beat:survive" },
@@ -217,7 +217,7 @@ function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord()) {
       scope_mode: "world",
       world_id: run.world_id,
       document_id: run.playable_artifact_id,
-      kind: "runbook",
+      kind,
       campaign_id: null,
       title: "World Mireward Breach",
       status: "active",
@@ -260,8 +260,8 @@ function Harness({
   );
 }
 
-function WorldHarness({ initialRun = worldRunRecord() }: { initialRun?: WorldPlayRunRecordV2 }) {
-  const [deck, setDeck] = useState(() => readyWorldDeck(initialRun));
+function WorldHarness({ initialRun = worldRunRecord(), kind }: { initialRun?: WorldPlayRunRecordV2; kind?: "runbook" | "plan" }) {
+  const [deck, setDeck] = useState(() => readyWorldDeck(initialRun,kind));
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   return (
     <PlayCurrentMomentCockpit
@@ -766,7 +766,7 @@ describe("PlayCurrentMomentCockpit", () => {
     await waitFor(()=>expect(saved.progress.notes_by_element_id[id]).toBe("The party grabbed the key."));
     const current = saved;
     view.unmount();
-    render(<WorldHarness initialRun={current}/>);
+    render(<WorldHarness initialRun={current} kind="plan"/>);
     expect(screen.getByText("A runner drops the key.")).toBeInTheDocument();
     await user.selectOptions(screen.getByRole("combobox",{name:"Rejoin prepared scene"}),"scene:courtyard");
     await user.click(screen.getByRole("button",{name:"Rejoin Courtyard"}));
@@ -777,6 +777,12 @@ describe("PlayCurrentMomentCockpit", () => {
     ]);
     expect(saved.progress.notes_by_element_id[id]).toBe("The party grabbed the key.");
     expect(await screen.findByRole("heading",{name:"Courtyard"})).toBeInTheDocument();
+    const keep = await screen.findByRole("link",{name:"Keep Follow the runner in adventure"});
+    const target = new URL(keep.getAttribute("href")!, window.location.origin);
+    expect(target.pathname).toBe("/plan");
+    expect(target.searchParams.get("documentId")).toBe(initialRun.playable_artifact_id);
+    expect(target.searchParams.get("fromRun")).toBe(initialRun.run_id);
+    expect(target.searchParams.get("keepFork")).toBe(id);
   });
 
   it("inspects another Scene without writing progress and labels inspection", async () => {
