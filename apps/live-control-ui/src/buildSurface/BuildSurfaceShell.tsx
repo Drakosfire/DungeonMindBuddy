@@ -63,6 +63,7 @@ function BuildPresentableSourceView({
   const { status: authStatus, subject } = useHostedAuthStatus();
   const appliedStarter = useRef<string | null>(null);
   const [mediaOpen, setMediaOpen] = useState(false);
+  const [formatAndOutlineOpen, setFormatAndOutlineOpen] = useState(false);
   const [mediaError,setMediaError]=useState('');
   const mediaCapture=useRef<Awaited<ReturnType<BuildComposeBridge['capture']>>|null>(null);
   const openMedia = useCallback(async () => {
@@ -131,9 +132,9 @@ function BuildPresentableSourceView({
       <BuildSourceReader showOutline={false} title={session.record!.title}
         markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty} navigationTarget={navigationTarget} />
     </details> : null}
-    {session.editor && <details>
+    {session.editor && <details onToggle={event => setFormatAndOutlineOpen(event.currentTarget.open)}>
       <summary>Format and outline</summary>
-      <BuildEditorToolsPanel editor={session.editor} />
+      {formatAndOutlineOpen && <BuildEditorToolsPanel editor={session.editor} />}
     </details>}
     {showEmptySourcePrompt ? <section className="build-empty-document-prompt" data-testid="build-empty-document-prompt" aria-label="A beginning for this page">
       <div className="build-empty-document-prompt__art" aria-hidden="true">

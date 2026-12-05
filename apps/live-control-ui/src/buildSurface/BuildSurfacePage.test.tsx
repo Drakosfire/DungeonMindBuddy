@@ -629,7 +629,7 @@ describe("BuildSurfacePage", () => {
     render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider><Workspace /><ToolHost /></PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
     const mountedEditor = await screen.findByTestId("build-markdown-editor");
     await user.click(screen.getByText("Format and outline", { selector: "summary" }));
-    const outline = screen.getByRole("navigation", { name: "On this page" });
+    const outline = await screen.findByRole("navigation", { name: "On this page" });
     const guards = within(outline).getAllByRole("button", { name: "Guard", exact: true });
     expect(guards).toHaveLength(2);
     await user.click(guards[1]);
@@ -643,6 +643,13 @@ describe("BuildSurfacePage", () => {
     const updatedGuards = within(screen.getByRole("navigation", { name: "On this page" })).getAllByRole("button", { name: "Guard", exact: true });
     await user.click(updatedGuards[1]);
     expect(current.editor!.state.selection.from).toBe(secondHeadingPosition + 4);
+    const disclosure = screen.getByText("Format and outline", { selector: "summary" });
+    await user.click(disclosure);
+    await waitFor(() => expect(outline).not.toBeInTheDocument());
+    await act(async () => { current.editor!.chain().focus().insertContentAt(1, "Closed ").run(); });
+    expect(outline).not.toBeInTheDocument();
+    await user.click(disclosure);
+    expect(await screen.findByRole("button", { name: "Closed New Mirathorn", exact: true })).toBeInTheDocument();
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
   });
 
@@ -658,7 +665,7 @@ describe("BuildSurfacePage", () => {
     expect(screen.queryByRole("button", { name: "Read source" })).not.toBeInTheDocument();
     expect(screen.getByTestId("build-navbar-save")).toBeDisabled();
     await user.click(screen.getByText("Format and outline", { selector: "summary" }));
-    expect(within(screen.getByRole("navigation", { name: "On this page" })).getByRole("button", { name: "Guard headquarters" })).toBeInTheDocument();
+    expect(within(await screen.findByRole("navigation", { name: "On this page" })).getByRole("button", { name: "Guard headquarters" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Text formatting" })).toBeInTheDocument();
     expect(editor.querySelector("[contenteditable=\"true\"]")).not.toBeNull();
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
