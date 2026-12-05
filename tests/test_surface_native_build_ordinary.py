@@ -3187,6 +3187,7 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
     from contextlib import contextmanager
     from contextvars import ContextVar
     from application_state.agent_conversation import repository, service
+    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadObservedV2
     from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
     from application_state.agent_conversation.native_reads import authorize_read
     from application_state.errors import ApplicationStateConflictError
@@ -3197,6 +3198,7 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
     dispatched = []
     graph_grants = []
     graph_decodes = []
+    ballots_after_graph = []
     execute = NativePlanSession.execute
     read_operation = service.AgentConversationService._pending_native_read_operation
     decode = repository._turn_from_row
@@ -3204,12 +3206,20 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
 
     def track_execute(session, command, **fields):
         commands.append(command)
+        committed = session._committed
+        follows_graph = (command is PlanSessionCommand.BUILD_BALLOT and committed is not None
+                         and type(committed.graph_context_execution.events[-1]) in (
+                             t.NativePlanStatementReadObservedV1, t.NativePlanAssertionReadObservedV1,
+                             NativePlanAssertionReadObservedV2))
+        before = len(decodes)
         stage = 'selection' if command is PlanSessionCommand.BUILD_SELECTION else getattr(fields.get('outcome'), 'outcome', None)
         token = active.set((command, stage))
         try:
             return execute(session, command, **fields)
         finally:
             active.reset(token)
+            if follows_graph:
+                ballots_after_graph.append(len(decodes) - before)
 
     def track_decode(*args, **kwargs):
         scope = active.get()
@@ -3253,9 +3263,10 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
     assert decodes and all(command is PlanSessionCommand.BUILD_BALLOT for command in decodes)
     if lost_ack is None:
         assert case.response.status_code == 200, case.response.text
-        assert commands == (first + [PlanSessionCommand.BUILD_SELECTION]) * len(decodes)
+        assert commands == (first + [PlanSessionCommand.BUILD_SELECTION]) * commands.count(first[0])
         assert case.turn.completion.native_assertion_citations
         assert graph_grants and graph_grants[0] == (0, True)
+        assert ballots_after_graph == [0]
         return
 
     assert case.response.status_code >= 400 and not case.writer.calls
@@ -3389,7 +3400,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
     (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
-    ("source_grant_ack", True),
+    ("source_grant_ack", True), ("source_observation_ack", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3557,6 +3568,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     committed, staged_handoffs = [], []
     if interrupt_after in {
         "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
+        "source_observation_ack",
     }:
         append_suffix = AgentConversationService._append_pending_retrieval_suffix
         interrupt_type = {
@@ -3565,6 +3577,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             "writer_selection_ack": t.BuildWriterEvidenceSelectionV2,
             "source_grant_rollback": t.NativeDirectSourceAuthorizedV1,
             "source_grant_ack": t.NativeDirectSourceAuthorizedV1,
+            "source_observation_ack": t.NativeDirectSourceObservedV1,
         }[interrupt_after]
         lose_commit_ack = interrupt_after.endswith("_ack")
         acknowledged_connection = None
@@ -3672,6 +3685,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
     if interrupt_after in {
         "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
+        "source_observation_ack",
     }:
         assert case.response.status_code >= 400, case.response.text
         staged, = staged_handoffs

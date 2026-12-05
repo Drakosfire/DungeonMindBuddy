@@ -29,7 +29,7 @@ from .native_execution import (
 )
 from .native_record_execution import _OwnedRecordPrefix
 from .service import AgentConversationService, _ready_dsn, _validate_turn_claim_lease
-from .types import ProviderAttemptAuthorizedEventV1
+from .types import ProviderAttemptAuthorizedEventV1, Turn
 
 
 class PlanSessionCommand(str, Enum):
@@ -252,8 +252,9 @@ class PlanProviderCheckpoint:
 class NativePlanSession:
     """One nonescaping materialization, serialized with the runtime claim fence."""
 
-    def __init__(self, expected, *, measure=None, opening=False, build_ballot=False, authorize_transaction=None,
-                 validate_transaction=None):
+    def __init__(self, expected, *, measure=None, opening=False, build_ballot=False,
+                 build_checkpoint: tuple[Turn, repo.RetrievalCheckpointImage] | None = None,
+                 authorize_transaction=None, validate_transaction=None):
         self.opening = opening
         self.build_ballot = build_ballot
         self._authorize_transaction = authorize_transaction
@@ -269,6 +270,11 @@ class NativePlanSession:
         self._busy = False
         self._admission = _SessionAdmission(self)
         if build_ballot:
+            if build_checkpoint is not None and build_checkpoint[0] == expected:
+                self._committed, self._build_checkpoint = build_checkpoint
+                self._image = self._build_checkpoint.storage
+                self._build_view = expected
+                self._build_admission = None
             return
         with self._transaction(_ready_dsn()) as conn:
             image = repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id)
