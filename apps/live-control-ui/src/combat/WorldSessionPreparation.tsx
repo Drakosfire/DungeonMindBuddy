@@ -27,7 +27,7 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
  {message&&<p role="status">{message}</p>}
  {preview&&<>{planReview && <p><strong>{pathCount} connected {pathCount === 1 ? 'path' : 'paths'} · {encounterCount} {encounterCount === 1 ? 'encounter' : 'encounters'} selected</strong></p>}
  {planReview && openingScene && !pathCount && <div>
-   <p>Play will advance in scene order. Choices written in the notes remain text until you connect them to scenes.</p>
+   <p>The GM can browse scenes in Plan order and choose when to make a scene current. Choices in the notes remain text until you connect them to scenes.</p>
    {planReview.onPrepareChoice && <button type="button" disabled={disabled}
      onClick={() => planReview.onPrepareChoice?.(openingScene.scene_id)}>Connect an opening choice</button>}
  </div>}

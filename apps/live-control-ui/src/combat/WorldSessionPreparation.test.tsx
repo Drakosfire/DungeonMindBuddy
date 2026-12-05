@@ -38,7 +38,7 @@ it('explains a linear handoff and offers preparation for the selected opening sc
  const onChange = vi.fn(), onPrepareChoice = vi.fn(), onFindSources = vi.fn();
  render(<WorldSessionPreparation worldId="elderwyld" source={source} onChange={onChange}
    planReview={{routes:new Map(),passageLinks:new Map(),onReviewScene:vi.fn(),onPrepareChoice,onFindSources}}/>);
- expect(await screen.findByText(/Play will advance in scene order/)).toBeInTheDocument();
+ expect(await screen.findByText(/The GM can browse scenes in Plan order/)).toBeInTheDocument();
  expect(onChange).toHaveBeenLastCalledWith(request);
  fireEvent.change(screen.getByRole('combobox'),{target:{value:'scene:landing'}});
  fireEvent.click(screen.getByRole('button',{name:'Connect an opening choice'}));
