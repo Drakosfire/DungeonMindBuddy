@@ -1,7 +1,8 @@
 import {PlanCardEditing, exportPlanCardMarkdown, planCardRange, setPlanCardScope} from "../planCardEditing";
 import {sessionSummaryMarkdown} from '../../shared/sessionEvidenceCitation';
 import type {SessionSummarySegment} from '../../api/types';
-import {capturePlanPlacementCatalog} from './planPlacementCatalog';
+import {capturePlanPlacementCatalog,firstPlanSuggestionPlacement} from './planPlacementCatalog';
+import {prepareUnstructuredPlanForPlay} from '../planPlayableAuthoring';
 import { Editor, type JSONContent } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 import { webcrypto } from "node:crypto";
@@ -1601,4 +1602,34 @@ it.each(["view","scene","source","editor","draft","selection","target-in-place"]
   if(change==="draft")expect(editor.getText()).toContain("Newer author prose");
   else expect(editor.getJSON()).toEqual(before);
   if(change==="source")expect(current.sourceMarkdown).toBe(scopedAuthoringSource+"\n");
+});
+
+it("prepares the first Buddy suggestion below the sole Plan title and reopens it for Play", async () => {
+  const { editor, state } = mountedState("# One-shot title");
+  editor.commands.setTextSelection(1);
+  const current = worldState(state);
+  const original = await captureWorldPlanAuthoringTarget(current, () => current, authoringIdentity);
+  const boundary = firstPlanSuggestionPlacement(editor, original.capture);
+  expect(boundary).toMatchObject({
+    schema: "dmb_plan_authoring_boundary_capture_v1", root_boundary: 1,
+    from: editor.state.doc.firstChild!.nodeSize, to: editor.state.doc.firstChild!.nodeSize,
+  });
+  const restored = await restorePlanAuthoringTarget(boundary, current, () => current, authoringIdentity);
+  const prepared = await preparePlanAuthoringApplication(restored.target,
+    "## Opening\n\nThe sheep approaches.\n\n## The pursuit\n\nFollow the tracks.",
+    "first-suggestion", () => current, expectedAgentBinding(), matchingAgentBinding);
+  expect(prepared.afterMarkdown).toMatch(/^# One-shot title\n\n## Opening/);
+  expect(prepared.afterMarkdown.match(/^# .*$/gm)).toEqual(["# One-shot title"]);
+  expect(editor.getText()).toBe("One-shot title");
+  const reopened = mountedState(prepared.afterMarkdown).editor;
+  prepareUnstructuredPlanForPlay(reopened, reopened.state);
+  expect(tiptapJsonToSemanticMarkdown(reopened.getJSON())).toContain("kind=scene");
+});
+
+it.each(["existing body", "selected title"])("keeps the original target when the Plan has %s", async kind => {
+  const { editor, state } = mountedState(kind === "existing body" ? "# Plan\n\nExisting note." : "# Plan");
+  editor.commands.setTextSelection(kind === "selected title" ? { from: 1, to: 4 } : 1);
+  const current = worldState(state);
+  const { capture } = await captureWorldPlanAuthoringTarget(current, () => current, authoringIdentity);
+  expect(firstPlanSuggestionPlacement(editor, capture)).toBe(capture);
 });

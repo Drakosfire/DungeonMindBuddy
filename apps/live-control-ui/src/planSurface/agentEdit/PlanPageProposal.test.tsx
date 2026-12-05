@@ -11,9 +11,8 @@ import {PlanPageProposal} from './PlanPageProposal';
 const editors:Editor[]=[];
 beforeAll(()=>Object.defineProperty(globalThis,'crypto',{configurable:true,value:webcrypto}));
 afterEach(()=>{cleanup();for(const editor of editors.splice(0))editor.destroy();sessionStorage.clear();vi.restoreAllMocks();document.body.innerHTML='';});
-async function setup(){
+async function setup(markdown = '# Plan\n\nExisting body.'){
   const host=document.createElement('div');document.body.append(host);
-  const markdown='# Plan\n\nExisting body.';
   const editor=new Editor({element:host,extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,content:markdownToTiptapDoc(markdown).doc});editors.push(editor);
   const world='world-a',documentId='plan-a',action='aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
   const identity={idempotencyKey:'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',conversationId:'cccccccc-cccc-4ccc-8ccc-cccccccccccc',pointerRevision:1};
@@ -33,7 +32,7 @@ async function setup(){
     return saved;
   });
   const bridge={capture:vi.fn(async()=>target),apply:vi.fn(),captureAuthoring:vi.fn(async()=>({capture,target})),
-    restoreAuthoring:vi.fn(async()=>({capture,target})),authoringTitle:()=> 'Plan',
+    restoreAuthoring:vi.fn(async(_capture: api.PlanAuthoringCapture)=>({capture,target})),authoringTitle:()=> 'Plan',
     prepareAuthoring:vi.fn(async(_target:unknown,_markdown:string)=>({admitted:{canonicalMarkdown:'A proposed cue.'},afterEditorJson:JSON.stringify(editor.getJSON()),afterEditorSha256:'e'.repeat(64),afterMarkdown:markdown,afterDraftSha256:'f'.repeat(64)})),
     saveAuthoring:vi.fn(async(...args:any[])=>args.at(-1)())};
   const props={proposal,bridge:bridge as any,identity,expectedBinding:{worldId:world,documentId,threadId:identity.conversationId,namespace:'test'},getBinding:()=>({} as any),disabled:false,onVisible:vi.fn()};
@@ -114,4 +113,21 @@ it('refuses Save when the current target cannot restore its committed basis',asy
   fireEvent.click(screen.getByRole('button',{name:'Save'}));await screen.findByText('The committed Plan changed.');
   expect(h.bridge.prepareAuthoring).not.toHaveBeenCalled();expect(h.bridge.saveAuthoring).not.toHaveBeenCalled();expect(h.command).not.toHaveBeenCalled();
   expect(h.getSaved().state).toBe('editing');
+});
+
+it("shows and submits the same below-title placement for a first suggestion", async () => {
+  const h = await setup("# One-shot title");
+  h.bridge.restoreAuthoring.mockImplementation(async (capture = h.proposal.capture) => ({
+    capture, target: { editor: h.editor },
+  }) as Awaited<ReturnType<typeof h.bridge.restoreAuthoring>>);
+  render(<PlanPageProposal {...h.props} />);
+  await screen.findByText("This suggestion goes below the Plan title.");
+  expect(h.bridge.restoreAuthoring).not.toHaveBeenCalled();
+  expect(h.command).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Save", exact: true }));
+  await screen.findByText("Suggestion saved on the Plan.");
+  const capture = h.bridge.restoreAuthoring.mock.calls[0]![0];
+  expect(capture).toMatchObject({ target_kind: "insert_at_boundary", root_boundary: 1,
+    from: h.editor.state.doc.firstChild!.nodeSize, to: h.editor.state.doc.firstChild!.nodeSize });
+  expect(h.command.mock.calls[0]![2]).toMatchObject({ operation: "move", capture });
 });
