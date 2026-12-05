@@ -324,3 +324,54 @@ The signed-in Exchange regression passed on `5d9a37b6783ea2eb7de612a11bf95caa47f
 After “Check again,” Buddy identified **Tower Salvage Exchange** and cited the
 Session 30 warehouse passage. The citation opened that exact passage inline.
 [Hosted release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47480289237)
+
+
+## Paired qualification of the contextual opening
+
+Two reviewers labeled a fresh 42-case panel before dispatch. It contains
+twelve matched-ending triples and six controls for explicit actions or
+requests without history. Both paired arms used the same guarded reasoning
+and source-scope code. Only the candidate offered Jev the additional
+contextual route on eligible openings. A reviewer graded responses with
+arm identities hidden. This was a decision replay with no source reads,
+Writer calls, or edits.
+
+| Outcome | Existing opening | Contextual opening |
+| --- | ---: | ---: |
+| Verified decision and meaning | 17 | 22 |
+| Definite miss | 7 | 2 |
+| Ambiguous outcome | 2 | 5 |
+| Downstream behavior unobserved | 16 | 13 |
+| Unnecessary clarification | 5 | 1 |
+| Grounded search handoff with full constraints | 8 of 12 | 11 of 12 |
+| Structured choices with verified meaning | 2 of 12 | 2 of 12 |
+
+The candidate recovered three search handoffs and additional direct replies.
+It reached structured choices in four of twelve cases. Two preserved their
+full meaning and two had ambiguous scope. Seven choice cases still went to
+ordinary clarification and one stopped on a tied opening vote. One case that
+needed a direct reply still selected image preparation in both arms. The
+explicit-action controls retained their opening routes in both arms. Their
+review, edit, and generation boundaries were outside this replay.
+
+Jev ran 42 opening ballots in each arm. Median opening latency was 310 ms
+for the existing ballot and 324 ms for the contextual ballot. Luna ran 21
+calls in the existing arm and 27 in the candidate. Median reasoning latency
+was 1,305 ms and 1,212 ms. Luna reported 11,287 input and 2,269 output tokens
+for the existing arm and 14,537 input and 3,024 output tokens for the
+candidate, with zero cached input in both. The SDK reported no costs.
+
+A signed-in “Yes” to two unselected research options reached Luna and then
+failed while saving its answer. The App rejected a checkpointed turn, and a
+disposable Postgres reproduction found a second lifecycle guard that required
+a Writer-bound reply. The repair reconciles the checkpoint and admits the
+exact acknowledged reply or choices. It passed focused database and rollback
+checks. The App-fence release and the signed-in choice retest remain open.
+[Opening change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5985) · [App completion repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/5988)
+
+A development probe sent eight history-backed generic clarification cases
+from the opened candidate panel directly to the guard-protected reasoner.
+All eight produced structured questions. Seven were originally labeled as
+choice cases. The eighth was a closure case and exposed a remaining
+unnecessary-clarification risk. Treat this as a signal for the next tuning
+pass. It did not exercise the product fallback or verify selection.
