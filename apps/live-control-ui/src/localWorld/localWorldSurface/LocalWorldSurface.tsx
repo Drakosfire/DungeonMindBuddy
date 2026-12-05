@@ -164,12 +164,6 @@ function makePublication(input: {
   readonly localWorldId: string | null;
   readonly title: string | null;
   readonly status: SaveStatus;
-  readonly editing: boolean;
-  readonly titleDirty: boolean;
-  readonly canExport: boolean;
-  readonly onEditTitle: () => void;
-  readonly onSaveTitle: () => void;
-  readonly onExport: () => void;
 }) {
   const surfaceId = "index";
   const target = input.localWorldId ? { kind: "local-world", id: input.localWorldId } : null;
@@ -186,36 +180,8 @@ function makePublication(input: {
       ambientSummary: input.title ? `Local World · ${input.title} · ${input.status === "saved" ? "saved in this browser" : "local draft"}` : "No local World is open.",
       pointers: [],
     },
-    tools: input.localWorldId ? [{
-      id: "local-world-export",
-      label: "Export package",
-      eyebrow: "Save menu",
-      placement: { groupId: "local-world-save", groupLabel: "Save", groupOrder: 0, itemOrder: 1 },
-      availability: input.canExport ? { status: "enabled" as const } : { status: "disabled" as const, disabledReason: "Save or finish the title edit before exporting." },
-      activation: { kind: "command" as const, invoke: input.onExport },
-    }] : [],
-    editCommands: target ? [
-      {
-        id: "local-world-edit-title",
-        label: input.editing ? "Title editing" : "Edit World title",
-        placement: { groupId: "local-world-title", groupLabel: "World title", groupOrder: 0, itemOrder: 0 },
-        availability: { status: "enabled" as const },
-        target,
-        pressed: input.editing,
-        invoke: input.onEditTitle,
-      },
-      {
-        id: "local-world-save-title",
-        label: "Save in this browser",
-        eyebrow: input.titleDirty ? "Unsaved title" : "Local revision",
-        placement: { groupId: "local-world-title", groupLabel: "World title", groupOrder: 0, itemOrder: 1 },
-        availability: input.titleDirty
-          ? { status: "enabled" as const }
-          : { status: "disabled" as const, disabledReason: "There are no unsaved title changes." },
-        target,
-        invoke: input.onSaveTitle,
-      },
-    ] : [],
+    tools: [],
+    editCommands: [],
     projections: [],
     projectionBindings: [],
   };
@@ -739,13 +705,7 @@ export function LocalWorldSurface({
     localWorldId: record?.snapshot.worldId ?? null,
     title: record?.snapshot.title ?? null,
     status: displayStatus,
-    editing,
-    titleDirty: dirty,
-    canExport: !!record && !repositoryError && !dirty && !busy && notesStatus !== "dirty" && notesStatus !== "saving" && notesStatus !== "conflict" && notesStatus !== "error" && status !== "loading" && status !== "saving" && status !== "conflict",
-    onEditTitle: () => { if (record && !busy) { setTitleDraft(record.snapshot.title); setEditing(true); } },
-    onSaveTitle: () => { void saveTitle(); },
-    onExport: () => { void exportPackage(); },
-  }), [busy, dirty, displayStatus, editing, exportPackage, notesStatus, record, repositoryError, saveTitle]);
+  }), [displayStatus, record]);
   usePublishSurfaceInteraction(publication);
 
   return (
