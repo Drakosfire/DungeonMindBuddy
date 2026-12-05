@@ -121,6 +121,18 @@
   cursor: pointer;
 }
 
+.world-plan-document-navbar {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.375rem;
+  min-width: 0;
+}
+
+.world-plan-document-navbar input {
+  width: clamp(7rem, 16vw, 15rem);
+  max-width: 100%;
+}
+
 .world-plan-context-toolbar__save .durable-save-status {
   white-space: normal;
   max-width: 20rem;
