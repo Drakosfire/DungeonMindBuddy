@@ -407,9 +407,14 @@ function choiceHeading(editor: Editor, id: string, label: string, sceneId: strin
     playableElementId: id, playableElementVersion: 'v2', playableSceneId: sceneId}, editor.schema.text(label));
 }
 
+export type SceneChoiceOutcome = { label: string } & (
+  { sceneId: string; sceneTitle?: never; rejoinSceneId?: never }
+  | { sceneId?: never; sceneTitle: string; rejoinSceneId?: string }
+);
+
 /** Save a named decision and both destinations as one undoable structural edit. */
 export function addConnectedSceneChoice(editor: Editor, expectedState: EditorState, sceneId: string, title: string,
-  outcomes: readonly { label: string; sceneId: string }[]) {
+  outcomes: readonly SceneChoiceOutcome[]) {
   if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
     throw new Error('Open the editable Plan Document to add a choice.');
   }
@@ -423,14 +428,32 @@ export function addConnectedSceneChoice(editor: Editor, expectedState: EditorSta
   if (!name || outcomes.length !== 2 || labels.some(label => !label) || labels[0].toLowerCase() === labels[1].toLowerCase()) {
     throw new Error('Name the choice and give its two outcomes different labels.');
   }
-  if (outcomes.some(outcome => !before.index.scenes.some(scene => scene.sceneId === outcome.sceneId))) {
-    throw new Error('Choose an existing scene for each outcome.');
-  }
+  const sceneIds = new Set(before.index.scenes.map(scene => scene.sceneId));
+  const newScenes: PMNode[] = [];
+  const destinations = outcomes.map(outcome => {
+    if (outcome.sceneId !== undefined) {
+      if (!sceneIds.has(outcome.sceneId)) throw new Error('Choose an existing scene for this outcome.');
+      return outcome.sceneId;
+    }
+    const label = outcome.sceneTitle.trim();
+    if (!label) throw new Error('Give each new scene a title.');
+    if (outcome.rejoinSceneId && !sceneIds.has(outcome.rejoinSceneId)) throw new Error('Choose an existing scene to rejoin.');
+    const beatId = generatePlayableElementId('beat');
+    const scene = newOpeningScene(editor, label);
+    newScenes.push(editor.schema.nodes.heading.create({level:2, playableElementKind:'beat',
+      playableElementId:beatId, playableElementVersion:'v2', playableBeatKind:'optional'}, editor.schema.text(label)), scene);
+    if (outcome.rejoinSceneId) {
+      newScenes.push(choiceHeading(editor, generatePlayableElementId('choice'), 'Continue the route', scene.attrs.playableElementId),
+        optionList(editor, 'Rejoin the prepared scene', outcome.rejoinSceneId));
+    }
+    return beatId;
+  });
   const id = generatePlayableElementId('choice');
   const tr = editor.state.tr.insert(decisionInsertionEnd(editor.state, sceneId), [
     choiceHeading(editor, id, name, sceneId),
-    ...outcomes.map((outcome, index) => optionList(editor, labels[index], outcome.sceneId)),
+    ...destinations.map((targetId, index) => optionList(editor, labels[index], targetId)),
   ]);
+  if (newScenes.length) tr.insert(tr.doc.content.size, newScenes);
   const after = indexPlayableStructureV2(tr.doc.toJSON());
   if (after.status !== 'ready' || !after.index.choices.some(choice => choice.choiceId === id && choice.sceneId === sceneId)) {
     throw new Error('The choice could not be attached to this scene.');
