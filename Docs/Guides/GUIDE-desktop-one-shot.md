@@ -70,6 +70,14 @@ choose **Add passage to** the named scene. The link opens that section in Plan
 and Play. If the saved source changes, the link reports that the passage needs
 to be checked and attached again.
 
+To link a reviewed World object, put the cursor in the scene cue in **Document**.
+Open **Edit → Insert blocks → Insert World reference**, find the object, and
+choose **Insert link**. Save the Plan. Open the link on the scene card to
+inspect the reviewed record and choose **Read supporting source** for its
+underlying passage. A new Play session made from the saved Plan carries the
+link. Closing the preview returns you to the card, and inspecting a future
+card leaves the party in its current scene.
+
 To search with Buddy, choose **Ask Buddy for sources**, type a question about the
 adventure, then choose **Find source passages**. When Buddy answers with a
 verified passage, open the citation and choose **Add passage to** the named

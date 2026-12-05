@@ -30,6 +30,8 @@ From Cards, **Show outline** backs out one level with the current card selected.
 
 Plan owns beats, scene identities, order and authored choices. The World graph supplies sources, entities and evidence. Derive the outline from the same Plan edition and scene IDs Cards already uses. Check option destinations against the actual saved format before extending it. A visual arrow must round-trip through Document and Cards before it can carry a party into another scene. [Cards design](DESIGN-plan-play-cards-navigation.md)
 
+The delivered manual path brings these together on the scene card. **Browse saved sources** attaches a chosen passage, and **Edit → Insert blocks → Insert World reference** places a reviewed object after the current cue. A saved passage records its source revision. A World object link keeps the object identity and resolves its current reviewed record in the same World, then reads supporting evidence from that record’s graph revision. The GM can close either reader and stay on the same card. See the [desktop guide](../Guides/GUIDE-desktop-one-shot.md#prepare-the-scene-for-play).
+
 ## Run the outline at the table
 
 Start Play on the saved Plan, choose an opening scene and inspect its captured encounters. On a scene card, the GM can read aloud, consult a map, open a rule or record a decision. In the proposed outline, distinguish **current**, **visited** and **possible** with text as well as color. Inspecting a future scene leaves the current scene and Notes in place. Following an exit moves the session only on the GM’s action. Let the GM jump elsewhere or record an improvised outcome. Returning to prep should show the authored possibilities, while resuming this session should show what the players actually did.
