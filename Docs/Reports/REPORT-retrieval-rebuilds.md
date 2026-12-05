@@ -2643,6 +2643,27 @@ observed named bound cannot confirm continuity. The updated projection retains
 the ordinary Q15 offer sets against their captured inputs. The ordinary run
 above predates that guard. [Scope matrix and ordinary receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+###### Refill a refused recap slot with a less-represented match
+
+The last Q15 witness had a 760-byte proof at literal rank 57 of 63. The
+held term and reservation replay reproduced all 30 ordinary catalog pins in
+order. A larger span from that recap was refused. The refill then spent its
+slot on a 635-byte neighbor, adding a term already represented in every
+admitted span of the revision. After that refill the 760-byte proof also
+exceeded the remaining substantive allowance. Increasing the shortlist
+alone would leave that conflict.
+
+At an explicit session cutoff, the existing refill can prefer an eligible
+adjacent match whose query term appears less often in admitted spans from
+the same revision. Keep the same slot, priority tier, and byte checks. The
+matched replay admitted the exact 760-byte proof in place of the 635-byte
+neighbor. The revision's selected bytes rose from 3,350 to 3,475 under a
+4,096-byte ceiling. One more requirement became coverable. No measured
+lexical coverage dropped, and the other 14 cases opened exactly the same
+pins in the same order. This is a transfer projection. It demonstrates
+availability before Jev selection and leaves ordinary packet qualification
+open. [Refill comparison](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
 ###### Distinguish whole-article offer timing from writer selection
 
 Five whole-article grants came from ballots that selected lexical search

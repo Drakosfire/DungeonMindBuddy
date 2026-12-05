@@ -1,6 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
+from collections import Counter
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -663,7 +664,7 @@ class NativeRecapTransferBudget:
                         ordered[index] = pin
         return tuple(ordered)
 
-    def refill_shortlist(self, ordered, alternatives, *, priority=()):
+    def refill_shortlist(self, ordered, alternatives, *, priority=(), matched_terms=None):
         """Use slots that the attempt budget would refuse for adjacent same-revision matches."""
         def source_key(pin):
             return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
@@ -688,8 +689,21 @@ class NativeRecapTransferBudget:
                 matches = by_source.get(source_key(pin))
                 if matches is not None:
                     matches.append(pin)
-            for matches in by_source.values():
-                matches.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+            admitted_terms = {key: Counter() for key in refused_keys} if matched_terms is not None else {}
+            if admitted_terms:
+                refused_refs = {pin.evidence_ref_id for pin in refused}
+                for pin in ordered:
+                    terms = admitted_terms.get(source_key(pin))
+                    if terms is not None and pin.evidence_ref_id not in refused_refs:
+                        terms.update(matched_terms[pin.evidence_ref_id])
+            for key, matches in by_source.items():
+                if matched_terms is None:
+                    matches.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+                    continue
+                counts = admitted_terms[key]
+                # Use the refused slot to extend a less-covered part of the query.
+                matches.sort(key=lambda pin: (min(counts[term] for term in matched_terms[pin.evidence_ref_id]),
+                                              pin.end_byte - pin.start_byte))
 
             replaced, replacements = set(), []
             for pin in refused:
@@ -798,7 +812,6 @@ def _recap_search_sources(prepared, pairs, user_text):
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                              source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
-    from collections import Counter
     from itertools import zip_longest
     from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
@@ -875,7 +888,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
             # The attempt budget also subsumes Core's same-source byte bound.
             selected_refs = set(selected)
             refilled = reserve_transfer.refill_shortlist(prioritized,
-                (pins[ref] for ref in eligible if ref not in selected_refs), priority=priority)
+                (pins[ref] for ref in eligible if ref not in selected_refs), priority=priority,
+                matched_terms=hits if recap_session_cutoff is not None else None)
             incomplete |= refilled != prioritized
             prioritized = refilled
         selected = tuple(pin.evidence_ref_id for pin in prioritized)

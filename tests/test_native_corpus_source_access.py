@@ -861,12 +861,12 @@ def test_published_recap_search_keeps_stronger_match_over_dominated_leading_rang
 
 
 @pytest.mark.parametrize(
-    'route_priority, replacement_available',
-    [(False, True), (False, False), (True, True)],
-    ids=['adjacent-refill', 'replacement-unavailable', 'priority-tier-preserved'],
+    'route_priority, replacement_available, cutoff',
+    [(False, True, None), (False, False, None), (True, True, None), (False, True, 10)],
+    ids=['adjacent-refill', 'replacement-unavailable', 'priority-tier-preserved', 'less-covered-term-after-cutoff'],
 )
 def test_published_recap_search_refills_only_a_refused_slot(
-    monkeypatch, route_priority, replacement_available,
+    monkeypatch, route_priority, replacement_available, cutoff,
 ):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
     from apps.live_control_server.services import native_source_candidate_scope
@@ -894,7 +894,9 @@ def test_published_recap_search_refills_only_a_refused_slot(
         member = SimpleNamespace(source_revision=SimpleNamespace(content_sha256=pin.content_sha256))
         sources.setdefault(key, (member, [], True))[1].append(pin.evidence_ref_id)
         budget._extents[key] = (pin.content_sha256, 6294, 250)
-    matches = tuple(SimpleNamespace(pin=pin, matched_terms=('tower',)) for pin in pins.values())
+    matches = tuple(SimpleNamespace(pin=pin,
+        matched_terms=('ferry',) if cutoff is not None and ref == 'longer-adjacent' else ('tower',))
+        for ref, pin in pins.items())
     transfers = []
     original_opened = ('opened-1', 'opened-2', 'opened-3', *(f'other-{i}' for i in range(28)))
 
@@ -922,14 +924,16 @@ def test_published_recap_search_refills_only_a_refused_slot(
     monkeypatch.setattr(core, '_open_recap_passages', open_passages)
     opened, incomplete = core._search_published_recaps(
         SimpleNamespace(source_presentation={}), object(), sources, 'what happened at the tower?',
-        reserve_transfer=budget,
+        reserve_transfer=budget, recap_session_cutoff=cutoff,
     )
+    replacement = 'longer-adjacent' if cutoff is not None else 'adjacent'
     expected_order = ((*original_opened[:3], 'refused', *original_opened[3:]) if route_priority
-                      else (*original_opened, 'adjacent'))
+                      else (*original_opened, replacement))
     assert transfers == [expected_order]
     with_refill = replacement_available and not route_priority
-    assert opened == ((*original_opened, 'adjacent') if with_refill else original_opened)
-    assert budget._charged[('artifact', 'recap', 'recap-digest')] == (3350 if with_refill else 2715)
+    assert opened == ((*original_opened, replacement) if with_refill else original_opened)
+    expected_bytes = 2715 + (pins[replacement].end_byte - pins[replacement].start_byte if with_refill else 0)
+    assert budget._charged[('artifact', 'recap', 'recap-digest')] == expected_bytes
     assert incomplete
     later_artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
     later_revision = SimpleNamespace(source_revision_id='recap', content_sha256='recap-digest')

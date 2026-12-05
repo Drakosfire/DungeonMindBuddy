@@ -4603,5 +4603,47 @@
       "app_removed": true,
       "core_removed": true
     }
+  },
+  "scoped_refill_term_coverage": {
+    "scope": "Held original Core term outputs, exact source revisions and byte limits. No provider, writer or ordinary end-to-end timing.",
+    "baseline_revision": "82e83cf512c359db0e71e728fab3e40e2201b5ec",
+    "q15_exact_reconstructed_catalogue_pins": 30,
+    "q15_literal_hits": 63,
+    "q15_covering_literal_rank": 57,
+    "q15_shortlist_limit": 32,
+    "q15_replaced_refill_bytes": 635,
+    "q15_replacement_bytes": 760,
+    "q15_same_source_substantive_cap": 4096,
+    "q15_same_source_admitted_bytes_before": 3350,
+    "q15_same_source_admitted_bytes_after": 3475,
+    "focused_tests_passed": 39,
+    "cases_with_identical_open_order": [
+      "Q01",
+      "Q02",
+      "Q03",
+      "Q04",
+      "Q05",
+      "Q06",
+      "Q07",
+      "Q08",
+      "Q09",
+      "Q10",
+      "Q12",
+      "Q13",
+      "Q14",
+      "Q16"
+    ],
+    "changed_cases": [
+      {
+        "case": "Q15",
+        "same_order": false,
+        "changed_pins": 1,
+        "bytes_delta": 125,
+        "coverable_lost": 0,
+        "coverable_gained": 1,
+        "new_beyond_packet": 1,
+        "missing_760_bytes_admitted": true
+      }
+    ]
   }
 }

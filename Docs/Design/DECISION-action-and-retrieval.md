@@ -300,6 +300,13 @@ Honor separate source or campaign hints and the existing expansion. An
 excluded recap cannot establish continuity for an offer window.
 [Q15 offer projection](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q15-recovered-the-passage-and-lost-coverage-at-selection)
 
+For a session cutoff, if the recap budget refuses a shortlist slot, prefer
+an eligible adjacent match with a less-represented term in that same
+revision's admitted spans. Use the narrower span on a tie. The existing
+priority tier, exact proof, substantive cap, and physical limit still apply.
+The term counts already come from nomination. They guide what to open.
+The acquired prose determines evidence coverage.
+
 After a Graph assertion grant, the shared reader opens its admitted text
 support in one Core snapshot. Core plans up to four physical transfers from
 one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The
