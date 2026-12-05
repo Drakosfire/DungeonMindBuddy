@@ -4428,5 +4428,180 @@
       "selected_sections_removed": 0
     },
     "focused_tests_passed": 87
+  },
+  "ordinary_q15_with_additive_session_window": {
+    "runtime": "e44167c2f6754d714ad191d4f5b959f7319f6fba",
+    "scope": "Ordinary isolated Build, same frozen corpus and Jev model, fresh decisions, writer transport sink. The later explicit-scope guard was qualified on these exact retained post-search prefixes.",
+    "writer_provider_calls": 0,
+    "metrics": {
+      "covered": 8,
+      "required": 9,
+      "exact_citations": 484,
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "jev_calls": 6,
+      "jev_input_tokens": 39012,
+      "jev_output_tokens": 8303,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 1
+      },
+      "app_tags_before_ready": {
+        "connection": 137,
+        "sql_select": 1061,
+        "sql_mutation": 95,
+        "commit": 101,
+        "turn_decode_validation": 41,
+        "execution_validation": 50
+      },
+      "recap_transfer": {
+        "ranges": 223,
+        "bytes": 156074,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "writer_packet_bytes": 190171,
+      "dispatch_to_first_jev_ms": 313.6025900000001,
+      "writer_ready_ms": 13465.10259,
+      "transport_ms": 13745.214388,
+      "host_partition": {
+        "case": "Q15",
+        "ready_capture_ms": 13465.1,
+        "host_ready_ms": 13464.1,
+        "origin_shift_ms": 1.0,
+        "jev_attempts": 6,
+        "detailed_intervals_truncated": false,
+        "app_retained": 81,
+        "app_original": 81,
+        "last_jev_sdk_result_to_ready_ms": 1492.5,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 312.6,
+          "jev_dispatch_to_headers": 2683.9,
+          "jev_headers_to_sdk_result": 603.2,
+          "app_storage_outside_above": 6902.15,
+          "acquisition_outside_above": 1113.68,
+          "controller_prep_outside_above": 716.86,
+          "writer_prep_outside_above": 9.63,
+          "unassigned": 1122.08
+        }
+      }
+    },
+    "exact_witness_and_packet_join": {
+      "registered_coverage_retained": 6,
+      "registered_coverage_lost": 0,
+      "previous_coverage_retained": 5,
+      "previous_coverage_lost": 0,
+      "additional_required_items": 3,
+      "previously_lost_required_item_restored": true,
+      "new_item_categories": {
+        "coverable_by_body_or_graph": 3
+      },
+      "exact_anchor_join": {
+        "616": {
+          "catalogued": true,
+          "acquired_exact": true,
+          "offered_exact": true,
+          "writer_covers_exact_interval": true,
+          "writer_judgment": [
+            "direct_support"
+          ]
+        },
+        "649": {
+          "catalogued": true,
+          "acquired_exact": false,
+          "offered_exact": false,
+          "writer_covers_exact_interval": false,
+          "writer_judgment": []
+        },
+        "779": {
+          "catalogued": true,
+          "acquired_exact": true,
+          "offered_exact": true,
+          "writer_covers_exact_interval": true,
+          "writer_judgment": [
+            "direct_support"
+          ]
+        }
+      },
+      "remaining_items_by_scope": {
+        "upstream": 1
+      },
+      "new_published_catalogue_count": 30,
+      "new_writer_selection_mode": "jev"
+    },
+    "guarded_projection_prefixes": [
+      {
+        "ballot_sequence": 22,
+        "baseline_capture": true,
+        "case": "Q15",
+        "coverable_gained": 0,
+        "coverable_lost": 0,
+        "covered_by_previously_selected_removed": 0,
+        "new_coverable": 7,
+        "new_offers": 39,
+        "old_coverable": 7,
+        "old_offers": 39,
+        "same_offers": true,
+        "selected_catalogue_sections": 10,
+        "selected_sections_removed": 0
+      },
+      {
+        "ballot_sequence": 45,
+        "baseline_capture": true,
+        "case": "Q15",
+        "coverable_gained": 0,
+        "coverable_lost": 0,
+        "covered_by_previously_selected_removed": 0,
+        "new_coverable": 7,
+        "new_offers": 39,
+        "old_coverable": 7,
+        "old_offers": 39,
+        "same_offers": true,
+        "selected_catalogue_sections": 0,
+        "selected_sections_removed": 0
+      },
+      {
+        "ballot_sequence": 22,
+        "baseline_capture": false,
+        "case": "Q15",
+        "coverable_gained": 0,
+        "coverable_lost": 0,
+        "covered_by_previously_selected_removed": 0,
+        "new_coverable": 7,
+        "new_offers": 39,
+        "old_coverable": 7,
+        "old_offers": 39,
+        "same_offers": true,
+        "selected_catalogue_sections": 12,
+        "selected_sections_removed": 0
+      },
+      {
+        "ballot_sequence": 53,
+        "baseline_capture": false,
+        "case": "Q15",
+        "coverable_gained": 0,
+        "coverable_lost": 0,
+        "covered_by_previously_selected_removed": 0,
+        "new_coverable": 7,
+        "new_offers": 39,
+        "old_coverable": 7,
+        "old_offers": 39,
+        "same_offers": true,
+        "selected_catalogue_sections": 0,
+        "selected_sections_removed": 0
+      }
+    ],
+    "focused_test_count_after_guard": 90,
+    "cleanup": {
+      "conversation_deleted_and_404": true,
+      "app_removed": true,
+      "core_removed": true
+    }
   }
 }

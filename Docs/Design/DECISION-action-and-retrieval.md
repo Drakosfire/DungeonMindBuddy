@@ -290,12 +290,14 @@ uses the same cutoff after expansion. An explicitly adopted source reference
 keeps its independent grant. The same discovery grant and observation own the
 filtered capture. [Fixed cutoff comparisons](../Reports/REPORT-retrieval-rebuilds.md#skip-post-cutoff-recap-bodies-before-lexical-capture)
 
-In the shared offer projection, supplement the keyword view when one campaign
-has a topical match through all three sessions ending at the stated cutoff.
+In the shared offer projection, supplement the keyword view for a standalone
+cutoff when one campaign has a topical match through all three eligible
+sessions ending at that cutoff.
 Keep both the window's eligible matches and the existing keyword-qualified
 alternatives. An endpoint-only view can hide relevant earlier passages.
 Replacing the keyword view with the window can hide relevant alternatives.
-Source authority, the cutoff, and the existing expansion still apply.
+Honor separate source or campaign hints and the existing expansion. An
+excluded recap cannot establish continuity for an offer window.
 [Q15 offer projection](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q15-recovered-the-passage-and-lost-coverage-at-selection)
 
 After a Graph assertion grant, the shared reader opens its admitted text

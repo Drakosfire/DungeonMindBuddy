@@ -291,16 +291,26 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     assert nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None)) == tuple(candidates)
 
 
-@pytest.mark.parametrize('confirmed_window', [True, False])
-def test_explicit_session_window_supplements_keyword_choices(confirmed_window, monkeypatch):
+@pytest.mark.parametrize('confirmed_window, additional_scope, named_bound, expected_indexes', [
+    (True, '', False, (0, 1, 2, 4)),
+    (False, '', False, (2, 4)),
+    (True, ' in Campaign 2', False, (2, 4)),
+    (True, ' in Session 5', False, (2, 4)),
+    (True, '', True, (4,)),
+])
+def test_explicit_session_window_supplements_keyword_choices(
+    confirmed_window, additional_scope, named_bound, expected_indexes, monkeypatch,
+):
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
 
-    turn = Row(graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=Row()),
-        user_text='As of session 5, what did the keeper learn about the bridge?',
+    bound = Row(source_artifact_id='artifact-1', source_revision_id='revision-1') if named_bound else None
+    receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(named_recap_bound=bound))
+    turn = Row(graph_context_receipt=receipt,
+        user_text=f'As of session 5, what did the keeper learn about the bridge{additional_scope}?',
         graph_context_execution=Row(events=()))
     nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
     nav._source_display = {}
@@ -326,11 +336,9 @@ def test_explicit_session_window_supplements_keyword_choices(confirmed_window, m
             label=f'Session {session} passage', kind='Exact source section'))
     search = Row(catalogs=catalogs, matches=matches)
     offered = nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))
-    expected = tuple(row.handle for row in candidates[:2]) if confirmed_window else ()
-    expected += (candidates[2].handle, candidates[4].handle)
-    if not confirmed_window:
-        expected += ('expand',)
-    assert tuple(row.handle for row in offered) == expected
+    assert tuple(row.handle for row in offered if row.handle != 'expand') == tuple(
+        candidates[index].handle for index in expected_indexes
+    )
 
 
 def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):

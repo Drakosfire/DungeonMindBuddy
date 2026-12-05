@@ -2620,9 +2620,28 @@ prefix held, 14 registered cases projected identical offer sets. Registered
 Q15 gained seven offers and five coverable evidence items. The later Q15
 capture also gained seven offers and five coverable items at that boundary,
 including the 649-byte match. None of its existing offers was removed. The
-additions need ordinary packet qualification. Counts measure offer scope
-before downstream candidate construction and do not imply that every
-candidate is acquired or delivered. [Held projection matrix](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+counts measure scope before downstream candidate construction.
+
+Ordinary Build at `e44167c2f675` kept all five items from `eedc2b0f643b` and
+all six from the registered packet. It reached **8/9**. The exact 616-byte
+passage reopened again. The exact 779-byte passage changed from irrelevant to
+direct support at final selection, and its reopened range covered two of the
+recovered items. The 649-byte catalogued match remained without an exact read.
+Different evidence covered its item. One item still lacked sufficient upstream
+evidence. All **484** offered citations reopened. No whole recap or cap
+violation occurred. Jev calls and source grant groups stayed at six and four.
+First Jev took 0.314 s. Writer-ready moved from 13.253 s to 13.465 s, and local
+writer transport from 13.533 s to 13.745 s. The packet was 190,171 bytes. Fresh
+decisions preserve the observed comparison and prevent attributing the change
+in coverage or latency solely to offer scope. No writer provider call ran.
+The test conversation returned 404 after deletion, and both fixtures were removed.
+
+Independent review identified an explicit campaign counterexample. A keyword
+ballot may add the window only when the request and contextual scope have no
+separate source or campaign hint. A recap excluded by the hard cutoff or an
+observed named bound cannot confirm continuity. The updated projection retains
+the ordinary Q15 offer sets against their captured inputs. The ordinary run
+above predates that guard. [Scope matrix and ordinary receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### Distinguish whole-article offer timing from writer selection
 

@@ -479,7 +479,7 @@ class NativeBodyNavigation:
             addresses[row.handle] not in known or addresses[row.handle] in pairs]
         if search is not None:
             from application_state.agent_conversation.native_corpus import native_body_handle
-            from .native_source_candidate_scope import as_of_passage_handles
+            from .native_source_candidate_scope import as_of_passage_handles, has_source_scope_besides_cutoff
             hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
                 for hit in search.matches}
             # A positive hit can prioritize known sections. Unknown metadata and
@@ -490,8 +490,12 @@ class NativeBodyNavigation:
                     if opening_session_end(scope_text) is not None else set())
                 narrowed = [row for row in narrowed if row.handle not in hits
                     or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
-            as_of = (as_of_passage_handles(scope_text, hits, addresses, self._source_display)
-                     if cutoff is not None else set())
+            as_of = set()
+            if cutoff is not None and (not keywords or not any(
+                    has_source_scope_besides_cutoff(text, self._source_display)
+                    for text in {turn.user_text, scope_text})):
+                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display,
+                                              excluded_pairs=excluded)
             if as_of:
                 # A confirmed window can restore earlier matches hidden by the
                 # keyword view. Keep that view's other eligible alternatives.
