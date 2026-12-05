@@ -223,3 +223,43 @@ Related references include the [current Jev baselines](jev-baselines.md), the
 [54-case full-context protocol](right-action-short-followup.md), the
 [recorded corpus recheck](plan-authoring-benchmark.md#build-corpus-research-1),
 and the [high-priority clarification backlog](../Backlog.md#idea-high-priority--structured-clarification-choices).
+
+## Frozen unseen panels
+
+The frozen fifth candidates ran once on the independently labeled unseen panels.
+The longest dialogue contained ten messages. Jev received every prior exchange
+and the final message. Luna received the full indexed dialogue. Evaluation
+labels and notes stayed local. Each case produced one terminal result.
+
+| Jev expected route | Resolve from conversation | Ask user | Acknowledge |
+| --- | ---: | ---: | ---: |
+| Resolve from conversation | 33 | 5 | 2 |
+| Ask user | 0 | 39 | 1 |
+| Acknowledge | 12 | 3 | 25 |
+
+Jev matched **97/120** expected routes. Eight unnecessary questions and twelve
+forwards after a completed exchange account for most misses. The provider
+returned `jev-1.14.0` through the pinned TypeSafe gateway path on all 120.
+Median client elapsed time was 197 ms. The SDK reported 75,106 input tokens,
+zero cached input tokens, and 5,951 output tokens. Cost was unavailable.
+
+| Luna expected route | Reply to user | Ask user | Return to Jev |
+| --- | ---: | ---: | ---: |
+| Reply to user | 15 | 0 | 3 |
+| Ask user | 0 | 18 | 0 |
+| Return to Jev | 1 | 0 | 17 |
+
+Luna matched **50/54** expected routes and passed the structural result
+contract on all 54. Gateway receipts confirmed the pinned OpenAI provider
+for `openai/gpt-6-luna`. Median inference was 1,634 ms. Receipts reported
+38,133 uncached input tokens, zero cached input tokens, 3,434 output tokens,
+and $0.0087773 total cost. Semantic scoring of replies, option labels and
+handoff wording remains open.
+
+The two panels shared 40 dialogues. Jev forwarded 12 of them. Luna matched the
+expected route on nine of those, including five direct replies and four
+handoffs. The other three proposed more work where the expected outcome was
+a direct reply. This comparison pairs independent outputs. The joined
+workflow still needs to execute the grounded request, reopen the citation,
+and verify the final turn in signed-in Buddy. Any tuning informed by these
+panels requires fresh unseen qualification.
