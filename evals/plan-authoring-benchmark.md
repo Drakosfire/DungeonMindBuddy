@@ -431,6 +431,12 @@ browser first painted or how smoothly it presented the stream.
 [Routing change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5951) ·
 [Reply presentation change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5950)
 
+Focused contextual-query checks exercise the Build freezer and the native
+lexical capture with an explicitly supplied, bound handoff. The original
+message remains frozen. Core capture rejects a grant for the literal message
+when the admitted query differs. These checks cover the search boundary before
+ordinary model dispatch and the signed-in citation replay.
+
 ## Checkpoint storage
 
 Use the benchmark artifact owner's `action_checkpoint` for serial capture and

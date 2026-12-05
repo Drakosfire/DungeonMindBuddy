@@ -289,7 +289,7 @@ def freeze(request, work, playable_target, view, budget, *, authority, graph_rec
 
 def freeze_build(request, work, view, budget, *, authority, native_query, provenance,
                  submitted_intent, projection, accounting, included_history=(), reviewed_admission=None,
-                 source_observation=None, conversation_observation=None):
+                 source_observation=None, conversation_observation=None, contextual_proposal=None):
     """Capture actual Build work and its first prepared semantic wire, without a Graph packet."""
     from application_state.agent_conversation.native_context import BuildWorkContextV1, NativeBuildProviderInputV2, NativeReviewedActionInputV1
     from application_state.agent_conversation.native_execution import NativeBuildActionV1
@@ -340,17 +340,33 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
     from application_state.agent_conversation.build_related_pages import PagePointer
     related = actions.get('related_page_catalog')
     related = None if related is None else tuple(PagePointer.model_validate(row) for row in related)
+    host = json.loads(projection.host_interaction_json) if not reviewed else None
+    search = None
+    if contextual_proposal is not None:
+        from application_state.agent_conversation.contextual_followup import (
+            ContextualBuildSearchV1, build_followup_input,
+        )
+        from .agent_turn_service import _turn_idempotency_key
+
+        if not pending or reviewed:
+            raise ValueError("Contextual search requires fresh request-owned Build")
+        captured = build_followup_input(
+            world_id=basis.world_id, conversation_id=conversation_observation.conversation_id,
+            pointer_revision=conversation_observation.pointer_revision,
+            turn_id=request.turn_id, original_message=request.message, history=host["history"],
+        )
+        search = ContextualBuildSearchV1.from_proposal(captured, contextual_proposal,
+            submission_id=_turn_idempotency_key(basis.world_id, request.turn_id))
     action = NativeBuildActionV1(intent=submitted_intent, write_capability=request.build_write_capability,
         image_move_capture=request.build_image_move_capture,
         capabilities=caps, related_page_catalog=related,
         saved_source_char_count=len(basis.markdown), requested_work_menu_sha256=menu,
-        response_resolver_sha256=resolver)
+        response_resolver_sha256=resolver, contextual_source_search=search)
     if not reviewed:
         if getattr(projection,'host_phase',None)!='select':
             raise ValueError('Fresh native Build requires semantic initial input')
         from application_state.agent_conversation.build_intentional_response import semantic_routing_state, semantic_request_id, digest
         from .agent_turn_service import _turn_idempotency_key
-        host = json.loads(projection.host_interaction_json)
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,
                                                 write_capability=request.build_write_capability,
             include_paragraph_catalog=set(body["questions"]) != {"requested_work"},

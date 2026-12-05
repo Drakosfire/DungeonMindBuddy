@@ -1,5 +1,6 @@
 """Decode a clarification model's proposal before the host can use it."""
 
+from hashlib import sha256
 from typing import Annotated, Literal
 from unicodedata import normalize
 from uuid import UUID
@@ -114,6 +115,44 @@ class BoundContextualFollowupV1(Strict):
             raise ValueError("Clarification input changed after model dispatch")
         _validate_result(self.result, message_count=len(captured.dialogue))
         captured.require_prior_basis(self.result)
+
+
+class ContextualBuildSearchV1(Strict):
+    """An App-owned lexical query, separate from the submitted message."""
+
+    input_sha256: _Digest
+    world_id: str = Field(min_length=1, strict=True)
+    conversation_id: UUID
+    pointer_revision: int = Field(ge=0, strict=True)
+    submission_id: UUID
+    original_sha256: _Digest
+    query: _Request
+
+    @classmethod
+    def from_proposal(
+        cls, captured: ContextualFollowupInputV1, proposal: BoundContextualFollowupV1, *, submission_id: UUID,
+    ):
+        proposal.require_input(captured)
+        if not isinstance(proposal.result, ContextualHandoffV1):
+            raise ValueError("A contextual query requires a handoff proposal")
+        return cls(
+            input_sha256=proposal.input_sha256,
+            world_id=captured.world_id,
+            conversation_id=captured.conversation_id,
+            pointer_revision=captured.pointer_revision,
+            submission_id=submission_id,
+            original_sha256=sha256(captured.dialogue[-1].text.encode()).hexdigest(),
+            query=proposal.result.request,
+        )
+
+    def require_request(self, *, world_id, original_message, conversation_id=None, submission_id=None):
+        if (
+            self.world_id != world_id
+            or self.original_sha256 != sha256(original_message.encode()).hexdigest()
+            or conversation_id is not None and self.conversation_id != conversation_id
+            or submission_id is not None and self.submission_id != submission_id
+        ):
+            raise ValueError("Contextual query differs from the admitted Build request")
 
 
 def build_followup_input(

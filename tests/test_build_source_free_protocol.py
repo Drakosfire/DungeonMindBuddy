@@ -2026,7 +2026,8 @@ def pending_runtime_freeze_case():
     budget = BuildJevHarness.budget(request, accounting=accounting, world_context=True, named_citations=True)
     budget['buildJevActions'].update(budget_fields(budget['buildJevActions']))
     conversation = BuildConversationObservationV1(conversation_id=uuid4(), pointer_revision=3)
-    history = [{'user': f'Question {i}', 'assistant': f'Existing context {i}'} for i in range(40)]
+    history = [{'turn_id': str(uuid4()), 'user': f'Question {i}', 'assistant': f'Existing context {i}'}
+               for i in range(40)]
     host = {'allowed_operations': budget['buildJevActions']['allowed_surface_operations'],
         'current_page': {'document_id': source.document_id, 'title': source.title},
         'capability_sha256': None, 'conversation_id': str(conversation.conversation_id),
@@ -2054,16 +2055,45 @@ def pending_runtime_freeze_case():
 
 def test_real_build_runtime_freezer_emits_pending_input_without_source_or_catalog():
     from apps.live_control_server.services.plan_source_turn import freeze_build
-    from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, NativeBuildPendingProviderInputV3
+    from application_state.agent_conversation.native_context import (
+        NativeBuildPendingProviderInputV3, NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1,
+    )
     kwargs = pending_runtime_freeze_case()
     receipt, execution, membership = freeze_build(**kwargs)
-    assert type(receipt) is BuildPendingContextReceiptV1 and type(receipt.assembled_input) is NativeBuildPendingProviderInputV3
-    assert not hasattr(receipt, 'source_authority') and receipt.source_observation.binding is None
+    assert type(receipt) is SurfaceNativeContextReceiptV1 and type(receipt.assembled_input) is NativeBuildPendingProviderInputV3
+    assert type(receipt.native_query) is NativeBuildRequestQueryV1 and receipt.source_authority.binding is None
     assert execution.policy.action.related_page_catalog is None and not execution.events
     assert len(receipt.assembled_input.included_history) == 40 and membership == ([], [], [])
     wire = kwargs['view']['payloadJson']
-    assert str(receipt.conversation_observation.conversation_id) not in wire
+    assert str(receipt.native_query.conversation_observation.conversation_id) not in wire
     assert receipt.context_receipt_sha256 not in wire
+
+
+def test_real_build_runtime_freezer_admits_only_its_bound_contextual_query():
+    from apps.live_control_server.services.plan_source_turn import freeze_build
+    from application_state.agent_conversation.contextual_followup import build_followup_input
+    from application_state.agent_conversation.native_corpus import lexical_query_text
+
+    kwargs = pending_runtime_freeze_case()
+    question = kwargs["request"].message
+    observation = kwargs["conversation_observation"]
+    host = json.loads(kwargs["projection"].host_interaction_json)
+    fields = dict(
+        world_id=kwargs["submitted_intent"].world_id, conversation_id=observation.conversation_id,
+        pointer_revision=observation.pointer_revision, turn_id=kwargs["request"].turn_id,
+        original_message=question, history=host["history"],
+    )
+    query = "Verify the exchange name in the played records."
+    output = json.dumps({"route": "return_to_jev", "request": query, "basis": [1]})
+    proposal = build_followup_input(**fields).bind_result(output)
+    receipt, execution, _ = freeze_build(**kwargs, contextual_proposal=proposal)
+    assert execution.policy.action.intent.message == question
+    assert receipt.native_query.conversation_observation == observation
+    assert lexical_query_text(execution, question) == query
+    assert query not in kwargs["view"]["payloadJson"]
+    wrong = build_followup_input(**(fields | {"pointer_revision": observation.pointer_revision + 1})).bind_result(output)
+    with pytest.raises(ValueError, match="input changed"):
+        freeze_build(**kwargs, contextual_proposal=wrong)
 
 
 @pytest.mark.parametrize('failure', ['authority', 'catalog', 'pointer', 'world', 'partial_observation', 'wire'])

@@ -21,7 +21,7 @@ from .native_corpus import (
     NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled, validate_request_source_search,
     NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySectionMatchV1,
     NativeEventPassageOfferV1, NativeEventPassageProjectionV1,
-    build_native_body_catalog, is_corpus_metadata_section, native_corpus_search_handle, native_body_handle,
+    build_native_body_catalog, is_corpus_metadata_section, lexical_query_text, native_corpus_search_handle, native_body_handle,
     plan_opening_excludes_corpus_discovery,
     native_full_document_handle, select_native_full_document, select_native_body_excerpt, selected_batch_covering_reads,
 )
@@ -273,7 +273,7 @@ def _selected_controller(turn, handle, *, execution=None):
 
 def authorize_body_search_locked(turn, *, event_id, _admitted_pending_owner=None):
     receipt, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
-    query = sha256(turn.user_text.encode()).hexdigest()
+    query = sha256(lexical_query_text(execution, turn.user_text).encode()).hexdigest()
     prior = _prior_event(execution, event_id, NativeBodySearchAuthorizedV1, query_sha256=query)
     if prior is not None:
         return prior
@@ -476,6 +476,10 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
         and event.event_id == authorization_event_id), None)
     if grant is None:
         raise ValueError("Native source search lacks its current durable authorization")
+    query_text = lexical_query_text(execution, turn.user_text)
+    query_sha256 = sha256(query_text.encode()).hexdigest()
+    if query_sha256 != grant.query_sha256:
+        raise ValueError("Native source search query differs from its grant")
     if prior is None:
         if type(grant) is NativePlanRequestSearchAuthorizedV1:
             validate_request_source_search(execution, grant)
@@ -505,10 +509,10 @@ def observe_body_search_locked(turn, *, event_id, authorization_event_id, captur
     catalog_authority = capture.authority if pending else authority
     prepared = capture.lexical_search
     if (prior is None and prepared is not None and catalog_authority == capture.authority
-            and prepared[0] == sha256(turn.user_text.encode()).hexdigest()):
+            and prepared[0] == query_sha256):
         _, catalogs, matches = prepared
     else:
-        catalogs, matches = score_native_body_search(capture, catalog_authority, turn.user_text,
+        catalogs, matches = score_native_body_search(capture, catalog_authority, query_text,
             retained_catalogs=prior.catalogs if prior is not None else ())
     result = NativeBodySearchObservedV1(event_id=event_id,
         sequence=len(execution.events) if prior is None else prior.sequence,
