@@ -319,6 +319,17 @@ on text transfer. Qualify an independent metadata work bound and verify
 shortlist coverage before changing it in the term reader.
 [Exact Core and Buddy replay](../Reports/REPORT-retrieval-rebuilds.md#published-prefixes-expose-a-core-term-scheduling-regression)
 
+Keep the existing term schedule and the 32-slot limit. All-row metadata
+replay changed the shortlist and lost previously available evidence on
+Q07, Q08 and Q10. The held cap candidate can refill a slot predicted to
+fail the actual attempt budget with an adjacent, disjoint term match from
+the same exact source revision. Preserve the successful original order
+and the existing priority tier. Core still verifies and charges each
+transfer. The wider evidence set stays partial and can reduce allowance
+for later reads. Verify ordinary writer-ready coverage and citation
+reopening before activation.
+[Refused-slot replay](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
+
 The opening source offers in 19 retained Build ballots contained labels and
 matched terms and carried zero prose preview bytes. The lexical owner still
 opens the ranges to build exact selectors and derive App's matching and

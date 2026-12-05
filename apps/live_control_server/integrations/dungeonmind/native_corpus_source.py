@@ -595,7 +595,7 @@ class NativeRecapTransferBudget:
                 extents[pair] = extent
         return extents
 
-    def _reservation(self, key, ranges, body_size=None):
+    def _reservation(self, key, ranges, body_size=None, *, prior=None):
         extent = self._extents.get(key[:2])
         if extent is None or extent[0] != key[2]:
             return None
@@ -605,11 +605,14 @@ class NativeRecapTransferBudget:
                 or any(not substantive_start <= start < end <= size or end - start > limit
                        for start, end in ranges)):
             return None
-        total = self._charged.get(key, 0) + sum(end - start for start, end in ranges)
+        if prior is None:
+            prior = self._charged.get(key, 0), self._covered.get(key, ())
+        charged, covered = prior
+        total = charged + sum(end - start for start, end in ranges)
         if total >= size:
             return None
         merged = []
-        for low, high in sorted((*self._covered.get(key, ()), *ranges)):
+        for low, high in sorted((*covered, *ranges)):
             if merged and low <= merged[-1][1]:
                 merged[-1] = merged[-1][0], max(high, merged[-1][1])
             else:
@@ -644,6 +647,57 @@ class NativeRecapTransferBudget:
                     for index, pin in zip(indices, siblings, strict=True):
                         ordered[index] = pin
         return tuple(ordered)
+
+    def refill_shortlist(self, ordered, alternatives, *, priority=()):
+        """Use slots that the attempt budget would refuse for adjacent same-revision matches."""
+        def source_key(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        projected = {}
+        refused = []
+        with self._lock:
+            for pin in ordered:
+                key = source_key(pin)
+                reservation = self._reservation(key, ((pin.start_byte, pin.end_byte),),
+                                                prior=projected.get(key))
+                if reservation is None:
+                    refused.append(pin)
+                else:
+                    projected[key] = reservation
+            if not refused:
+                return ordered
+
+            refused_keys = {source_key(pin) for pin in refused}
+            by_source = {key: [] for key in refused_keys}
+            for pin in alternatives:
+                matches = by_source.get(source_key(pin))
+                if matches is not None:
+                    matches.append(pin)
+            for matches in by_source.values():
+                matches.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+
+            replaced, replacements = set(), []
+            for pin in refused:
+                key = source_key(pin)
+                prior = projected.get(key)
+                covered = prior[1] if prior is not None else self._covered.get(key, ())
+                priority_slot = pin.evidence_ref_id in priority
+                for candidate in by_source[key]:
+                    if (candidate.evidence_ref_id in priority) != priority_slot:
+                        continue
+                    start, end = candidate.start_byte, candidate.end_byte
+                    if (not any(start == high or end == low for low, high in covered)
+                            or any(low < end and start < high for low, high in covered)):
+                        continue
+                    reservation = self._reservation(key, ((start, end),), prior=prior)
+                    if reservation is not None:
+                        projected[key] = reservation
+                        replaced.add(pin.evidence_ref_id)
+                        replacements.append(candidate)
+                        break
+        if not replacements:
+            return ordered
+        return tuple(pin for pin in ordered if pin.evidence_ref_id not in replaced) + tuple(replacements)
 
     def covers_pin(self, pin):
         """Prove that replaying captured bytes adds no new coverage."""
@@ -765,6 +819,12 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
         prioritized = reserve_transfer.prioritize_shortlist(
             (pins[ref] for ref in selected), priority=priority,
         )
+        if len(eligible) > len(selected):
+            selected_refs = set(selected)
+            refilled = reserve_transfer.refill_shortlist(prioritized,
+                (pins[ref] for ref in eligible if ref not in selected_refs), priority=priority)
+            incomplete |= refilled != prioritized
+            prioritized = refilled
         selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
         prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,

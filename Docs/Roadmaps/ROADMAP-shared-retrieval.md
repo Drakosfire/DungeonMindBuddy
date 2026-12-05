@@ -231,6 +231,15 @@ prose transfer. Qualify the Q09 control with its original presearch reads
 and keep the existing caps on actual reads. Accept a successor only after
 same-corpus coverage and cost checks across the retained controls.
 [Published prefix result](../Reports/REPORT-retrieval-rebuilds.md#published-prefixes-expose-a-core-term-scheduling-regression)
+
+The independent metadata bound restored old Q09 scans and lexical
+coverage, and the resulting shortlist lost evidence on other controls.
+Keep the existing index. In the cap draft, use a slot that would be
+refused at transfer for an adjacent same-revision match. The edited owner
+preserved all original opens in six held cases and recovered the last Q10
+range in the same batch. The ordinary finish, exact reopens and full
+serving qualification are the remaining gates for this path.
+[Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)

@@ -1782,6 +1782,41 @@ physical and substantive limits on materialization.
 [Exact component and schedule receipt](evidence/shared-recap-published-prefix-probe-75b381ffd71.json) ·
 [Core term reader](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/infrastructure/postgres/vnext_sources.py#L1620-L1719)
 
+#### Reuse a slot the recap budget would refuse
+
+The independent term-bound replay verified all 473 slice digests and
+reproduced the recorded term order, nominations, shortlist, open order and
+bytes across six cases and three observed arms. Letting all 473 rows compete
+preserved Q09's held 6/8, and lost two Q07 items, three Q08 items and all
+five previously available Q10 items. On Q10 the covering 3,829-byte prefix
+still made the shortlist. The 1,804-byte range went first and left too
+little allowance for the prefix. Substituting prefixes for their original
+oversized parents under the current term schedule preserved Q09 and Q10
+and lost a Q06 item. Removing the metadata bound on the original
+publication alone also lost two Q07 items. These comparisons reject a
+broad publication or metadata-scheduling change as the next cap fix.
+
+Keep the existing term index and shortlist. Preview the exact attempt
+allowance in the existing transfer order when the search still has other
+eligible term matches. A slot expected to fail that budget can carry a
+same-revision, non-overlapping match that touches an already covered or
+planned range. Keep earlier recognized priority and prefer the shortest
+candidate within that tier. Leave successful originals ordered and append
+the replacements in the same Core read. The preview spends no allowance.
+Core verifies and reserves each actual read. Replacing a slot keeps the
+result partial and spends the new range's bytes against any later direct
+or Graph read.
+
+The edited Buddy owner reproduced all six before-change orders through a
+held component. The other five cases kept every physically opened pin and
+its byte count. Q10 kept its original 31 ranges and added the exact
+635-byte adjacent range in the previously refused slot, establishing 6/6
+lexical availability without adding a slot or a batch. Its transferred
+bytes would rise **35,430 → 36,065**. The warm projection took **0.041 ms**
+per held call. Complete the ordinary writer-off check to establish whether
+Jev selects that range and the writer packet uses it.
+[Held ranking and edited-owner replay](evidence/shared-recap-refused-slot-replay.json)
+
 #### Unopened offers in the retained Build ballots carry no prose
 
 The retained Q04, Q06, Q08, Q09 and Q10 files matched all 19 durable first
@@ -1876,6 +1911,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Q10 shortlist parity: the Buddy checkout's `out/recap-cap-shortlist.AeRg4k/q10-exact-nomination-local.py` reads exact intervals from the retained local evaluator. It joins `out/recap-lexical-nomination.3TbuuHXK/indexed-replay.json` to the pinned original capture and emits aggregate results.
 - Q10 historical citation geometry: `out/recap-cap-shortlist.AeRg4k/q10-historical-geometry-local.py` verifies the original #5376 writer authorization and citation readback against the later pin inventory and digest. It scores the complete-line prefix locally without a database or provider.
 - Published prefix component replay: `out/recap-bounded-prefix-probe.0lk6wl8x` holds the owner receipt, private candidate orders, `prefix-probe.py` and `index-loss-local.py`. Only aggregate coverage and counts appear in the repository receipt.
+- Refused-slot replay: the same directory holds `metadata-replace-parent-shortlist-local.py` and `runtime-refill-replay-local.py` with the exact local stage receipts. Both load required evidence only after the retrieval forecast runs.
 - Retained slot use and held score projection: the same directory holds `audit-recap-discovery-usage-local.py` and `recap-existing-score-projection-local.py`. The first joins committed writer and source receipts without a database. The second recomputes matching and a held score from exact pinned local slices. Both emit aggregate values.
 - Ordinary Q07: `out/recap-current-q07.cng_sr5o` holds its writer-off capture, comparison, exact reopens and fixture cleanup receipts.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
