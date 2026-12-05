@@ -253,6 +253,8 @@ def _admit_progress_payload(
         and canonical["resolved_beat_ids"] == []
         and canonical["selections"] == {}
         and canonical["notes_by_element_id"] == {}
+        and not progress.get("session_forks")
+        and progress.get("active_fork_id") is None
     )
     if incoming_empty:
         parsed = _parse_manifest_document(manifest_payload, run_id=run_id)
@@ -284,6 +286,44 @@ def _admit_progress_payload(
     except PlayRunRegistryError as exc:
         raise ApplicationStateConflictError(str(exc), status_code=exc.status_code) from exc
     return admitted.model_dump(mode="json")
+
+
+def _validate_session_fork_transition(previous: dict, next_progress: dict) -> None:
+    old = {fork["fork_id"]: fork for fork in previous.get("session_forks", ())}
+    new = {fork["fork_id"]: fork for fork in next_progress.get("session_forks", ())}
+    was_active = previous.get("active_fork_id")
+    active = next_progress.get("active_fork_id")
+    if not old and not new and was_active is None and active is None:
+        return
+
+    def reject(detail):
+        raise ApplicationStateValidationError(detail)
+
+    new_ids = new.keys() - old.keys()
+    if old.keys() - new.keys() or len(new_ids) > 1:
+        reject("Add one session fork at a time and retain existing forks")
+    for identifier, fork in new.items():
+        prior = old.get(identifier)
+        if prior is None:
+            if was_active is not None or fork["from_scene_id"] != previous.get("current_scene_id"):
+                reject("A new fork must start at the current prepared Scene")
+        else:
+            if any(fork[key] != prior[key] for key in ("title", "cue", "from_scene_id")):
+                reject("A saved fork must retain its cue and starting Scene")
+            if fork["rejoin_scene_id"] != prior["rejoin_scene_id"] and not (
+                identifier == was_active and prior["rejoin_scene_id"] is None
+                and fork["rejoin_scene_id"] is not None
+            ):
+                reject("Choose an unset rejoin Scene while the fork is current")
+        if fork["visited"] != ((prior is not None and prior["visited"]) or identifier == active):
+            reject("A fork is visited when Play enters it")
+    if was_active is not None and active != was_active and (
+        active is not None or new[was_active]["rejoin_scene_id"] is None
+        or next_progress.get("current_scene_id") != new[was_active]["rejoin_scene_id"]
+    ):
+        reject("Rejoin the fork’s prepared Scene before moving elsewhere")
+    if was_active is None and active is not None and previous.get("current_scene_id") != new[active]["from_scene_id"]:
+        reject("Enter a fork from its prepared starting Scene")
 
 
 def create_play_run(
@@ -590,6 +630,7 @@ def _replace_play_run_progress(
             raise ApplicationStateConflictError(
                 "run_revision does not match the current Play Run"
             )
+        _validate_session_fork_transition(run.progress, admitted)
         updated = repo.cas_replace_progress(
             conn,
             run_id=canonical_run_id,

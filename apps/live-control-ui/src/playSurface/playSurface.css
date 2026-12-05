@@ -449,6 +449,25 @@
   cursor: pointer;
 }
 
+.play-session-forks {
+  display: grid;
+  gap: 0.65rem;
+  margin-block: 1rem;
+  padding: 1rem;
+  border: 1px solid var(--play-border);
+  border-radius: 0.6rem;
+}
+
+.play-session-forks > :is(h3, button) {
+  justify-self: start;
+}
+
+.play-session-forks label {
+  display: grid;
+  gap: 0.3rem;
+  max-width: 32rem;
+}
+
 .play-controls input,
 .play-option-list input {
   width: 1.1rem;

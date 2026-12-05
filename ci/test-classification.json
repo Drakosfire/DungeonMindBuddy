@@ -1454,6 +1454,7 @@
       "tests/test_play_run_registry.py",
       "tests/test_play_run_registry_integrity.py",
       "tests/test_play_scene_edit_proposal.py",
+      "tests/test_play_session_forks.py",
       "tests/test_play_session_review_api.py",
       "tests/test_playable_edge_conformance.py",
       "tests/test_prepared_tables.py",

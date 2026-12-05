@@ -757,6 +757,8 @@ def resolve_world_play_session_turn_snapshot(
         raise WorldPlaySurfaceContextError(
             "Saved session copy origin does not match the Run pin"
         )
+    if run.progress.get("active_fork_id") is not None:
+        raise WorldPlaySurfaceContextError("Rejoin a prepared Scene to ask Buddy about this Run")
     try:
         manifest = get_world_play_run_reference_manifest(
             world_id=world_id, run_id=run_id
