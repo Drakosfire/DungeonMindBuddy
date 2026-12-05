@@ -923,7 +923,7 @@ def test_published_recap_search_refills_only_a_refused_slot(
             lambda *_: ({'refused', 'opened-1', 'opened-2', 'opened-3'}, True))
     monkeypatch.setattr(core, '_open_recap_passages', open_passages)
     opened, incomplete = core._search_published_recaps(
-        SimpleNamespace(source_presentation={}), object(), sources, 'what happened at the tower?',
+        SimpleNamespace(source_presentation={}), object(), sources, 'what happened at the tower and ferry?',
         reserve_transfer=budget, recap_session_cutoff=cutoff,
     )
     replacement = 'longer-adjacent' if cutoff is not None else 'adjacent'
@@ -939,6 +939,29 @@ def test_published_recap_search_refills_only_a_refused_slot(
     later_revision = SimpleNamespace(source_revision_id='recap', content_sha256='recap-digest')
     later_proof = SimpleNamespace(start_byte=4300, end_byte=5200)
     assert budget.reserve(later_artifact, later_revision, later_proof, 6294) is not with_refill
+
+
+def test_recap_refills_keep_the_projected_shortlist_term_counts():
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id='revision',
+            content_sha256='digest', start_byte=start, end_byte=end)
+
+    budget = NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', 1000, 0)}
+    admitted = pin('admitted', 300, 700)
+    refused = (pin('refused-first', 50, 849), pin('refused-second', 100, 850))
+    bridge = pin('bridge', 700, 815)
+    first_ferry, second_ferry = pin('first-ferry', 200, 300), pin('second-ferry', 700, 810)
+    terms = {p.evidence_ref_id: {'tower'} for p in (admitted, *refused)} | {
+        'first-ferry': {'ferry'}, 'second-ferry': {'ferry'}, 'bridge': {'bridge'},
+    }
+
+    result = budget.refill_shortlist((admitted, *refused), (bridge, second_ferry, first_ferry), matched_terms=terms)
+
+    assert result == (admitted, first_ferry, second_ferry)
+    assert not budget._charged
 
 
 def test_maximum_recap_shortlist_fits_one_core_transfer_wave():

@@ -302,7 +302,8 @@ excluded recap cannot establish continuity for an offer window.
 
 For a session cutoff, if the recap budget refuses a shortlist slot, prefer
 an eligible adjacent match with a less-represented term in that same
-revision's admitted spans. Use the narrower span on a tie. The existing
+revision's admitted shortlist spans. Sort once against the projected
+shortlist before any refill. Use the narrower span on a tie. The existing
 priority tier, exact proof, substantive cap, and physical limit still apply.
 The term counts already come from nomination. They guide what to open.
 The acquired prose determines evidence coverage.
