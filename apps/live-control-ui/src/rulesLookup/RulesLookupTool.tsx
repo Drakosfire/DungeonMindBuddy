@@ -130,7 +130,8 @@ export default function RulesLookupTool() {
       </form>
     </>}
     {busy && <p role="status">Reading rules evidence…</p>}
-    {packet?.status === 'no_evidence' && <p role="status">No matching evidence in this source set. This does not establish that no rule exists.</p>}
+    {packet?.status === 'no_evidence' && <p role="status">No matching evidence in this source set. Use another rules reference or make a GM ruling for now.</p>}
+    {packet?.status === 'evidence' && <p role="status">Matching passages. Check which parts of your question the source addresses.</p>}
     {packet?.hits.map(hit => <article key={hit.citation_id}>
       <h3>{hit.section}</h3><p>{hit.source_title} · {rulesPageLabel(hit)}</p>
       <blockquote style={{ whiteSpace: 'pre-wrap' }}>{hit.excerpt}</blockquote>

@@ -136,11 +136,13 @@ def _query_rules(corpus: str, question: str, limit: int) -> dict:
     bundle = admitted_bundle(corpus)
     normalized = normalize_query(question)
     terms = _terms(normalized)
-    # Conservative lexical discovery. No match and truncated coverage are explicit.
+    # One matching word is usable for a short search. Longer questions need
+    # broader overlap before a passage is worth presenting to the GM.
+    minimum_matches = max(2, (len(terms) + 2) // 3) if len(terms) > 2 else 1
     ranked = []
     for unit in bundle.units:
         matched = terms & _terms(unit.text + " " + unit.section)
-        if matched:
+        if len(matched) >= minimum_matches:
             score = len(matched) + len(terms & _terms(unit.section))
             ranked.append((-score, unit.unit_id, unit))
     ranked.sort(key=lambda item: (item[0], item[1]))

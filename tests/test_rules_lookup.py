@@ -53,6 +53,21 @@ def test_missing_travel_is_not_a_rule_denial():
     assert packet['status'] == 'no_evidence' and packet['hits'] == []
     assert 'only' in packet['coverage']
 
+@pytest.mark.parametrize('question', [
+    'Under D&D 5e rules, can a creature use Disengage to move out of an enemy’s reach without provoking an opportunity attack on that turn?',
+    'For 5e, can a prone creature spend movement to stand while grappled? Cite the rules for both conditions and standing from prone.',
+])
+def test_partial_word_overlap_does_not_return_unrelated_occupancy_source(question):
+    packet = service.query_rules(service.SEED_DIGEST, question)
+    assert packet['status'] == 'no_evidence'
+    assert packet['hits'] == []
+
+def test_mixed_movement_question_retains_the_available_destination_rule():
+    packet = service.query_rules(service.SEED_DIGEST, 'Can I move through an ally’s space and end my turn there?')
+    hit, = packet['hits']
+    assert 'can’t willingly end a move' in hit['excerpt']
+    assert packet['coverage_status'] == 'limited'
+
 def test_normalization_stable_identity_and_no_duplicate_hit():
     a = service.query_rules(service.SEED_DIGEST, '  ＰＲＯＮＥ   ally ')
     b = service.query_rules(service.SEED_DIGEST, 'prone ally')

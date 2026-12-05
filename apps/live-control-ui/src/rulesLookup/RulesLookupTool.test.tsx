@@ -17,13 +17,15 @@ async function search(){await screen.findByRole('combobox');await act(async()=>{
 it('uses a real shared packet and verified exact passage without replacing the source draft',async()=>{
  render(<><input aria-label="Source draft" defaultValue="keep this"/><RulesLookupTool/></>);const draft=screen.getByRole('textbox',{name:'Source draft'});
  await screen.findByRole('combobox');expect(api.queryRulesEvidence).not.toHaveBeenCalled();await search();
+ expect(screen.getByRole('status')).toHaveTextContent('Check which parts of your question the source addresses');
  await act(async()=>{fireEvent.click(screen.getByRole('button',{name:'Inspect cited passage'}))});const cited=await screen.findByRole('region',{name:'Cited rules passage'});
  expect(cited).toHaveTextContent(text);expect(cited).toHaveTextContent('Page 14');expect(api.getRulesPassage).toHaveBeenCalledWith(corpus,hit.citation_id,expect.any(AbortSignal),undefined);
  fireEvent.click(within(cited).getByRole('button',{name:'Close cited passage'}));expect(screen.getByRole('textbox',{name:'Source draft'})).toBe(draft);expect(draft).toHaveValue('keep this');
 });
 it('shows limited coverage and a missing-topic result without claiming no rule exists',async()=>{
  vi.mocked(api.queryRulesEvidence).mockResolvedValue({...packet,status:'no_evidence',hits:[]} as any);render(<RulesLookupTool/>);await search();
- expect(await screen.findByText(/No matching evidence/)).toHaveTextContent('does not establish that no rule exists');expect(screen.getByText('One section only.')).toBeInTheDocument();
+ expect(await screen.findByText(/No matching evidence/)).toHaveTextContent('Use another rules reference or make a GM ruling');expect(screen.getByText('One section only.')).toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Inspect cited passage'})).not.toBeInTheDocument();
 });
 it('keeps failures explicit and allows deliberate query retry',async()=>{
  vi.mocked(api.queryRulesEvidence).mockRejectedValueOnce(new Error('Rules source unavailable'));render(<RulesLookupTool/>);await search();await screen.findByRole('alert');
