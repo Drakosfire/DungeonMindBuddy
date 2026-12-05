@@ -1677,6 +1677,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 })
             if failure == "anchored_discussion":
                 assert not candidate["answer_segments"]
+                assert not frame["native_body_evidence"]["excerpts"]
                 candidate["answer_segments"] = [dict(kind="discussion", text="We could develop the premise in this draft.")]
             if placement_question:
                 assert "preserve any anchor, section, or before/after direction" in body["instructions"]
@@ -1742,7 +1743,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
                         candidate['answer_segments'].append(dict(kind='discussion',
                             text='The retrieved sources do not support a summary, and nothing was written to the page.'))
-            if using_prior_citations:
+            if using_prior_citations and failure != "anchored_discussion":
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
                 retained = next((event for event in self.adapter.turn.graph_context_execution.events
