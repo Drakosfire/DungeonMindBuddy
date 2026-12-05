@@ -928,6 +928,18 @@ describe("BuildSurfacePage", () => {
     }
   });
 
+  it.each([
+    ["Rules Lookup", "rules-lookup"],
+    ["Statblocks", "statblock-workbench"],
+  ])("opens %s directly from blank Build", async (label, projection) => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/build");
+    renderBuildPage();
+    const toolbar = within(await screen.findByTestId("surface-context-host"));
+    await user.click(await toolbar.findByRole("button", { name: label, exact: true }));
+    await waitFor(() => expect(document.querySelector(".surface-projection-host")).toHaveAttribute("data-projection-key", projection));
+  });
+
   it("E5: Build Link node opens shared native inspection", async () => {
     const user = userEvent.setup();
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({

@@ -94,6 +94,10 @@ export function BuildSurfaceContext({
   const [relationshipsHost,setRelationshipsHost]=useState<HTMLDivElement|null>(null);
   const agentInteraction = useOptionalAgentInteraction();
   const openReferenceTool = agentInteraction?.openTool;
+  const publication = agentInteraction?.surfaceInteractionPublication;
+  const tools = publication?.surfaceId === "build" ? publication.tools : [];
+  const rulesAvailable = tools.some(tool => tool.id === RULES_LOOKUP_TOOL.id && tool.availability.status === "enabled");
+  const statblocksAvailable = tools.some(tool => tool.id === STATBLOCK_WORKBENCH_TOOL.id && tool.availability.status === "enabled");
   const linkAvailable = agentInteraction?.surfaceInteractionPublication?.tools.some(tool => tool.id === BUILD_FIND_EXISTING_TOOL_ID && tool.availability.status === "enabled") ?? false;
   const selectedWorld = useSelectedWorld();
   const guest = guestBuildActive();
@@ -253,12 +257,10 @@ export function BuildSurfaceContext({
               markdown={savedPage.committed_markdown}
               disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             /> : null}
-          {[RULES_LOOKUP_TOOL, STATBLOCK_WORKBENCH_TOOL].map(tool =>
-            agentInteraction?.surfaceInteractionPublication?.surfaceId === "build"
-            && agentInteraction.surfaceInteractionPublication.tools.some(item => item.id === tool.id && item.availability.status === "enabled")
-              ? <SurfaceContextAction key={tool.id} className="build-navbar-tool"
-                  onClick={() => openReferenceTool?.(tool.id)}>{tool.label}</SurfaceContextAction>
-              : null)}
+          {rulesAvailable && <SurfaceContextAction className="build-navbar-tool"
+            onClick={() => openReferenceTool?.(RULES_LOOKUP_TOOL.id)}>{RULES_LOOKUP_TOOL.label}</SurfaceContextAction>}
+          {statblocksAvailable && <SurfaceContextAction className="build-navbar-tool"
+            onClick={() => openReferenceTool?.(STATBLOCK_WORKBENCH_TOOL.id)}>{STATBLOCK_WORKBENCH_TOOL.label}</SurfaceContextAction>}
           {activeDocumentId ? <>
             <SurfaceContextAction className="build-navbar-tool" aria-label="Link existing node" title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
               onClick={() => { if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }}>Link node</SurfaceContextAction>
@@ -291,6 +293,8 @@ export function BuildSurfaceContext({
     [
       openReferenceTool,
       linkAvailable,
+      rulesAvailable,
+      statblocksAvailable,
       guest,
       activationError,
       activeDocumentId,
