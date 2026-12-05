@@ -155,11 +155,11 @@
   overflow-wrap: anywhere;
 }
 
-.shared-scene-card details[data-prepared-table] {
+.shared-scene-card details:is([data-prepared-table], .scene-card-statblock) {
   margin-block: 0.75rem;
 }
 
-.shared-scene-card details[data-prepared-table] > summary {
+.shared-scene-card details:is([data-prepared-table], .scene-card-statblock) > summary {
   width: fit-content;
   padding-block: 0.25rem;
   font-weight: 600;

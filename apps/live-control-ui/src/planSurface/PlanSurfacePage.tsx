@@ -1,3 +1,4 @@
+import { SavedSceneStatblockPicker } from "./components/SavedSceneStatblockPicker";
 import { PreparedRollTableForm } from "./components/PreparedRollTableForm";
 import { DownloadSavedPlan } from "./components/DownloadSavedPlan";
 import { RecapGraphModule } from "./graphPreview/RecapGraphModule";
@@ -27,7 +28,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addOpeningSceneToSingleBeat, canInsertPreparedRollTable, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addOpeningSceneToSingleBeat, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -771,11 +772,30 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     }),
   }), []);
 
-  const [rollTableTarget, setRollTableTarget] = useState<{
-    editor: Editor; state: Editor["state"]; generation: number; selectionGeneration: number; viewEpoch: number;
+  const [sceneCueTarget, setSceneCueTarget] = useState<{
+    kind: "roll-table" | "statblock"; editor: Editor; state: Editor["state"]; generation: number; selectionGeneration: number; viewEpoch: number;
   } | null>(null);
   const structureProtectionRef = useRef(false);
   structureProtectionRef.current = sourceEditing || createUncertain || recoveryConflict || pendingWriteRef.current !== null || saving || fidelityBlocked;
+  const closeSceneCueInsert = () => {
+    setSceneCueTarget(null);
+    if (editorRef.current && editorRef.current === sceneCueTarget?.editor && isCurrentEditTarget()) {
+      editorRef.current.view.focus();
+    }
+  };
+  const completeSceneCueInsert = (insert: (active: Editor, basis: Editor["state"]) => void) => {
+    const active = editorRef.current;
+    if (!active || !sceneCueTarget || active !== sceneCueTarget.editor || !isCurrentEditTarget()
+      || structureProtectionRef.current || authoringHoldRef.current !== null
+      || sceneCueTarget.viewEpoch !== planViewEpochRef.current || sceneCueTarget.generation !== editGenerationRef.current
+      || sceneCueTarget.selectionGeneration !== selectionGenerationRef.current) {
+      throw new Error("The Plan or cursor changed. Choose the scene insert action again.");
+    }
+    const issues = getLiveFidelityWarnings(active.getJSON());
+    if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+    insert(active, sceneCueTarget.state);
+    closeSceneCueInsert();
+  };
   const toolbarModel = useMemo<MarkdownEditorToolbarModel>(() => {
     const action = (id: string, label: string, invoke: (active: Editor) => void, disabled = false) => ({
       id,
@@ -796,7 +816,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const structureDraftGeneration = editGenerationRef.current;
     const structureSelectionGeneration = selectionGenerationRef.current;
     const structureActions = planStructureActions(editor);
-    const rollTablePlacementReady = canInsertPreparedRollTable(editor);
+    const sceneCueReady = canInsertAfterSceneCue(editor);
     const structureProtected = saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
     const indexed = editor ? indexPlayableStructureV2(editor.getJSON()) : null;
     const titles = new Map<string, string>();
@@ -841,6 +861,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         ))}
       </details>
     ) : null;
+    const cueAction = (kind: "roll-table" | "statblock", label: string) => ({
+      ...action(`world-plan-insert-${kind}`, label, active => {
+        if (structureProtectionRef.current || authoringHoldRef.current !== null) return;
+        setSceneCueTarget({ kind, editor: active, state: active.state, generation: editGenerationRef.current,
+          selectionGeneration: selectionGenerationRef.current, viewEpoch: planViewEpochRef.current });
+      }, structureProtected || !sceneCueReady),
+      disabledReason: !sceneCueReady ? "Place the cursor in a scene paragraph." : undefined,
+    });
     return {
       sections: [
         {
@@ -877,14 +905,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           title: "Insert blocks",
           defaultOpen: true,
           actions: [
-            {
-              ...action("world-plan-insert-roll-table", "Insert roll table", active => {
-                if (structureProtectionRef.current || authoringHoldRef.current !== null) return;
-                setRollTableTarget({ editor: active, state: active.state, generation: editGenerationRef.current,
-                  selectionGeneration: selectionGenerationRef.current, viewEpoch: planViewEpochRef.current });
-              }, structureProtected || !rollTablePlacementReady),
-              disabledReason: !rollTablePlacementReady ? "Place the cursor in a scene paragraph." : undefined,
-            },
+            cueAction("roll-table", "Insert roll table"),
+            cueAction("statblock", "Insert saved statblock"),
             ...CALLOUT_KINDS.map(kind => action(
               `world-plan-insert-${kind}`,
               defaultCalloutLabel(kind),
@@ -2576,23 +2598,12 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
-        {rollTableTarget && <PreparedRollTableForm onCancel={() => {
-          setRollTableTarget(null);
-          if (editorRef.current === rollTableTarget.editor && isCurrentEditTarget()) editorRef.current.view.focus();
-        }} onInsert={draft => {
-          const active = editorRef.current;
-          if (active !== rollTableTarget.editor || !isCurrentEditTarget() || structureProtectionRef.current
-            || authoringHoldRef.current !== null || rollTableTarget.viewEpoch !== planViewEpochRef.current
-            || rollTableTarget.generation !== editGenerationRef.current
-            || rollTableTarget.selectionGeneration !== selectionGenerationRef.current) {
-            throw new Error("The Plan or cursor changed. Open Insert roll table again.");
-          }
-          const issues = getLiveFidelityWarnings(active.getJSON());
-          if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-          insertPreparedRollTable(active, rollTableTarget.state, draft);
-          setRollTableTarget(null);
-          active.view.focus();
-        }} />}
+        {sceneCueTarget?.kind === "roll-table" && <PreparedRollTableForm onCancel={closeSceneCueInsert}
+          onInsert={draft => completeSceneCueInsert((active, basis) => insertPreparedRollTable(active, basis, draft))} />}
+        {sceneCueTarget?.kind === "statblock" && <SavedSceneStatblockPicker key={worldId} worldId={worldId}
+          onCancel={closeSceneCueInsert}
+          onInsert={(label, target) => completeSceneCueInsert((active, basis) =>
+            insertSavedSceneStatblock(active, basis, worldId, label, target))} />}
         {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
           key={`${worldId}:${documentId}:${forkRequest.runId}:${forkRequest.forkId}`}
           worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId} scenes={navigationScenes}

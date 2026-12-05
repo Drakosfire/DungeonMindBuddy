@@ -11,6 +11,7 @@ import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/sem
 import { planCardScopeKey } from './planCardEditing';
 import type { PlaySessionFork } from '../api/types';
 import { parseTableJson, TABLE_LANGUAGE } from '../preparedTables/tableGrammar';
+import { admittedSavedStatblockTarget, savedStatblockHref, type SavedStatblockTarget } from '../statblocks/savedStatblockLocation';
 
 type Kind = 'scene' | 'beat' | 'choice' | 'option';
 type Version = 'v1' | 'v2';
@@ -526,7 +527,7 @@ export function insertSceneOnPlanPath(editor: Editor, optionId: string, targetId
 }
 
 
-function preparedTablePlacement(state: EditorState) {
+function sceneCuePlacement(state: EditorState) {
   const { $from, $to } = state.selection;
   if ($from.depth < 1 || $to.depth < 1 || $from.before(1) !== $to.before(1) || $to.node(1).type.name !== "paragraph") return null;
   const placement = $to.after(1);
@@ -543,19 +544,13 @@ function preparedTablePlacement(state: EditorState) {
   return owner ? { sceneId: owner, placement } : null;
 }
 
-export function canInsertPreparedRollTable(editor: Editor | null) {
-  return Boolean(editor?.isEditable && preparedTablePlacement(editor.state));
+export function canInsertAfterSceneCue(editor: Editor | null) {
+  return Boolean(editor?.isEditable && sceneCuePlacement(editor.state));
 }
 
 export function insertPreparedRollTable(editor: Editor, expected: EditorState, draft: {
   title: string; sides: number; rows: readonly { through: number; outcome: string }[];
 }) {
-  const state = editor.state;
-  if (editor.isDestroyed || !editor.isEditable || !state.doc.eq(expected.doc) || !state.selection.eq(expected.selection)) {
-    throw new Error("The Plan or cursor changed. Open Insert roll table again.");
-  }
-  const location = preparedTablePlacement(state);
-  if (!location) throw new Error("Place the cursor in a paragraph on the intended scene.");
   let next = 1;
   const rows = draft.rows.map(({ through, outcome }, index) => {
     const min = next;
@@ -570,9 +565,31 @@ export function insertPreparedRollTable(editor: Editor, expected: EditorState, d
   try { parseTableJson(definition); }
   catch { throw new Error("Give the table a name and cover every roll in order with a nonempty outcome."); }
   const source = ['```' + TABLE_LANGUAGE, definition, '```'].join("\n");
-  const node = editor.schema.nodes.preparedTable.create({ source });
+  insertAfterSceneCue(editor, expected, editor.schema.nodes.preparedTable.create({ source }));
+}
+
+export function insertSavedSceneStatblock(editor: Editor, expected: EditorState, worldId: string,
+  label: string, target: SavedStatblockTarget) {
+  const href = savedStatblockHref(target);
+  const title = label.trim().replace(/\s+/g, " ");
+  if (!title || target.worldId !== worldId || !admittedSavedStatblockTarget(href)) {
+    throw new Error("Choose a saved statblock from this World.");
+  }
+  const { schema } = editor;
+  const link = schema.marks.link.create({ href });
+  const paragraph = schema.nodes.paragraph.create(null, schema.text(title, [link]));
+  insertAfterSceneCue(editor, expected, paragraph);
+}
+
+function insertAfterSceneCue(editor: Editor, expected: EditorState, node: PMNode) {
+  const state = editor.state;
+  if (editor.isDestroyed || !editor.isEditable || !state.doc.eq(expected.doc) || !state.selection.eq(expected.selection)) {
+    throw new Error("The Plan or cursor changed. Choose the scene insert action again.");
+  }
+  const location = sceneCuePlacement(state);
+  if (!location) throw new Error("Place the cursor in a paragraph on the intended scene.");
   const tr = state.tr.insert(location.placement, node);
   verifyRoundtrip(editor, tr.doc);
   editor.view.dispatch(closeHistory(tr).scrollIntoView());
-  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the roll table at this position.");
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the insert at this position.");
 }

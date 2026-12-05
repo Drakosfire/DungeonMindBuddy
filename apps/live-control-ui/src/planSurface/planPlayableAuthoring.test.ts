@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOpeningSceneToSingleBeat, canInsertPreparedRollTable, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addOpeningSceneToSingleBeat, canInsertAfterSceneCue, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -388,7 +388,7 @@ it('inserts a prepared roll table after the intended scene paragraph without tou
   if (node.type.name === 'paragraph' && node.textContent === text) editor.commands.setTextSelection(pos + 2);
  });
  cursor('Look for smoke.');
- expect(canInsertPreparedRollTable(editor)).toBe(true);
+ expect(canInsertAfterSceneCue(editor)).toBe(true);
  const selected = editor.state;
  const draft = { title: 'Houses lost', sides: 4, rows: [
   { through: 2, outcome: 'One house' }, { through: 4, outcome: 'Two houses' },
@@ -396,12 +396,30 @@ it('inserts a prepared roll table after the intended scene paragraph without tou
  expect(() => insertPreparedRollTable(editor, selected, { ...draft, sides: 6 })).toThrow('cover every roll');
  expect(editor.state.doc).toBe(selected.doc);
  cursor('Decide here.');
- expect(canInsertPreparedRollTable(editor)).toBe(false);
+ expect(canInsertAfterSceneCue(editor)).toBe(false);
  expect(() => insertPreparedRollTable(editor, selected, draft)).toThrow('cursor changed');
  cursor('Look for smoke.');
  insertPreparedRollTable(editor, editor.state, draft);
  const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
  expect(saved).toMatch(/Look for smoke\.\n\n```dmb-roll-table-v1[\s\S]+?"title":"Houses lost"[\s\S]+?```\n\nKeep this cue/);
  expect(saved).toContain('Keep that cue.');
+ expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
+});
+
+it('inserts a same-World statblock revision as a single portable scene reference', () => {
+ mount([
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','A twig cracks.','','Keep this cue.',
+ ].join('\n'));
+ editor.state.doc.descendants((node,pos) => {
+  if (node.type.name === 'paragraph' && node.textContent === 'A twig cracks.') editor.commands.setTextSelection(pos + 3);
+ });
+ const chosen = editor.state;
+ const target = { worldId: 'hempholm', draftId: 'draft-a', revisionId: 'rev-exact' };
+ expect(() => insertSavedSceneStatblock(editor, chosen, 'other-world', 'Caretaker', target)).toThrow('this World');
+ expect(editor.state.doc).toBe(chosen.doc);
+ insertSavedSceneStatblock(editor, chosen, target.worldId, 'Caretaker', target);
+ const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toContain('A twig cracks.\n\n[Caretaker](/statblock?world=hempholm&draft=draft-a&revision=rev-exact)\n\nKeep this cue.');
  expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
 });

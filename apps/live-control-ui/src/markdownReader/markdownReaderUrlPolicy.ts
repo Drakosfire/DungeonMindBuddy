@@ -1,3 +1,4 @@
+import { admittedSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import { admittedDocumentHref } from '../documentReference/documentReference';
 /**
  * Centralized URL/media classification for the Markdown document reader.
@@ -32,7 +33,7 @@ function hasExecutableScheme(url: string): boolean {
 export function classifyLinkUrl(rawUrl: string): LinkUrlKind {
   const url = trimUrl(rawUrl);
   if (!url) return "unsafe";
-  if (admittedDocumentHref(url)) return "surface_document";
+  if (admittedDocumentHref(url) || admittedSavedStatblockTarget(url)) return "surface_document";
   if (url.startsWith("#") && !url.startsWith("#/")) return "fragment";
   if (hasExecutableScheme(url)) return "unsafe";
 

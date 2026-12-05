@@ -1,9 +1,11 @@
+import statblock from "../../../../tests/fixtures/statblocks/v1/exact-revision-response.json";
+import { savedStatblockHref } from "../statblocks/savedStatblockLocation";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import type { JSONContent } from "@tiptap/core";
-import { authenticatedApiFetch, getNativeGraphAccessGeneration } from "../api/liveApi";
+import { authenticatedApiFetch, getNativeGraphAccessGeneration, openSavedMechanicsVersion } from "../api/liveApi";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { ReadOnlyBodyContent } from "./ReadOnlyBodyContent";
@@ -71,6 +73,7 @@ describe("ReadOnlyBodyContent Graph-reference activation", () => {
 vi.mock("../api/liveApi", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../api/liveApi")>()),
   authenticatedApiFetch: vi.fn(),
+  openSavedMechanicsVersion: vi.fn(),
 }));
 const assetA = "ac6c15cc-8c68-4732-8ae2-d9f3f051393a";
 const assetB = "bc6c15cc-8c68-4732-8ae2-d9f3f051393a";
@@ -156,4 +159,34 @@ describe("ReadOnlyBodyContent saved media projection", () => {
     expect(screen.getByRole("status")).toHaveTextContent("cannot be displayed safely");
     expect(authenticatedApiFetch).not.toHaveBeenCalled();
   });
+});
+
+it("opens an exact same-World scene statblock on demand and leaves foreign cards inert", async () => {
+  const target = { worldId: "scene-world", draftId: "draft-a", revisionId: statblock.revision_id };
+  const content = (worldId: string) => markdownToTiptapDoc(
+    `[Caretaker](${savedStatblockHref({ ...target, worldId })})`,
+  ).doc.content!;
+  const open = vi.mocked(openSavedMechanicsVersion);
+  open.mockReset();
+  open.mockRejectedValueOnce(new Error("Missing revision"));
+  open.mockResolvedValueOnce({
+    world_id: target.worldId, draft_id: target.draftId,
+    locator: { provider: "dungeonmind", statblock_id: statblock.statblock_id, revision_id: statblock.revision_id,
+      contract: statblock.contract, contract_version: statblock.contract_version, definition_digest: statblock.definition_digest },
+    resource: statblock as Awaited<ReturnType<typeof openSavedMechanicsVersion>>["resource"],
+  });
+  const view = render(<ReadOnlyBodyContent content={content("foreign-world")} sceneWorldId={target.worldId} />);
+  expect(screen.getByText("Caretaker · Statblock unavailable in this World.")).toBeInTheDocument();
+  expect(open).not.toHaveBeenCalled();
+  view.rerender(<ReadOnlyBodyContent content={content(target.worldId)} sceneWorldId={target.worldId} />);
+  expect(open).not.toHaveBeenCalled();
+  await userEvent.click(screen.getByText("Statblock · Caretaker"));
+  expect(await screen.findByText("This saved revision is unavailable.")).toBeInTheDocument();
+  await userEvent.click(screen.getByRole("button", { name: "Retry" }));
+  expect(await screen.findByRole("link", { name: "Open full saved statblock" })).toHaveAttribute("href", savedStatblockHref(target));
+  expect(await screen.findByRole("heading", { name: statblock.definition.identity.name })).toBeInTheDocument();
+  expect(open).toHaveBeenLastCalledWith(target.draftId, target.worldId, target.revisionId, undefined);
+  await userEvent.click(screen.getByText("Statblock · Caretaker"));
+  await userEvent.click(screen.getByText("Statblock · Caretaker"));
+  expect(open).toHaveBeenCalledTimes(2);
 });
