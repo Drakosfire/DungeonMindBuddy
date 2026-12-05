@@ -482,15 +482,6 @@ class NativeBodyNavigation:
             from .native_source_candidate_scope import as_of_passage_handles
             hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
                 for hit in search.matches}
-            if not keywords:
-                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display)
-                if as_of:
-                    as_of_pairs = {addresses[handle] for handle in as_of}
-                    preferred = {row.handle for row in narrowed}
-                    narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses
-                        or (row.handle in event_nominations and addresses[row.handle] in as_of_pairs
-                            and row.handle in preferred)]
-                    rank_opening = False
             # A positive hit can prioritize known sections. Unknown metadata and
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
@@ -499,6 +490,19 @@ class NativeBodyNavigation:
                     if opening_session_end(scope_text) is not None else set())
                 narrowed = [row for row in narrowed if row.handle not in hits
                     or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
+            as_of = (as_of_passage_handles(scope_text, hits, addresses, self._source_display)
+                     if cutoff is not None else set())
+            if as_of:
+                # A confirmed window can restore earlier matches hidden by the
+                # keyword view. Keep that view's other eligible alternatives.
+                preferred = {row.handle for row in narrowed}
+                if not keywords:
+                    as_of_pairs = {addresses[handle] for handle in as_of}
+                    preferred = {handle for handle in preferred & event_nominations
+                                 if addresses.get(handle) in as_of_pairs}
+                narrowed = [row for row in rows if row.handle in as_of or row.handle in preferred
+                            or row.handle not in addresses]
+                rank_opening = False
         if rank_opening:
             sections = [row for row in narrowed if row.kind == 'Exact source section'
                         and row.handle not in event_nominations]

@@ -4255,5 +4255,178 @@
       ],
       "other_missing_items_with_individually_covering_acquired_unit_marked_irrelevant": 2
     }
+  },
+  "session_window_additive_scope_projection": {
+    "scope": "Held first post-search owner projection. Uses retained source display bindings and the exact authorization prefix. Catalog spans resolve locally. No downstream offer construction, provider, or writer is replayed.",
+    "rejected_exclusive_window_variant_q16": {
+      "offers_before": 35,
+      "offers_after": 8,
+      "coverable_items_lost": 4,
+      "previously_selected_sections_removed": 15,
+      "items_coverable_by_removed_selected_sections": 3
+    },
+    "registered_cases": {
+      "Q01": {
+        "old_offers": 37,
+        "new_offers": 37,
+        "old_coverable": 1,
+        "new_coverable": 1,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q02": {
+        "old_offers": 45,
+        "new_offers": 45,
+        "old_coverable": 2,
+        "new_coverable": 2,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q03": {
+        "old_offers": 51,
+        "new_offers": 51,
+        "old_coverable": 2,
+        "new_coverable": 2,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q04": {
+        "old_offers": 39,
+        "new_offers": 39,
+        "old_coverable": 2,
+        "new_coverable": 2,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q05": {
+        "old_offers": 41,
+        "new_offers": 41,
+        "old_coverable": 4,
+        "new_coverable": 4,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q06": {
+        "old_offers": 60,
+        "new_offers": 60,
+        "old_coverable": 5,
+        "new_coverable": 5,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q07": {
+        "old_offers": 40,
+        "new_offers": 40,
+        "old_coverable": 3,
+        "new_coverable": 3,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q08": {
+        "old_offers": 56,
+        "new_offers": 56,
+        "old_coverable": 4,
+        "new_coverable": 4,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q09": {
+        "old_offers": 60,
+        "new_offers": 60,
+        "old_coverable": 8,
+        "new_coverable": 8,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q10": {
+        "old_offers": 49,
+        "new_offers": 49,
+        "old_coverable": 6,
+        "new_coverable": 6,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q12": {
+        "old_offers": 8,
+        "new_offers": 8,
+        "old_coverable": 3,
+        "new_coverable": 3,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q13": {
+        "old_offers": 35,
+        "new_offers": 35,
+        "old_coverable": 2,
+        "new_coverable": 2,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q14": {
+        "old_offers": 28,
+        "new_offers": 28,
+        "old_coverable": 3,
+        "new_coverable": 3,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      },
+      "Q15": {
+        "old_offers": 31,
+        "new_offers": 38,
+        "old_coverable": 1,
+        "new_coverable": 6,
+        "coverable_lost": 0,
+        "coverable_gained": 5,
+        "same_offers": false,
+        "selected_sections_removed": 0
+      },
+      "Q16": {
+        "old_offers": 35,
+        "new_offers": 35,
+        "old_coverable": 4,
+        "new_coverable": 4,
+        "coverable_lost": 0,
+        "coverable_gained": 0,
+        "same_offers": true,
+        "selected_sections_removed": 0
+      }
+    },
+    "ordinary_q15_at_eedc2b0f643b": {
+      "old_offers": 32,
+      "new_offers": 39,
+      "old_coverable": 2,
+      "new_coverable": 7,
+      "coverable_lost": 0,
+      "coverable_gained": 5,
+      "same_offers": false,
+      "selected_sections_removed": 0
+    },
+    "focused_tests_passed": 87
   }
 }

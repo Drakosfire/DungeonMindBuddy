@@ -2607,6 +2607,23 @@ and saved reply were outside this isolated check. No writer provider call
 ran. The test conversation returned 404 after deletion, and both owned
 fixtures were removed. [Ordinary Q15 receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+###### Supplement the keyword view with the verified session window
+
+Replacing the keyword view with the window dropped 27 of 35 projected
+offers in held Q16. Four previously coverable evidence items disappeared,
+including three coverable by sections the original ballot had selected.
+Keep the current keyword-qualified offers and add the valid window's exact
+matches at the shared source navigator. Both sets pass the original cutoff.
+
+With the original captured authority, catalog and first post-search ballot
+prefix held, 14 registered cases projected identical offer sets. Registered
+Q15 gained seven offers and five coverable evidence items. The later Q15
+capture also gained seven offers and five coverable items at that boundary,
+including the 649-byte match. None of its existing offers was removed. The
+additions need ordinary packet qualification. Counts measure offer scope
+before downstream candidate construction and do not imply that every
+candidate is acquired or delivered. [Held projection matrix](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
 ###### Distinguish whole-article offer timing from writer selection
 
 Five whole-article grants came from ballots that selected lexical search

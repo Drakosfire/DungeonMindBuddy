@@ -290,6 +290,14 @@ uses the same cutoff after expansion. An explicitly adopted source reference
 keeps its independent grant. The same discovery grant and observation own the
 filtered capture. [Fixed cutoff comparisons](../Reports/REPORT-retrieval-rebuilds.md#skip-post-cutoff-recap-bodies-before-lexical-capture)
 
+In the shared offer projection, supplement the keyword view when one campaign
+has a topical match through all three sessions ending at the stated cutoff.
+Keep both the window's eligible matches and the existing keyword-qualified
+alternatives. An endpoint-only view can hide relevant earlier passages.
+Replacing the keyword view with the window can hide relevant alternatives.
+Source authority, the cutoff, and the existing expansion still apply.
+[Q15 offer projection](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q15-recovered-the-passage-and-lost-coverage-at-selection)
+
 After a Graph assertion grant, the shared reader opens its admitted text
 support in one Core snapshot. Core plans up to four physical transfers from
 one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The
