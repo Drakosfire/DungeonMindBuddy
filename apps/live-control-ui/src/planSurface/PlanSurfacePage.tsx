@@ -28,7 +28,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -554,6 +554,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const [lastSavedAt, setLastSavedAt] = useState<string | null>(null);
   const [startingPlay, setStartingPlay] = useState(false);
   const [startPlayError, setStartPlayError] = useState<string | null>(null);
+  const [outlinePreview, setOutlinePreview] = useState<{ documentId: string; worldId: string; state: Parameters<typeof previewPlanOutline>[0]; titles: string[]; routes: number[][] } | null>(null);
   const planVerificationRequestRef = useRef(0);
   const tourPlanVerificationAttemptRef = useRef<string | null>(null);
   const [tourVerifiedPlan,setTourVerifiedPlan]=useState<{documentId:string;worldId:string;objectRevision:number;pin:{revisionN:number;workRevisionId:string;contentSha256:string};assetIds:string[]}|null>(null);
@@ -2291,13 +2292,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
     if (!cardsViewActive && sceneId) setDocumentSceneJump({ identity: editorIdentity, sceneId });
   };
-  const returnToPreparationScene = (sceneId: string, preparation?: "review" | "choice" | "source") => {
-    if (sessionStart?.worldId !== worldId || sessionStart.documentId !== documentId
-      || !isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
+  const openPlanScenePreparation = (sceneId: string, preparation?: "review" | "choice" | "source") => {
+    if (!isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
     setSourceEditing(false);
     selectPlanView("document");
     navigatePlanScene(sceneId);
     setDocumentSceneJump({ identity: editorIdentity, sceneId, preparation });
+    return true;
+  };
+  const returnToPreparationScene = (sceneId: string, preparation?: "review" | "choice" | "source") => {
+    if (sessionStart?.worldId !== worldId || sessionStart.documentId !== documentId
+      || !openPlanScenePreparation(sceneId, preparation)) return false;
     setSessionStart(null);
     return true;
   };
@@ -2639,6 +2644,97 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             <SurfaceNavbarIconButton icon="save" label="Retry save" className="world-plan-context-toolbar__retry"
               onClick={() => { setAutoSavePaused(false); void saveRef.current(); }} />
           ) : null}
+          {(offerPlayPreparation || navigationScenes.length > 0) && documentId && worldId && (
+            <SurfaceContextPopover title="Outline" className="surface-context-popover--wide"
+              open={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
+              onOpenChange={open => { if (!open) setOutlinePreview(null); }}
+              trigger={<SurfaceNavbarIconButton icon="play" showLabel label="Outline" visibleLabel="Outline"
+                aria-haspopup="dialog" aria-expanded={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
+                disabled={!editor || (offerPlayPreparation && playPreparationNeedsEditor) || structureProtectionRef.current}
+                onClick={() => {
+                  if (outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId) {
+                    setOutlinePreview(null);
+                  } else if (editor && isCurrentEditTarget(true)) {
+                    const titles = offerPlayPreparation ? previewPlanOutline(editor.state) : [];
+                    setOutlinePreview({ documentId, worldId, state: editor.state, titles, routes: titles.map(() => []) });
+                  }
+                }} />}>
+              {outlinePreview && offerPlayPreparation && (
+                <>
+                  <ol aria-label="Proposed cards">
+                    {outlinePreview.titles.map((title, index) => (
+                      <li key={index}>
+                        <details>
+                          <summary>{title}</summary>
+                          <fieldset>
+                            <legend>Connect this card to</legend>
+                            {outlinePreview.titles.map((destination, target) => target === index ? null : (
+                              <label key={target}>
+                                <input type="checkbox" checked={outlinePreview.routes[index].includes(target)}
+                                  onChange={event => {
+                                    const checked = event.currentTarget.checked;
+                                    setOutlinePreview(current => current && ({
+                                      ...current,
+                                      routes: current.routes.map((route, source) => source !== index ? route
+                                        : checked ? [...route, target] : route.filter(id => id !== target)),
+                                    }));
+                                  }} />
+                                {destination}
+                              </label>
+                            ))}
+                          </fieldset>
+                        </details>
+                      </li>
+                    ))}
+                  </ol>
+                  <button type="button" onClick={() => {
+                    const active = editorRef.current;
+                    if (!active || !isCurrentEditTarget(true) || structureProtectionRef.current) return;
+                    try {
+                      prepareUnstructuredPlanForPlay(active, outlinePreview.state, outlinePreview.routes);
+                      setOutlinePreview(null);
+                      setStartPlayError(null);
+                      setMessage("Cards created from the outline.");
+                    } catch (cause) {
+                      setStartPlayError(cause instanceof Error ? cause.message : "Could not build cards from this outline.");
+                      setOutlinePreview(null);
+                    }
+                  }}>Build cards from outline</button>
+                </>
+              )}
+              {outlinePreview && !offerPlayPreparation && (
+                <>
+                  <p>Card order is the suggested order at the table. Connected routes are listed under each card.</p>
+                  <ol aria-label="Plan cards">
+                    {Array.from(planScenePaths(navigationScenes, navigationNodes), ([sceneId, paths]) => {
+                      const scene = navigationScenes.find(card => card.id === sceneId);
+                      return (
+                        <li key={sceneId}>
+                          <button type="button" onClick={() => {
+                            if (!isCurrentEditTarget(true)) return;
+                            setOutlinePreview(null);
+                            setSourceEditing(false);
+                            selectPlanView("cards");
+                            navigatePlanScene(sceneId);
+                          }}>{scene?.title}</button>
+                          <button type="button" aria-label={`Add a choice to ${scene?.title}`}
+                            disabled={composing || !editor?.isEditable || structureProtectionRef.current || fidelityBlocked}
+                            onClick={() => {
+                              if (openPlanScenePreparation(sceneId, "choice")) setOutlinePreview(null);
+                            }}>Add a choice</button>
+                          {paths.length > 0 && <ul aria-label="Connected routes">
+                            {paths.map(path => (
+                              <li key={JSON.stringify([path.optionId, path.targetId])}>{path.sceneTitle}</li>
+                            ))}
+                          </ul>}
+                        </li>
+                      );
+                    })}
+                  </ol>
+                </>
+              )}
+            </SurfaceContextPopover>
+          )}
           <SurfaceContextPopover title="Review for Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" showLabel
             label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Review this Plan for Play"}
             visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Review for Play"}

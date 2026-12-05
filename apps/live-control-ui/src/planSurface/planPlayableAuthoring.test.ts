@@ -130,6 +130,24 @@ it('prepares plain one-shot notes for Play without losing or moving them',()=>{
  expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{scenes:[expect.anything()]}});
  editor.commands.undo();expect(editor.getJSON().content).toEqual(before);
 });
+it('creates independent routes from the outline without changing the original beats', () => {
+ const source = '# Edge\n\n## Split\n\nBoth groups set out.\n\n## Exchange\n\n- Check the cellar.\n\n## Bath House\n\n- Ask about the empty chair.\n\n## Reunion\n\nMeet if someone calls.';
+ mount(source);
+ const captured = editor.state;
+ const before = editor.getJSON();
+ expect(() => prepareUnstructuredPlanForPlay(editor, captured, [[0], [], [], []])).toThrow('distinct destination');
+ expect(editor.getJSON()).toEqual(before);
+ prepareUnstructuredPlanForPlay(editor, captured, [[1, 2], [3], [3], []]);
+ const result = indexPlayableStructureV2(editor.getJSON());
+ if (result.status !== 'ready') throw new Error('Expected a playable outline');
+ const { scenes, options } = result.index;
+ expect(options.map(option => option.activates)).toEqual([[scenes[1].sceneId], [scenes[2].sceneId], [scenes[3].sceneId], [scenes[3].sceneId]]);
+ expect(editor.state.doc.textContent).toContain('Check the cellar.');
+ expect(editor.state.doc.textContent).toContain('Ask about the empty chair.');
+ expect(() => prepareUnstructuredPlanForPlay(editor, captured)).toThrow('Plan changed');
+ editor.commands.undo();
+ expect(editor.getJSON()).toEqual(before);
+});
 it('preserves a title and makes existing section headings playable',()=>{
  mount('# Adventure\n\nAn opening note.\n\n## The bridge\n\nA ferryman waits.\n\n## The marsh\n\nA spirit appears.');
  const before=editor.getJSON().content!;
