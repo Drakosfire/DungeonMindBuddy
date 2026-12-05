@@ -1638,6 +1638,60 @@ were retained, and the retry issued zero provider calls or passage batches.
 This establishes refusal at the current route for that frozen attempt.
 [Recovery check](../../tests/test_native_direct_source_selection.py)
 
+#### Smaller contended ranges restored Q10 coverage
+
+On `6181dd4453`, the lexical transfer order changes only within a recap
+revision whose shortlist exceeds its remaining allowance. Chronology and
+rare-name priority still outrank length. Review reproduced a counterexample
+to the first draft in which a short ordinary hit could displace a longer
+route endpoint. The corrected test retains the route endpoint. Across five
+warm batches of 2,000 calls on a retained 32-pin shortlist, the local ordering
+check took a median **0.012 ms**. It uses loaded extent metadata and performs
+zero Core reads or reservations.
+[Review and focused checks](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7428221834)
+
+| Case | Earlier cap → revised coverage | Reopens | Jev calls / source grant groups | Writer packet bytes | First Jev | Verified writer-ready | Local writer transport |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q08 | 5/5 → 5/5 | 499 → 454 | 8 / 5 → 10 / 7 | 202,037 → 214,970 | 0.312 → 0.306 s | 21.434 → 23.724 s | 21.737 → 24.311 s |
+| Q10 | 3/6 → 5/6 | 4 → 4 | 5 / 4 → 5 / 4 | 29,473 → 29,606 | 0.238 → 0.233 s | 8.820 → 8.884 s | 9.041 → 9.100 s |
+
+Both fresh ordinary Build cases used the pinned 464-passage publication with
+the writer off. All 458 offered citations reopened. All transferred recap
+intervals and per-revision unions met the existing cap. Q10 returned the
+exact 951-byte passage in the settled lexical search, included it in the
+selected observation and bound it into the verified writer packet. Its
+revision transferred **2,715 bytes**, down from **3,568**. Q10 kept every
+item covered by the binary-scope control. The one remaining item was also
+missing in that control. Its source had a search catalog and a direct grant,
+and the search catalog lacked an enclosing passage.
+
+Q08 retained complete required coverage and transferred 21 more recap
+ranges in the observed turn. Its two extra Jev calls and two extra source
+groups are recorded independently of the local ordering measurement. Both
+first acquisition requests matched their prior exact wires, and later live
+Jev responses and work counts differed. The timings establish observed
+writer-ready durations. The fixed reservation replay isolates the affected
+Q10 revision. Keep the draft held while the remaining evidence cases and
+the serving cohort gate are open. The isolated App and Core fixtures were
+removed.
+[Aggregate receipts](evidence/shared-recap-cap-shortlist-6181dd4453.json)
+
+#### Unopened offers in the retained Build ballots carry no prose
+
+The retained Q04, Q06, Q08, Q09 and Q10 files matched all 19 durable first
+and later acquisition authorization digests. They contain 377 exact-section
+offers and zero text in the optional preview field. On this ordinary Build
+path, the lexical read gives App an exact catalog with a proof and selectors.
+The corresponding Jev offer uses the source label and matched terms.
+Plan also renders a line label. Acquired prose can have a separate later
+consumer. A deferred-read successor should preserve the ordinary offer
+wire and ordering where possible, then bind the exact selected citation
+when the body actually opens. Check fixed selections and coverage before
+adopting that change. The historical negative naming experiment concerned
+the filter for already acquired evidence.
+[Offer builder](../../apps/live_control_server/services/corpus_source_navigation.py) ·
+[Protected wire audit totals](evidence/shared-recap-cap-shortlist-6181dd4453.json)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.

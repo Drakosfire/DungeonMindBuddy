@@ -284,16 +284,25 @@ writer inputs.
 Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. Explicit recap attachments still need separate bounded selection. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
 
 The capped lexical search keeps the existing term-ranked shortlist and
-exact prose previews. When several shortlisted ranges from one revision
+exact section catalog. When several shortlisted ranges from one revision
 would exceed its remaining substantive or physical allowance, that revision
 tries its smaller ranges first within the same chronology or rare-name
-priority tier. Other revisions keep their slots. The same shared reservation owner still
-authorizes each actual transfer. The ordering check performs no reads and
+priority tier. Other revisions keep their slots. The shared reservation
+owner authorizes each transfer. The ordering check performs no reads and
 does not consume the allowance. The fixed Q10 replay kept the 951-byte
 covering range and reduced the transferred union from 3,568 to 2,715 bytes
-for that revision. Qualify the changed previews and selected citations on
-ordinary requests before releasing the cap.
-[Retained Q10 evidence](../Reports/REPORT-retrieval-rebuilds.md#the-rebased-cap-passed-q08-and-lost-two-q10-items)
+for that revision. The ordinary retest recovered both lost items with the
+same five Jev calls. Q10 still lacks one required item.
+[Retained Q10 evidence](../Reports/REPORT-retrieval-rebuilds.md#smaller-contended-ranges-restored-q10-coverage)
+
+The opening source offers in 19 retained Build ballots contained labels and
+matched terms and carried zero prose preview bytes. The lexical owner still
+opens the ranges to build the exact catalog. To defer those transfers, verify
+that proof metadata can preserve the offer and the selected read can construct
+the same citation selectors. Plan's offer includes a line label. Check
+label parity there and account separately for acquired prose that a later
+ballot uses.
+[Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 
 ### What every successor must preserve
 

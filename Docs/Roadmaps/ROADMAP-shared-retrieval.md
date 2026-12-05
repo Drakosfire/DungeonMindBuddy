@@ -197,6 +197,16 @@ two required items. A bounded subset of the retained ranges fits with the
 missing passage. Keep the cap draft held and test the order and timing of
 lexical transfers before changing the limit. The remaining Q06 evidence
 and full serving cohort still have to qualify.
+[Contended shortlist retest](../Reports/REPORT-retrieval-rebuilds.md#smaller-contended-ranges-restored-q10-coverage)
+
+The shorter-first retest preserved existing chronology and rare-name
+priority. It restored Q10 to 5/6 and held Q08 at 5/5. Q10's remaining item
+lacks a covering passage in its search catalog despite a grant to the same
+source. Check that interval's published geometry and term nomination before
+a new paid turn. The retained Build ballots used zero unopened prose
+previews, so use them to evaluate deferring catalog transfers at the shared
+owner once the cap case is resolved.
+[Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
 [Q08 exact ballot and projected grant](../Reports/REPORT-retrieval-rebuilds.md#q08-changed-selection-on-the-same-first-ballot)

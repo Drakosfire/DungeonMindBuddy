@@ -1,0 +1,312 @@
+{
+  "all_offered_citations_reopened": 458,
+  "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+  "candidate_revision": "6181dd44537303acce070d2db953bc84cbbd47ec",
+  "cases": {
+    "Q08": {
+      "baseline": {
+        "app_rows_original": 101,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 127,
+          "connection": 169,
+          "execution_validation": 66,
+          "sql_mutation": 121,
+          "sql_select": 1353,
+          "turn_decode_validation": 51
+        },
+        "covered": 5,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 3692.1,
+          "app_storage_outside_above": 9309.77,
+          "controller_prep_outside_above": 1366.62,
+          "dispatch_to_first_jev": 311.6,
+          "jev_dispatch_to_headers": 3846.0,
+          "jev_headers_to_sdk_result": 962.9,
+          "unassigned": 1934.3,
+          "writer_prep_outside_above": 10.01
+        },
+        "dispatch_to_first_jev_ms": 312.4,
+        "dispatch_to_local_writer_transport_ms": 21737.0,
+        "dispatch_to_verified_ready_ms": 21434.1,
+        "duplicate_exact_recap_transfers": 2,
+        "exact_citation_reopens": 499,
+        "jev_calls": 8,
+        "jev_input_tokens": 95088,
+        "jev_metered_calls": 8,
+        "jev_output_tokens": 20586,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 164493,
+        "recap_range_transfers": 233,
+        "required": 5,
+        "retained_jev_transport_attempts": 8,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": true
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 2,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 202037
+      },
+      "candidate": {
+        "app_rows_original": 122,
+        "app_rows_retained": 96,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 129,
+          "connection": 173,
+          "execution_validation": 71,
+          "sql_mutation": 123,
+          "sql_select": 1403,
+          "turn_decode_validation": 54
+        },
+        "covered": 5,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 3643.12,
+          "app_storage_outside_above": 8118.24,
+          "controller_prep_outside_above": 2900.33,
+          "dispatch_to_first_jev": 305.2,
+          "jev_dispatch_to_headers": 4834.2,
+          "jev_headers_to_sdk_result": 1402.2,
+          "unassigned": 2496.79,
+          "writer_prep_outside_above": 22.82
+        },
+        "dispatch_to_first_jev_ms": 306.03,
+        "dispatch_to_local_writer_transport_ms": 24311.21,
+        "dispatch_to_verified_ready_ms": 23723.73,
+        "duplicate_exact_recap_transfers": 27,
+        "exact_citation_reopens": 454,
+        "jev_calls": 10,
+        "jev_input_tokens": 124736,
+        "jev_metered_calls": 10,
+        "jev_output_tokens": 27187,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 186750,
+        "recap_range_transfers": 254,
+        "required": 5,
+        "retained_jev_transport_attempts": 10,
+        "same_ballot_order": {
+          "same_receipted_controller": true,
+          "search_first": true
+        },
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 4,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 214970
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 0,
+      "previous_items_lost": 0
+    },
+    "Q10": {
+      "baseline": {
+        "app_rows_original": 69,
+        "app_rows_retained": 69,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 88,
+          "connection": 123,
+          "execution_validation": 41,
+          "sql_mutation": 82,
+          "sql_select": 922,
+          "turn_decode_validation": 37
+        },
+        "covered": 3,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 1518.72,
+          "app_storage_outside_above": 3613.26,
+          "controller_prep_outside_above": 484.02,
+          "dispatch_to_first_jev": 237.3,
+          "jev_dispatch_to_headers": 2175.3,
+          "jev_headers_to_sdk_result": 359.1,
+          "unassigned": 429.76,
+          "writer_prep_outside_above": 1.95
+        },
+        "dispatch_to_first_jev_ms": 238.03,
+        "dispatch_to_local_writer_transport_ms": 9041.04,
+        "dispatch_to_verified_ready_ms": 8820.13,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 4,
+        "jev_calls": 5,
+        "jev_input_tokens": 49264,
+        "jev_metered_calls": 5,
+        "jev_output_tokens": 10340,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 40889,
+        "recap_range_transfers": 34,
+        "required": 6,
+        "retained_jev_transport_attempts": 5,
+        "same_ballot_order": null,
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 29473
+      },
+      "candidate": {
+        "app_rows_original": 69,
+        "app_rows_retained": 69,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 88,
+          "connection": 123,
+          "execution_validation": 41,
+          "sql_mutation": 82,
+          "sql_select": 922,
+          "turn_decode_validation": 37
+        },
+        "covered": 5,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 1789.1,
+          "app_storage_outside_above": 3333.01,
+          "controller_prep_outside_above": 505.97,
+          "dispatch_to_first_jev": 232.8,
+          "jev_dispatch_to_headers": 2222.3,
+          "jev_headers_to_sdk_result": 352.8,
+          "unassigned": 445.68,
+          "writer_prep_outside_above": 1.94
+        },
+        "dispatch_to_first_jev_ms": 233.45,
+        "dispatch_to_local_writer_transport_ms": 9100.0,
+        "dispatch_to_verified_ready_ms": 8884.25,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 4,
+        "jev_calls": 5,
+        "jev_input_tokens": 49125,
+        "jev_metered_calls": 5,
+        "jev_output_tokens": 10371,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 39900,
+        "recap_range_transfers": 34,
+        "required": 6,
+        "retained_jev_transport_attempts": 5,
+        "same_ballot_order": null,
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 29606
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 2,
+      "previous_items_lost": 0
+    }
+  },
+  "comparison_basis": "recap-cap-q08-q10.eO8xBu",
+  "core_revision": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "epoch": 299,
+  "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+  "indexed_passages": 464,
+  "local_ordering": {
+    "batches": 5,
+    "median_ms": 0.012,
+    "repetitions_per_batch": 2000,
+    "selected_pins": 32
+  },
+  "observation_scope": "matched_corpus_and_question_with_live_jev",
+  "owned_fixtures_removed": true,
+  "priority_regression": "A wider route-priority pin keeps precedence over shorter ordinary hits from its source.",
+  "provider_cost_reported": false,
+  "q10_affected_revision": {
+    "allowance_bytes": 4096,
+    "candidate_range_widths": [
+      863,
+      901,
+      951
+    ],
+    "candidate_unique_bytes": 2715,
+    "covering_passage_in_search_sequence": 18,
+    "exact_pin_and_citation_verified": true,
+    "previously_covered_items_preserved": 5,
+    "prior_range_widths": [
+      1804,
+      901,
+      863
+    ],
+    "prior_unique_bytes": 3568,
+    "remaining_item_present_in_same_source_catalog_but_no_covering_extent": true,
+    "selected_observation_sequence": 89,
+    "writer_authorization_sequence": 95
+  },
+  "recap_transfer_proof": {
+    "Q08": {
+      "candidate_maximum_physical_percent": 98.35,
+      "candidate_maximum_substantive_percent": 79.25,
+      "candidate_maximum_union_bytes": 4034,
+      "over_limit_revisions": 0,
+      "revisions": 46,
+      "total_range_bytes": [
+        164493,
+        186750
+      ],
+      "total_range_transfers": [
+        233,
+        254
+      ]
+    },
+    "Q10": {
+      "candidate_maximum_physical_percent": 74.98,
+      "candidate_maximum_substantive_percent": 79.25,
+      "candidate_maximum_union_bytes": 3636,
+      "over_limit_revisions": 0,
+      "revisions": 24,
+      "total_range_bytes": [
+        40889,
+        39900
+      ],
+      "total_range_transfers": [
+        34,
+        34
+      ]
+    }
+  },
+  "retained_revision": "e78963b09dd53b8b189eda2c6bdcb5e223dd9208",
+  "same_publication_as_previous_cap": true,
+  "schema": "buddy_contended_recap_shortlist_writer_off_v1",
+  "verified_build_acquisition_offer_preview_audit": {
+    "ballots": 19,
+    "cases": {
+      "Q04": {
+        "ballots": 2,
+        "exact_section_offers": 39
+      },
+      "Q06": {
+        "ballots": 5,
+        "exact_section_offers": 41
+      },
+      "Q08": {
+        "ballots": 5,
+        "exact_section_offers": 117
+      },
+      "Q09": {
+        "ballots": 5,
+        "exact_section_offers": 141
+      },
+      "Q10": {
+        "ballots": 2,
+        "exact_section_offers": 39
+      }
+    },
+    "exact_section_offers": 377,
+    "offer_prose_preview_bytes": 0,
+    "scope": "Exact durable authorization digests matched retained request bytes for all counted ballots"
+  },
+  "writer_provider_calls": 0
+}
