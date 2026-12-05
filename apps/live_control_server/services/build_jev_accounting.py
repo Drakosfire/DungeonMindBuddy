@@ -20,6 +20,17 @@ class DecisionCapacityError(ValueError):
 
 
 @dataclass(frozen=True)
+class DecisionCapacity:
+    phase_name: str | None
+    request_tokens: int
+    question_tokens: int
+
+    @property
+    def mode(self) -> str:
+        return selected_mode(self.phase_name, self.request_tokens, self.question_tokens, policy=POLICY)
+
+
+@dataclass(frozen=True)
 class ExperimentalAccounting:
     """Trusted caller supplies an already loaded, offline o200k counter.
 
@@ -74,31 +85,42 @@ class ExperimentalAccounting:
         return max(self._question_estimates(body))
 
     def context_mode(self, body: dict, *, host_phase=None) -> str:
-        return selected_mode(phase(body, host_phase=host_phase), self.estimate(body), self.question_estimate(body), policy=POLICY)
+        return self.measure_capacity(body, host_phase=host_phase).mode
+
+    def measure_capacity(self, body: dict, *, host_phase=None) -> DecisionCapacity:
+        return DecisionCapacity(
+            phase(body, host_phase=host_phase), self.estimate(body), self.question_estimate(body),
+        )
 
     def validate(
         self, body: dict, raw: bytes, *, context_mode: str = "default", host_phase=None,
-        require_selected_mode: bool = False,
-    ) -> tuple[str | None, int]:
-        """Check capacity and return the phase and peak question estimate from this body."""
+        require_selected_mode: bool = False, measured: DecisionCapacity | None = None,
+    ) -> DecisionCapacity:
+        """Check limits using the exact measurements of this request."""
         if host_phase is None and body["state"].get("context_accounting") != self.descriptor:
             raise ValueError("Decision experimental accounting descriptor differs")
         if context_mode not in {"default", "long_context"}:
             raise ValueError("Invalid decision context mode")
         check_mode = require_selected_mode or context_mode == "long_context"
-        phase_name = phase(body, host_phase=host_phase) if check_mode or host_phase is not None else None
         question_limit = LONG_LIMIT if context_mode == "long_context" else DEFAULT_QUESTION
         request_limit = LONG_LIMIT if context_mode == "long_context" else DEFAULT_REQUEST
-        request_tokens = self.estimate(body) if check_mode else None
-        question_tokens = 0
-        for tokens in self._question_estimates(body):
-            question_tokens = max(question_tokens, tokens)
-            if not check_mode and question_tokens > question_limit:
-                break
-        if check_mode and selected_mode(phase_name, request_tokens, question_tokens, policy=POLICY) != context_mode:
-            if require_selected_mode:
-                raise ValueError("Prepared context mode differs from exact frozen request")
-            raise ValueError("Long context differs from exact phase/capacity policy")
+        if check_mode:
+            capacity = measured or self.measure_capacity(body, host_phase=host_phase)
+            if capacity.mode != context_mode:
+                if require_selected_mode:
+                    raise ValueError("Prepared context mode differs from exact frozen request")
+                raise ValueError("Long context differs from exact phase/capacity policy")
+            phase_name = capacity.phase_name
+            request_tokens = capacity.request_tokens
+            question_tokens = capacity.question_tokens
+        else:
+            phase_name = phase(body, host_phase=host_phase) if host_phase is not None else None
+            request_tokens = None
+            question_tokens = 0
+            for tokens in self._question_estimates(body):
+                question_tokens = max(question_tokens, tokens)
+                if question_tokens > question_limit:
+                    break
         if question_tokens > question_limit:
             raise DecisionCapacityError(
                 "Decision per-question context exceeds experimental estimate",
@@ -108,4 +130,4 @@ class ExperimentalAccounting:
             request_tokens = self.estimate(body)
         if request_tokens > request_limit:
             raise DecisionCapacityError("Decision request context exceeds experimental estimate", code="decision_request_capacity_exceeded")
-        return phase_name, question_tokens
+        return DecisionCapacity(phase_name, request_tokens, question_tokens)
