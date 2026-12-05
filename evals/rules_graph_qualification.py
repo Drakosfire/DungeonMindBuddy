@@ -35,7 +35,7 @@ def no_dispatch(*args, **kwargs):
     raise RuntimeError("Offline replay attempted a provider call")
 
 
-def run_batch(args, route, pages):
+def run_batch(args, route, pages, *, replay_frozen_graphs=False):
     common = ["--packets", args.packets, "--arm", "candidate", "--ledger",
               args.output / "spend.sqlite", "--no-cap", "--model", route["model"],
               "--input-tokens-ceiling", 1_048_576, "--input-rate", 36, "--output-rate", 82]
@@ -54,7 +54,8 @@ def run_batch(args, route, pages):
             mechanics_receipt.exists() or mechanics_receipt.with_suffix(".raw.json").exists()
         ):
             raise ValueError(f"Reconcile the earlier mechanics dispatch for page {page} before resuming")
-        invoke(graph, [*common, "--output", graph_dir, "--page", page])
+        if not replay_frozen_graphs:
+            invoke(graph, [*common, "--output", graph_dir, "--page", page])
         if read(graph_receipt)["status"] != "reviewable":
             raise ValueError(f"Reviewable graph missing for page {page}: {graph_receipt}")
         invoke(mechanics, [*common, "--output", mechanics_dir, "--graph-dir",
@@ -130,7 +131,7 @@ def main():
             destination.parent.mkdir(parents=True, exist_ok=True)
             copyfile(args.replay / name, destination)
     with patch.object(graph, "pilot_runner", no_dispatch), patch.object(mechanics, "pilot_runner", no_dispatch):
-        run_batch(args, route, manifest["staging_pages"])
+        run_batch(args, route, manifest["staging_pages"], replay_frozen_graphs=True)
     for name, digest in manifest["receipts"].items():
         verify(args.output / name, digest)
     print(f"Verified {len(manifest['staging_pages'])} staging pages with dispatch disabled")

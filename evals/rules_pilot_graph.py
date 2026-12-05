@@ -23,7 +23,7 @@ from graph_memory.evidence.source_artifact import GraphMemorySourceArtifact
 PROFILE = register_extraction_profile(replace(
     WORLDBUILDING_PLUMBING_PROFILE,
     profile_id="rulebook_pilot",
-    profile_version="0.4",
+    profile_version="0.7",
     use_model_evidence_aliases=True,
     admitted_source_domains=frozenset({"rules"}),
     admitted_document_classes=frozenset({"rulebook_page"}),
@@ -98,7 +98,7 @@ def main():
     if args.variant:
         profile = register_extraction_profile(replace(
             PROFILE,
-            profile_version="0.5" if args.variant == "evidence-first" else "0.6",
+            profile_version="0.8" if args.variant == "evidence-first" else "0.9",
             edge_pass=replace(PROFILE.edge_pass, instruction=(
                 "Before emitting an edge, select the exact source lines that "
                 "establish the proposed relationship. Cite those lines on the "

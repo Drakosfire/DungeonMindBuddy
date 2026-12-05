@@ -408,7 +408,7 @@ def test_uncited_edge_is_deferred_only_by_opted_in_profile(monkeypatch, defer_un
         assert result.consolidation_diagnostics["dropped_no_valid_evidence"]["edges"] == ["uncited"]
         assert graph["deferred_items"] == [{
             "item_id": "unsupported-edge:uncited",
-            "label": "is posted at",
+            "label": "Mirathorn Guard · is posted at · Mirathorn",
             "reason": "The proposed relationship has no valid source evidence.",
             "evidence_refs": [],
             "suggested_next_step": "Review the source before adding the relationship.",
@@ -418,6 +418,39 @@ def test_uncited_edge_is_deferred_only_by_opted_in_profile(monkeypatch, defer_un
         assert integrity.is_document_integrity_failure
         assert [i.code for i in integrity.integrity_issues] == ["missing_evidence_ref"]
         assert not graph["deferred_items"]
+
+
+@pytest.mark.parametrize("violation", ["duplicate_id", "duplicate_uncited", "unknown_handle"])
+def test_rulebook_deferral_preserves_edge_protocol_errors(monkeypatch, violation):
+    from dataclasses import replace
+
+    from evals.rules_pilot_graph import PROFILE
+    from graph_memory.extraction.category_candidate_graph_extractor import CategoryGraphExtractionError
+
+    class InvalidEdgesClient(RecordingClient):
+        def run_pass(self, pass_name, **kwargs):
+            result = super().run_pass(pass_name, **kwargs)
+            if pass_name == "edge_pass":
+                edges = result["parsed"]["observation_edges"]
+                duplicate = dict(edges[0], evidence_refs=[], relationship_type="associated_with")
+                if violation == "unknown_handle":
+                    duplicate.update(edge_id="other", evidence_refs=[{"source_span_ref_id": "unknown-handle"}])
+                if violation == "duplicate_uncited":
+                    edges[0]["evidence_refs"] = []
+                edges.append(duplicate)
+            return result
+
+    profile = replace(PROFILE, node_passes=WORLDBUILDING_PLUMBING_PROFILE.node_passes)
+    message = "unknown source evidence handle" if violation == "unknown_handle" else "duplicate_edge_id"
+    with pytest.raises((ValueError, CategoryGraphExtractionError), match=message):
+        extract_category_candidate_graph(
+            CategoryGraphExtractionOptions(
+                campaign_id="eldyrwild", session_id=None, session_number=None,
+                source_span_index=_span_index(session_id=None),
+                source_text="Mirathorn is a river city.", profile=profile,
+            ),
+            client=_worldbuilding_fixture_client(InvalidEdgesClient(), monkeypatch),
+        )
 
 
 def test_extraction_retains_distinct_predicates_with_same_endpoints(monkeypatch):
