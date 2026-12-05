@@ -50,12 +50,14 @@ separate. If Buddy says the first Plan creation response was lost, choose
 **Refresh Saved Plans**. Open the candidate and explicitly choose **Restore
 recovered draft into this Plan** after checking it is the intended Plan.
 
+From **Review for Play**, **Connect a choice** opens the scene’s choice form,
+and **Find source passages** opens Buddy for that scene.
+
 In scene prep, choose **Ask Buddy for sources**, type a question about the
 adventure, then choose **Find source passages**. When Buddy answers with a
-verified passage, open the citation and choose
-**Copy Plan citation**. Saved-page excerpts with a verified passage also offer
-this action. Paste the Markdown link beside the cue in Plan's
-**Markdown** view. In Document, Cards, or Play, open the link to read the
+verified passage, open the citation and choose **Add passage to** the named
+scene. For a different position, choose **Copy Plan citation** and paste the
+link beside the cue in Plan’s **Markdown** view. In Document, Cards, or Play, open the link to read the
 recorded passage. Keep the source conversation available while the Plan uses it.
 
 When a choice changes what happens next, select its scene in Plan and choose

@@ -1,7 +1,14 @@
-import {useEffect,useId,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
+import {createContext,useContext,useEffect,useId,useLayoutEffect,useRef,useState,useSyncExternalStore} from 'react';
 import {getReadWaveVersion,subscribeReadWave} from '../../api/inFlightReads';
 import {SourceCitation} from './SourceCitation';
 import {WorldPlanAgentAnswer} from './WorldPlanAgentAnswer';
+
+export type PlanCitationTarget = {
+  identity: string;
+  label: string;
+  attach: (refId: string, label: string) => boolean;
+};
+export const PlanCitationTargetContext = createContext<PlanCitationTarget | null>(null);
 
 export type CitationChoice={key:string;number:number;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string}|{pngBase64:string;title:string}>};
 type Props={identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
@@ -14,9 +21,13 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
   const panel=useId(),epoch=useRef(0);
   const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
+  const [attachStatus, setAttachStatus] = useState<{target: string; message: string} | null>(null);
+  const planTarget = useContext(PlanCitationTargetContext);
+  const savedReferenceId = opened?.status === "ready"
+    ? /#dmb-ref:citation:([a-z0-9_-]+)\)$/.exec(opened.choice.savedReferenceMarkdown ?? "")?.[1] : undefined;
   const reads=useRef(new Map<string,Promise<Awaited<ReturnType<CitationChoice['load']>>>>());
   const [titles,setTitles]=useState<Record<string,string>>({});
-  useLayoutEffect(()=>{epoch.current++;reads.current=new Map();setTitles({});setOpened(null);setCopyStatus(null);return()=>{epoch.current++;};},[identity]);
+  useLayoutEffect(()=>{epoch.current++;reads.current=new Map();setTitles({});setOpened(null);setCopyStatus(null);setAttachStatus(null);return()=>{epoch.current++;};},[identity]);
   useEffect(()=>{
     if(!prefetchTitles)return;
     let cancelled=false;
@@ -42,10 +53,10 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
     void resolve();
     return()=>{cancelled=true;};
   },[identity,prefetchTitles,wave]);
-  function close(){epoch.current++;setOpened(null);setCopyStatus(null);onClose?.();}
+  function close(){epoch.current++;setOpened(null);setCopyStatus(null);setAttachStatus(null);onClose?.();}
   async function open(choice:CitationChoice) {
     if(opened?.choice.key===choice.key){close();return;}
-    const current=++epoch.current;setCopyStatus(null);setOpened({choice,status:'loading'});
+    const current=++epoch.current;setCopyStatus(null);setAttachStatus(null);setOpened({choice,status:'loading'});
     try {const result=await (reads.current.get(choice.key) ?? choice.load());if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'ready',...(typeof result==='string' ? {content:result} : result)});}
     catch {if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'unavailable'});}
   }
@@ -89,6 +100,15 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
           if(epoch.current===current)setCopyStatus('Could not copy citation');
         }
       }}>Copy Plan citation</button> : null}
+      {planTarget && savedReferenceId ? <button type="button" onClick={() => {
+        try {
+          const added = planTarget.attach(savedReferenceId, opened.title ?? opened.choice.title);
+          setAttachStatus({target: planTarget.identity, message: added ? "Passage added to the scene" : "This scene already links to the passage"});
+        } catch (error) {
+          setAttachStatus({target: planTarget.identity, message: error instanceof Error ? error.message : "Could not add this passage"});
+        }
+      }}>Add passage to {planTarget.label}</button> : null}
+      {attachStatus && attachStatus.target === planTarget?.identity ? <span role="status">{attachStatus.message}</span> : null}
       {copyStatus ? <span role="status">{copyStatus}</span> : null}
       {opened.status==='loading' ? <p>Opening {opened.choice.kind}…</p> : opened.status==='unavailable'
         ? <p>The exact cited {opened.choice.kind} is unavailable. No newer text has been substituted.</p>

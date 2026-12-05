@@ -5,6 +5,8 @@ import {exactIntent} from './exactIntent';
 export type PlanHandoffReview = {
  routes: ReadonlyMap<string, readonly { optionId: string; targetId: string; label: string; sceneTitle: string }[]>;
  onReviewScene: (sceneId: string) => void;
+ onPrepareChoice?: (sceneId: string) => void;
+ onFindSources?: (sceneId: string) => void;
 };
 
 export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,onPrepareScene,planReview,disabled=false}:{worldId:string;source:SessionSource;entrySceneId?:string|null;onChange:(request:WorldSessionRequest|null)=>void;disabled?:boolean;onPrepareScene?:(sceneId:string)=>void;planReview?:PlanHandoffReview}){
@@ -17,7 +19,7 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
  const encounterCount = preview?.request.encounters.filter(scene => scene.template !== null).length ?? 0;
  const pathCount = preview?.scenes.reduce((count, scene) => count + (planReview?.routes.get(scene.scene_id)?.length ?? 0), 0) ?? 0;
  return <section aria-label="Session preparation"><h3>{planReview ? 'What will be available in Play' : 'Prepare this session'}</h3>
- {planReview ? <p>Review the saved paths and encounters before starting. Linear scenes and scenes without combat can run as they are.</p>
+ {planReview ? <p>Check the handoff before starting. Connect any choices the GM should be able to follow, link passages the GM may need, and select prepared encounters. Linear scenes can start without a connected path.</p>
    : <p>Capture these saved encounters for this session. Combat starts only when you choose it in Play.</p>}
  {message&&<p role="status">{message}</p>}
  {preview&&<>{planReview && <p><strong>{pathCount} connected {pathCount === 1 ? 'path' : 'paths'} · {encounterCount} {encounterCount === 1 ? 'encounter' : 'encounters'} selected</strong></p>}
@@ -31,6 +33,10 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
          {route.label} → {route.sceneTitle}
        </li>)}
      </ul> : <span>No connected paths</span>}
+     {' '}{planReview.onPrepareChoice && <button type="button" disabled={disabled}
+       aria-label={`Connect a choice for ${scene.name}`} onClick={() => planReview.onPrepareChoice?.(scene.scene_id)}>Connect a choice</button>}
+     {' '}{planReview.onFindSources && <button type="button" disabled={disabled}
+       aria-label={`Find source passages for ${scene.name}`} onClick={() => planReview.onFindSources?.(scene.scene_id)}>Find source passages</button>}
      {' '}<button type="button" disabled={disabled} aria-label={`Review ${scene.name} in Plan`}
        onClick={() => planReview.onReviewScene(scene.scene_id)}>Review scene</button>
    </div>}
