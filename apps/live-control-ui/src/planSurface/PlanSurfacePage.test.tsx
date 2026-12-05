@@ -4401,8 +4401,9 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   act(() => { editor.commands.setTextSelection(2); editor.commands.insertContent("unsaved native Rules draft "); });
   const before = editor.getJSON(), selection = editor.state.selection.toJSON();
   expect(catalog).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole("button", { name: "Tools", exact: true }));
-  fireEvent.click(await screen.findByRole("button", { name: "Rules Lookup", exact: true }));
+  const controls = within(screen.getByRole("group", { name: "Plan controls" }));
+  expect(controls.getByRole("button", { name: "Statblocks", exact: true })).toBeEnabled();
+  fireEvent.click(controls.getByRole("button", { name: "Rules Lookup", exact: true }));
   await screen.findByRole("region", { name: "Rules lookup", exact: true });
   await screen.findByRole("combobox", { name: "Rules source" });
   expect(catalog).toHaveBeenCalledTimes(1);
