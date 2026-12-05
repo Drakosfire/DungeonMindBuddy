@@ -728,8 +728,8 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                   <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
                   {next && <> <span aria-label="Next">→</span> {next.name}</>}
                 </span>
-                <button type="button" onClick={() => advance("previous")} disabled={operationsBlocked || visibleDraft.entities.length === 0}>Back</button>
-                <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={operationsBlocked || visibleDraft.entities.length === 0}>Next turn</button>
+                <button type="button" onClick={() => advance("previous")} disabled={operationsBlocked || livingOrder.length === 0}>Back</button>
+                <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={operationsBlocked || livingOrder.length === 0}>Next turn</button>
               </div>
               {assembly}
             </>}

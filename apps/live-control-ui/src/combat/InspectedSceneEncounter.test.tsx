@@ -13,19 +13,19 @@ it("reads only the inspected scene and rejects a preview for another scene", asy
     preparation_digest: "prep", preview_digest: "preview",
     template: { encounter_id: "raid", revision: 1, digest: "snapshot" },
     actors: [{ actor_id: "one", name: "Caretaker", hp_before: 4, hp_after: 4,
-      typed_maximum: true, temp_hp_before: 0, conditions_before: [], defeated_before: false }],
+      typed_maximum: true, temp_hp_before: 0, conditions_before: [], defeated_before: false, waiting_to_enter: true }],
   }));
 
   const view = render(<InspectedSceneEncounter worldId="hempholm" runId="run" sceneId="scene:raid" />);
   expect(request).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText("Preview prepared encounter"));
-  expect(await screen.findByText("Caretaker")).toBeVisible();
+  expect(await screen.findByText("Caretaker · Waiting to enter")).toBeVisible();
   expect(request).toHaveBeenCalledWith("hempholm", { runId: "run", sceneId: "scene:raid" });
   expect(screen.queryByRole("button", { name: /start|retry|cancel/i })).not.toBeInTheDocument();
 
   view.rerender(<InspectedSceneEncounter key="fire" worldId="hempholm" runId="run" sceneId="scene:fire" />);
-  expect(screen.queryByText("Caretaker")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Caretaker · Waiting to enter/)).not.toBeInTheDocument();
   fireEvent.click(screen.getByText("Preview prepared encounter"));
   expect(await screen.findByText("The encounter preview belongs to a different scene.")).toBeVisible();
-  expect(screen.queryByText("Caretaker")).not.toBeInTheDocument();
+  expect(screen.queryByText(/Caretaker · Waiting to enter/)).not.toBeInTheDocument();
 });

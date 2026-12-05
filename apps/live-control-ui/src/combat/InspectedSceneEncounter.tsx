@@ -33,7 +33,9 @@ function CapturedEncounter({ worldId, runId, sceneId }: EncounterScope) {
   return <>
     <h3>{preview.title}</h3>
     <ul aria-label="Prepared roster">
-      {preview.actors.map(actor => <li key={actor.actor_id}>{actor.name}</li>)}
+      {preview.actors.map(actor => <li key={actor.actor_id}>{actor.name}{"participation" in actor
+        ? actor.participation === "out_of_action" && " · Out of action"
+        : actor.waiting_to_enter && " · Waiting to enter"}</li>)}
     </ul>
     {preview.saved_mechanics?.map(snapshot =>
       <CombatMechanicsInspection key={snapshot.snapshot_digest} snapshot={snapshot} presentation="dialog" />)}
