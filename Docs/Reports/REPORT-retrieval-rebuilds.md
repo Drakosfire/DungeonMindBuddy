@@ -3186,10 +3186,102 @@ The three gaps occur at different points.
   that expanding publication alone cannot recover this gap.
   [Ballot construction](../../apps/live_control_server/services/corpus_source_navigation.py#L901)
 
-Use the retained offers and selections to isolate the remaining gaps
-before another full run. Hold accepted coverage constant when measuring
-removal of local work. The ordinary live Build, Plan and Play checks,
-anchored skip, productive second hop and recovery gates still apply.
+**Keep the existing shortlist width.** With the frozen term results and
+recorded transfer prefixes, the held owner reproduced all 15 ordered
+lexical catalogs by exact source revision, byte range and slice digest.
+Q12 opened 29 ranges and Q13 opened 31. Using only the remaining empty
+slots and preserving every admitted range added 15 reads across the
+cohort. Taking the next affordable match cost 9,940 extra bytes.
+Prioritizing terms new to an already admitted source cost 11,169.
+Neither recovered either missing item. Q12's three extra reads and
+Q13's one show that capacity alone cannot recover the right proof.
+The term results were retained from the prior frozen publication.
+Exact output parity backs this comparison at the transfer boundary.
+The ordinary turn's complete ordered term responses remain unavailable.
+
+Both missing revisions already had an ordinary direct grant. The 834-byte
+Q12 proof and the 360-byte Q13 proof fit the retained physical and
+substantive budgets immediately before and after those reads. Reconstructing
+the term matches from verified slices gives each candidate the same
+literal-match count as its observed direct incumbent. A shortest-first
+tie would give Q13 its 360-byte proof, but the incumbent's observation
+never reached the writer. Q12 would choose a different 550-byte range.
+Across 155 of 200 published direct outcomes whose incumbent could be
+reproduced, the held tie change substituted 56 reads and projected 37,804
+fewer physical bytes. With subsequent decisions held, it recovered
+neither item and removed one required item each in Q08 and Q09. Keep
+the current direct tie rule. This screening did not rerun the provider
+or qualify a new ordinary finish.
+
+**Q15 had a different failure.** At the first post-search ballot, Jev
+selected the other three offers from the target's exact source revision.
+The 760-byte proof appeared in two later ballots as the only remaining
+offer from that source. Its authenticated candidate
+contained a kind and label with zero preview bytes. The historical 9/9
+packet covered the item through a 4,110-byte passage and assertion
+supports. The existing preview comparison skipped the target in both
+arms.
+
+A local packet projection kept every existing citation and added the
+last unselected matched passage from an exact revision only if every
+other matched passage had reached the writer and the new passage adjoined
+one of them. Q15 would reach 9/9 with 760 more source-text bytes,
+using a slice already captured during discovery. Across the 15 packets
+the rule would add 18 proofs and 17,934 source-text bytes in nine cases.
+Requiring a new literal term on the exact revision still adds 16 proofs
+and 16,672 bytes and misses Q15. This evidence gives no basis to forward
+the broader set. Any narrower change still needs existing settlement
+grants, packet accounting and exact reopening. The projection ran
+neither the provider nor the ordinary writer.
+
+In Q06 and Q08, none of the 49 and 43 successful direct and selected-body
+observations respectively shared an exact range between the two lanes,
+and neither case repeated an exact physical recap range. The second
+retrieval ballot still authorized 27 direct and 19 selected-body reads
+in Q06 and 16 and 16 in Q08. The current batch shares a Core connection and
+reuses the source catalog within an authority epoch. The remaining work
+is primarily distinct choices and per-source work. Exact duplicate reads
+cannot explain the tail.
+[Direct batch owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py#L1319)
+
+In the four slow turns, the final-packet proof origins already cover every
+required item by the second retrieval ballot. This preserves the
+productive second ballot in three of the four cases. The later choices
+supplied five packet-proof occurrences in Q06 and 64 in Q09, and supplied
+none in Q02 or Q08. Every final proof occurrence joined to an acquisition
+origin in these four captures. The span from the third retrieval ballot
+dispatch to writer-ready was 9.072 s in Q02, 15.004 s in Q06, 15.098 s in
+Q08 and 8.485 s in Q09. These spans include later selection, storage,
+acquisition and writer preparation. They cannot be claimed as savings
+from deleting any one step. In Q06, Q08 and Q09, ballot two asked to review
+after reads. Q02 asked to finish if the selected batch succeeded and
+still issued three more retrieval ballots. The same batch-settlement
+proof refused Q02's partial Graph result with seven unavailable
+assertions and Q06's two failed direct reads. It accepted 33 and 24
+settled reads in Q08 and Q09 respectively when checked against their
+recorded review choices. Those two had successfully settled reads
+and continued because Jev had requested review. A focused finish-policy
+comparison should hold the first two selections and their exact read
+outcomes constant, keep the partial-batch behavior, and check coverage
+and downstream writer evidence. A fixed two-ballot cutoff has no
+qualification for unseen questions.
+
+The authenticated third-and-later retrieval requests carried 148,323
+wire bytes in Q02, 223,431 in Q06, 259,563 in Q08 and 235,954 in Q09.
+They used 39,470, 59,023, 68,017 and 62,293 metered input tokens
+respectively. Every current candidate and examined-subject row in
+those requests carried only a kind and label. Some ballots supplied
+selected keyword lists. None supplied the text of the settled passages
+as selected evidence. The model could navigate more labels, but the
+request did not support a content-level review of whether the latest
+reads answered the question. Use the existing prospective finish and
+exact batch-settlement proof when they apply. A subsequent review earns
+its wait only when the request gives Jev enough new information to
+decide what to acquire next.
+
+Hold accepted coverage constant when measuring local work removal. The
+ordinary live Build, Plan and Play checks, anchored skip, productive
+second hop and recovery gates still apply.
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
@@ -3250,6 +3342,20 @@ or stolen claim, revoked access and a changed or corrupted Turn before any
 transport. Preserve the exact request, grant, response proof and recovery.
 [Dispatch owner](../../apps/live_control_server/services/plan_jev_dispatch.py) · [Locked authorization](../../src/application_state/agent_conversation/service.py) · [Held component measurements](evidence/shared-recap-q06-stale-publication.json)
 
+The same component check on 52 retrieval prefixes from the reviewed
+cohort matched every scope. Five alternating pairs per prefix compared
+the existing second codec with a check of the already validated
+execution, receipt, question, provenance and Turn identity. The median
+paired CPU saving summed within a turn was **59 ms** across the cohort,
+**373 ms** for Q06 and **378 ms** for Q08. Synthetic changes to the
+execution, receipt, question, provenance and Turn identity refused.
+A lease-only change preserved the scope. This makes the duplicate codec
+a candidate for removal within the pending dispatch path. Its measured
+size leaves most of the 2.363 s median gap open. The check used no App
+transactions or provider calls and did not exercise the locked claim
+or access boundary.
+[Per-case held scope results](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
@@ -3265,7 +3371,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Q06 publication and decision diagnosis: `out/recap-bounded-prefix-probe.0lk6wl8x/q06-geometry-and-rounds-local.py`, `q06-missing-nomination-local.py` and `q06-publication-gap-local.py` join the writer citations, the frozen term index and the current publisher using digest-verified retained evidence. `out/recap-lexical-nomination.3TbuuHXK/production-publisher-fix-verify.jsonl` holds the production readback.
 - Repaired-catalogue replay and dispatch projection: `out/recap-current-publication.HF6rSE99` holds the exact 464- and 498-pin inventories, retained term responses, publication and cleanup receipts, and the provider-free owner comparisons.
 - Repaired shortlist ordinary qualification: `out/recap-498-shortlist-ordinary.U2yUFMHw` holds the exact Q06 and Q10 requests, citation readbacks and cleanup receipts. It also holds the two digest-verified publication plans needed to reuse the same fixture basis. The earlier failed preflight log is in `out/recap-498-shortlist-ordinary.Ase2gu0W`.
-- Reviewed recap cohort: `out/recap-final-cohort.lLiUhR` holds the frozen publication and readback receipts, exact route captures, citation and lifecycle receipts, and the aggregate derivations. The witness join for Q12–Q15 uses the registered local evaluator and the retained offer and grant records.
+- Reviewed recap cohort: `out/recap-final-cohort.lLiUhR` holds the frozen publication and readback receipts, exact route captures, citation and lifecycle receipts, and the aggregate derivations. `held_empty_slots.py` replays ordered shortlist admission, `held_captured_neighbors.py` projects existing discovery slices, `held_direct_tie.py` screens a direct rank tie, `held_late_ballot_impact.py` attributes the final packet to successive ballots, and `held_dispatch_codec.py` compares the scope reuse check. The witness join for the three misses uses the registered local evaluator and the retained offer and grant records.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.
