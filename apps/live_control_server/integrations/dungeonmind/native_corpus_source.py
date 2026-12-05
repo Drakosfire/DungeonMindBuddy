@@ -43,7 +43,7 @@ from application_state.agent_conversation.native_source_catalog import recap_cov
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
-from .native_recap_source_admission import ADJACENT_RECAP_PASSAGE, SUBSTANTIVE_EXTENT
+from .native_recap_source_admission import ADJACENT_RECAP_PASSAGE, SECTION_TAIL_RECAP_PASSAGE, SUBSTANTIVE_EXTENT
 
 
 # One exact immutable proof and parsed revision per worker. The source view is request-owned.
@@ -380,7 +380,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, selection_text)
+        recaps, named_recaps, published_sources, section_tails = _recap_search_sources(prepared, pairs, selection_text)
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
             del pairs[pair]
@@ -407,7 +407,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                         prepared, scoped_access, published_sources, user_text,
                         source_scope_text=selection_text, recap_session_cutoff=recap_session_cutoff,
                         balance_recap_window=balance_recap_window,
-                        reserve_transfer=reserve_transfer,
+                        reserve_transfer=reserve_transfer, section_tails=section_tails,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
@@ -758,9 +758,14 @@ class NativeRecapTransferBudget:
                     continue
                 signatures = [(pin.evidence_ref_id in priority, frozenset(matched_terms[pin.evidence_ref_id]))
                               for _, pin in group]
-                counts = Counter(signatures)
+                tier_counts = defaultdict(Counter)
+                for tier, terms in signatures:
+                    tier_counts[tier].update(terms)
+                # Keep every already-matched term in its original priority tier.
+                replaceable = [(slot, tier) for (slot, _), (tier, terms) in zip(group, signatures, strict=True)
+                    if all(tier_counts[tier][term] > 1 for term in terms)]
                 ranges = tuple(bounds(pin) for _, pin in group)
-                if max(counts.values()) == 1 or self._reservation(key, ranges) is None:
+                if not replaceable or self._reservation(key, ranges) is None:
                     continue
                 represented = set().union(*(terms for _, terms in signatures))
                 ranked = []
@@ -773,8 +778,8 @@ class NativeRecapTransferBudget:
                     if self._reservation(key, (*ranges, bounds(candidate))) is not None:
                         continue
                     tier = candidate.evidence_ref_id in priority
-                    for (slot, _), signature in reversed(tuple(zip(group, signatures, strict=True))):
-                        if signature[0] != tier or counts[signature] < 2:
+                    for slot, slot_tier in reversed(replaceable):
+                        if slot_tier != tier:
                             continue
                         replacement = tuple(bounds(candidate if index == slot else pin) for index, pin in group)
                         if self._reservation(key, replacement) is not None:
@@ -837,8 +842,8 @@ def _recap_search_sources(prepared, pairs, user_text):
     from ...services.native_source_candidate_scope import explicit_source_pairs
 
     if not pairs:
-        return {}, {}, {}
-    recaps, sources, displays, published = {}, {}, {}, {}
+        return {}, {}, {}, {}
+    recaps, sources, displays, published, section_tails = {}, {}, {}, {}, defaultdict(list)
     for item in prepared.admitted_source_metadata:
         revision = item.source_revision
         pair = (item.source_artifact.source_artifact_id, revision.source_revision_id)
@@ -852,6 +857,8 @@ def _recap_search_sources(prepared, pairs, user_text):
             for metadata in _recap_annotations(prepared.access, ref):
                 if metadata.get('context_type') == 'recap_passage':
                     passage_refs.append(ref)
+                elif metadata.get('context_type') == SECTION_TAIL_RECAP_PASSAGE:
+                    section_tails[pair].append(ref)
                 elif metadata.get('context_type') == 'recap_passage_coverage':
                     publication_complete = metadata.get('complete') is True
         if publication_complete is not None or passage_refs:
@@ -864,7 +871,7 @@ def _recap_search_sources(prepared, pairs, user_text):
             sources[pair] = item
             displays[pair] = {'label': name}
     named = explicit_source_pairs(user_text, displays) if user_text else ()
-    return recaps, {pair: sources[pair] for pair in sorted(named)}, published
+    return recaps, {pair: sources[pair] for pair in sorted(named)}, published, section_tails
 
 
 def _source_match_counts(hits, addresses):
@@ -876,7 +883,7 @@ def _source_match_counts(hits, addresses):
 
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                              source_scope_text=None, recap_session_cutoff=None, balance_recap_window=False,
-                             reserve_transfer=None):
+                             reserve_transfer=None, section_tails=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from itertools import zip_longest
     from math import fsum
@@ -959,9 +966,30 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                 window = as_of_passage_handles(scope_text, hits, addresses, displays)
                 chosen = {pin.evidence_ref_id for pin in prioritized}
                 alternatives = tuple(pins[ref] for ref in eligible if ref in window and ref not in chosen)
+                balanced = prioritized
                 if alternatives:
-                    prioritized = reserve_transfer.balance_window_shortlist(prioritized, alternatives,
+                    balanced = reserve_transfer.balance_window_shortlist(prioritized, alternatives,
                         matched_terms=hits, source_frequencies=_source_match_counts(hits, addresses), priority=priority)
+                if balanced == prioritized and section_tails and window:
+                    same_source = Counter(addresses[pin.evidence_ref_id] for pin in prioritized)
+                    pairs = {addresses[ref] for ref in window if same_source[addresses[ref]] > 1}
+                    offered_tails = {ref: pair for pair in sorted(pairs & section_tails.keys())
+                        for ref in section_tails[pair]}
+                    if offered_tails:
+                        tail_matches, tail_complete = _search_window_section_tails(scoped_access, tokens, offered_tails,
+                            scope_text=scope_text, hits=hits, addresses=addresses, displays=displays)
+                        incomplete |= not tail_complete
+                        if tail_matches:
+                            for match in tail_matches:
+                                ref = match.pin.evidence_ref_id
+                                pair = offered_tails[ref]
+                                by_ref[ref] = sources[pair][0]
+                                hits[ref] = set(match.matched_terms)
+                                addresses[ref] = pair
+                            balanced = reserve_transfer.balance_window_shortlist(prioritized,
+                                (match.pin for match in tail_matches), matched_terms=hits,
+                                source_frequencies=_source_match_counts(hits, addresses), priority=priority)
+                prioritized = balanced
         selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
         prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
@@ -969,12 +997,33 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
     return passages, incomplete or not complete
 
 
+def _search_window_section_tails(access, tokens, offered_tails, *, scope_text, hits, addresses, displays):
+    """Check up to one term wave against the window the primary search proved."""
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES
+    from ...services.native_source_candidate_scope import as_of_passage_handles
+
+    requested = tuple(offered_tails)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    try:
+        result = search_admitted_native_spans(access, requested, tokens, max_matches=len(requested))
+    except PersistenceUnavailableError:
+        return (), False
+    extra = {}
+    for match in result.matches:
+        pin = match.pin
+        if offered_tails.get(pin.evidence_ref_id) != (pin.source_artifact_id, pin.source_revision_id):
+            raise ValueError('Section tail nomination differs from its published source')
+        extra[pin.evidence_ref_id] = set(match.matched_terms)
+    confirmed = as_of_passage_handles(scope_text, hits, addresses | offered_tails, displays, additional_hits=extra)
+    return (tuple(match for match in result.matches if match.pin.evidence_ref_id in confirmed),
+            result.complete and len(requested) == len(offered_tails))
+
+
 def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_transfer=None):
     from itertools import islice, zip_longest
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
 
     groups = [sorted(ref for ref in source.evidence_ref_ids
-                     if SUBSTANTIVE_EXTENT not in _recap_context_types(scoped_access, ref))
+                     if not _recap_context_types(scoped_access, ref) & {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE})
               for source in sources.values()]
     by_ref = {ref: source for source, refs in zip(sources.values(), groups, strict=True) for ref in refs}
     interleaved = zip_longest(*groups)
@@ -1072,7 +1121,7 @@ def _recap_context_types(access, evidence_ref_id):
 
 def _recap_passage_planning(access, pin):
     for metadata in _recap_annotations(access, pin.evidence_ref_id):
-        if (metadata.get('context_type') in ('recap_passage', ADJACENT_RECAP_PASSAGE)
+        if (metadata.get('context_type') in ('recap_passage', ADJACENT_RECAP_PASSAGE, SECTION_TAIL_RECAP_PASSAGE)
                 and isinstance(metadata.get('planned'), bool)):
             return 'planned' if metadata['planned'] else 'outside_planning_section'
     return 'unknown'
@@ -1127,7 +1176,7 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
     published, legacy, adjacent = [], [], []
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
-        if SUBSTANTIVE_EXTENT in kinds:
+        if SUBSTANTIVE_EXTENT in kinds or SECTION_TAIL_RECAP_PASSAGE in kinds:
             continue
         if ADJACENT_RECAP_PASSAGE in kinds:
             adjacent.append(ref)

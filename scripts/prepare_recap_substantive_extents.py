@@ -6,6 +6,7 @@ import argparse
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
+from itertools import chain
 
 from dungeonmind.application.vnext import (
     list_admitted_native_text_sources,
@@ -30,6 +31,7 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
 )
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
     ADJACENT_RECAP_PASSAGE,
+    SECTION_TAIL_RECAP_PASSAGE,
     SUBSTANTIVE_EXTENT,
     _recap_adjacent_spans,
     _recap_passage_spans,
@@ -77,6 +79,8 @@ def _bounded_replacements(body, candidates, registered, searchable, limit):
             unresolved += int(searchable[start, end] != planning)
             continue
         if (start, end) in registered:
+            if span.domain_metadata[0].payload["context_type"] == SECTION_TAIL_RECAP_PASSAGE:
+                continue
             # Core cannot register the same interval twice. Keep the old proof
             # and publish a distinct extent containing the same prose.
             content = body[start:end].rstrip(b"\r\n")
@@ -166,8 +170,10 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None, ad
                     if len(replacements) == slots:
                         break
                 return extent, identity | {"spans": replacements} if replacements else None, 0
+            section_tails = []
+            primary = _recap_passage_spans(opened.body_text, body, sections, start, section_tails=section_tails)
             replacements, unresolved = _bounded_replacements(
-                body, _recap_passage_spans(opened.body_text, body, sections, start),
+                body, chain(primary, section_tails),
                 intervals, searchable, recap_coverage_limit(len(body) - start),
             )
             item = identity | {"spans": replacements} if replacements else None
@@ -210,7 +216,8 @@ def prepare(read_repo, managed_world, binding, *, bounded_passages=False, adjace
         tagged = None
         if bounded_passages or adjacent_passages:
             tagged = {ref for ref in source.evidence_ref_ids
-                      if any(tag.get("context_type") == "recap_passage" for tag in _recap_annotations(access, ref))}
+                      if any(tag.get("context_type") in ("recap_passage", SECTION_TAIL_RECAP_PASSAGE)
+                             for tag in _recap_annotations(access, ref))}
             published_count += len(tagged)
         extent, item, unresolved = _plan_source(
             access, source, recorded_extent, published_passages=tagged, adjacent_passages=adjacent_passages,

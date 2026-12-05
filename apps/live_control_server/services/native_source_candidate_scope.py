@@ -183,7 +183,7 @@ def episode_campaign_source_pairs(focus, displays):
             if trusted(metadata) and metadata.get("campaign_id") not in (None, "", campaign)}
 
 
-def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs=()):
+def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs=(), additional_hits=None):
     """Suggest a recent campaign window when the named cutoff is supported."""
     from collections import defaultdict
     from application_state.agent_conversation.corpus_source_search import terms
@@ -196,21 +196,25 @@ def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs
              if len(word) >= 4}
     campaigns = defaultdict(lambda: defaultdict(set))
     matched_handles = defaultdict(list)
-    for handle, words in hits.items():
+    def position(handle, words):
         pair = addresses.get(handle)
         if pair in excluded_pairs:
-            continue
+            return None
         display = displays.get(pair, {})
         if (display.get("kind") != "recap" or display.get("status") != "available"
                 or display.get("origin_matches_current_metadata") is not True):
-            continue
+            return None
         session = re.fullmatch(r"session-(\d+)", display.get("session_id") or "")
         campaign = display.get("campaign_id")
         matched = topic & words
         if session is None or not campaign or not matched:
-            continue
+            return None
         number = int(session[1])
-        if end - 2 <= number <= end:
+        return (campaign, number, matched) if end - 2 <= number <= end else None
+
+    for handle, words in hits.items():
+        if (row := position(handle, words)) is not None:
+            campaign, number, matched = row
             campaigns[campaign][number].update(matched)
             matched_handles[campaign].append((handle, matched))
     continuity = {
@@ -221,7 +225,14 @@ def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs
     if len(supported) != 1:
         return set()
     campaign = supported[0]
-    return {handle for handle, matched in matched_handles[campaign] if matched & continuity[campaign]}
+    supporting_terms = continuity[campaign]
+    window = {handle for handle, matched in matched_handles[campaign] if matched & supporting_terms}
+    if additional_hits:
+        # Additional passages can join the primary window without defining its continuity.
+        window.update(handle for handle, words in additional_hits.items()
+                      if (row := position(handle, words)) is not None
+                      and row[0] == campaign and row[2] & supporting_terms)
+    return window
 
 
 def rare_named_section_handles(question, hits):

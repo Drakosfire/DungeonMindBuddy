@@ -46,6 +46,7 @@ from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_des
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
 ADJACENT_RECAP_PASSAGE = "recap_adjacent_passage"
+SECTION_TAIL_RECAP_PASSAGE = "recap_section_tail_passage"
 MAX_PARAGRAPH_GROUP_BYTES = 1024
 
 
@@ -90,7 +91,21 @@ def _recap_passage_ranges(body, start, end, limit):
             start = stop
 
 
-def _recap_passage_spans(markdown, body, sections, body_start):
+def _recap_passage_span(body, start, stop, planned, *, kind="recap_passage"):
+    return NativeTextEvidenceSpanRequestV1(
+        client_ref=f"{kind.replace('_', '-')}-v1:{start}:{stop}",
+        evidence_role="context",
+        start_byte=start,
+        end_byte=stop,
+        expected_slice_sha256=sha256(body[start:stop]).hexdigest(),
+        domain_metadata=[DomainMetadataEntry(
+            schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+            payload={"context_type": kind, "planned": planned},
+        )],
+    )
+
+
+def _recap_passage_spans(markdown, body, sections, body_start, *, section_tails=None):
     """Build exact searchable subranges while the publisher owns the source."""
     limit = min(MAX_NATIVE_TEXT_PASSAGE_BYTES, recap_coverage_limit(len(body) - body_start))
     if limit == 0:
@@ -106,20 +121,16 @@ def _recap_passage_spans(markdown, body, sections, body_start):
     for _, _, _, char_start, char_end, planned in sections:
         section_start = end
         end = section_start + len(markdown[char_start:char_end].encode())
+        penultimate = last = None
         for start, stop in _recap_passage_ranges(body, section_start, end, limit):
-            fragment = body[start:stop]
-            if (start != 0 or stop != len(body)) and fragment.strip():
-                yield NativeTextEvidenceSpanRequestV1(
-                    client_ref=f"recap-passage-v1:{start}:{stop}",
-                    evidence_role="context",
-                    start_byte=start,
-                    end_byte=stop,
-                    expected_slice_sha256=sha256(fragment).hexdigest(),
-                    domain_metadata=[DomainMetadataEntry(
-                        schema_term="dungeonbuddy.domain_metadata:world_context_v1",
-                        payload={"context_type": "recap_passage", "planned": planned},
-                    )],
-                )
+            if (start != 0 or stop != len(body)) and body[start:stop].strip():
+                penultimate, last = last, (start, stop)
+                yield _recap_passage_span(body, start, stop, planned)
+        # Preserve a searchable lead-in for the final split within this section.
+        # The original primary passages retain their slots and citation bounds.
+        if (section_tails is not None and end - section_start > limit and penultimate is not None
+                and penultimate[1] == last[0] and last[1] == end and end - penultimate[0] <= limit):
+            section_tails.append(_recap_passage_span(body, penultimate[0], end, planned, kind=SECTION_TAIL_RECAP_PASSAGE))
 
 
 def _first_sentence_end(raw):
@@ -197,8 +208,9 @@ def recap_extent_annotation(body_sha256, body_bytes, substantive_start_byte):
 def _recap_source_spans(markdown, body, body_sha256):
     body_start, sections = recap_publication_sections(markdown, len(body))
     # Read one extra candidate to distinguish a full publication from a cap.
+    section_tails = []
     candidates = list(islice(
-        _recap_passage_spans(markdown, body, sections, body_start), MAX_NATIVE_TEXT_SPANS,
+        _recap_passage_spans(markdown, body, sections, body_start, section_tails=section_tails), MAX_NATIVE_TEXT_SPANS,
     ))
     complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
     primary = candidates[:MAX_NATIVE_TEXT_SPANS - 1]
@@ -218,7 +230,7 @@ def _recap_source_spans(markdown, body, body_sha256):
             ],
         ),
         *primary,
-        *islice(_recap_adjacent_spans(body, primary), MAX_NATIVE_TEXT_SPANS - 1 - len(primary)),
+        *islice(chain(_recap_adjacent_spans(body, primary), section_tails), MAX_NATIVE_TEXT_SPANS - 1 - len(primary)),
     ]
 
 

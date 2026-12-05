@@ -22,7 +22,7 @@ RAW = BODY.encode()
 @pytest.fixture
 def lane(monkeypatch, request):
     mode = getattr(request, 'param', None)
-    bounded = mode in ('bounded', 'multi', 'adjacent')
+    bounded = mode in ('bounded', 'multi', 'adjacent', 'section-tail')
     legacy = mode in ('legacy-crlf', 'legacy-no-final-break', 'legacy-tag-conflict')
     body = ('---\ntitle: Épisode\n---\n\n' + 'The party ' + 'journeyed ' * 600 + '\n') if bounded else BODY
     if mode == 'multi':
@@ -31,6 +31,8 @@ def lane(monkeypatch, request):
     if mode == 'adjacent':
         paragraph = 'A' * 300 + '. ' + 'B' * 300 + '.\n\n'
         body = '---\ntitle: Épisode\n---\n\nThe party began.\n\n' + paragraph * 8
+    if mode == 'section-tail':
+        body = '---\ntitle: Épisode\n---\n\n# First\n' + ('The party ' + 'x' * 820 + '\n\n') * 6 + '# Second\nEnd.\n'
     if legacy:
         body = '---\r\ntitle: Épisode\r\n---\r\n\r\n# First\r\nThe party met a dragon.\r\n# Second\r\nThey followed Élise.'
         if mode != 'legacy-no-final-break':
@@ -43,7 +45,7 @@ def lane(monkeypatch, request):
     def span(ref, start, end):
         return dict(client_ref=ref, evidence_role='context', start_byte=start, end_byte=end,
                     expected_slice_sha256=sha256(raw[start:end]).hexdigest())
-    content_start = raw.index(b'# First') if mode == 'multi' or legacy else raw.index(b'The party')
+    content_start = raw.index(b'# First') if mode in ('multi', 'section-tail') or legacy else raw.index(b'The party')
     root = publish_native_text_source_evidence(repository=repo, domain_contract=domain, semantic_profile=profile,
         request=NativeTextSourceAdmissionV1(space_id=SPACE, admission_id='recap-root',
             expected_parent_revision_id=genesis.published_revision_id, created_at=NOW, body_text=body,
@@ -168,7 +170,7 @@ def test_prepare_rejects_wrong_preexisting_extent(lane):
         backfill.prepare(repo, 'managed', lane.binding)
 
 
-@pytest.mark.parametrize('lane', ['bounded'], indirect=True)
+@pytest.mark.parametrize('lane', ['bounded', 'section-tail'], indirect=True)
 def test_bounded_backfill_requires_extent_and_preserves_original(lane):
     repo, raw = lane.repo, lane.raw
     with pytest.raises(ValueError, match='requires verified recap extents'):
@@ -176,7 +178,7 @@ def test_bounded_backfill_requires_extent_and_preserves_original(lane):
     backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
     _, before_access = backfill.native.access_context(repo, SPACE)
     before_source, _ = next(backfill.inspect_recaps(before_access))
-    original = next(p for p in lane.prior.proofs if p.start_byte == raw.index(b'The party'))
+    original = next(p for p in lane.prior.proofs if p.end_byte == len(raw))
     opened = open_admitted_native_text(before_access, original.evidence_ref_id)
     plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
     item, = plan['items']
@@ -186,6 +188,11 @@ def test_bounded_backfill_requires_extent_and_preserves_original(lane):
         assert original.start_byte <= span['start_byte'] < span['end_byte'] <= original.end_byte
         assert span['end_byte'] - span['start_byte'] < original.end_byte - original.start_byte
         assert span['expected_slice_sha256'] == sha256(raw[span['start_byte']:span['end_byte']]).hexdigest()
+    if lane.mode == 'section-tail':
+        tail = item['spans'][-1]
+        left, right = [span for span in item['spans'][:-1] if span['end_byte'] <= tail['end_byte']][-2:]
+        assert (tail['start_byte'], tail['end_byte']) == (left['start_byte'], right['end_byte'])
+        assert tail['end_byte'] == raw.index(b'# Second')
     backfill.apply(plan, repo, repo)
     _, after_access = backfill.native.access_context(repo, SPACE)
     after_source, _ = next(backfill.inspect_recaps(after_access))

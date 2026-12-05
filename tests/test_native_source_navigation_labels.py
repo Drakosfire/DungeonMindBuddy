@@ -125,7 +125,7 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(
     opened = []
     observed = []
     def nominate(_context, _access, recap_sources, text, *, source_scope_text,
-                 recap_session_cutoff, balance_recap_window, reserve_transfer=None):
+                 recap_session_cutoff, balance_recap_window, reserve_transfer=None, section_tails=None):
         assert text == lexical_query and source_scope_text == scope_text
         assert recap_session_cutoff == (None if keep_later else 9)
         assert balance_recap_window is balance
