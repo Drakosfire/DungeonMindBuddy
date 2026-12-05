@@ -7,7 +7,7 @@ import { SavedStatblockFullView } from "../statblocks/StatblockPage";
 import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 
-import { AppChrome, type AppChromeToolsGeneration } from "../chrome/AppChrome";
+import { AppChrome } from "../chrome/AppChrome";
 import { announceSelectedWorldLocationChange, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import { MarkdownCanvasSessionProvider } from "../markdownCanvas/MarkdownCanvasSession";
 import { BUILD_MARKDOWN_CANVAS } from "./buildMarkdownCanvasAdapter";
@@ -29,7 +29,6 @@ export function BuildSurfacePage() {
   const selectedWorld = useSelectedWorld();
   const worldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const [droppedPdf, setDroppedPdf] = useState<{ file: File; worldId: string; version: number }>();
-  const [editorTools, setEditorTools] = useState<AppChromeToolsGeneration | null>(null);
   const controller = useBuildWorkspaceDocumentController();
   const [extractionTarget, setExtractionTarget] = useState<HTMLDivElement | null>(null);
   const [documentHeader, setDocumentHeader] = useState<HTMLDivElement | null>(null);
@@ -103,7 +102,7 @@ export function BuildSurfacePage() {
   }
 
   return (
-    <AppChrome primaryActionsRef={setPrimaryActions} contextToolbarRef={pdfReviewId ? setReviewToolbar : undefined} activeRoute="build" editorTools={editorTools} editToolboxLayout="dock" workspaceLayout="bounded">
+    <AppChrome primaryActionsRef={setPrimaryActions} contextToolbarRef={pdfReviewId ? setReviewToolbar : undefined} activeRoute="build" editToolboxLayout="dock" workspaceLayout="bounded">
       <div style={{display: "contents"}} onDragOver={event => {
         if (!pdfReviewId && !statblock && event.dataTransfer.types.includes("Files")) event.preventDefault();
       }} onDropCapture={event => {
@@ -150,7 +149,7 @@ export function BuildSurfacePage() {
           <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
           <BuildReferenceCapability documentId={controller.activeDocumentId}>
             {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} target={extractionTarget} reviewTarget={reviewTarget} />}
-            <BuildSurfaceShell onEditorTools={setEditorTools} onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
+            <BuildSurfaceShell onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
           </BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>
       ) : (
