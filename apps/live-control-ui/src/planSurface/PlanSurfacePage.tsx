@@ -795,13 +795,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const destinationPanel = indexed?.status === "ready" && indexed.index.options.length ? (
       <details>
         <summary>Option destinations</summary>
+        {cardsViewActive ? <p>Open Document view to change option destinations.</p> : null}
         {indexed.index.options.map(option => (
           <details key={option.optionId}>
             <summary>{titles.get(option.choiceId) || "Choice"} · {titles.get(option.optionId) || "Option"}</summary>
             {destinations.map(target => (
               <label key={target.id} style={{ display: "block" }}>
                 <input type="checkbox" checked={option.activates.includes(target.id)}
-                  disabled={sourceEditing || status !== "ready" || structureProtected || fidelityBlocked
+                  disabled={cardsViewActive || sourceEditing || status !== "ready" || structureProtected || fidelityBlocked
                     || !editor?.isEditable || option.suppresses.includes(target.id)}
                   onChange={event => {
                     const active = editorRef.current;
@@ -867,7 +868,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         },
       ],
     };
-  }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing]);
+  }, [editor, fidelityBlocked, getLiveFidelityWarnings, isCurrentEditTarget, saving, status, markdown, title, selectionGeneration, createUncertain, recoveryConflict, sourceEditing, cardsViewActive]);
 
   useEffect(() => {
     let cancelled = false;

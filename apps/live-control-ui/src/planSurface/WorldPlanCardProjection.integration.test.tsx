@@ -567,6 +567,9 @@ it("authors an option destination through Edit and reopens it in saved Cards", a
   const target = within(option).getByRole("checkbox", { name: "Glass Regent (scene)" });
   fireEvent.click(target);
   await waitFor(() => expect(target).toBeChecked());
+  await openCards();
+  expect(within(editHost).getByText("Open Document view to change option destinations.")).toBeVisible();
+  expect(target).toBeDisabled();
   await savePlan();
   expect(apis.readServer().savedMarkdown).toContain("id=option:boat activates=scene:regent");
   mounted.unmount();
