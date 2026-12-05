@@ -39,6 +39,7 @@ import {
   exactRunBindingKey,
   type GraphReviewCommittedBinding,
 } from "./graphReviewCommittedAuthority";
+import { GRAPH_REVIEW_DIAGNOSTICS_TOOL_ID } from "../projection/projectionBindings";
 import { GraphReviewDiagnosticsProjectionBinding } from "./GraphReviewDiagnosticsProjectionBinding";
 import { GraphReviewExactRunProjection } from "./GraphReviewExactRunProjection";
 import { GraphReviewHistoricalRecapProjection } from "./GraphReviewHistoricalRecapProjection";
@@ -171,7 +172,7 @@ export function GraphReviewWorkbenchModule({
     fallbackSessionId,
   });
   const toolboxConfig = useMemo(() => createIngestSurfaceConfig(context), [context]);
-  const { publishProjectionSurface, updateProjectionSurfaceConfig } = useAgentInteraction();
+  const { activateProjectionTool, publishProjectionSurface, surfaceInteractionPublication, updateProjectionSurfaceConfig } = useAgentInteraction();
 
   // Identity registration and same-identity config updates are separate
   // operations: a config-only change must not unbind the surface lease.
@@ -844,6 +845,10 @@ export function GraphReviewWorkbenchModule({
   ]);
 
   const showPublishedMemoryBrowse = !exactHandoff;
+  const diagnosticsAvailable = surfaceInteractionPublication?.surfaceId === "ingest"
+    && surfaceInteractionPublication.tools.some(tool =>
+      tool.id === GRAPH_REVIEW_DIAGNOSTICS_TOOL_ID && tool.availability.status === "enabled",
+    );
 
   return (
     <GraphReviewLiveStateProvider
@@ -882,6 +887,9 @@ export function GraphReviewWorkbenchModule({
         >
           <GraphReviewWorkbenchHeader
             exactRun={hasExactRunLoad ? loadedRunSummary : null}
+            onOpenDiagnostics={diagnosticsAvailable
+              ? () => { void activateProjectionTool(GRAPH_REVIEW_DIAGNOSTICS_TOOL_ID); }
+              : undefined}
           />
 
           {exactRunError ? (
