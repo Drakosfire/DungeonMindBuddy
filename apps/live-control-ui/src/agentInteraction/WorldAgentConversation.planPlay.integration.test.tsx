@@ -3862,7 +3862,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(()=>expect(document.querySelector('.world-plan-agent-conversation__message--assistant > .source-citation-evidence')).not.toBeNull());
     const ordinary=document.querySelector('.world-plan-agent-conversation__message--assistant > .source-citation-evidence')!;
     const marker=ordinary.querySelector('button')!;expect(marker.textContent).toBe('1');
-    expect(marker.getAttribute('aria-label')).toBe('Read Households · saved revision 9');
+    expect(marker.getAttribute('aria-label')).toBe('Read full document · Households · saved revision 9');
     fireEvent.click(marker);
     await screen.findByText(body);
     expect(getAgentRelatedPage).toHaveBeenCalledWith(WORLD,row.turn_id,readId);

@@ -42,7 +42,7 @@ export function relatedPageChoice(segment:Extract<import('../../api/types').Worl
     const page=segment.page;
     const title=`${page.title} · saved revision ${page.registry_revision}`;
     return {key:`related:${segment.read_id}:${index}`,number:index+1,segmentIndex:index,
-      title,label:`Read ${title}`,kind:'section' as const,load:async()=>{
+      title,label:`Read full document · ${title}`,kind:'document' as const,load:async()=>{
         const result=await getAgentRelatedPage(worldId,turnId,segment.read_id);
         if(page.world_id!==worldId || !exact(result,['schema','world_id','turn_id','read_id','page','markdown'])
           || result.schema!=='dmb_agent_related_page_read_v1' || result.world_id!==worldId || result.turn_id!==turnId
