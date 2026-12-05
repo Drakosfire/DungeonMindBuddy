@@ -1,5 +1,7 @@
 # Jev benchmark baselines
 
+The [Jev and clarify_llm hill-climb plan](jev-clarify-hill-climb.md) owns the next benchmark cycle.
+
 The December 4, 2026 run used `jev-1.14.0` through Buddy’s configured Vercel
 AI Gateway. The returned model matched across all calls. It ran 335 standalone
 ballots and 30 separately scored synthetic loop cases. Each dispatch batch
