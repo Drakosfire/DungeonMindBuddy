@@ -118,12 +118,24 @@ def _snapshot(reference, route=None):
                              historical_source_reads=[reference], route=route)])
 
 
-def test_historical_exact_reference_persists_without_text_or_new_authority(historical_pair):
+def test_historical_exact_reference_persists_without_text_or_new_authority(historical_pair, monkeypatch):
     service, conversation, original, current, identity, ref, passage = historical_pair
     original_before = service.list_context_trace_attempts(world_id=ref.world_id, turn_id=original.turn_id)
     snapshot = _snapshot(ref, TraceRoute(route_id="historical-route", world_id=ref.world_id,
         graph_revision=passage.graph_revision, anchor_id=passage.anchor_id, content_sha256=ref.content_sha256))
-    saved = service.append_context_trace(**identity, observation=snapshot)
+    execute = psycopg.Connection.execute
+    historical_reads = []
+
+    def execute_without_current_execution(conn, query, *args, **kwargs):
+        assert "reconstruct_plan_execution" not in query
+        if "SELECT historical.payload" in query:
+            historical_reads.append(query)
+        return execute(conn, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Connection, "execute", execute_without_current_execution)
+        saved = service.append_context_trace(**identity, observation=snapshot)
+    assert len(historical_reads) == 1
     assert saved.capture_status == "recording"
     assert service.append_context_trace(**identity, observation=snapshot) == saved
     fresh = AgentConversationService()

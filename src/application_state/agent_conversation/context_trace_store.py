@@ -420,7 +420,15 @@ class TurnContextTraceStore:
             ):
                 raise ApplicationStateConflictError("trace append is fenced by a stale or expired claim")
             execution = None
-            if type(observation) not in {TraceProviderCall, TraceContextDecision}:
+            # An earlier turn's source reference is proved by its own trace.
+            # An earlier attempt of this turn needs the current execution proof.
+            same_turn_snapshot = isinstance(observation, TraceContextSnapshot) and any(
+                ref.turn_id == turn_id and ref.attempt < attempt
+                for material in observation.materials for ref in material.historical_source_reads
+            )
+            if same_turn_snapshot or isinstance(observation, (
+                TracePromptReference, TraceGraphTool, TraceAuthoredGraphReferenceV1,
+            )):
                 # After waiting for the claim lock, take a fresh statement snapshot
                 # so the row and any ordered events are from the same revision.
                 execution = conn.execute(

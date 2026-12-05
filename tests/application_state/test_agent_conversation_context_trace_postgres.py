@@ -133,6 +133,38 @@ def test_trace_append_checks_live_schema_on_one_connection(application_state_dsn
     assert saved.observations == [observation]
 
 
+def test_observational_trace_appends_skip_execution_reconstruction(application_state_dsn, monkeypatch):
+    from application_state.agent_conversation.context_trace import TraceFailure
+    from application_state.errors import ApplicationStateConflictError
+
+    service, turn, identity, _ = _setup_turn()
+    snapshot = TraceContextSnapshot(
+        sequence=0, elapsed_ms=1, stage="after", snapshot_kind="provider_response",
+        materials=[TraceContextMaterial(item_id="response", state="model_context", role="assistant", text="Result")],
+    )
+    failure = TraceFailure(sequence=1, elapsed_ms=2, phase="delivery", code="delivery_error")
+    execute = psycopg.Connection.execute
+
+    def execute_without_execution(conn, query, *args, **kwargs):
+        assert "reconstruct_plan_execution" not in query
+        return execute(conn, query, *args, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(psycopg.Connection, "execute", execute_without_execution)
+        assert service.append_context_trace(**identity, observation=snapshot).observations == [snapshot]
+        saved = service.append_context_trace(**identity, observation=failure)
+        assert saved.observations == [snapshot, failure]
+        assert service.append_context_trace(**identity, observation=snapshot) == saved
+        with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+            service.append_context_trace(
+                **(identity | {"expected_revision": turn.revision - 1}), observation=snapshot,
+            )
+
+    assert AgentConversationService().list_context_trace_attempts(
+        world_id=turn.world_id, turn_id=turn.turn_id,
+    ) == [saved]
+
+
 def test_settled_progress_appends_in_order_with_one_trace_write(application_state_dsn, monkeypatch):
     from application_state.agent_conversation import context_trace_store
     from application_state.agent_conversation.context_trace import TraceContextDecision
