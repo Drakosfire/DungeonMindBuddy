@@ -2065,11 +2065,69 @@ local diagnostic and preserved Q03's gain. Q10 still lost three items.
 Holding the old chronology and name priorities also left the Q10 loss.
 The partial tie-order result does not qualify a replacement ranker.
 
-Keep the 498 exact pins. Resolve shortlist admission against Q06 and Q10
-while preserving Q03's gain and Q07's prior evidence. Verify the complete
-writer packets after the fixed check passes. This run stopped before App
-clone creation or provider dispatch and removed its owned Core fixture.
+This run stopped before App clone creation or provider dispatch and removed
+its owned Core fixture. The correction below keeps the 498 exact pins.
 [Exact current-catalogue replay and stage counters](evidence/shared-recap-498-publication-shortlist.json)
+
+#### Shortlist source prevalence recovered the repaired-catalogue losses
+
+The shared shortlist counts each matched term once per exact source revision.
+In truncated general searches, less prevalent terms rank higher without giving
+a recap extra weight for repeating a term across many passages. Exact named
+match priority still applies. Inferred chronology breaks admission ties at
+the same literal count. Explicit routes also keep transfer priority. The
+independent review's example of two contended same-revision ranges now has
+a budget test. Keeping the inferred preference through transfer changed no
+open, evidence item or byte count on either held Q06 publication.
+[Exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7430585764)
+
+On the same 498-passage term results, the fixed shortlist recovered lexical
+coverage from **24 to 33** items across ten cases. Q06 moved **2/8 → 5/8**,
+Q08 **1/5 → 4/5**, and Q10 **3/6 → 6/6**. The candidate preserved every earlier
+covered lexical item in both the 464- and 498-passage arms. Held range bytes
+including identical presearch transfers fell **768,946 → 712,021**. The
+earlier owner matched the ordinary recorded lexical order in eight cases.
+Q04 and Q09 used reconstructed prior shortlists. Seven alternating CPU
+pairs per case measured **0.65–1.58 ms** for candidate ranking and reservation
+with Core lookup and transfer stubbed. This is a component check.
+
+The exact reviewed runtime `79738a904ba` retained the restored 591-byte Q06
+passage in the ordinary 498-passage lexical offer. Jev selected its source.
+The direct grant at sequence 41 settled the exact passage at sequence 70.
+The verified writer request included it and the citation reopened. Q06
+preserved all five prior required items. Q10 preserved all six. Every
+offered citation reopened in both new turns.
+
+| Ordinary writer-off dispatch metric | Q06 earlier → candidate | Q10 earlier → candidate |
+| --- | ---: | ---: |
+| Required items / exact citation reopens | 5/8 / 409 → 6/8 / 411 | 6/6 / 7 → 6/6 / 8 |
+| Jev calls / source grant groups | 9 / 8 → 7 / 5 | 5 / 4 → 5 / 4 |
+| Metered Jev input / output tokens | 100,803 / 19,237 → 79,187 / 14,921 | 47,506 / 10,424 → 49,312 / 10,530 |
+| Writer packet bytes | 206,642 → 208,545 | 32,242 → 34,261 |
+| Recap ranges / transferred bytes | 214 / 160,094 → 218 / 161,337 | 35 / 40,447 → 39 / 38,408 |
+| App SELECT / mutation / commit tags | 1,418 / 123 / 131 → 1,229 / 108 / 116 | 922 / 82 / 88 → 922 / 82 / 88 |
+| Dispatch to first Jev | 0.349 → 0.350 s | 0.332 → 0.265 s |
+| Dispatch to verified writer-ready | 25.033 → 19.052 s | 9.554 → 9.186 s |
+| Dispatch to local writer transport | 25.371 → 19.712 s | 9.772 → 9.421 s |
+
+These ordinary comparisons used the same questions, source bytes, Build
+route and `jev-1.14.0`. Publication, shortlist code and Jev choices changed.
+The disjoint Q06 accounting includes **5.819 → 4.199 s** in Jev transport
+and SDK result, **8.516 → 7.650 s** in App time outside those spans, and
+**5.068 → 4.009 s** in acquisition outside both. These are observed changes.
+Q06's earlier capture retained 96 of 113 App rows and the candidate retained
+all 89. The commit tags include read-only commits. Neither comparison
+measured browser Send or called the writer. Both new cases had zero whole
+recap transfers and zero duplicate exact range transfers.
+
+The first attempt failed at the fixture publisher's final extent comparison
+because the cached JSON plan used lists where it expected tuples. The failed
+fixture was removed before App clone creation or any model call. The retry
+restored the tuple shape under the exact plan digest. It deleted both test
+conversations and removed both disposable fixtures. The two remaining Q06
+items still lack covering lexical offers in the ordinary trace. The full
+cohort, cross-surface and deployment gates remain open.
+[Fixed replay, ordinary packets and cleanup receipts](evidence/shared-recap-source-prevalence-79738a904ba.json)
 
 #### Reuse the scope already checked at ballot construction
 
@@ -2105,6 +2163,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Same-ballot Q06 and Q07: `out/recap-direct-q06-q07.zskh6rft` holds both exact writer-off captures, the source owner join, comparison and cleanup receipts. The Graph timing receipt uses Q04 in `out/recap-physical-only.McSTma6l`.
 - Q06 publication and decision diagnosis: `out/recap-bounded-prefix-probe.0lk6wl8x/q06-geometry-and-rounds-local.py`, `q06-missing-nomination-local.py` and `q06-publication-gap-local.py` join the writer citations, the frozen term index and the current publisher using digest-verified retained evidence. `out/recap-lexical-nomination.3TbuuHXK/production-publisher-fix-verify.jsonl` holds the production readback.
 - Repaired-catalogue replay and dispatch projection: `out/recap-current-publication.HF6rSE99` holds the exact 464- and 498-pin inventories, retained term responses, publication and cleanup receipts, and the provider-free owner comparisons.
+- Repaired shortlist ordinary qualification: `out/recap-498-shortlist-ordinary.U2yUFMHw` holds the exact Q06 and Q10 requests, citation readbacks and cleanup receipts. It also holds the two digest-verified publication plans needed to reuse the same fixture basis. The earlier failed preflight log is in `out/recap-498-shortlist-ordinary.Ase2gu0W`.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.

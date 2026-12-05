@@ -244,16 +244,19 @@ the adjacent 834-byte passage through the direct grant and admitting the
 cached 938-byte section through Jev's exact body choice in the same ballot.
 Both citations reopened. Q06 kept its existing 5/8 and spent 25.033 s to
 writer-ready after nine Jev calls. Both runs used the older 464-passage
-publication. The fixed 498-passage replay kept every old literal match and
-dropped two Q06 and three Q10 required items at the shortlist. Q03
-gained two. Keep the additional exact passages and fix the shortlist before
-another model trial. Pin the publisher, Graph, epoch and passage inventory
-in the serving qualification. Keep the full serving gates open.
+publication. At 498 passages, source-level term prevalence and inferred
+window tie-breaking recover the lost Q06 and Q10 lexical coverage in the
+fixed comparison. An ordinary Build run now carried the repaired exact
+591-byte passage to the writer and improved Q06 to 6/8 in 19.052 s. Q10
+held 6/6 in 9.186 s. All 419 citations reopened. Resolve the last two Q06
+items and verify the remaining ordinary and serving gates. Pin the
+publisher, Graph, epoch and passage inventory in that qualification.
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
 [Q06 publication basis and extra decision](../Reports/REPORT-retrieval-rebuilds.md#q06-qualification-reused-the-catalogue-before-the-production-repair)
 [Repaired catalogue shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#the-repaired-catalogue-exposed-a-shortlist-regression)
+[Ordinary Q06 and Q10 shortlist result](../Reports/REPORT-retrieval-rebuilds.md#shortlist-source-prevalence-recovered-the-repaired-catalogue-losses)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)

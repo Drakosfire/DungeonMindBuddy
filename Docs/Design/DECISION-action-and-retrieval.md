@@ -88,10 +88,15 @@ published span once. Bind them to the artifact, source revision, body digest,
 byte interval, and slice digest. Reuse that data while the span proof is current.
 At Send, enforce Core's current access and admission limits and nominate from
 the terms without scanning candidate prose. Open only the selected exact
-ranges. When the ordinary published shortlist would exceed 32 ranges, use
-the existing rare-name priority on the matched terms before opening text.
-Preserve any established chronological ordering and keep the same read limit.
+ranges. When more than 32 ranges are eligible, the cap candidate ranks
+general matches by the prevalence of their terms across exact source
+revisions. Multiple passages from one revision count once for prevalence.
+The existing rare-name priority still applies. An inferred episode window
+breaks ties between equal literal counts at admission. An explicit route
+keeps priority through transfer. The shared byte allowance and the
+smaller-first rule for other contended same-revision ranges still apply.
 [Held shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#use-named-evidence-before-the-published-passage-cutoff)
+[Fixed and ordinary shortlist verification](../Reports/REPORT-retrieval-rebuilds.md#shortlist-source-prevalence-recovered-the-repaired-catalogue-losses)
 
 Qualify shortlist admission after a publication change even when source
 digests and existing term matches remain identical. The #5939 repair
