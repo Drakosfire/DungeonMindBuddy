@@ -13,7 +13,7 @@ STORAGE_METRIC_NAMES = frozenset({
     "execution_validation", "write_readback", "source_materialization",
     "native_graph_event", "native_graph_access",
     "native_source_event", "native_source_access", "native_source_event_owner",
-    "native_source_event_selection", "native_source_event_authority",
+    "native_source_event_selection", "native_source_event_authority", "native_source_handoff_view_check",
     "native_batch_owner_binding", "native_batch_read_proof", "native_batch_rules_gate",
     "native_batch_access_scope", "native_batch_access",
     "native_completion_output_verification", "completion_binding_validation",

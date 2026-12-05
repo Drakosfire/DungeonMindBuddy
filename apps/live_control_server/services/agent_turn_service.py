@@ -1976,7 +1976,7 @@ class _ClaimFence:
                             "authorize_native_body_reads", "observe_native_body_reads",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
-                            if method_name == "authorize_native_body_reads":
+                            if method_name in {"authorize_native_direct_sources", "authorize_native_body_reads"}:
                                 fields["runtime_view"] = current
                         else:
                             self._checkpoint_handoff.committed = None

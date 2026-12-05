@@ -1116,20 +1116,40 @@ def test_direct_source_callback_cannot_mutate_retained_grant(application_state_d
     assert updated.graph_context_execution.events[-1].failure_code == 'native_body_unavailable'
 
 
-def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publication_lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('divergent_view', [False, True])
+def test_ordinary_multiple_direct_sources_are_granted_before_each_read(
+    publication_lane, tmp_path, monkeypatch, divergent_view,
+):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.plan_jev_decision import current_selection
     from application_state.agent_conversation import AgentConversationService
-    adapters, calls, reads = [], [], []
+    from apps.live_control_server.services import agent_turn_trace
+
+    adapters, calls, reads, traces = [], [], [], []
     original_grant = AgentConversationService.authorize_native_direct_sources
     original_read = core.DirectNativeSourceBatch.read
     view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
     install_recap_passage_reader(monkeypatch, view_type, [])
 
     def grant(service, *args, **kwargs):
-        result = original_grant(service, *args, **kwargs)
+        runtime_view = kwargs['runtime_view']
+        if divergent_view:
+            kwargs['runtime_view'] = runtime_view.model_copy(update={'user_text': 'Diverged orchestration view'})
+        updated, fresh = original_grant(service, *args, **kwargs)
+        handoff = kwargs['checkpoint_handoff'].committed
+        assert fresh and updated.user_text == runtime_view.user_text
+        if divergent_view:
+            assert handoff is None
+        else:
+            owned, _ = handoff
+            before = runtime_view.graph_context_execution.events
+            after = updated.graph_context_execution.events
+            assert updated == owned and updated is not owned
+            assert all(a is b for a, b in zip(before, after[:len(before)], strict=True))
+            private_grants = owned.graph_context_execution.events[len(before):]
+            assert all(a is not b for a, b in zip(after[len(before):], private_grants, strict=True))
         calls.append(len(kwargs['grants']))
-        return result
+        return updated, fresh
 
     def read(context, **kwargs):
         a = adapters[-1]
@@ -1151,6 +1171,8 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
 
     monkeypatch.setattr(AgentConversationService, 'authorize_native_direct_sources', grant)
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', read)
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
         native_body='direct_support', direct_source=True,
         native_source_text='# Additional source\nSeparate source evidence.\n',
@@ -1161,6 +1183,12 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
     assert len(calls) == 1 and calls[0] == len(granted) == len(observed) == len(reads) > 1
     assert reads == [(g.source_artifact_id, g.source_revision_id) for g in granted]
     assert case.turn.status == 'completed' and case.turn.completion.native_body_citations
+    grant_scope, = (row for trace in traces for row in trace.get('app_storage', ())
+                    if row['operation'] == 'authorize_native_direct_sources')
+    observation_scope, = (row for trace in traces for row in trace.get('app_storage', ())
+                          if row['operation'] == 'observe_native_direct_sources')
+    assert grant_scope['metrics']['native_source_handoff_view_check']['count'] == 1
+    assert ('turn_decode_validation' in observation_scope['metrics']) is divergent_view
 
 
 
