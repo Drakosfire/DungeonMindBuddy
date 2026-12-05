@@ -24,7 +24,7 @@ from dungeonmind.application.vnext import (
     search_admitted_native_spans,
 )
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
-from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache, NativeTextSourceMetadata
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
 )
@@ -66,11 +66,24 @@ class NativeCorpusContext:
     principal: Any
     repository: Any
     selective_query: Any = None
+    _selected_metadata: NativeTextSourceMetadata | None = None
 
     @cached_property
     def admitted_source_metadata(self):
         """Offer metadata pinned to this context's Graph revision and source epoch."""
+        if self._selected_metadata is not None:
+            return (self._selected_metadata,)
         return list_admitted_native_text_sources(self.access).sources
+
+    @cached_property
+    def direct_source_index(self):
+        """Index admitted metadata without reopening its catalog."""
+        index = {}
+        for item in self.admitted_source_metadata:
+            key = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
+                   item.source_revision.content_sha256)
+            index.setdefault(key, item)
+        return MappingProxyType(index)
 
     @cached_property
     def source_presentation(self):
@@ -542,18 +555,9 @@ def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack 
             repository=prepared.repository, context=prepared.access))
     if access.source_view.epoch < authority.acquisition_epoch:
         raise ValueError("Native source authority moved backwards before the selected read")
-    fresh = replace(prepared, access=access, authority=authority.model_copy(
+    fresh = replace(prepared, access=access, _selected_metadata=None, authority=authority.model_copy(
         update={"acquisition_epoch": access.source_view.epoch}))
     return fresh
-
-
-def _direct_source_index(access):
-    index = {}
-    for item in list_admitted_native_text_sources(access).sources:
-        key = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
-               item.source_revision.content_sha256)
-        index.setdefault(key, item)
-    return index
 
 
 def is_recap_artifact(artifact):
@@ -886,7 +890,6 @@ class DirectNativeSourceBatch:
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
-        self.original_index = None
         self.fresh_epoch = None
 
     def read(self, *, source_artifact_id, source_revision_id, content_sha256, user_text=''):
@@ -900,17 +903,22 @@ class DirectNativeSourceBatch:
     def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
         from application_state.agent_conversation.native_corpus import build_native_full_document
 
-        if self.original_index is None:
-            self.original_index = _direct_source_index(self.prepared.access)
-        if fresh.access.source_view.epoch != self.fresh_epoch:
-            self.fresh_index = _direct_source_index(fresh.access)
-            self.fresh_epoch = fresh.access.source_view.epoch
         key = (source_artifact_id, source_revision_id, content_sha256)
-        if key not in self.original_index:
+        original_index = self.prepared.direct_source_index
+        if key not in original_index:
             raise ValueError("Direct source choice is absent from its original admitted catalogue")
-        eligible = self.fresh_index.get(key)
+        epoch = fresh.access.source_view.epoch
+        if epoch == self.prepared.access.source_view.epoch:
+            eligible = original_index[key]
+        else:
+            if epoch != self.fresh_epoch:
+                self.fresh_index = fresh.direct_source_index
+                self.fresh_epoch = epoch
+            eligible = self.fresh_index.get(key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
+        # Nomination and citation naming need metadata for this exact source only.
+        fresh = replace(fresh, _selected_metadata=eligible)
         if is_recap_artifact(eligible.source_artifact):
             result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:

@@ -334,34 +334,52 @@ def test_metadata_does_not_open_bodies_and_direct_read_refreshes_exact_source(la
 
 def test_direct_batch_reuses_selection_indexes_and_builds_each_verified_result_once(lane, monkeypatch):
     from application_state.agent_conversation import native_corpus
+    from apps.live_control_server.services import native_source_display
 
     admit(lane)
     admit(lane, 'second', body='# Second\n\nIndependent evidence.\n')
     context = prepared(lane)
-    targets = [
-        dict(source_artifact_id=item.source_artifact.source_artifact_id,
-             source_revision_id=item.source_revision.source_revision_id,
-             content_sha256=item.source_revision.content_sha256)
-        for item in list_admitted_native_text_sources(context.access).sources
-    ]
     original_build = native_corpus.build_native_body_catalog
-    original_index = core._direct_source_index
+    original_list = core.list_admitted_native_text_sources
+    original_refresh = core.refresh_native_text_source_access_scope
+    original_presentation = native_source_display.captured_source_presentation
     calls = []
+    displayed = []
 
-    def count_index(access):
-        calls.append('index')
-        return original_index(access)
+    def count_list(access):
+        calls.append('catalog')
+        return original_list(access)
+
+    def count_refresh(**fields):
+        calls.append('refresh')
+        return original_refresh(**fields)
 
     def count_build(*args):
         calls.append('build')
         return original_build(*args)
 
-    monkeypatch.setattr(core, '_direct_source_index', count_index)
+    def presentation(items, world_id):
+        displayed.append(tuple((item.source_artifact.source_artifact_id, item.source_revision.source_revision_id)
+                               for item in items))
+        return original_presentation(items, world_id)
+
+    monkeypatch.setattr(core, 'list_admitted_native_text_sources', count_list)
+    monkeypatch.setattr(core, 'refresh_native_text_source_access_scope', count_refresh)
     monkeypatch.setattr(native_corpus, 'build_native_body_catalog', count_build)
-    with ExitStack() as scope:
-        batch = core.DirectNativeSourceBatch(context, context.authority, scope)
-        results = [batch.read(**selection) for selection in targets]
-    assert calls == ['index', 'index', 'build', 'build']
+    monkeypatch.setattr(native_source_display, 'captured_source_presentation', presentation)
+    targets = [
+        dict(source_artifact_id=item.source_artifact.source_artifact_id,
+             source_revision_id=item.source_revision.source_revision_id,
+             content_sha256=item.source_revision.content_sha256)
+        for item in context.admitted_source_metadata
+    ]
+    results = []
+    for selection in targets:
+        with ExitStack() as scope:
+            batch = core.DirectNativeSourceBatch(context, context.authority, scope)
+            results.append(batch.read(**selection))
+    assert calls == ['catalog', 'refresh', 'build', 'refresh', 'build']
+    assert displayed == [((target['source_artifact_id'], target['source_revision_id']),) for target in targets]
     monkeypatch.setattr(native_corpus, 'build_native_body_catalog', original_build)
     for (catalog, excerpt), selection in zip(results, targets, strict=True):
         assert catalog.source.revision.content_sha256 == selection['content_sha256']
@@ -374,21 +392,22 @@ def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monke
     selection = target(context)
     epochs = []
 
-    original_index = core._direct_source_index
+    original_list = core.list_admitted_native_text_sources
 
-    def count_index(access):
+    def count_list(access):
         epochs.append(access.source_view.epoch)
-        return original_index(access)
+        return original_list(access)
 
-    monkeypatch.setattr(core, '_direct_source_index', count_index)
+    monkeypatch.setattr(core, 'list_admitted_native_text_sources', count_list)
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope)
         first, _ = batch.read(**selection)
         admit(lane, 'later', body='# Later source\n\nIndependent evidence.\n')
         second, _ = batch.read(**selection)
+        repeat, _ = batch.read(**selection)
     assert second.authority.acquisition_epoch > first.authority.acquisition_epoch
-    assert epochs == [first.authority.acquisition_epoch, first.authority.acquisition_epoch,
-                      second.authority.acquisition_epoch]
+    assert repeat.authority == second.authority
+    assert epochs == [first.authority.acquisition_epoch, second.authority.acquisition_epoch]
 
 
 @pytest.mark.parametrize('changed', [dict(source_artifact_id='foreign'),
