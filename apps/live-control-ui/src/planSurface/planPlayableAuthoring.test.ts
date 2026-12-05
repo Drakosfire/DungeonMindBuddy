@@ -9,6 +9,36 @@ let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
 function insert(kind:'scene'|'beat') {return insertPlanStructure(editor,kind,editor.state);}
+it('inserts before the selected first Scene and retains the authored branch on reopen',()=>{
+ const source=[
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','',
+  '<!-- dmb-playable-element:v2 kind=option id=option:secret activates=scene:secret -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:secret -->','### Secret room','','Keep that cue.',
+ ].join('\n');
+ mount(source);
+ selectHeading('Arrival');
+ const before=editor.getJSON().content!;
+ expect(planStructureActions(editor)).toContainEqual(expect.objectContaining({operation:'insert-before',disabledReason:null}));
+ const id=insertPlanStructure(editor,'scene',editor.state,'before-scene');
+ expect(editor.getJSON().content!.filter(node=>node.attrs?.playableElementId!==id)).toEqual(before);
+ const reopened=markdownToTiptapDoc(tiptapJsonToSemanticMarkdown(editor.getJSON())).doc;
+ expect(indexPlayableStructureV2(reopened)).toMatchObject({status:'ready',index:{
+   scenes:[{sceneId:id},{sceneId:'scene:arrival'},{sceneId:'scene:secret'}],
+   options:[{optionId:'option:secret',activates:['scene:secret']}],
+ }});
+});
+it('rejects a moved Scene selection before inserting',()=>{
+ mount('<!-- dmb-playable-element:v2 kind=beat id=beat:one -->\n## One\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->\n### Arrival');
+ selectHeading('Arrival');
+ const stale=editor.state;
+ selectHeading('One');
+ const current=editor.getJSON();
+ expect(()=>insertPlanStructure(editor,'scene',stale,'before-scene')).toThrow('cursor changed');
+ expect(()=>insertPlanStructure(editor,'scene',editor.state,'before-scene')).toThrow('Scene heading');
+ expect(editor.getJSON()).toEqual(current);
+});
 it('prepares plain one-shot notes for Play without losing or moving them',()=>{
  mount('The Lantern at Hollow Bridge\n\nHook: A ferryman asks for help.\n\nScenes: Investigate the bridge; bargain with the spirit.\n\nTwist: The lantern keeps the spirits asleep.');
  const before=editor.getJSON().content!;

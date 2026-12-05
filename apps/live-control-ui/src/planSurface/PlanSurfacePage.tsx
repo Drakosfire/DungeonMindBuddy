@@ -833,14 +833,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           id: "world-plan-structure",
           title: "Playable structure",
           defaultOpen: true,
-          panel: <div><p>Beats contain Scenes. Put the cursor in an ordinary heading to make it playable without rewriting its text.</p>{structureActions.filter(item => item.disabledReason).map(item => <p key={item.kind}>{item.label}: {item.disabledReason}</p>)}{destinationPanel}</div>,
+          panel: <div><p>Beats contain Scenes. Put the cursor in an ordinary heading to make it playable without rewriting its text.</p>{structureActions.filter(item => item.disabledReason).map(item => <p key={`${item.kind}:${item.operation}`}>{item.label}: {item.disabledReason}</p>)}{destinationPanel}</div>,
           actions: structureActions.map(item => ({
-            ...action(`world-plan-add-${item.kind}`, item.label, active => {
+            ...action(item.operation==='insert-before' ? 'world-plan-insert-scene-before' : `world-plan-add-${item.kind}`, item.label, active => {
               if (!structureState || structureProtectionRef.current || !active.isEditable || active.isDestroyed) return;
               try {
                 if (structureDraftGeneration !== editGenerationRef.current || structureSelectionGeneration !== selectionGenerationRef.current) throw new Error("The Plan or cursor changed. Choose the structure action again.");
                 if(item.operation==='promote')promotePlanHeading(active,item.kind,structureState);
-                else insertPlanStructure(active, item.kind, structureState);
+                else insertPlanStructure(active, item.kind, structureState, item.operation==='insert-before' ? 'before-scene' : 'default');
                 setError(null);
               }
               catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add playable structure."); }

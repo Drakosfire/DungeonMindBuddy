@@ -12,7 +12,7 @@ import { planCardScopeKey } from './planCardEditing';
 
 type Kind = 'scene' | 'beat' | 'choice' | 'option';
 type Version = 'v1' | 'v2';
-export type PlanStructureAction = {kind: Kind; operation: 'insert' | 'promote'; label: string; disabledReason: string | null};
+export type PlanStructureAction = {kind: Kind; operation: 'insert' | 'promote' | 'insert-before'; label: string; disabledReason: string | null};
 type Outline = {version: Version; marked: boolean; parentEnd: number | null; error: string | null};
 
 function outline(state: EditorState): Outline {
@@ -53,6 +53,14 @@ function ordinaryHeading(state: EditorState) {
   return {node:$from.parent,position:$from.before(1)};
 }
 
+function sceneHeadingPosition(state: EditorState) {
+  if (!(state.selection instanceof TextSelection)) return null;
+  const {$from,$to}=state.selection;
+  if ($from.depth!==1 || $to.depth!==1 || $from.parent!==$to.parent || $from.parent.type.name!=='heading') return null;
+  const marker=validatePlayableHeadingAttrs($from.parent.attrs);
+  return marker.status==='canonical' && marker.identity.kind==='scene' ? $from.before(1) : null;
+}
+
 export function planStructureActions(editor: Editor | null): PlanStructureAction[] {
   const info = editor && !editor.isDestroyed ? outline(editor.state) : null;
   const heading=editor && !editor.isDestroyed ? ordinaryHeading(editor.state) : null;
@@ -69,6 +77,10 @@ export function planStructureActions(editor: Editor | null): PlanStructureAction
     };
   });
   if (version === 'v2') {
+    if (editor && sceneHeadingPosition(editor.state)!==null) {
+      actions.push({kind:'scene',operation:'insert-before',label:'Insert Scene before this one',
+        disabledReason:actions[0].disabledReason});
+    }
     const context = editor ? decisionContext(editor.state, info ?? undefined) : null;
     for (const kind of ['choice', 'option'] as const) {
       actions.push({kind, operation:'insert', label:kind === 'choice' ? 'Add Choice' : 'Add Option',
@@ -131,15 +143,17 @@ function verifyRoundtrip(editor: Editor, doc: PMNode) {
 }
 
 /** One synchronous Plan-owned insertion; no conversion, Save, Graph call or Run mutation. */
-export function insertPlanStructure(editor: Editor, kind: Kind, expectedState: EditorState) {
+export function insertPlanStructure(editor: Editor, kind: Kind, expectedState: EditorState, placement: 'default' | 'before-scene' = 'default') {
   if (kind === 'choice' || kind === 'option') return insertDecisionStructure(editor, kind, expectedState);
   if (editor.isDestroyed || !editor.isEditable) throw new Error('This Plan is not editable.');
   if (!editor.state.doc.eq(expectedState.doc) || !editor.state.selection.eq(expectedState.selection)) throw new Error('The Plan or cursor changed. Choose the structure action again.');
   const info = outline(editor.state);
-  const action = planStructureActions(editor).find(item => item.kind === kind)!;
+  const before = placement==='before-scene';
+  const action = planStructureActions(editor).find(item => item.kind === kind && (item.operation==='insert-before')===before);
+  if (!action) throw new Error('Place the cursor in the Scene heading you want to insert before.');
   if (action.disabledReason) throw new Error(action.disabledReason);
   const rootKind = info.version === 'v2' ? 'beat' : 'scene';
-  const position = kind === rootKind ? editor.state.doc.content.size : info.parentEnd!;
+  const position = before ? sceneHeadingPosition(editor.state)! : kind === rootKind ? editor.state.doc.content.size : info.parentEnd!;
   const id = generatePlayableElementId(kind);
   const heading = editor.schema.nodes.heading.create({
     level:kind === rootKind ? 2 : 3,
