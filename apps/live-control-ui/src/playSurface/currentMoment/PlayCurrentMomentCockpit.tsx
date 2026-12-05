@@ -1,3 +1,4 @@
+import { InspectedSceneEncounter } from "../../combat/InspectedSceneEncounter";
 import {useTourNavigationOwner} from '../../guidedTour/Navigation';
 import {runPins as guidedRunPins} from '../../guidedTour/ownerPins';
 import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour';
@@ -1092,6 +1093,10 @@ export function PlayCurrentMomentCockpit({
                 choiceActions={choiceActions(inspectedDecisions, false)}
                 footer={worldOwnedRun ? (
                   <section className="play-notes play-notes--readonly" data-testid="play-inspected-scene-note">
+                    {inspectedScene.id !== currentScene?.id ? <InspectedSceneEncounter
+                      key={JSON.stringify([run.world_id, run.run_id, inspectedScene.id])}
+                      worldId={run.world_id} runId={run.run_id} sceneId={inspectedScene.id}
+                    /> : null}
                     <h3>Scene note</h3>
                     <p>{Object.prototype.hasOwnProperty.call(run.progress.notes_by_element_id, inspectedScene.id)
                       ? run.progress.notes_by_element_id[inspectedScene.id]
