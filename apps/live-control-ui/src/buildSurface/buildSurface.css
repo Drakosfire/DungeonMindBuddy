@@ -527,14 +527,11 @@
 }
 .build-workspace-projection .build-source-reader__title { font-size: clamp(1.65rem, 3vw, 2.15rem); }
 
-/* The shared Edit drawer is fixed over the left edge. Build alone reserves that
-   space so its paper reflows instead of hiding text behind the companion. */
 @media (max-width: 42rem) {
   .build-workspace-projection .build-surface-with-graph-context { width: 100%; padding: 0; }
 }
 
-/* Build authoring companions float without intercepting the document. Their
-   selectors outrank the shared narrow Edit-dock backdrop rule. */
+/* Build authoring companions float without intercepting the document. */
 .build-source-actions { position: relative; }
 .build-source-actions > summary { cursor: pointer; padding: .35rem .55rem; white-space: nowrap; }
 .build-source-actions__menu { position: absolute; top: calc(100% + .4rem); right: 0; z-index: 110;

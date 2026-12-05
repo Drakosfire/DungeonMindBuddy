@@ -793,8 +793,7 @@ export function GraphReviewWorkbenchModule({
     exactRunStatus,
   });
   const effectiveWriteAuthority = effectiveSourceReviewOnly ? null : writeAuthority;
-  // Keep live-state (and the Tools drawer) mounted even before a session is loaded so
-  // Diagnostics remains reachable from the empty /ingest landing state.
+  // Keep live state mounted so Diagnostics remains reachable before a session loads.
   // Exact campaignless runs must not inherit applied/draft/context campaign lenses.
   const exactRunCampaignId = hasExactRunLoad
     ? (exactRun?.campaign_id ?? "").trim()

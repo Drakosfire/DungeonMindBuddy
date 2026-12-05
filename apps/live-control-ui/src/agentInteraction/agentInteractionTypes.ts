@@ -28,7 +28,6 @@ import type {
   ProjectionSurfacePublication,
   ValidatedProjectionSurface,
 } from "./projectionSurfacePublication";
-import type { SurfaceInteractionChromeFragment } from "./surfaceInteractionLease";
 
 export type AgentInteractionSurfaceId = "plan" | "play" | "build" | string;
 
@@ -135,7 +134,6 @@ export interface AgentInteractionSurfaceInteractionActions {
   publishSurfaceInteractionPublication: (publication: unknown | null) => () => void;
   /** Current-token, exact-same-identity update only. */
   updateSurfaceInteractionPublication: (publication: unknown) => void;
-  publishAppChromeCompatibility: (fragment: SurfaceInteractionChromeFragment) => () => void;
 }
 
 export interface AgentInteractionProjectionState {

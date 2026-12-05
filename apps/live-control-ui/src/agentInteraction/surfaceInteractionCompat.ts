@@ -1,30 +1,18 @@
-import type { AppChromeAction, AppChromeTools } from "../chrome/AppChrome";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import { validateSurfaceInteractionPublication } from "../surfaceInteraction/publication";
 import type {
   SurfaceInteractionAgentContextContribution,
   SurfaceInteractionCanvasContribution,
-  SurfaceInteractionEditCommandContribution,
   SurfaceInteractionPlacement,
   SurfaceInteractionPublication,
   SurfaceInteractionToolContribution,
-  SurfaceInteractionWorkObjectIdentity,
 } from "../surfaceInteraction/types";
 import type {
   ProjectionSurfacePublication,
   ValidatedProjectionSurface,
 } from "./projectionSurfacePublication";
-import type { SurfaceInteractionChromeFragment } from "./surfaceInteractionLease";
 
 const LEGACY_CONTEXT_UNAVAILABLE = "Required legacy projection context is unavailable.";
-const LEGACY_APPCHROME_DISABLED = "Unavailable in the current legacy AppChrome state.";
-
-const PAGE_TOOLS_GROUP_ID = "legacy-page-tools";
-const PAGE_TOOLS_GROUP_LABEL = "Page tools";
-const PAGE_TOOLS_GROUP_ORDER = 100;
-
-const BLANK_COMMAND_TARGET = { kind: "", id: "" } as const;
-
 function enabledAvailability() {
   return { status: "enabled" as const };
 }
@@ -127,108 +115,6 @@ export function adaptProjectionSurfaceToNeutralBase(
   };
 }
 
-function availabilityFromAppChromeAction(action: AppChromeAction) {
-  if (!action.disabled) return enabledAvailability();
-  return disabledAvailability(action.disabledReason?.trim() || LEGACY_APPCHROME_DISABLED);
-}
-
-function mapPageAction(action: AppChromeAction, index: number): SurfaceInteractionToolContribution {
-  return {
-    id: action.id,
-    label: action.label,
-    ...(action.eyebrow !== undefined ? { eyebrow: action.eyebrow } : {}),
-    placement: {
-      groupId: PAGE_TOOLS_GROUP_ID,
-      groupLabel: PAGE_TOOLS_GROUP_LABEL,
-      groupOrder: PAGE_TOOLS_GROUP_ORDER,
-      itemOrder: index,
-    },
-    availability: availabilityFromAppChromeAction(action),
-    activation: { kind: "command", invoke: action.onClick },
-  };
-}
-
-function mapPinnedEditAction(
-  action: AppChromeAction,
-  index: number,
-  workObject: SurfaceInteractionWorkObjectIdentity,
-): SurfaceInteractionEditCommandContribution {
-  return {
-    id: action.id,
-    label: action.label,
-    ...(action.eyebrow !== undefined ? { eyebrow: action.eyebrow } : {}),
-    placement: {
-      groupId: null,
-      groupLabel: null,
-      groupOrder: 0,
-      itemOrder: index,
-    },
-    availability: availabilityFromAppChromeAction(action),
-    target: workObject,
-    ...(action.pressed !== undefined ? { pressed: action.pressed } : {}),
-    invoke: action.onClick,
-  };
-}
-
-function mapSectionEditAction(
-  action: AppChromeAction,
-  section: { id: string; title: string; defaultOpen?: boolean },
-  sectionIndex: number,
-  actionIndex: number,
-  workObject: SurfaceInteractionWorkObjectIdentity,
-): SurfaceInteractionEditCommandContribution {
-  return {
-    id: action.id,
-    label: action.label,
-    ...(action.eyebrow !== undefined ? { eyebrow: action.eyebrow } : {}),
-    placement: {
-      groupId: section.id,
-      groupLabel: section.title,
-      groupOrder: sectionIndex,
-      itemOrder: actionIndex,
-      ...(section.defaultOpen !== undefined
-        ? { groupDefaultOpen: section.defaultOpen }
-        : {}),
-    },
-    availability: availabilityFromAppChromeAction(action),
-    target: workObject,
-    ...(action.pressed !== undefined ? { pressed: action.pressed } : {}),
-    invoke: action.onClick,
-  };
-}
-
-export function buildAppChromeCompatibilityFragment(input: {
-  pageActions: readonly AppChromeAction[];
-  editorTools: AppChromeTools | null | undefined;
-  /** Retained for call-site compatibility; Edit targets are never inferred from Canvas. */
-  basePublication: SurfaceInteractionPublication | null;
-  /**
-   * Required Edit provenance. Pass an exact work-object identity to stamp commands,
-   * or `null` to publish no Edit commands while still mapping page actions.
-   */
-  editCommandTarget: SurfaceInteractionWorkObjectIdentity | null;
-}): SurfaceInteractionChromeFragment {
-  void input.basePublication;
-  const workObject = input.editCommandTarget;
-  const tools = input.pageActions.map(mapPageAction);
-  if (workObject == null) {
-    return { tools, editCommands: [] };
-  }
-  const pinnedActions = input.editorTools?.pinnedActions ?? [];
-  const sections = input.editorTools?.sections ?? [];
-  return {
-    tools,
-    editCommands: [
-      ...pinnedActions.map((action, index) => mapPinnedEditAction(action, index, workObject)),
-      ...sections.flatMap((section, sectionIndex) =>
-        section.actions.map((action, actionIndex) =>
-          mapSectionEditAction(action, section, sectionIndex, actionIndex, workObject),
-        ),
-      ),
-    ],
-  };
-}
-
 export function buildIndexRouteCompatibilityPublication(): SurfaceInteractionPublication {
   return {
     surfaceId: "index",
@@ -277,4 +163,4 @@ export const ROUTE_COMPATIBILITY_PUBLICATIONS = {
 assertValidRouteCompatibilityPublication(ROUTE_COMPATIBILITY_PUBLICATIONS.index);
 assertValidRouteCompatibilityPublication(ROUTE_COMPATIBILITY_PUBLICATIONS.surface);
 
-export { BLANK_COMMAND_TARGET, LEGACY_APPCHROME_DISABLED, LEGACY_CONTEXT_UNAVAILABLE };
+export { LEGACY_CONTEXT_UNAVAILABLE };

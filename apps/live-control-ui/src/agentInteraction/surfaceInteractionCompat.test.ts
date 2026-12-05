@@ -11,11 +11,9 @@ import {
 } from "./projectionSurfacePublication";
 import { FIXTURE_DOC_ID } from "../planSurface/config/planSessionDescriptor";
 import {
-  LEGACY_APPCHROME_DISABLED,
   LEGACY_CONTEXT_UNAVAILABLE,
   ROUTE_COMPATIBILITY_PUBLICATIONS,
   adaptProjectionSurfaceToNeutralBase,
-  buildAppChromeCompatibilityFragment,
   buildIndexRouteCompatibilityPublication,
   buildSurfaceRouteCompatibilityPublication,
 } from "./surfaceInteractionCompat";
@@ -194,99 +192,6 @@ describe("surfaceInteractionCompat", () => {
     expect(validateSurfaceInteractionPublication(neutral).valid).toBe(true);
   });
 
-  it("maps AppChrome page actions and editor sections in predecessor order", () => {
-    const pageClick = vi.fn();
-    const editClick = vi.fn();
-    const pageActions: AppChromeAction[] = [{
-      id: "surface-inspector",
-      label: "Inspector",
-      onClick: pageClick,
-    }];
-    const fragment = buildAppChromeCompatibilityFragment({
-      pageActions,
-      editorTools: {
-        pinnedActions: [{ id: "bold", label: "Bold", onClick: editClick, pressed: true }],
-        sections: [{
-          id: "callouts",
-          title: "Callouts",
-          defaultOpen: true,
-          actions: [{ id: "note", label: "Note", onClick: editClick }],
-          panel: "panel-never-published",
-        }],
-      },
-      basePublication: {
-        ...buildIndexRouteCompatibilityPublication(),
-        canvas: {
-          canvasId: "markdown-canvas",
-          workObject: { kind: "document", id: "doc-1" },
-        },
-      },
-      editCommandTarget: { kind: "document", id: "doc-1" },
-    });
-    expect(fragment.tools[0]?.placement).toMatchObject({
-      groupId: "legacy-page-tools",
-      groupLabel: "Page tools",
-      groupOrder: 100,
-      itemOrder: 0,
-    });
-    expect(fragment.editCommands.map((entry) => entry.id)).toEqual(["bold", "note"]);
-    expect(fragment.editCommands[0]?.pressed).toBe(true);
-    expect(fragment.editCommands[1]?.placement.groupDefaultOpen).toBe(true);
-    expect(fragment.editCommands[0]?.target).toEqual({ kind: "document", id: "doc-1" });
-    expect(fragment.tools[0]?.activation).toEqual({ kind: "command", invoke: pageClick });
-    expect(JSON.stringify(fragment)).not.toContain("panel-never-published");
-  });
-
-  it("publishes no Edit commands when editCommandTarget is null", () => {
-    const pageClick = vi.fn();
-    const fragment = buildAppChromeCompatibilityFragment({
-      pageActions: [{ id: "inspector", label: "Inspector", onClick: pageClick }],
-      editorTools: {
-        pinnedActions: [{ id: "bold", label: "Bold", onClick: () => {} }],
-      },
-      basePublication: {
-        ...buildIndexRouteCompatibilityPublication(),
-        canvas: {
-          canvasId: "markdown-canvas",
-          workObject: { kind: "document", id: "doc-canvas" },
-        },
-      },
-      editCommandTarget: null,
-    });
-    expect(fragment.editCommands).toEqual([]);
-    expect(fragment.tools).toHaveLength(1);
-    expect(fragment.tools[0]?.id).toBe("inspector");
-    expect(fragment.tools[0]?.activation).toEqual({ kind: "command", invoke: pageClick });
-  });
-
-  it("never infers Edit targets from basePublication canvas", () => {
-    const source = readFileSync(join(__dirname, "surfaceInteractionCompat.ts"), "utf8");
-    expect(source).toMatch(
-      /editCommandTarget:\s*SurfaceInteractionWorkObjectIdentity\s*\|\s*null/,
-    );
-    expect(source).not.toMatch(/editCommandTarget\?:/);
-    expect(source).not.toMatch(/canvasWorkObject\(/);
-    expect(source).not.toMatch(
-      /editCommandTarget\s*!==\s*undefined[\s\S]*canvasWorkObject|canvasWorkObject[\s\S]*editCommandTarget/,
-    );
-
-    const fragment = buildAppChromeCompatibilityFragment({
-      pageActions: [],
-      editorTools: {
-        pinnedActions: [{ id: "bold", label: "Bold", onClick: () => {} }],
-      },
-      basePublication: {
-        ...buildIndexRouteCompatibilityPublication(),
-        canvas: {
-          canvasId: "markdown-canvas",
-          workObject: { kind: "document", id: "doc-canvas" },
-        },
-      },
-      editCommandTarget: null,
-    });
-    expect(fragment.editCommands).toEqual([]);
-  });
-
   it("maps local blank Plan publication with null agent documentId", () => {
     const localId = "local-plan:draft-1";
     const validated = validateProjectionSurfacePublication({
@@ -321,58 +226,6 @@ describe("surfaceInteractionCompat", () => {
     });
     expect(neutral.agentContext?.documentId).toBeNull();
     expect(neutral.tools.length).toBeGreaterThan(0);
-  });
-
-  it("maps disabled AppChrome actions to specific disabledReason when provided", () => {
-    const fragment = buildAppChromeCompatibilityFragment({
-      pageActions: [],
-      editorTools: {
-        pinnedActions: [{
-          id: "save",
-          label: "Save",
-          disabled: true,
-          disabledReason: "Document is still loading.",
-          onClick: () => {},
-        }],
-      },
-      basePublication: buildSurfaceRouteCompatibilityPublication(),
-      editCommandTarget: { kind: "plan-local-draft", id: "local-plan:x" },
-    });
-    expect(fragment.editCommands[0]?.availability).toEqual({
-      status: "disabled",
-      disabledReason: "Document is still loading.",
-    });
-  });
-
-  it("maps disabled AppChrome actions to deterministic compatibility reasons", () => {
-    const fragment = buildAppChromeCompatibilityFragment({
-      pageActions: [{ id: "x", label: "X", disabled: true, onClick: () => {} }],
-      editorTools: null,
-      basePublication: buildSurfaceRouteCompatibilityPublication(),
-      editCommandTarget: null,
-    });
-    expect(fragment.tools[0]?.availability).toEqual({
-      status: "disabled",
-      disabledReason: LEGACY_APPCHROME_DISABLED,
-    });
-  });
-
-  it("stamps explicit editCommandTarget even when basePublication canvas differs", () => {
-    const fragment = buildAppChromeCompatibilityFragment({
-      pageActions: [],
-      editorTools: {
-        pinnedActions: [{ id: "bold", label: "Bold", onClick: () => {} }],
-      },
-      basePublication: {
-        ...buildIndexRouteCompatibilityPublication(),
-        canvas: {
-          canvasId: "markdown-canvas",
-          workObject: { kind: "document", id: "doc-b" },
-        },
-      },
-      editCommandTarget: { kind: "document", id: "doc-a" },
-    });
-    expect(fragment.editCommands[0]?.target).toEqual({ kind: "document", id: "doc-a" });
   });
 
   it("builds exact route compatibility publications", () => {

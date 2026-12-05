@@ -1,7 +1,6 @@
 import { type ReactNode, useId, useLayoutEffect, useRef } from "react";
 import { createPortal } from "react-dom";
 
-import type { SurfaceInteractionWorkObjectIdentity } from "../surfaceInteraction/types";
 import {
   SurfaceContextHost,
 } from "../surfaceInteraction/contextHost";
@@ -9,36 +8,6 @@ import { PeekRegionSlot, usePeekRegionState } from "../surfaceInteraction/peekHo
 import type { AppRouteKey } from "./appChromeConfig";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { ChromeSkipLink, useChromeOffset, useWorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
-
-export interface AppChromeAction {
-  id: string;
-  label: string;
-  eyebrow?: string;
-  onClick: () => void;
-  disabled?: boolean;
-  /** Specific reason surfaced through Surface Interaction availability. */
-  disabledReason?: string;
-  pressed?: boolean;
-}
-
-export interface AppChromeToolSection {
-  id: string;
-  title: string;
-  actions: AppChromeAction[];
-  defaultOpen?: boolean;
-  /** Optional rich panel under the section actions (e.g. graph search). */
-  panel?: ReactNode;
-}
-
-export interface AppChromeTools {
-  pinnedActions?: AppChromeAction[];
-  sections?: AppChromeToolSection[];
-}
-
-export interface AppChromeToolsGeneration {
-  target: SurfaceInteractionWorkObjectIdentity;
-  tools: AppChromeTools;
-}
 
 interface AppChromeProps {
   workspaceLayout?: "content" | "bounded";

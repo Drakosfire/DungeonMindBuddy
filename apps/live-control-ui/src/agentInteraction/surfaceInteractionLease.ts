@@ -12,18 +12,11 @@ import type {
 
 export type SurfaceInteractionLeaseSource = "native" | "legacy_projection" | "legacy_route";
 
-export interface SurfaceInteractionChromeFragment {
-  tools: readonly SurfaceInteractionToolContribution[];
-  editCommands: readonly SurfaceInteractionEditCommandContribution[];
-}
-
 export interface SurfaceInteractionLeaseSnapshot {
   token: symbol;
   boundIdentity: SurfaceInteractionIdentity | null;
   leaseSource: SurfaceInteractionLeaseSource;
   rawBasePublication: SurfaceInteractionPublication | null;
-  chromeFragment: SurfaceInteractionChromeFragment | null;
-  chromeFragmentToken: symbol | null;
   rawEffectivePublication: SurfaceInteractionPublication | null;
   effectivePublication: SurfaceInteractionPublication | null;
   validationIssues: readonly SurfaceInteractionValidationIssue[];
@@ -61,22 +54,6 @@ function validateBaseInput(input: unknown): {
   };
 }
 
-function composeRawEffectivePublication(
-  base: SurfaceInteractionPublication | null,
-  chromeFragment: SurfaceInteractionChromeFragment | null,
-  leaseSource: SurfaceInteractionLeaseSource,
-): SurfaceInteractionPublication | null {
-  if (!base) return null;
-  if (leaseSource === "native" || !chromeFragment) {
-    return base;
-  }
-  return {
-    ...base,
-    tools: [...base.tools, ...chromeFragment.tools],
-    editCommands: [...base.editCommands, ...chromeFragment.editCommands],
-  };
-}
-
 function finalizeSnapshot(
   snapshot: Omit<
     SurfaceInteractionLeaseSnapshot,
@@ -84,17 +61,13 @@ function finalizeSnapshot(
   >,
   gate: LeaseCallbackGate,
 ): SurfaceInteractionLeaseSnapshot {
-  const rawEffectivePublication = composeRawEffectivePublication(
-    snapshot.rawBasePublication,
-    snapshot.chromeFragment,
-    snapshot.leaseSource,
-  );
+  const rawEffectivePublication = snapshot.rawBasePublication;
   if (!rawEffectivePublication) {
     return {
       ...snapshot,
       rawEffectivePublication: null,
       effectivePublication: null,
-      validationIssues: snapshot.rawBasePublication ? [] : [],
+      validationIssues: [],
     };
   }
   const validated = validateSurfaceInteractionPublication(rawEffectivePublication);
@@ -195,8 +168,6 @@ export function bindSurfaceInteractionLease(
         boundIdentity: null,
         leaseSource,
         rawBasePublication: null,
-        chromeFragment: null,
-        chromeFragmentToken: null,
       },
       gate,
     );
@@ -209,8 +180,6 @@ export function bindSurfaceInteractionLease(
         boundIdentity: null,
         leaseSource,
         rawBasePublication: null,
-        chromeFragment: null,
-        chromeFragmentToken: null,
       },
       gate,
     );
@@ -221,8 +190,6 @@ export function bindSurfaceInteractionLease(
       boundIdentity: validated.boundIdentity,
       leaseSource,
       rawBasePublication: validated.publication,
-      chromeFragment: null,
-      chromeFragmentToken: null,
     },
     gate,
   );
@@ -261,48 +228,6 @@ export function updateSurfaceInteractionLease(
       ...snapshot,
       boundIdentity: validated.boundIdentity,
       rawBasePublication: validated.publication,
-    },
-    gate,
-  );
-}
-
-export function isChromeFragmentAllowed(snapshot: SurfaceInteractionLeaseSnapshot): boolean {
-  return snapshot.leaseSource !== "native";
-}
-
-export function registerChromeCompatibilityFragment(
-  snapshot: SurfaceInteractionLeaseSnapshot,
-  capturedSurfaceToken: symbol,
-  fragmentToken: symbol,
-  fragment: SurfaceInteractionChromeFragment,
-  gate: LeaseCallbackGate,
-): SurfaceInteractionLeaseSnapshot | null {
-  if (snapshot.token !== capturedSurfaceToken) return null;
-  if (!isChromeFragmentAllowed(snapshot)) return snapshot;
-  return finalizeSnapshot(
-    {
-      ...snapshot,
-      chromeFragment: fragment,
-      chromeFragmentToken: fragmentToken,
-    },
-    gate,
-  );
-}
-
-export function unregisterChromeCompatibilityFragment(
-  snapshot: SurfaceInteractionLeaseSnapshot,
-  capturedSurfaceToken: symbol,
-  fragmentToken: symbol,
-  gate: LeaseCallbackGate,
-): SurfaceInteractionLeaseSnapshot | null {
-  if (snapshot.token !== capturedSurfaceToken) return null;
-  if (!isChromeFragmentAllowed(snapshot)) return snapshot;
-  if (snapshot.chromeFragmentToken !== fragmentToken) return snapshot;
-  return finalizeSnapshot(
-    {
-      ...snapshot,
-      chromeFragment: null,
-      chromeFragmentToken: null,
     },
     gate,
   );
