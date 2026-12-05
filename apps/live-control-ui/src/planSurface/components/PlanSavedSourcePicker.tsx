@@ -2,7 +2,7 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { listWorkspacePageInventory } from '../../api/liveApi';
 import type { WorkspaceDocumentRecord } from '../../api/types';
 import { readSavedTextCitation } from './sourceCitationReads';
-import { readSavedSourcePage, savedSourceSections } from './savedSourceSections';
+import { readSavedSourcePage, savedSourceSections, savedSourceSectionLabels } from './savedSourceSections';
 import type { PlanCitationTarget } from './SourceCitationEvidence';
 
 export function PlanSavedSourcePicker({worldId, target}: {worldId: string; target: PlanCitationTarget}) {
@@ -19,6 +19,7 @@ export function PlanSavedSourcePicker({worldId, target}: {worldId: string; targe
     return () => { mounted.current = false; };
   }, []);
   const sections = source ? savedSourceSections(source.markdown, source.title) : [];
+  const sectionLabels = savedSourceSectionLabels(sections);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
@@ -63,14 +64,14 @@ export function PlanSavedSourcePicker({worldId, target}: {worldId: string; targe
         setIndex(Number(event.currentTarget.value));
         setNotice('');
       }}>
-        {sections.map((section, position) => <option key={position} value={position}>{section.title}</option>)}
+        {sectionLabels.map((label, position) => <option key={position} value={position}>{label}</option>)}
       </select></label>
       <blockquote style={{whiteSpace: 'pre-wrap', maxHeight: '15rem', overflow: 'auto'}} tabIndex={0}>{sections[index].content}</blockquote>
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         const refId = `section_${source.documentId}_${source.sha256}_${index}`;
-        const passage = await readSavedTextCitation(worldId, refId);
+        await readSavedTextCitation(worldId, refId);
         if (!mounted.current) return;
-        const changed = target.attach(refId, `${source.title} · ${passage.title}`);
+        const changed = target.attach(refId, `${source.title} · ${sectionLabels[index]}`);
         setNotice(changed ? 'Passage added to the scene.' : 'This passage is already on the scene.');
       })}>Add passage to {target.label}</button>
     </>}

@@ -18,6 +18,22 @@ export function savedSourceSections(markdown: string, title: string) {
   }));
 }
 
+/** Display context for repeated titles without changing passage identity or text. */
+export function savedSourceSectionLabels(sections: readonly {title: string}[]): string[] {
+  const counts = new Map<string, number>();
+  for (const {title} of sections) counts.set(title, (counts.get(title) ?? 0) + 1);
+
+  const previous = new Map<string, number>();
+  return sections.map(({title}, index) => {
+    if (counts.get(title) === 1) return title;
+    const context = sections[index - 1]?.title;
+    const label = context ? `${title} (after ${context})` : `${title} (at start)`;
+    const occurrence = (previous.get(label) ?? 0) + 1;
+    previous.set(label, occurrence);
+    return occurrence === 1 ? label : `${label} · ${occurrence}`;
+  });
+}
+
 export async function readSavedSourcePage(worldId: string, documentId: string) {
   const {record, committed_markdown, committed_content_sha256} = await getCommittedPageSnapshot(documentId);
   if (record.kind !== 'worldbuilding_source' || record.world_id !== worldId ||
