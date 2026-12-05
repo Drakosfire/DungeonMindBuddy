@@ -3338,8 +3338,9 @@ current one-for-one substitution keeps both narrower proofs. Replacing
 the pair with their existing tail in the held shortlist leaves 29
 opens instead of 30, with the same byte charge. The other 14 ordered
 shortlists stay the same. If the merged offer retains the selection
-earned by the 863-byte passage, the projected packet covers 9/9. An
-ordinary Q15 decision and exact tail reopening remain necessary.
+earned by the 863-byte passage, the projected packet covers 9/9. The
+[ordinary check below](#one-published-proof-replaced-two-q15-ranges)
+confirmed that selection.
 
 Q13's last writer-selection call also had a concrete blocker. The first
 ballot chose an 808-byte whole article alongside search. Search then
@@ -3354,6 +3355,64 @@ the fixed final packets changed none of the registered witness counts.
 One of those whole articles did contribute a citation. A future change
 to early whole-source offers must qualify that path and preserve explicit
 whole-source requests. Q13 still needs the missing 360-byte proof.
+
+An archive-only check accounted for all 160 adjacent proofs. It verified
+the five for Q13's exact source against their source bytes and term index.
+None covers the missing interval. The already published 360-byte proof
+still fits after the recorded reads. Prioritizing rare, unrepresented
+term combinations for refused slots added a 1,735-byte proof in the
+held Q13 shortlist and left coverage at 2/3. No other held case gained
+coverage from that rule. Keep the ten observed range transfers and their
+byte limits as the comparison basis for the next Q13 selection check.
+
+###### One published proof replaced two Q15 ranges
+
+Ordinary writer-off Build on `4812a21ed3fb` produced a 9/9 packet.
+The lexical catalogue offered the exact 1,623-byte compound in place
+of its 760- and 863-byte parts. Jev selected it, Buddy settled its exact
+read grant, and its citation reopened in the final packet. Removing
+that proof alone lost the recovered item. The original run offered
+both parts and carried only the 863-byte proof into the packet.
+
+The held replay of the executable change kept the same requested refs,
+term inputs, waves and physical byte count. It removed one Q15 open
+and preserved the ordered offers of the other 14 cases. Coalescing uses
+the existing secondary match only after the earlier window balance
+leaves the shortlist unchanged. The parts must touch on the same exact
+source revision, cover the combined extent, share its priority tier
+and retain their matched terms. The full source group must still fit
+the shared cap. If the combined proof is unavailable, the existing
+batch reader can retry its parts together in their original order.
+Charge attempted bytes and propagate integrity and authority errors.
+
+| Q15 dispatch measurement | Retained `fd92d0edae7c` | Integrated `4812a21ed3fb` |
+| --- | ---: | ---: |
+| Required evidence / exact citation reopens | 8/9 / 514 | 9/9 / 498 |
+| First Jev transport entry | 0.237 s | 0.310 s |
+| Jev calls / source grant groups | 6 / 3 | 6 / 4 |
+| Physical recap ranges / bytes | 226 / 157,911 | 225 / 156,865 |
+| Writer packet bytes | 208,213 | 204,062 |
+| App SELECT / mutation / commit tags | 1,011 / 91 / 97 | 1,061 / 95 / 101 |
+| Verified writer-ready | 12.378 s | 13.262 s |
+| Local writer transport | 13.164 s | 13.854 s |
+
+Both writer-off runs kept the same question, model, budget, exact source
+digests, Graph revision and publication plan. Each run left its Core
+snapshot unchanged. The publisher supplies fresh creation times.
+Storage fingerprints differed for the nine extension envelopes and
+their revision rows. The semantic and exact proof checks matched.
+Both runs recorded zero whole-recap transfers and cap
+violations. Fresh decisions changed the observed work and timings.
+The one-open saving at unchanged bytes is established by the held
+comparison. The ordinary run qualifies the selected evidence and
+shows a longer observed wait.
+
+Independent review approved the integrated executable head against main
+`a3b788064ff` after the availability fallback. All 57 focused checks
+passed. The disposable fixtures were removed and the test conversation
+returned 404. Q13, the combined cohort and the live surface checks
+remain open.
+[Focused Q15 qualification and proof ablation](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 

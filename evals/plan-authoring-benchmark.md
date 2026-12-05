@@ -17,6 +17,8 @@ The [capture reuse checks](../tests/test_native_direct_source_selection.py) keep
 
 The [direct companion check](../Docs/Reports/REPORT-retrieval-rebuilds.md#the-shorter-matching-direct-passage-recovered-q12) keeps one direct read and prefers a shorter proof with the same literal matches when it extends an exact captured section already selected on that ballot. An unavailable alternative permits one attempt at the original nomination if it still fits the shared budget. Verify the retained section, exact new citation and the exhaustion path.
 
+The [compound shortlist check](../Docs/Reports/REPORT-retrieval-rebuilds.md#one-published-proof-replaced-two-q15-ranges) replaces two adjacent shortlisted ranges with one exact published proof from the existing secondary nomination. It preserves the literal matches, priority and shared byte allowance. Check one open on success, ordered recovery under the same budget on unavailability, and propagation of integrity failures.
+
 The [route window checks](../tests/test_native_source_candidate_scope.py) keep separate exact passages for the endpoints of one verified route. A single-character interior match keeps its ordinary lexical rank. When two campaign or session windows tie, leave the ordinary priority in place. Qualify used evidence after the existing durable section grants and shared recap cap.
 
 The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
