@@ -295,6 +295,13 @@ for that revision. The ordinary retest recovered both lost items with the
 same five Jev calls. Q10 still lacks one required item.
 [Retained Q10 evidence](../Reports/REPORT-retrieval-rebuilds.md#smaller-contended-ranges-restored-q10-coverage)
 
+The last Q10 witness fits within a 635-byte published passage and the
+existing shared allowance. Its lexical rank was 188, before the 32-slot
+shortlist. The later direct grant reused a different exact passage from the
+same source. Keep the bounded transfer and reuse rules. Qualify selection
+changes by the evidence their slots make available under the unchanged cap.
+[Exact shortlist replay](../Reports/REPORT-retrieval-rebuilds.md#q10s-last-item-fell-outside-the-lexical-shortlist)
+
 The opening source offers in 19 retained Build ballots contained labels and
 matched terms and carried zero prose preview bytes. The lexical owner still
 opens the ranges to build the exact catalog. To defer those transfers, verify

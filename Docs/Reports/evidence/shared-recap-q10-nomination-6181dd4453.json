@@ -1,0 +1,40 @@
+{
+  "schema": "buddy_recap_nomination_parity_v1",
+  "observed_executable_revision": "6181dd44537303acce070d2db953bc84cbbd47ec",
+  "core_revision": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "frozen_graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "frozen_source_epoch": 299,
+  "retained_index_replay_receipt_sha256": "303172ab0e732c59a89f3f76ae90d34e96db3c1be266f723d181d869917e3d24",
+  "private_replay_script_sha256": "1b0c7c9628a9923cd763043a2527ec04048072882b1d115e21f6dea5b29289d4",
+  "published_pins": 464,
+  "scanned_slice_digests_verified": 454,
+  "ordered_nomination_controls": [
+    "Q03",
+    "Q06",
+    "Q07",
+    "Q08"
+  ],
+  "held_q10_was_already_writer_ready": true,
+  "q10_remaining_required_items": 1,
+  "q10_covering_published_proof_widths_bytes": [
+    4110,
+    635
+  ],
+  "q10_substantive_cap_bytes": 4096,
+  "q10_smaller_covering_proof_matches_one_literal_term": true,
+  "q10_nominations": 215,
+  "q10_smaller_proof_raw_and_eligible_rank": 188,
+  "q10_initial_shortlist_slots": 32,
+  "q10_prior_recap_transfers_before_lexical": 0,
+  "q10_ordered_lexical_transfers_match": true,
+  "q10_ordered_lexical_transfers": 31,
+  "q10_measured_same_source_union_bytes": 2715,
+  "q10_smaller_proof_fits_after_exact_lexical_reads": true,
+  "q10_direct_grant_reused_exact_lexical_slice_bytes": 901,
+  "q10_direct_grant_fresh_same_source_transfers": 0,
+  "q10_source_only_offline_unopened_eligible_matches": 3,
+  "q10_source_only_offline_novel_rank": 2,
+  "source_only_scope": "Illustrative reranking of the reconstructed discovery rows. It is not an ordinary direct-source replay.",
+  "provider_calls": 0,
+  "read_only_retained_evaluator": true
+}

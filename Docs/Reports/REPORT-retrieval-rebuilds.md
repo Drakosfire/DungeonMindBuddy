@@ -1676,6 +1676,29 @@ the serving cohort gate are open. The isolated App and Core fixtures were
 removed.
 [Aggregate receipts](evidence/shared-recap-cap-shortlist-6181dd4453.json)
 
+#### Q10's last item fell outside the lexical shortlist
+
+The exact frozen publication has two proofs containing the remaining
+witness. The 4,110-byte proof exceeds the 4,096-byte substantive allowance.
+The 635-byte proof fits and reaches the term index. The fixed replay verified
+454 slice digests and reproduced the exact ordered nominations for four
+control cases. On the Q10 question it reproduced all 31 published recap
+transfers in their recorded order. The smaller proof matched one term and
+ranked **188th of 215**, still 188th after the budget check. Buddy shortlists
+32 before opening text. The covering proof would fit with the **2,715
+substantive bytes** already acquired from that revision.
+
+The later direct-source grant for that recap reused an exact 901-byte slice
+from lexical capture and recorded zero later physical range transfers for
+the revision. The reuse returned a different interval from the missing
+witness. A source-only offline sort of the reconstructed rows puts the
+covering proof second among three unopened, affordable matches. That rank
+shows why a one-slot fallback for the same source has no demonstrated
+coverage win. Keep the shared cap and exact reuse. Check how the ordinary
+selection spends its existing slots on new evidence before adding a vote
+or transfer. A larger global shortlist would admit many earlier candidates.
+[Aggregate replay and controls](evidence/shared-recap-q10-nomination-6181dd4453.json)
+
 #### Unopened offers in the retained Build ballots carry no prose
 
 The retained Q04, Q06, Q08, Q09 and Q10 files matched all 19 durable first
@@ -1696,6 +1719,7 @@ the filter for already acquired evidence.
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
 
+- Q10 shortlist parity: the Buddy checkout's `out/recap-cap-shortlist.AeRg4k/q10-exact-nomination-local.py` reads exact intervals from the retained local evaluator. It joins `out/recap-lexical-nomination.3TbuuHXK/indexed-replay.json` to the pinned original capture and emits aggregate results.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.

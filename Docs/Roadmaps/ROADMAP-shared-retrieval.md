@@ -200,12 +200,15 @@ and full serving cohort still have to qualify.
 [Contended shortlist retest](../Reports/REPORT-retrieval-rebuilds.md#smaller-contended-ranges-restored-q10-coverage)
 
 The shorter-first retest preserved existing chronology and rare-name
-priority. It restored Q10 to 5/6 and held Q08 at 5/5. Q10's remaining item
-lacks a covering passage in its search catalog despite a grant to the same
-source. Check that interval's published geometry and term nomination before
-a new paid turn. The retained Build ballots used zero unopened prose
-previews, so use them to evaluate deferring catalog transfers at the shared
-owner once the cap case is resolved.
+priority. It restored Q10 to 5/6 and held Q08 at 5/5. The fixed Q10 replay
+found a covering 635-byte proof at rank 188 of 215 before the 32-slot
+shortlist. It fits alongside the exact recorded reads under the current
+cap. The later direct read reused a different slice from the same source.
+Use fixed ranks and exact witness coverage to compare slot allocation
+before another paid turn. The retained Build ballots used zero unopened
+prose previews. Use them to evaluate deferred catalog transfers once the
+cap case is resolved.
+[Q10 shortlist parity](../Reports/REPORT-retrieval-rebuilds.md#q10s-last-item-fell-outside-the-lexical-shortlist)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
