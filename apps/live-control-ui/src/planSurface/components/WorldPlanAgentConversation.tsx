@@ -4932,7 +4932,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): boolean {
+  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): boolean {
     try {
       const current = window.localStorage.getItem(stored.storageKey);
       const terminal = confirmedTerminal || sharedConversation?.history?.turns.some((turn) => turn.turn_id === stored.request.turn_id
@@ -4955,8 +4955,8 @@ export function WorldPlanAgentConversation({
         refreshKeptTurns(stored.request.owner_scope.world_id);
       }
       if (stored.storageKey === keptTurnKey(stored)) {
-        if (current !== stored.serialized) throw new Error("The retained request changed. Its recovery copy needs inspection.");
-        // A kept envelope is immutable. Ending its local review never removes it.
+        if (current !== stored.serialized && !(current === null && confirmedTerminal && retireClarificationCopy))
+          throw new Error("The retained request changed. Its recovery copy needs inspection.");
       } else {
         const world = stored.request.owner_scope.world_id;
         if (stored.storageKey !== legacyPendingKey(world) && stored.storageKey !== canonicalPendingKey(world, stored.request.turn_id))
@@ -5006,7 +5006,7 @@ export function WorldPlanAgentConversation({
       return await withPendingTurnSlot(stored.request.owner_scope.world_id, () => {
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)
           throw new Error('The World changed. The saved request was retained.');
-        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure);
+        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure, retireClarificationCopy);
         if (cleared && retireClarificationCopy) {
           // A disconnect can park the local envelope before its saved clarification arrives.
           const key = keptTurnKey(stored);
