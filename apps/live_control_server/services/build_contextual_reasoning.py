@@ -61,7 +61,12 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
     message = adapter.request.message
     history = adapter.build_frozen_history
     principal = getattr(adapter, "native_principal", None)
-    if (not uses_build_source_observation(execution) or not history
+    request = adapter.request
+    write = getattr(request, "build_write_capability", None)
+    current_context = any(getattr(request, field, None) is not None for field in (
+        "build_authored_references", "selected_knowledge", "graph_selection", "build_image_move_capture",
+    )) or (write is not None and write.basis.selection is not None)
+    if (not uses_build_source_observation(execution) or not history or current_context
             or len(message.split()) > 3 or len(message) > 80
             or getattr(principal, "role", None) != "gm" or adapter.request.retry_of is not None
             or getattr(adapter.request, "clarification_choice", None) is not None

@@ -251,9 +251,14 @@ _EXPLICIT_SOURCE_NEED_GUIDANCE = _DISCUSSION_SOURCE_NEED_GUIDANCE + (
 )
 
 
-def source_need_question():
-    return {"type": "choice", "instructions": SOURCE_NEED_GUIDANCE,
-            "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
+def source_need_question(*, contextual=False):
+    guidance = SOURCE_NEED_GUIDANCE
+    if contextual:
+        guidance += (" user_question is the proposed interpretation of original_followup. Use it only "
+                     "where the exact original follow-up and retained dialogue support it. Honor the user's "
+                     "explicit limits, including any ongoing no-new-search restriction. If the supported "
+                     "interpretation asks for evidence beyond the draft, choose source_lookup.")
+    return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
 def _retained_source_need_question(guidance):
@@ -272,7 +277,7 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question == source_need_question():
+    if question == source_need_question(contextual="original_followup" in request.get("state", {})):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
         _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
@@ -312,7 +317,7 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
             raise ValueError("A contextual query can advise only the Build discussion ballot")
         followup_state["original_followup"] = state["user_question"]
         followup_state["user_question"] = contextual_query
-    questions = {"source_need": source_need_question()}
+    questions = {"source_need": source_need_question(contextual=contextual_query is not None)}
     catalog = catalog_for_build_capability(write_capability)
     if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
         placement_state, placement = build_boundary_opening(

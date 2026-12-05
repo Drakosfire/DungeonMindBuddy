@@ -6624,6 +6624,11 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         })
 
     transport = httpx.MockTransport(respond)
+    original_request = adapter.request
+    adapter.request = SimpleNamespace(message="Compare these", retry_of=None, build_authored_references=object())
+    assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is None
+    assert execution.events[-1] == opening and not transport_entries
+    adapter.request = original_request
     assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is not None
     assert type(execution.events[-2]) is BuildReasoningOutcomeV1
     assert type(execution.events[-1]) is BuildReasoningSettledV1
