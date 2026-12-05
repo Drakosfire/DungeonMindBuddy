@@ -366,7 +366,19 @@ failed while saving its answer. The App rejected a checkpointed turn, and a
 disposable Postgres reproduction found a second lifecycle guard that required
 a Writer-bound reply. The repair reconciles the checkpoint and admits the
 exact acknowledged reply or choices. It passed focused database and rollback
-checks. The App-fence release and the signed-in choice retest remain open.
+checks. The App-fence release activated schema `20261205_0227`.
+
+A signed-in retest on `8a917b755071577f9d2600dd0542daeda8f3b6cc`
+saved an acknowledgment after “Yes.” The previous message had left the
+decision for later. The next message, “Go ahead,” asked Buddy to proceed
+without selecting either source. Buddy asked one read-only question with
+two choices. The Exchange choice specified the played Session 30 recap,
+and the Fellinor choice specified the saved draft. One click on Fellinor
+sent one continuation and produced one draft-grounded reply in the same
+conversation. After reload, the transcript showed one continuation,
+one reply, and the disabled choice. The paired decision benchmark still
+needs broader routing and option-scope coverage.
+[App-fence release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47488509099)
 [Opening change](https://github.com/Drakosfire/DungeonMindBuddy/pull/5985) · [App completion repair](https://github.com/Drakosfire/DungeonMindBuddy/pull/5988)
 
 A development probe sent eight history-backed generic clarification cases
