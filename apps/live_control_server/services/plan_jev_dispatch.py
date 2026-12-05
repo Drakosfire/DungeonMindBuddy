@@ -2,6 +2,7 @@
 from hashlib import sha256
 from contextlib import ExitStack, nullcontext
 from contextvars import ContextVar
+from copy import deepcopy
 import json
 import httpx2
 from generationengine import GenerationEngineError
@@ -158,6 +159,13 @@ def verify_initial_input(view, request, work, parent):
     (validate_requested_work_wire if isinstance(parent, PlanRequestedWorkInputV1) else validate_wire_body)(parent, raw)
 
 
+def _pending_ballot_identity(turn):
+    # Lease renewal changes the revision and deadline. App checks both at dispatch.
+    return (turn.world_id, turn.conversation_id, turn.turn_id, turn.attempt, turn.status,
+        turn.user_text, turn.submitted_intent_fingerprint_v1, turn.submitted_intent_fingerprint_v2,
+        turn.provenance, turn.graph_context_receipt)
+
+
 class PlanJevDispatch:
     """One actual GE call, durable dispatch gate and typed-result admission.
 
@@ -166,12 +174,12 @@ class PlanJevDispatch:
     """
     def __init__(self, adapter, candidates, *, dialogue=(), examined_candidates=(), allowed_operations=("select_candidates", "discover_more", "finish_retrieval"), play_intent_opening=False):
         self.adapter = adapter
-        receipt = adapter.fence.turn.graph_context_receipt if adapter.fence is not None else None
+        turn = adapter.fence.turn if adapter.fence is not None else None
+        receipt = turn.graph_context_receipt if turn is not None else None
         from application_state.agent_conversation.native_execution import uses_build_source_observation
 
-        pending = adapter.fence is not None and uses_build_source_observation(
-            adapter.fence.turn.graph_context_execution)
-        question = adapter.fence.turn.user_text if pending else adapter.request.message
+        pending = turn is not None and uses_build_source_observation(turn.graph_context_execution)
+        question = turn.user_text if pending else adapter.request.message
         fields = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="0" * 64,
             question=question, dialogue=tuple(dialogue), candidates=tuple(candidates),
             examined_candidates=tuple(examined_candidates), allowed_operations=tuple(allowed_operations))
@@ -181,10 +189,11 @@ class PlanJevDispatch:
         if pending:
             from application_state.agent_conversation.native_retrieval import retrieval_ballot_scope
 
-            self._pending_prefix, scope, pins = retrieval_ballot_scope(adapter.fence.turn)
+            self._pending_prefix, self._pending_scope, pins = retrieval_ballot_scope(turn)
+            self._pending_identity = deepcopy(_pending_ballot_identity(turn))
             if getattr(adapter, 'prepare_deferred_build_query', None) is not None:
                 raise ValueError('Pending retrieval cannot race deferred source preparation')
-            fields.update(scope_sha256=scope,
+            fields.update(scope_sha256=self._pending_scope,
                 question=self._pending_prefix.policy.action.intent.message)
             self.parent = NativeBuildBatchDecisionInputV1(**fields, **pins)
         elif adapter.request.surface.surface_id=='play' and authority is not None:
@@ -392,7 +401,6 @@ class PlanJevDispatch:
             a = self.adapter
             pending = self._pending_prefix is not None
             if (a.failure is not None or self.prepared is not None
-                    or pending and a._broker_execution() != self._pending_prefix
                     or getattr(a, "_build_native_acquisition_services", None) is not None
                     or getattr(a, "_plan_graph_read_services", None) is not None):
                 return False
@@ -436,12 +444,18 @@ class PlanJevDispatch:
             turn = a.fence.turn
             execution = turn.graph_context_execution
             native = not semantic and type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1)
-            if native:
+            if pending:
+                if execution != self._pending_prefix or _pending_ballot_identity(turn) != self._pending_identity:
+                    return False
+                dispatch_scope = self._pending_scope
+            elif native:
                 from application_state.agent_conversation.native_retrieval import scope_digest as selected_scope
+
+                dispatch_scope = selected_scope(turn)
             else:
-                selected_scope = scope_digest
+                dispatch_scope = scope_digest(turn)
             self.parent = self.parent.model_copy(update={"parent_attempt_id": UUID(prepared.attempt_id),
-                "scope_sha256": selected_scope(turn)})
+                "scope_sha256": dispatch_scope})
             raw = view["payloadJson"]
             with measure("controller_input_size_estimate"):
                 estimate = (a._build_jev_accounting.estimate(json.loads(raw)) if native_build else

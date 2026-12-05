@@ -5283,11 +5283,12 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
 
 
 @pytest.mark.parametrize('operation', ['select_candidates', 'finish_retrieval'])
-@pytest.mark.parametrize('failure', [None, 'unknown_choice', 'access'])
+@pytest.mark.parametrize('failure', [None, 'unknown_choice', 'access', 'question', 'provenance', 'receipt', 'prefix'])
 def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_scope(monkeypatch, operation, failure):
     import asyncio
     import httpx2
     from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation import native_retrieval
     from application_state.agent_conversation.native_retrieval import current_selection
     from apps.live_control_server.services.build_construction_stream import retrieval_sink
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
@@ -5319,6 +5320,7 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
                 kind='Native Graph object; open its complete admitted support'),)
             driver = PlanJevDispatch(adapter, candidates, dialogue=dialogue,
                 allowed_operations=('select_candidates', 'finish_retrieval'))
+            prepared_scope = driver.parent.scope_sha256
             trail = []
             def observe(frame):
                 trail.append((current_selection(adapter.fence.turn), frame))
@@ -5328,6 +5330,25 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
                     return asyncio.run(dispatch.run(transport=Transport()))
                 finally:
                     retrieval_sink.reset(token)
+            if failure in {'question', 'provenance', 'receipt', 'prefix'}:
+                from generationengine import GenerationEngineError
+                from application_state.errors import ApplicationStateError
+
+                turn = adapter.fence.turn
+                change = {
+                    'question': {'user_text': 'Changed request'},
+                    'provenance': {'provenance': turn.provenance.model_copy(update={'surface_instance_id': 'foreign'})},
+                    'receipt': {'graph_context_receipt': turn.graph_context_receipt.model_copy(
+                        update={'provenance_sha256': 'f' * 64})},
+                    'prefix': {'graph_context_execution': turn.graph_context_execution.model_copy(
+                        update={'events': turn.graph_context_execution.events[:-1]})},
+                }[failure]
+                adapter.fence.renewer.update_turn(turn.model_copy(update=change))
+                before = state.persisted
+                with pytest.raises((GenerationEngineError, ApplicationStateError, ValueError)):
+                    run(driver)
+                assert not calls and state.persisted == before and driver.authorization is None
+                return
             if failure:
                 from generationengine import GenerationEngineError
                 from application_state.errors import ApplicationStateError
@@ -5342,7 +5363,10 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
                 assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
                 assert trail == []
                 return
+            monkeypatch.setattr(native_retrieval, 'scope_digest',
+                lambda _: pytest.fail('Dispatch rebuilt the already prepared ballot scope'))
             run(driver)
+            assert driver.parent.scope_sha256 == prepared_scope
             assert len(calls) == 1
             assert calls[0]['state']['dialogue_reference'] == list(dialogue)
             raw = json.dumps(calls[0])
