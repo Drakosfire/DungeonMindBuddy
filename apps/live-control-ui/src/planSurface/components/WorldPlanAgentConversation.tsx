@@ -5020,7 +5020,7 @@ export function WorldPlanAgentConversation({
       const notice = uncertainPlayNoticeRef.current;
       if (notice?.turnId === stored.request.turn_id) {
         uncertainPlayNoticeRef.current = null;
-        const retainedNotice = "The reply was interrupted. Your request was saved.";
+        const retainedNotice = "Buddy couldn’t confirm the reply. A copy of your request is kept on this device.";
         const timing = replyTiming.current;
         if (timing?.turnId === notice.turnId && timing.failure === notice.message) timing.failure = retainedNotice;
         setError(current => current === notice.message ? retainedNotice : current);
@@ -8618,7 +8618,7 @@ export function WorldPlanAgentConversation({
                   </p>}
                   {uncertainPlayNoticeRef.current?.turnId === submittedMessage.id && <p role="alert"
                     ref={node => { if (error) observeReplyFailure(node, error); }}>
-                    Buddy couldn’t finish this reply. Open Conversation options to check its status or retry.
+                    Buddy couldn’t confirm this reply. Open Conversation options to check its status or retry.
                   </p>}
                 </article>
               </BuddyTurnInspection>
@@ -8636,7 +8636,7 @@ export function WorldPlanAgentConversation({
             {submittedMessage.authoredReferences&&<SurfaceGraphReferenceInput worldId={verifiedWorldId??''} label="Message references" readOnly value={submittedMessage.authoredReferences.references} onChange={()=>{}}/>}
             {uncertainPlayNoticeRef.current?.turnId === submittedMessage.id ? <div className="world-plan-agent-conversation__reply-failure" role="alert"
               ref={node => { if (error) observeReplyFailure(node, error); }}>
-              <p>Buddy couldn’t finish this reply. Your message is saved. Open Conversation options to check its status or retry.</p>
+              <p>Buddy couldn’t confirm this reply. Open Conversation options to check its status or retry.</p>
               <details className="world-plan-agent-conversation__technical-details"><summary>Details</summary><p>{uncertainPlayNoticeRef.current.message}</p></details>
             </div> : null}
             {uncertainPlanNoticeRef.current?.turnId === submittedMessage.id ? (
