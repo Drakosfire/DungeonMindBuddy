@@ -362,7 +362,8 @@ def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
         bindings.append(turn)
         return source._NativeSourceView(turn, None)
 
-    def offered(*, view):
+    def offered(*, view, for_ballot):
+        assert for_ballot
         fence.turn = next_turn
         return (view.turn.revision,)
 

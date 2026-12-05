@@ -47,6 +47,8 @@ The [published recap shortlist check](../tests/test_native_corpus_source_access.
 
 The [session-window offer check](../tests/test_native_source_candidate_scope.py) keeps the confirmed standalone window and existing keyword-qualified alternatives in the shared ballot. A separate campaign or session hint keeps the existing view. An excluded anchor cannot confirm the window, and post-cutoff recaps stay outside the ballot.
 
+The [whole-source ballot check](../tests/test_native_direct_source_selection.py) defers an automatic whole nonrecap after lexical search only while a proper section from that exact revision remains offered. Verify named and user-adopted sources, expansion, and the no-section fallback. An acknowledged mixed batch still applies its original whole selection with the ordinary read grant.
+
 The [recap refill check](../tests/test_native_corpus_source_access.py) replaces only a refused slot with an eligible adjacent proof from the same revision and priority tier. With a session cutoff, prefer the less-represented matched term before breaking a tie by span width. Verify the exact transfer order and recap byte limits.
 
 The [mixed Graph and corpus check](../tests/test_native_direct_source_selection.py) settles an acknowledged corpus search before the first fresh Graph grant on the cap candidate. Both acquisitions bind the same producing ballot and preserve exact citations. A pending search refuses a new offer and a settled search disappears from the remaining work. The [unresolved Graph control](../tests/test_surface_native_build_ordinary.py) confirms that a pending Graph grant starts neither another Core read nor an early search.

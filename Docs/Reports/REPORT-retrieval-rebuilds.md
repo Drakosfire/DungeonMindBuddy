@@ -2763,6 +2763,14 @@ Verify the explicit whole-source and single-section controls, the Plan
 passage vote after inspecting a document, exact citation reopening, and
 grant recovery before changing the shared default. Full-source transfer,
 scope, and authority still use their existing validation and read owner.
+The candidate owner's held prefix projection defers five comparable
+registered whole-source offers and both recent Q15 offers. Existing
+expansion is available at each affected ballot. The Q14 whole-source
+fallback stays available because no matching proper section survived to
+its original wire ballot. Three directly bound pre-search full choices
+remain available. Two earlier titles could not be bound uniquely and are
+outside the held comparison. The held projection changes visibility.
+Ordinary selection and packet coverage still need qualification.
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The archived term index confirms that the existing adjacent publication

@@ -196,6 +196,18 @@ An optional Event match needs a verified containing passage before it can
 nominate that span. Historical citation reopens keep their original evidence.
 [Preparation and rollout gate](../Reports/REPORT-retrieval-rebuilds.md#whole-body-lexical-fallback-retirement)
 
+After lexical discovery, the shared new ballot prefers an offered proper
+section over an automatic whole nonrecap read of the same exact revision
+and digest. If a larger read is needed, the existing metadata expansion
+restores the whole option. Keep named and user-adopted sources in view.
+Keep the whole-source fallback when scope or earlier reads leave no
+proper section on the ballot. Apply deferral after current scope filters
+and never on the already acknowledged selection's execution path. App
+still validates the selected handle and current source authority before
+issuing a grant. This lets mixed batches settle in the same order and
+preserves the existing recovery path.
+[Authenticated offers and controls](../Reports/REPORT-retrieval-rebuilds.md#distinguish-whole-article-offer-timing-from-writer-selection)
+
 Jev selects a passage by its ordinary section handle. The current grant names
 its exact catalog and section. One ordered Core batch reopens each consecutive
 run of selected published ranges under refreshed access. A legacy read keeps

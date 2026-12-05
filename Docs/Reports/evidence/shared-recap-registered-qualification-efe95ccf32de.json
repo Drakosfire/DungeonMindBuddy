@@ -5073,5 +5073,121 @@
       "Q08",
       "Q15"
     ]
+  },
+  "post_search_whole_offer_deferral_projection": {
+    "scope": "Uses the actual candidate projector on exact admitted ledger prefixes with locally reconstructed target source presentation. Raw target whole labels were joined to the authenticated ballots. The selected-read and provider paths were not run.",
+    "prefixes": [
+      {
+        "case": "Q02",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": true,
+        "existing_scope_expanded": false,
+        "full_deferred": false,
+        "expansion_available": false
+      },
+      {
+        "case": "Q06",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": true,
+        "existing_scope_expanded": false,
+        "full_deferred": false,
+        "expansion_available": false
+      },
+      {
+        "case": "Q06",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      },
+      {
+        "case": "Q08",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      },
+      {
+        "case": "Q10",
+        "capture": "registered",
+        "comparable": false
+      },
+      {
+        "case": "Q10",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": true,
+        "existing_scope_expanded": false,
+        "full_deferred": false,
+        "expansion_available": false
+      },
+      {
+        "case": "Q13",
+        "capture": "registered",
+        "comparable": false
+      },
+      {
+        "case": "Q14",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": false,
+        "expansion_available": true
+      },
+      {
+        "case": "Q15",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      },
+      {
+        "case": "Q16",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      },
+      {
+        "case": "Q16",
+        "capture": "registered",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      },
+      {
+        "case": "Q15",
+        "capture": "ordinary_q15_additive_session_window",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      },
+      {
+        "case": "Q15",
+        "capture": "ordinary_q15_scoped_refill",
+        "comparable": true,
+        "pre_search": false,
+        "existing_scope_expanded": false,
+        "full_deferred": true,
+        "expansion_available": true
+      }
+    ],
+    "focused_owner_tests_passed": 16,
+    "ordinary_route_tests_with_synthetic_provider_passed": 9
   }
 }

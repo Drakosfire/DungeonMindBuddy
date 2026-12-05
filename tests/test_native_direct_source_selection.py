@@ -1228,14 +1228,47 @@ def test_expired_build_mixed_read_refuses_fresh_acquisition(
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
+    from hashlib import sha256
     from threading import RLock
 
+    from dungeonmind.application.vnext import publish_native_text_source_evidence
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from graph_memory.vnext.domain_runtime import (
+        GM_LABEL, dungeonbuddy_dnd5e_custom_predicate_profile, dungeonbuddy_world_domain_contract,
+    )
     from tests.test_surface_native_build_ordinary import _fresh_case
+    from tests.test_source_statements import NOW
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+    from application_state.agent_conversation.native_retrieval import native_selection_types
+    from apps.live_control_server.services import native_source_display
+
+    original_display = native_source_display.source_display_metadata
+    world = publication_lane.world.world_id
+    markdown = '# Opening\nA source-local episode begins.\n# Conclusion\nThe source-local episode ends.\n'
+    raw = markdown.encode()
+    digest = sha256(raw).hexdigest()
+    source = publish_native_text_source_evidence(repository=publication_lane.repo,
+        domain_contract=dungeonbuddy_world_domain_contract(),
+        semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+        request=NativeTextSourceAdmissionV1(space_id=world, admission_id='covered-markdown-source',
+            expected_parent_revision_id=publication_lane.repo.get_head(world).head_revision_id,
+            created_at=NOW, body_text=markdown, expected_body_sha256=digest,
+            source_classification='dungeonbuddy.source:worldbuilding', authority='primary',
+            visibility={'kind':'labels_any', 'labels':[GM_LABEL]}, spans=[dict(client_ref='whole',
+                evidence_role='context', start_byte=0, end_byte=len(raw), expected_slice_sha256=digest)]))
+
+    def named_display(items, world_id):
+        rows = original_display(items, world_id)
+        for item, row in zip(items, rows, strict=True):
+            if item.source_artifact.source_artifact_id == source.source_artifact_id:
+                row.update(label='source-local episode', status='available')
+        return rows
+
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', named_display)
     case = _fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
         native_body='direct_support',direct_source='covered-batch')
     execution = case.turn.graph_context_execution
-    selections = [e for e in execution.events if e.kind == 'native_retrieval_selected_v1']
+    selections = [e for e in execution.events if type(e) in native_selection_types()]
     assert any(any(h.startswith('native-direct-source:') for h in s.selected_handles)
         and any(h.startswith('native-body:') for h in s.selected_handles) for s in selections)
     reads = acquired_body_reads(execution)
@@ -1793,3 +1826,69 @@ def test_direct_nomination_skips_oversized_best_before_opening(lane, monkeypatch
         reserve_transfer=core.NativeRecapTransferBudget(lambda: context.access))
     assert result[1].text == 'bridge '
     assert len(requested) == 1 and requested[0][0][2] == pins[7].span_id
+
+
+@pytest.mark.parametrize('surface, preserve', [
+    ('plan', None), ('build', None), ('play', None), ('plan', 'named'),
+    ('plan', 'contextual'), ('plan', 'adopted'), ('plan', 'no-section'),
+])
+def test_ballot_defers_whole_source_only_while_its_smaller_section_is_offered(lane, monkeypatch, surface, preserve):
+    from dataclasses import replace
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.native_corpus import native_body_handle
+    from apps.live_control_server.services.corpus_source_navigation import _navigation_view
+    from tests.test_native_reference_navigation import navigation
+    from tests.test_surface_native_execution import component
+
+    nav, catalog, _ = navigation(lane, human=preserve == 'adopted')
+    context, _ = component(surface, unavailable=True)
+    nav.adapter.fence.turn.graph_context_receipt = context.model_copy(update={
+        'source_authority': nav.adapter.native_corpus_context.authority})
+    view = replace(_navigation_view(nav.adapter.fence.turn), scope_sha256='a'*64)
+    raw = nav.offered(view=view)
+    whole = next(row.handle for row in raw if row.kind ==
+        'Explicit admitted full-source read; metadata choice, not evidence')
+    section = native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id)
+    assert section in {row.handle for row in raw}
+    if preserve in ('named', 'contextual'):
+        pair, _, _ = nav._direct_sources[whole]
+        nav._source_display[pair]['label'] = 'The Gazette'
+        question = 'Read The Gazette in full.'
+        if preserve == 'named':
+            view.turn.user_text = question
+        else:
+            monkeypatch.setattr(native_corpus, 'contextual_source_request',
+                                lambda *_: SimpleNamespace(query=question, lexical_query=question))
+    if preserve == 'no-section':
+        monkeypatch.setattr(nav, 'offered',
+                            lambda **_: tuple(row for row in raw if row.kind != 'Exact source section'))
+
+    ballot = nav.ballot_offers(view=view)
+    handles = [row.handle for row in ballot]
+    assert len(handles) == len(set(handles))
+    if preserve is not None:
+        assert whole in handles
+        return
+    assert section in handles and whole not in handles
+    assert nav.expansion_handle(view) in handles
+    # The unfiltered inventory remains available to retained selections and recovery.
+    assert whole in {row.handle for row in nav.offered(view=view)}
+
+    monkeypatch.setattr(nav, '_expanded', lambda _view: True)
+    expanded = [row.handle for row in nav.ballot_offers(view=view)]
+    assert whole in expanded and section in expanded
+    assert len(expanded) == len(set(expanded))
+
+
+def test_ballot_preserves_whole_source_without_search(lane):
+    from dataclasses import replace
+    from apps.live_control_server.services.corpus_source_navigation import _navigation_view
+    from tests.test_native_reference_navigation import navigation
+    from tests.test_surface_native_execution import component
+
+    nav, _, _ = navigation(lane, human=False, search=False)
+    context, _ = component('plan', unavailable=True)
+    nav.adapter.fence.turn.graph_context_receipt = context.model_copy(update={
+        'source_authority': nav.adapter.native_corpus_context.authority})
+    view = replace(_navigation_view(nav.adapter.fence.turn), scope_sha256='a'*64)
+    assert nav.ballot_offers(view=view) == nav.offered(view=view)

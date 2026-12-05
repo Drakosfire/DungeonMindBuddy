@@ -208,7 +208,7 @@ class PlanJevDriver:
         result.extend(self._saved_build_sections())
         result.extend(self._related_saved_page_candidates())
         result.extend(self._saved_statblock_candidates())
-        result.extend(self.native_sources.offered(view=source_view) if source_view is not None
+        result.extend(self.native_sources.ballot_offers(view=source_view) if source_view is not None
                       else self.native_sources.offered())
         return tuple(result)
 

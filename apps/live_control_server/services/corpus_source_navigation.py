@@ -249,6 +249,16 @@ class _NativeSourceView:
     scope_sha256: str | None = None
 
     @cached_property
+    def expansion_scope(self):
+        from application_state.agent_conversation.native_retrieval import scope_digest
+        return self.scope_sha256 or scope_digest(self.turn)
+
+    @cached_property
+    def expanded(self):
+        from application_state.agent_conversation.native_retrieval import source_expansion_selected
+        return source_expansion_selected(self.turn, scope_sha256=self.expansion_scope)
+
+    @cached_property
     def events(self):
         from application_state.agent_conversation.native_corpus import (
             NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1,
@@ -413,11 +423,15 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_retrieval import source_expansion_handle
         if view is None:
             return source_expansion_handle(self.adapter.fence.turn)
-        return source_expansion_handle(view.turn, scope_sha256=view.scope_sha256)
+        return source_expansion_handle(view.turn, scope_sha256=view.expansion_scope)
+
+    def _expansion_offer(self, view):
+        return RetrievalCandidate(handle=self.expansion_handle(view),
+            label='Expand source search if the currently offered passages cannot establish the requested details',
+            kind='Expand to all other admitted native sources and matching sections; no source text is read by this choice')
 
     def _expanded(self, view):
-        from application_state.agent_conversation.native_retrieval import source_expansion_selected
-        return source_expansion_selected(view.turn, scope_sha256=view.scope_sha256)
+        return view.expanded
 
     def _scoped_offers(self, rows, search, *, view, event_nominations=frozenset()):
         turn = view.turn
@@ -583,9 +597,7 @@ class NativeBodyNavigation:
             narrowed = [row for row in rows if row.handle in retained_handles or addresses.get(row.handle) in explicit]
         if (sum(row.handle not in event_nominations for row in narrowed)
                 != sum(row.handle not in event_nominations for row in rows)):
-            narrowed.append(RetrievalCandidate(handle=self.expansion_handle(view),
-                label='Expand source search if the currently offered passages cannot establish the requested details',
-                kind='Expand to all other admitted native sources and matching sections; no source text is read by this choice'))
+            narrowed.append(self._expansion_offer(view))
         return tuple(narrowed)
 
     def _require_metadata_selection(self, handle, *, parent):
@@ -671,7 +683,7 @@ class NativeBodyNavigation:
             for catalog, excerpt in capture.published_recaps
         }
 
-    def offered(self, *, view=None, retain_selected_passages=()):
+    def offered(self, *, view=None, retain_selected_passages=(), for_ballot=False):
         from application_state.agent_conversation.native_corpus import (
             NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
             native_body_handle, native_full_document_handle,
@@ -765,6 +777,8 @@ class NativeBodyNavigation:
                 event_labels.setdefault((support.catalog_sha256, support.section_id), support.label)
         event_nominations = set()
         direct_pairs = {pair for pair, _, _ in direct.values()}
+        section_sources = {} if for_ballot and direct else None
+        whole_catalogue_sources = {}
         from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
         for catalog in search.catalogs:
             if (not isinstance(catalog, NativePublishedRecapCatalogV1)
@@ -801,6 +815,8 @@ class NativeBodyNavigation:
                     rows.append(RetrievalCandidate(handle=handle,
                         label=name + " · " + label,
                         kind="Exact source section"))
+                    if section_sources is not None:
+                        section_sources[handle] = identity
             handle = native_full_document_handle(catalog.catalog_sha256)
             if (not isinstance(catalog, NativePublishedRecapCatalogV1) and identity[:2] not in direct_pairs
                     and matched and handle not in attempted and not opened(excerpts, 0, catalog.body_bytes)):
@@ -809,7 +825,12 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label="Read full document: " + name + " · matched terms: " + ", ".join(terms),
                     kind="Explicit full-document read"))
-        return self._scoped_offers(rows, search, view=view, event_nominations=event_nominations)
+                if section_sources is not None:
+                    whole_catalogue_sources[handle] = identity
+        scoped = self._scoped_offers(rows, search, view=view, event_nominations=event_nominations)
+        if not section_sources:
+            return scoped
+        return self._defer_whole_offers(scoped, view, section_sources, whole_catalogue_sources)
 
     def examined(self, *, view=None):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1, native_corpus_search_handle
@@ -863,7 +884,52 @@ class NativeBodyNavigation:
 
     def ballot_rows(self):
         view = self.projection_view()
-        return self.offered(view=view), self.examined(view=view)
+        return self.ballot_offers(view=view), self.examined(view=view)
+
+    def ballot_offers(self, *, view):
+        return self.offered(view=view, for_ballot=True)
+
+    def _defer_whole_offers(self, rows, view, section_sources, whole_catalogue_sources):
+        bounded = {section_sources[row.handle] for row in rows if row.handle in section_sources}
+        if not bounded:
+            return rows
+
+        from application_state.agent_conversation.native_corpus import (
+            NativeAuthoredSourceReadV1, contextual_source_request,
+        )
+        from .native_source_candidate_scope import explicit_source_pairs
+
+        alternatives = {}
+        for row in rows:
+            if row.kind == 'Explicit admitted full-source read; metadata choice, not evidence':
+                pair, digest, _ = self._direct_sources[row.handle]
+                key = (*pair, digest)
+            else:
+                key = whole_catalogue_sources.get(row.handle)
+            if key in bounded:
+                alternatives[row.handle] = key
+        if not alternatives:
+            return rows
+
+        turn = view.turn
+        contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
+        named = explicit_source_pairs(turn.user_text, self._source_display)
+        if contextual is not None and contextual.query != turn.user_text:
+            named |= explicit_source_pairs(contextual.query, self._source_display)
+        adopted = set()
+        for read in turn.graph_context_execution.events:
+            if isinstance(read, NativeAuthoredSourceReadV1):
+                revision = read.catalog.source.revision
+                adopted.add((revision.source_artifact_id, revision.source_revision_id, revision.content_sha256))
+        deferred = {handle for handle, key in alternatives.items() if key[:2] not in named and key not in adopted}
+        if not deferred or self._expanded(view):
+            return rows
+
+        kept = tuple(row for row in rows if row.handle not in deferred)
+        expansion = self._expansion_offer(view)
+        if any(row.handle == expansion.handle for row in kept):
+            return kept
+        return (*kept, expansion)
 
     def projection_view(self):
         return _navigation_view(self.adapter.fence.turn) if self.adapter.fence is not None else None
