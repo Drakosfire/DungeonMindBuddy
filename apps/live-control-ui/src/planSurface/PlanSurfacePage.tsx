@@ -28,7 +28,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -2723,6 +2723,30 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                             onClick={() => {
                               if (openPlanScenePreparation(sceneId, "choice")) setOutlinePreview(null);
                             }}>Add a choice</button>
+                          {!cardsViewActive && !sourceEditing && <details>
+                            <summary>Insert a card before {scene?.title}</summary>
+                            <form onSubmit={event => {
+                              event.preventDefault();
+                              const active = editorRef.current;
+                              if (!active || !isCurrentEditTarget() || structureProtectionRef.current
+                                || authoringHoldRef.current || sourceEditingRef.current || fidelityBlocked) return;
+                              const title = String(new FormData(event.currentTarget).get("title") ?? "");
+                              try {
+                                const inserted = insertSceneBeforeOutlineCard(active, sceneId, title);
+                                navigatePlanScene(inserted);
+                                setOutlinePreview(null);
+                                setStartPlayError(null);
+                                setMessage("Card inserted before the selected scene.");
+                              } catch (cause) {
+                                setOutlinePreview(null);
+                                setStartPlayError(cause instanceof Error ? cause.message : "Could not insert this card.");
+                              }
+                            }}>
+                              <label>New card title <input name="title" required maxLength={120} /></label>
+                              <button type="submit" disabled={composing || !editor?.isEditable
+                                || structureProtectionRef.current || fidelityBlocked}>Insert card</button>
+                            </form>
+                          </details>}
                           {paths.length > 0 && <ul aria-label="Connected routes">
                             {paths.map(path => (
                               <li key={JSON.stringify([path.optionId, path.targetId])}>{path.sceneTitle}</li>
