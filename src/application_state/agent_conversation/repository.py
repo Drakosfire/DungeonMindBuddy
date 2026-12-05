@@ -271,11 +271,13 @@ def _read_locked_checkpoint_marker(conn, turn_id, *, check_extent):
     ).fetchone()
 
 
-def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None):
-    actual = _read_locked_checkpoint_marker(conn, turn.turn_id, check_extent=marker_version is not None)
+def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None, check_extent=False):
+    check_extent = check_extent or marker_version is not None
+    actual = _read_locked_checkpoint_marker(conn, turn.turn_id, check_extent=check_extent)
     expected = (turn.revision, turn.attempt, base_count, len(turn.graph_context_execution.events))
     if (actual is None or actual[:4] != expected
-            or (marker_version is not None and (actual[4:6] != marker_version or actual[6] is not True))):
+            or (marker_version is not None and actual[4:6] != marker_version)
+            or (check_extent and actual[6] is not True)):
         raise ApplicationStateIntegrityError("Plan session differs from current event checkpoint")
     return actual[4:6]
 
@@ -328,7 +330,7 @@ def renew_retrieval_checkpoint(conn, turn, checkpoint, *, lease_seconds):
             or not started <= renewed.updated_at <= finished
             or not started + duration <= renewed.claim_expires_at <= finished + duration):
         raise ApplicationStateIntegrityError('Retrieval renewal changed its locked storage image')
-    marker = _verify_plan_checkpoint(conn, renewed, checkpoint.base_count)
+    marker = _verify_plan_checkpoint(conn, renewed, checkpoint.base_count, check_extent=True)
     return renewed, RetrievalCheckpointImage(image, checkpoint.base_count, marker)
 
 
