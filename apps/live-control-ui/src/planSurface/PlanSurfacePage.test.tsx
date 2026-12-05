@@ -4,7 +4,7 @@ import {useTourNavigationRegistry,navigationScope} from '../guidedTour/Navigatio
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { createHash, webcrypto } from "node:crypto";
-import { StrictMode,useLayoutEffect, type ReactElement, type ReactNode } from "react";
+import { StrictMode,useLayoutEffect, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { presentationFingerprint, projectPresentation } from "../tiptap/pageComposer/presentation";
@@ -91,6 +91,18 @@ vi.mock("../tiptap/MarkdownEditorToolbar", async (original) => {
   };
 });
 
+let navbarActions: {onTitleChange: (title: string) => void; onSave: () => void};
+
+vi.mock("./components/PlanDocumentNavbarControls", async importOriginal => {
+  const actual = await importOriginal<typeof import("./components/PlanDocumentNavbarControls")>();
+  return {
+    PlanDocumentNavbarControls: (props: Parameters<typeof actual.PlanDocumentNavbarControls>[0]) => {
+      navbarActions = props;
+      return <actual.PlanDocumentNavbarControls {...props} />;
+    },
+  };
+});
+
 const worldId = "of-conks-cons-demo";
 
 function capturedPlanControls() {
@@ -101,13 +113,10 @@ function capturedPlanControls() {
       actions: Array<{ label: string; onClick: () => void }>;
     }> };
   };
-  const document = tools.tools.sections.find((section) => section.id === "world-plan-document")!;
-  const input = (document.panel as ReactElement<{
-    children: [string, ReactElement<{ onChange: (event: { target: { value: string } }) => void }>];
-  }>).props.children[1];
+  const { onTitleChange, onSave } = navbarActions;
   return {
-    changeTitle: input.props.onChange,
-    save: document.actions.find((action) => action.label === "Save Plan")!.onClick,
+    changeTitle: (event: { target: { value: string } }) => onTitleChange(event.target.value),
+    save: onSave,
     bold: tools.tools.sections.flatMap((section) => section.actions).find((action) => action.label === "Bold")!.onClick,
   };
 }
@@ -4537,60 +4546,6 @@ it('opens a citation from the editable Plan card without writing to the Plan', a
   fireEvent.click(screen.getByRole('button', {name:'Show scene: Arrival'}));
   expect(screen.queryByRole('region', {name:'Opened source passage'})).not.toBeInTheDocument();
   expect(save).not.toHaveBeenCalled();
-});
-
-it('keeps a saved idea outside the playable scene order until it is placed', async () => {
-  const base = `---\nauthor: GM\n---\n${currentTwoScenePlanMarkdown}`;
-  const title = 'A lantern <b> &amp; dmb-playable-element: #';
-  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, base);
-  const path = record.target_relpath!;
-  vi.spyOn(liveApi, 'prepareTiptapMarkdownWrite').mockImplementation(async request => ({
-    schema_version: 'dmb_tiptap_markdown_write_prepare_v2', scope_mode: 'world', world_id: worldId,
-    document_id: savedAgentPlanId, title: request.title!, target_relpath: path, target_display_path: path,
-    registry_revision: request.expected_revision ?? 7, file_exists: true, writer_ok: true,
-    writer_confirm_token: 'scene-ideas-save', warnings: [], diagnostics: [],
-  }));
-  let saved = base;
-  const commit = vi.spyOn(liveApi, 'commitWorldOwnedPlanMarkdownWrite').mockImplementation(async request => {
-    saved = request.markdown;
-    const revision = (request.expected_revision ?? 7) + 1;
-    return {schema_version: 'dmb_tiptap_markdown_write_commit_v2', scope_mode: 'world', world_id: worldId,
-      document_id: savedAgentPlanId, title: record.title, target_relpath: path, target_display_path: path,
-      registry_revision: revision, committed_revision: revision, committed_record: {...record, revision},
-      normalized_content_sha256: createHash('sha256').update(saved).digest('hex'), writer_ok: true, diagnostics: []};
-  });
-  const route = `/plan?world=${worldId}&documentId=${savedAgentPlanId}`;
-  const tree = <SelectedWorldProvider locationSnapshot={route}><VerifiedPlanPage /></SelectedWorldProvider>;
-  const initial = render(tree);
-  fireEvent.click(await screen.findByText('Scene ideas', {exact: true}));
-  fireEvent.change(screen.getByLabelText('Idea title'), {target: {value: title}});
-  fireEvent.click(screen.getByRole('button', {name: 'Save idea'}));
-  expect(screen.queryByRole('button', {name: `Show scene: ${title}`})).not.toBeInTheDocument();
-  await act(async () => { capturedPlanControls().save(); });
-  await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
-  expect(saved).toBe(base.replace('author: GM', `dmb_scene_ideas: ${JSON.stringify([title])}\nauthor: GM`));
-  initial.unmount();
-  localStorage.removeItem(`dmb:world-plan-local-draft:v2:${worldId}`);
-  mockSavedPlanForAgent(savedAgentPlanId, 8, 8, saved);
-  const reopened = render(tree);
-  fireEvent.click(await screen.findByText('Scene ideas (1)', {exact: true}));
-  const idea = within(screen.getByRole('form', {name: `Place ${title}`}));
-  fireEvent.change(idea.getByLabelText('Place before'), {target: {value: 'scene:arrival'}});
-  fireEvent.click(idea.getByRole('button', {name: 'Place scene'}));
-  expect(await screen.findByRole('button', {name: `Show scene: ${title}`})).toBeInTheDocument();
-  expect(screen.queryByRole('form', {name: `Place ${title}`})).not.toBeInTheDocument();
-  await act(async () => { capturedPlanControls().save(); });
-  await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
-  expect(saved).toMatch(/dmb_scene_ideas: \[\]\nauthor: GM/);
-  expect(saved.indexOf('### A lantern')).toBeLessThan(saved.indexOf('### Arrival'));
-  expect(saved).toContain('The keeper waits beneath the black arch.');
-  reopened.unmount();
-  localStorage.removeItem(`dmb:world-plan-local-draft:v2:${worldId}`);
-  mockSavedPlanForAgent(savedAgentPlanId, 9, 9, saved);
-  render(tree);
-  await screen.findByRole('button', {name: `Show scene: ${title}`});
-  expect(screen.getAllByRole('button', {name: /Show scene:/}).map(button => button.getAttribute('aria-label')))
-    .toEqual([`Show scene: ${title}`, 'Show scene: Arrival', 'Show scene: Warehouse']);
 });
 
 it('attaches a saved Build section through the selected Plan scene and reopens its citation', async () => {

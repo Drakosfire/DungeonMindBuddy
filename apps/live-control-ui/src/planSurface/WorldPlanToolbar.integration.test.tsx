@@ -139,7 +139,10 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
 
   renderPlan();
   const host = await screen.findByTestId("markdown-editor-toolbar");
-  await waitFor(() => expect(within(host).getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  const navbar = await screen.findByRole("group", { name: "Plan document actions" });
+  await waitFor(() => expect(within(navbar).getByRole("button", { name: "Save Plan" })).toBeEnabled());
+  expect(within(host).queryByRole("button", { name: "Save Plan" })).not.toBeInTheDocument();
+  expect(screen.queryByLabelText("Idea title")).not.toBeInTheDocument();
   const planPage = screen.getByTestId("world-owned-plan");
   expect(within(planPage).getByRole("heading", { level: 1, name: "New Plan" })).toHaveClass("sr-only");
   expect(within(planPage).queryByText("WORLD PLAN")).not.toBeInTheDocument();
@@ -149,8 +152,8 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Unsaved Plan draft");
   const localId = JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id;
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`plan-local-draft:${localId}`));
-  expect(within(host).getByLabelText("Plan title")).toHaveValue("Plan");
-  fireEvent.change(within(host).getByLabelText("Plan title"), { target: { value: "Edited title" } });
+  expect(within(navbar).getByLabelText("Plan title")).toHaveValue("Plan");
+  fireEvent.change(within(navbar).getByLabelText("Plan title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
   expect(within(host).getByRole("button", { name: "Edit Markdown source" })).toBeEnabled();
   for (const label of ["Page layout", "Playable structure", "Text", "Insert blocks"]) {
@@ -159,7 +162,7 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   for (const name of ["Bold", "Read aloud", "Insert roll table", "Add Beat"]) {
     expect(within(host).queryByRole("button", { name })).not.toBeInTheDocument();
   }
-  fireEvent.click(within(host).getByRole("button", { name: "Save Plan" }));
+  fireEvent.click(within(navbar).getByRole("button", { name: "Save Plan" }));
   await screen.findByText("Saved to this World.");
   expect(screen.getByRole("heading", { level: 1, name: "Edited title" })).toHaveClass("sr-only");
   expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Plan editor");

@@ -28,9 +28,8 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, prepareSceneIdeaPlacement, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
-import { PlanSceneIdeas } from "./components/PlanSceneIdeas";
-import { readSceneIdeas, writeSceneIdeas } from "./sceneIdeas";
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
@@ -1979,35 +1978,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     });
   };
 
-  const updateSceneIdeas = (ideas: string[], placement?: {title: string; beforeSceneId: string}) => {
-    if (!isCurrentEditTarget() || guestBuildActive() || composing || sourceEditingRef.current || cardsViewActive
-      || recoveryConflict || structureProtectionRef.current || fidelityBlocked || authoringHoldRef.current !== null
-      || pendingWriteRef.current !== null || presentationRef.current) throw new Error("Open a ready Plan in Document view to edit scene ideas.");
-    const active = editorRef.current;
-    const original = markdownRef.current;
-    let next = writeSceneIdeas(original, ideas);
-    let placedSceneId: string | undefined;
-    if (placement) {
-      if (!active || !readSceneIdeas(original).includes(placement.title)) throw new Error("The scene idea is no longer available.");
-      if (!active.state.doc.eq(active.schema.nodeFromJSON(markdownToTiptapDoc(original).doc))) {
-        throw new Error("The Plan editor is updating. Try placing the idea again.");
-      }
-      const result = prepareSceneIdeaPlacement(active, placement.beforeSceneId, placement.title);
-      next = preserveLeadingYamlFrontmatter(next, result.body);
-      placedSceneId = result.sceneId;
-    }
-    if (next === original) return;
-    markdownRef.current = next;
-    setMarkdown(next);
-    persistEditorDraft(titleRef.current, next, ++editGenerationRef.current);
-    setAutoSavePaused(false);
-    setError(null);
-    if (placedSceneId) {
-      setEditorGeneration(value => value + 1);
-      setMessage("Scene placed in the adventure.");
-    }
-  };
-
   const saveRef = useRef(save);
   saveRef.current = save;
   const persistEditorDraftRef = useRef(persistEditorDraft);
@@ -2059,21 +2029,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   );
   const planEditorControls = useMemo<MarkdownEditorToolbarModel | null>(() => status === "ready" ? ({
     sections: [
-      {
-        id: "world-plan-document",
-        title: "Document",
-        defaultOpen: true,
-        actions: [{
-          id: "world-plan-save",
-          label: saving ? "Saving…" : "Save Plan",
-          onClick: documentActions.onSave,
-          disabled: saving || fidelityBlocked || createUncertain || recoveryConflict
-            || Boolean(uncertainCreateDraft && !documentId) || !markdown.trim(),
-        }],
-        panel: <label className="world-plan-edit-panel">Plan title
-          <input value={title} disabled={fidelityBlocked} onChange={(event) => documentActions.onTitleChange(event.target.value)} />
-        </label>,
-      },
       ...(layoutActions.length ? [{
         id: "world-plan-layout",
         title: "Page layout",
@@ -2090,8 +2045,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       }] : []),
       ...(toolbarModel.sections ?? []),
     ],
-  }) : null, [status, saving, fidelityBlocked, createUncertain, recoveryConflict, uncertainCreateDraft,
-    documentId, markdown, title, documentActions, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
+  }) : null, [status, saving, fidelityBlocked, recoveryConflict, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
   const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
   const documentEditingExtensions = useMemo(
@@ -2671,6 +2625,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               window.location.assign(`/plan?world=${encodeURIComponent(worldId)}`);
             }}
             />
+          {status === "ready" && <PlanDocumentNavbarControls
+            title={title} titleDisabled={fidelityBlocked} saving={saving}
+            saveDisabled={saving || fidelityBlocked || createUncertain || recoveryConflict
+              || Boolean(uncertainCreateDraft && !documentId) || !markdown.trim()}
+            onTitleChange={documentActions.onTitleChange} onSave={documentActions.onSave} />}
           <span className="world-plan-context-toolbar__save">
             <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact />
           </span>
@@ -2796,11 +2755,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           </section>
         ) : null}
 
-        {status === "ready" && !guestBuildActive() && !cardsViewActive && !sourceEditing && !composing && <PlanSceneIdeas
-            key={`ideas:${navigationIdentity}`} markdown={markdown} scenes={navigationScenes}
-            disabled={saving || recoveryConflict || fidelityBlocked || !!presentationRef.current}
-            onSave={ideas => updateSceneIdeas(ideas)}
-            onPlace={(title, beforeSceneId) => updateSceneIdeas(readSceneIdeas(markdownRef.current).filter(idea => idea !== title), {title, beforeSceneId})} />}
         {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}

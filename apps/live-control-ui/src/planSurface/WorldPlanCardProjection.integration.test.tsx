@@ -261,7 +261,7 @@ async function openCards() {
 }
 function documentView() { fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards", exact: true })); }
 async function savePlan() {
-  const host = await screen.findByTestId("markdown-editor-toolbar"); const save = await within(host).findByRole("button", { name: "Save Plan" });
+  const host = await screen.findByRole("group", { name: "Plan document actions" }); const save = await within(host).findByRole("button", { name: "Save Plan" });
   await waitFor(() => expect(save).toBeEnabled()); fireEvent.click(save);
   await screen.findByText("Saved to this World.");
 }
@@ -503,7 +503,7 @@ it("preserves an uncertain commit draft and fences Agent authority without retry
   const { apis } = await mountOwner(); let reject!: (error:Error)=>void;
   apis.commit.mockImplementationOnce(() => new Promise((_, rejection) => { reject = rejection; }));
   const editor = liveEditor(); act(() => { editor.commands.insertContentAt(2,"Pending witness "); }); const draft=editor.getJSON();
-  await openCards(); const host=await screen.findByTestId("markdown-editor-toolbar"); fireEvent.click(await within(host).findByRole("button",{name:"Save Plan"}));
+  await openCards(); const host=await screen.findByRole("group", { name: "Plan document actions" }); fireEvent.click(await within(host).findByRole("button",{name:"Save Plan"}));
   await waitFor(()=>expect(apis.commit).toHaveBeenCalledTimes(1));
   expect(agentState().saveInFlight).toBe(true); documentView(); await openCards();
   expect(editor.getJSON()).toEqual(draft); expect(apis.prepare).toHaveBeenCalledTimes(1);
