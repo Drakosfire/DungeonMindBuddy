@@ -549,6 +549,10 @@ def validate_claims(completion, execution):
             if (len(excerpt) != passage.end_byte - passage.start_byte
                     or sha256(excerpt).hexdigest() != passage.content_sha256):
                 raise ValueError("Related page passage differs from its exact saved bytes")
+            try:
+                excerpt.decode("utf-8")
+            except UnicodeDecodeError as error:
+                raise ValueError("Related page passage must contain complete UTF-8 characters") from error
 
 
 def validate_inclusion(event, execution, request_json):

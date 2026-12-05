@@ -68,6 +68,13 @@ def test_native_plan_claim_locates_only_unique_verified_utf8_passages(monkeypatc
     forged = saved.model_copy(update={"passages": [saved.passages[0].model_copy(update={"start_byte": 0})]})
     with pytest.raises(ValueError, match="exact saved bytes"):
         owner.validate_claims(SimpleNamespace(answer_segments=[forged]), None)
+    split = content.encode().index("é".encode()) + 1
+    partial = owner.RelatedPagePassage(
+        start_byte=split, end_byte=split + 1,
+        content_sha256=sha256(content.encode()[split:split + 1]).hexdigest(),
+    )
+    with pytest.raises(ValueError, match="complete UTF-8 characters"):
+        owner.validate_claims(SimpleNamespace(answer_segments=[saved.model_copy(update={"passages": [partial]})]), None)
     with pytest.raises(ValueError, match="absent from its selected source"):
         normalize_native_segment({**row, "supporting_quotes": ["Wrong."]}, **kwargs, locate_related_passages=True)
     ambiguous, _ = normalize_native_segment(
