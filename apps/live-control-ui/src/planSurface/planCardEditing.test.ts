@@ -1,6 +1,7 @@
 import {preserveLeadingYamlFrontmatter} from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { Editor } from "@tiptap/core";
+import { act, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
@@ -91,4 +92,17 @@ it("uses an explicit Cards snapshot for isolated export without changing either 
     expect(exportPlanCardMarkdown(isolated,raw,canonical)).toBe(preserveLeadingYamlFrontmatter(raw,canonical));
     expect(exportPlanCardMarkdown(mounted,raw,tiptapJsonToSemanticMarkdown(mounted.getJSON()))).not.toContain("Edited Alpha");
   } finally {isolated.destroy();}
+});
+
+it("shows the saved statblock disclosure in the editable focused card without changing Markdown", async () => {
+ const destination = "[Caretaker](/statblock?world=hempholm&draft=draft-a&revision=rev-exact)";
+ editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing.configure({worldId:"hempholm"})],
+   content: markdownToTiptapDoc(source.replace("Alpha body.", `Alpha body.\n\n${destination}\n`)).doc });
+ const before = editor.state.doc;
+ await act(async () => { setPlanCardScope(editor, { active: true, sceneId: "scene:a" }); });
+ await waitFor(() => expect(editor.view.dom.querySelector(".scene-card-statblock summary")?.textContent).toBe("Statblock · Caretaker"));
+ expect(editor.state.doc).toBe(before);
+ await act(async () => { setPlanCardScope(editor, { active: true, sceneId: "scene:b" }); });
+ expect(editor.view.dom.querySelector(".scene-card-statblock")).toBeNull();
+ expect(editor.state.doc).toBe(before);
 });

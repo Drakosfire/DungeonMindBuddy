@@ -211,3 +211,12 @@
 .shared-scene-card .md-callout-body > :last-child {
   margin-bottom: 0;
 }
+
+.world-owned-plan .scene-card-statblock {
+  margin-block: .4rem 1rem;
+}
+.world-owned-plan .scene-card-statblock > summary {
+  width: fit-content;
+  cursor: pointer;
+  font-weight: 600;
+}
