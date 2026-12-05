@@ -4,6 +4,18 @@
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 
+## Stopping point — December 4, 2026
+
+The cross-surface recovery goal remains **blocked** with acceptance incomplete.
+Keep its existing scope and resume from the remaining hosted checks below.
+The Jev and `clarify_llm` work has a registered goal and plan, with execution
+waiting at the full 54-case reasoning baseline. [Recovery goal checkpoint](../Design/GOALS-conversation-experience.md#cross-surface-recovery-goal-checkpoint) · [Jev and clarification plan](../../evals/jev-clarify-hill-climb.md#stopping-point)
+
+- **Recovery UI.** While uncertain recovery runs, Send and Trace remain accessible. One remaining wording bug is that “The reply was interrupted. Your request was saved.” can mean the browser retained a copy before server admission was confirmed. Verify and distinguish a local recovery copy, confirmed admission, and a confirmed terminal interruption. [Composer and Trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/5948)
+- **Reply presentation.** Saved cards fit their content. Send reveals the new turn, and later scrollback is respected. Preview updates combine text that arrives in the same paint interval. Signed-in Build verified an in-viewport preview growing in one card and settling to one saved reply. [Compact cards](https://github.com/Drakosfire/DungeonMindBuddy/pull/5949) · [Send position](https://github.com/Drakosfire/DungeonMindBuddy/pull/5955) · [Stream rendering](https://github.com/Drakosfire/DungeonMindBuddy/pull/5957)
+- **Contextual research.** A signed-in explicit lookup found the exchange name in Session 30. The reuse-only follow-up made zero new source reads. A later “Check again” still searched those literal words and missed the supporting passage. Keep that case open when testing the reasoning handoff and its search authorization. [Corpus research regression](../../evals/plan-authoring-benchmark.md#build-corpus-research-1)
+- **Structured clarification.** High priority in the backlog. When the GM must choose, show bound inline options. When prior dialogue resolves the task, test whether the reasoning pass answers directly or returns the exact intended work to Jev. This is planned work. [Backlog](../../Backlog.md#idea-high-priority--structured-clarification-choices)
+
 ## Shipped and verified
 
 | Work | Evidence and remaining limits |

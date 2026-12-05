@@ -17,3 +17,20 @@ The [experience guide](DESIGN-conversation-experience.md) maps the current imple
 For each changed surface, use an ordinary Send in the signed-in hosted product with owned test data. Record release, surface, turn type, dock placement, and whether the reader was following the latest turn. Capture the first readable words within the viewport, a later visible update when eligible, terminal arrival, and the saved message. Note whether the first words arrived provisionally or through history. A received event or an attached DOM node alone cannot establish G2. Use focused controlled tests for arrival-order races and interruptions that are difficult to induce reliably live.
 
 Measure send-to-first-readable-text and send-to-saved-answer separately. Record missing observations and complete-only turns explicitly. Compare like requests and report sample count and spread before choosing a latency target. A faster first sentence only helps if the final answer, source support, and recovery behavior still satisfy G4.
+
+
+## Cross-surface recovery goal checkpoint
+
+Recorded December 4, 2026. Goal status is **blocked**. The remaining acceptance
+requires a signed-in hosted transport drop after visible prose, saved-history
+recovery on the same page, and screen-reader playback for pending,
+interrupted, and saved states. Keep the original single-outcome, no-resend,
+and conversation/Run isolation checks. Keyboard focus, ordinary Play reload,
+same-Run follow-up, and Play scrollback have hosted evidence. Focused checks
+cover both arrival orders and the Index complete-only control.
+
+Resume by setting up the controlled transport-drop and assistive-technology
+checks on a disposable signed-in conversation. Confirm the difference between
+a browser-retained request and a server-admitted turn in the UI. Record the
+exact tested release and remaining evidence alongside the
+[roadmap checkpoint](../Roadmaps/ROADMAP-conversation-experience.md#stopping-point--december-4-2026).
