@@ -4,6 +4,7 @@ from hashlib import sha256
 import asyncio
 import json
 from pathlib import Path
+from urllib.parse import urlencode
 
 import httpx
 import pytest
@@ -151,6 +152,26 @@ def test_actual_authenticated_lookup_inspect_and_no_store():
     unavailable = request('/api/live/rules/query?corpus=' + 'f' * 64 + '&question=prone')
     assert unavailable.status_code == 503 and unavailable.headers['cache-control'] == 'no-store'
     assert 'path' not in unavailable.text
+
+def test_enlarge_reduce_opens_both_source_pages_without_claiming_other_spell_rules():
+    corpus = service.ENLARGE_REDUCE_DIGEST
+    sources = request('/api/live/rules/catalog').json()['sources']
+    assert next(source for source in sources if source['corpus'] == corpus)['unit_count'] == 2
+    query = urlencode({'corpus': corpus, 'question':
+        'Does Enlarge/Reduce require concentration, and what does it add to the enlarged bear’s weapon attack damage?'})
+    packet = request('/api/live/rules/query?' + query).json()
+    hits = sorted(packet['hits'], key=lambda hit: hit['pdf_page_index'])
+    assert [hit['printed_page'] for hit in hits] == [127, 128]
+    assert 'Concentration, up to 1 minute' in hits[0]['excerpt']
+    assert 'extra 1d4 damage on a hit' in hits[1]['excerpt']
+    for hit in hits:
+        passage = request('/api/live/rules/passages/' + hit['citation_id'] + '?corpus=' + corpus).json()
+        assert passage['text'] == hit['excerpt']
+        assert passage['text_sha256'] == hit['text_sha256']
+        assert service.inspect_passage(service.SEED_DIGEST, hit['citation_id']) is None
+    assert service.query_rules(corpus, 'Does Hold Person require concentration?')['status'] == 'no_evidence'
+    assert service.query_rules(corpus, 'Can Enlarge/Reduce be cast underwater?')['status'] == 'no_evidence'
+
 
 @pytest.mark.parametrize('query', ['corpus=bad&question=prone', 'corpus=' + service.SEED_DIGEST + '&question=', 'corpus=' + service.SEED_DIGEST + '&question=%20', 'corpus=' + service.SEED_DIGEST + '&question=prone&limit=9', 'corpus=' + service.SEED_DIGEST + '&question=' + 'x' * 801])
 def test_actual_query_bounds(query):

@@ -92,6 +92,11 @@ both are in the same document. Then ask for a ruling with separate citations.
 In Play you can do this while inspecting a later card. Opening a cited section
 and closing it keeps the party at its current scene.
 
+For Enlarge/Reduce at the table, open **Rules Lookup** and choose
+**D&D 2024 · SRD 5.2.1 · Enlarge/Reduce**. Ask about the spell by name.
+The duration and Enlarge effect open as separate passages, each with its
+own PDF page. Use the edition your table has agreed to use.
+
 When a choice changes what happens next, select its scene in Plan and choose
 **Add a choice**. Name the outcomes, then choose an existing scene or create
 a new one. For a detour that returns to the prepared route, pick its rejoin

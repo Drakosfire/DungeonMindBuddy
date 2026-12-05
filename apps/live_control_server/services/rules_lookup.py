@@ -16,8 +16,13 @@ Label = Annotated[str, Field(min_length=1, max_length=500)]
 MAX_BUNDLE_BYTES = 16 * 1024 * 1024
 MAX_EXCERPT_BYTES = 16 * 1024
 SEED_DIGEST = "ce1e7319873eab278c305a102c91f1691006b63bc636fe5cabd3fe37d3cf5493"
+ENLARGE_REDUCE_DIGEST = "80d9f4a248bd2e89804f8a23b5bda2f373ad53ae33adeccfab6dd6e3907c8568"
 # New corpus admission changes this reviewed allowlist; callers never supply paths.
-ADMITTED_BUNDLES = ((SEED_DIGEST, Path(__file__).resolve().parents[1] / "resources/rules/srd_occupancy_v1.json"),)
+RULES_RESOURCES = Path(__file__).resolve().parents[1] / "resources/rules"
+ADMITTED_BUNDLES = (
+    (SEED_DIGEST, RULES_RESOURCES / "srd_occupancy_v1.json"),
+    (ENLARGE_REDUCE_DIGEST, RULES_RESOURCES / "srd_enlarge_reduce_v1.json"),
+)
 
 class ClosedModel(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True, frozen=True)
@@ -25,6 +30,12 @@ class ClosedModel(BaseModel):
 class SourceExport(ClosedModel):
     repository: Label
     revision: Annotated[str, Field(pattern=r"^[a-f0-9]{40}$")]
+
+class RetainedExtractionExport(ClosedModel):
+    format: Literal["rules_ingestion_mark3_joined"]
+    evidence_sha256: Digest
+    verification_sha256: Digest
+
 
 class RulesUnit(ClosedModel):
     unit_id: Digest
@@ -52,7 +63,7 @@ class RulesBundle(ClosedModel):
     ruleset_id: Annotated[str, Field(pattern=r"^[a-z0-9_]{1,80}$")]
     title: Label
     coverage: Annotated[str, Field(min_length=1, max_length=1000)]
-    source_export: SourceExport
+    source_export: SourceExport | RetainedExtractionExport
     attribution: Annotated[str, Field(min_length=1, max_length=2000)]
     units: Annotated[list[RulesUnit], Field(min_length=1, max_length=10000)]
 
@@ -166,6 +177,11 @@ def _query_rules(corpus: str, question: str, limit: int) -> dict:
     if not occupancy_seed or _occupancy_seed_covers(terms) or any(terms == _terms(unit.section) for unit in bundle.units):
         for unit in bundle.units:
             matched = terms & _terms(unit.text + " " + unit.section)
+            if corpus == ENLARGE_REDUCE_DIGEST:
+                spell = {"enlarge", "reduce"}
+                detail = terms - spell
+                if not spell <= terms or (detail and not detail & _terms(unit.text)):
+                    continue
             if matched or occupancy_seed:
                 score = len(matched) + len(terms & _terms(unit.section))
                 ranked.append((-score, unit.unit_id, unit))
