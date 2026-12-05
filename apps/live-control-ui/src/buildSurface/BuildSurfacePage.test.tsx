@@ -33,7 +33,7 @@ import {
   workspaceDocumentStorageKey,
 } from "../tiptap/state/tiptapLocalState";
 import { BUILD_MARKDOWN_CANVAS } from "./buildMarkdownCanvasAdapter";
-import { BUILD_DOCUMENT_SAVE_COMMAND_ID, BUILD_SAVE_CONFLICTS_WITH } from "./buildDocumentCommands";
+import { BUILD_SAVE_CONFLICTS_WITH } from "./buildDocumentCommands";
 import { writeBuildLastCampaignId } from "./buildBareEntryCampaign";
 import { BuildIngestToolbar } from "./BuildIngestToolbar";
 import { BuildSurfacePage } from "./BuildSurfacePage";
@@ -391,8 +391,6 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
     // New starter drafts remain immediately editable.
     expect(await screen.findByTestId("build-markdown-editor")).toBeInTheDocument();
-    await user.click(screen.getByRole("button", { name: "Edit", exact: true }));
-    expect(screen.getAllByRole("button", { name: "Document", exact: true })).toHaveLength(1);
     expect(screen.queryByRole("button", { name: "Read source" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit source" })).not.toBeInTheDocument();
     expect(new URL(window.location.href).searchParams.get("documentId")).toBe(DOC_ID);
@@ -1248,7 +1246,6 @@ describe("BuildSurfacePage", () => {
     });
     expect(screen.queryByTestId("build-save-button")).not.toBeInTheDocument();
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
     await user.click(
       screen.getByTestId("build-navbar-save"),
     );
@@ -1282,7 +1279,7 @@ describe("BuildSurfacePage", () => {
     expect(liveApi.getWorkspaceDocumentSnapshot).toHaveBeenCalledWith(DOC_ID);
   });
 
-  it("E3 StrictMode: shared Edit Save still commits once after effect rehearsal", async () => {
+  it("E3 StrictMode: toolbar Save still commits once after effect rehearsal", async () => {
     const user = userEvent.setup();
     const dirtyMarkdown = "# StrictMode dirty draft\n";
     const editorJson = {
@@ -1370,9 +1367,8 @@ describe("BuildSurfacePage", () => {
       expectBuildSaveState("unsaved");
     });
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
     await user.click(
-      within(screen.getByTestId("surface-edit-host")).getByRole("button", { name: /Save/i }),
+      screen.getByTestId("build-navbar-save"),
     );
 
     await waitFor(() => {
@@ -1384,8 +1380,7 @@ describe("BuildSurfacePage", () => {
     );
   });
 
-  it("E4: native inspection failure leaves canvas dirty with Edit Save available", async () => {
-    const user = userEvent.setup();
+  it("E4: native inspection failure leaves canvas dirty with toolbar Save available", async () => {
     const editorJson = {
       type: "doc",
       content: [{ type: "paragraph", content: [{ type: "text", text: "Dirty draft" }] }],
@@ -1426,35 +1421,22 @@ describe("BuildSurfacePage", () => {
     expect(stored.dirty).toBe(true);
     expect(stored.exported_markdown).toBe("Dirty draft\n");
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
     expect(
-      within(screen.getByTestId("surface-edit-host")).getByRole("button", { name: /Save/i }),
+      screen.getByTestId("build-navbar-save"),
     ).toBeInTheDocument();
   });
 
-  it("E6: document-A retained Save is a no-op after switching to document B", async () => {
+  it("E6: switching from document A to B clears the reviewed object and rebinds reference context", async () => {
     const user = userEvent.setup();
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockImplementation(async (id: string) =>
       buildLongmontSnapshot(id, id === DOC_ID ? "Doc A" : "Doc B"),
     );
     vi.mocked(liveApi.postWorldGraphProjection).mockResolvedValue(graphProjectionWithGlowkindle());
 
-    let retainedSaveA: (() => void | Promise<void>) | null = null;
     let latestContext: BuildReferenceContextBinding | null = null;
-    let saveCommandDocumentId: string | null = null;
 
     function PublicationProbe() {
       const { surfaceInteractionPublication } = useAgentInteraction();
-      const saveCommand = surfaceInteractionPublication?.editCommands.find(
-        (command) => command.id === BUILD_DOCUMENT_SAVE_COMMAND_ID,
-      );
-      const workObjectId = surfaceInteractionPublication?.canvas?.workObject?.id ?? null;
-      if (saveCommand && workObjectId === DOC_ID) {
-        retainedSaveA = saveCommand.invoke;
-      }
-      if (saveCommand) {
-        saveCommandDocumentId = workObjectId;
-      }
       const binding = surfaceInteractionPublication?.projectionBindings.find(
         (entry) => entry.id === BUILD_REFERENCE_CONTEXT_BINDING_ID,
       );
@@ -1477,7 +1459,7 @@ describe("BuildSurfacePage", () => {
     );
 
     await waitFor(() => {
-      expect(retainedSaveA).not.toBeNull();
+      expect(latestContext?.documentId).toBe(DOC_ID);
     });
 
     await user.click(screen.getByRole("button", { name: "Tools" }));
@@ -1499,12 +1481,6 @@ describe("BuildSurfacePage", () => {
       expect(latestContext?.documentId).toBe(DOC_B);
     });
     expect(screen.queryByRole("article",{name:"Reviewed object details"})).not.toBeInTheDocument();
-    expect(saveCommandDocumentId).toBe(DOC_B);
-
-    const invokeRetained = retainedSaveA!;
-    await act(async () => {
-      await invokeRetained();
-    });
 
     expect(liveApi.prepareTiptapMarkdownWrite).not.toHaveBeenCalled();
     expect(liveApi.commitTiptapMarkdownWrite).not.toHaveBeenCalled();
@@ -1646,9 +1622,8 @@ describe("BuildSurfacePage", () => {
       diagnostics: [],
     });
 
-    await user.click(screen.getByRole("button", { name: "Edit" }));
     await user.click(
-      within(screen.getByTestId("surface-edit-host")).getByRole("button", { name: /Save/i }),
+      screen.getByTestId("build-navbar-save"),
     );
 
     await waitFor(() => {
@@ -1733,7 +1708,6 @@ describe("BuildSurfacePage", () => {
     renderBuildPage();
 
     await waitFor(() => expect(screen.getByTestId("build-surface-shell")).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "Edit", exact: true }));
     await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toBeInTheDocument());
     await user.click(screen.getByRole("button", { name: "Tools" }));
     await user.click(screen.getByRole("button", { name: /Find existing object/ }));

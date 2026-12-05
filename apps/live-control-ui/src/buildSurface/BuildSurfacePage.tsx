@@ -149,7 +149,7 @@ export function BuildSurfacePage() {
           <BuildSurfaceContext {...controller} extractionTargetRef={setExtractionTarget} documentHeaderHost={documentHeader} />
           <BuildReferenceCapability documentId={controller.activeDocumentId}>
             {!guestBuildActive() && <BuildIngestToolbar documentId={controller.activeDocumentId} target={extractionTarget} reviewTarget={reviewTarget} />}
-            <BuildSurfaceShell onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
+            <BuildSurfaceShell saveInToolbar onReviewTarget={setReviewTarget} onDocumentHeader={setDocumentHeader} />
           </BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>
       ) : (
