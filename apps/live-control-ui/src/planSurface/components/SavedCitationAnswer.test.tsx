@@ -4,6 +4,7 @@ import {createHash} from 'node:crypto';
 import {canonical} from '../../shared/sourcePassageProtocol';
 import {sessionSummaryMarkdown} from '../../shared/sessionEvidenceCitation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
+import {PlanCitationTargetContext} from './SourceCitationEvidence';
 import {readSavedCitationPreview} from '../../api/savedCitationPreview';
 import {savedCitationPreviewFixture} from '../../test/savedCitationPreviewFixture';
 import * as api from '../../api/liveApi';
@@ -183,16 +184,23 @@ it('copies a verified related-page excerpt and reopens it from a Plan or Play ca
     .mockResolvedValue({schema: 'dmb_agent_related_page_passage_read_v1', world_id: 'world',
       turn_id: turnId, read_id: claim.read_id, segment_index: 0, title: 'Edge · saved revision 3',
       passages, excerpts: [excerpt]});
+  const attach = vi.fn().mockReturnValue(true);
   const writeText = vi.fn().mockResolvedValue(undefined);
   const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
   Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
   try {
-    const reply = render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>);
+    const reply = render(<PlanCitationTargetContext.Provider value={{identity: "scene:arrival", label: "Arrival", attach}}>
+      <SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>
+    </PlanCitationTargetContext.Provider>);
+    expect(screen.queryByRole("button", {name: "Add passage to Arrival"})).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', {name: 'Read supporting passage · Edge · saved revision 3'}));
     fireEvent.click(await screen.findByRole('button', {name: 'Copy Plan citation'}));
     await screen.findByText('Citation copied');
     const markdown = `[Read supporting passage](#dmb-ref:citation:related_${turnId}_${claim.read_id}_0)`;
     expect(writeText).toHaveBeenCalledWith(markdown);
+    fireEvent.click(screen.getByRole("button", {name: "Add passage to Arrival"}));
+    expect(attach).toHaveBeenCalledExactlyOnceWith(`related_${turnId}_${claim.read_id}_0`, "Edge · saved revision 3");
+    expect(screen.getByText("Passage added to the scene")).toBeInTheDocument();
     reply.unmount();
     const content = markdownToTiptapDoc(markdown).doc.content;
     const card = render(<ReadOnlyBodyContent content={content} sceneWorldId="world"/>);

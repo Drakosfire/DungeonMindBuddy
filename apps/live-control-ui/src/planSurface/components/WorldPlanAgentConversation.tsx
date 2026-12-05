@@ -1,3 +1,4 @@
+import { PlanCitationTargetContext, type PlanCitationTarget } from "./SourceCitationEvidence";
 import { isEvidenceSubmit, isSceneRulingSubmit, sceneRulingRequest, sceneSourcePassageRequest } from "../../rulesLookup/sceneRulingRequest";
 import { useConversationRequestOwner } from '../../agentInteraction/useConversationRequestOwner';
 import { removeConversationRequest, saveConversationRequest } from '../../agentInteraction/conversationRequestStorage';
@@ -168,6 +169,7 @@ export interface WorldPlanAgentConversationProps {
   buildMode?: { savedSource: import("../../agentInteraction/WorldAgentConversation").SavedWorldBuildConversationContext | null; composeBridge?: import("../../buildSurface/buildComposeBridge").BuildComposeBridge | null } | null;
   playMode?: { admittedRun: import("../../agentInteraction/WorldAgentConversation").AdmittedWorldPlayConversationContext | null; sceneEditBridge?: import("../../playSurface/agentEdit/playSceneEditBridge").PlaySceneEditBridge | null } | null;
   presentationHosts?: PlanConversationPresentationHosts;
+  sceneCitationTarget?: PlanCitationTarget;
   worldId: string;
   worldName: string;
   documentId: string | null;
@@ -2778,6 +2780,7 @@ export function WorldPlanAgentConversation({
   playMode = null,
   buildMode = null,
   presentationHosts,
+  sceneCitationTarget,
   worldId,
   worldName,
   documentId,
@@ -8681,7 +8684,10 @@ export function WorldPlanAgentConversation({
         </div>
       </details>
     </>);
+  const citationTarget = !isReadOnly && scopeMatches && !authorizationBlocked && !guestBuildActive()
+    ? sceneCitationTarget ?? null : null;
   const messages = (
+    <PlanCitationTargetContext.Provider value={citationTarget}>
     <div className="world-plan-agent-conversation__body">
       {newConversationError && !hostedNewConversationAuthError ? <p role="alert">{newConversationError}</p> : null}
       {pendingPlayLoadError ? <p role="alert">{pendingPlayLoadError}</p> : null}
@@ -8783,9 +8789,13 @@ export function WorldPlanAgentConversation({
       </section>
       {!presentationHosts && !isReadOnly ? managementDetails : null}
     </div>
+    </PlanCitationTargetContext.Provider>
   );
   const composer = (
     <section className="world-plan-agent-conversation__composer" aria-label="Conversation composer">
+      {citationTarget && <p className="world-plan-agent-conversation__context">
+        Ask a question with Find source passages. Open a citation in the answer to add it to {citationTarget.label}.
+      </p>}
       {requestedSurfaceTurn?.status==='failed'&&<div role="status">
         <button type="button" onClick={()=>retrySurfaceConversationRequest(requestedSurfaceTurn.id)}>↻ Try build out</button>
         <button type="button" onClick={()=>cancelSurfaceConversationRequest(requestedSurfaceTurn.id)}>Dismiss</button>
