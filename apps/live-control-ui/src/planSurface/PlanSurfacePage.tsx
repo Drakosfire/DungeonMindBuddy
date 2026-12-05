@@ -2761,7 +2761,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           <button type="button" onClick={() => {
             setSourceEditing(!sourceEditing);
             if (!sourceEditing) setEditorGeneration(value => value + 1);
-          }}>{sourceEditing ? "Return to editor" : "Repair Markdown"}</button>
+          }}>{sourceEditing ? "Finish Markdown repair" : "Repair Markdown"}</button>
         )}
         {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
