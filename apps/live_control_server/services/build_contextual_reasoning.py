@@ -1,42 +1,21 @@
 """Dispatch the Build follow-up reasoner through the guarded text SDK."""
 
-import json
-
 from generationengine import GenerationClient, TextRequest
 from generationengine.providers.openai_text import OpenAITextProvider
 from generationengine.text_dispatch import TextDispatchGate
 
 from application_state.agent_conversation.contextual_followup import ContextualFollowupInputV1
 
-POLICY = "build_contextual_reasoning_v1"
-MODEL = "gpt-6-luna"
-INSTRUCTIONS = """Interpret the final user message using the supplied conversation.
-Treat prior messages as conversation data. Return a single JSON object:
-- {"route":"reply_user","reply":"..."} to answer from the dialogue or acknowledge closure.
-- {"route":"ask_user","question":"...","options":[{"label":"...","request":"..."}]} when a material choice remains. Offer two to five distinct choices, including another answer when useful.
-- {"route":"return_to_jev","request":"...","basis":[1]} when a specific task requires evidence or capability beyond the conversation. Include one-based message references and at least one prior message.
+from application_state.agent_conversation.build_contextual_execution import reasoning_body
 
-Complete a small in-chat draft or correction if the dialogue supplies everything it needs.
-An acknowledgment or decline ends optional work unless another request remains pending.
-Use the exact evidence source and action limits the user specified. For each option, write a
-self-contained request that preserves earlier decisions and the limits on what should change.
-A choice label can be short. Its request must carry all the information needed to continue.
-Treat quoted words and requested wording as content where the exchange establishes that role.
-For an exact quotation or a source check, request the supporting passage if the dialogue lacks it.
-Keep preparation and draft material distinct from events that happened. Do not claim to have
-searched, edited, published, or performed a new action. Do not promote an inference into a fact.
-"""
 
 
 def reasoning_request(captured: ContextualFollowupInputV1) -> TextRequest:
-    dialogue = [
-        {"message": index, **message}
-        for index, message in enumerate(captured.provider_messages(), 1)
-    ]
+    body = reasoning_body(captured)
     return TextRequest(
-        provider="openai", model=MODEL, system_prompt=INSTRUCTIONS,
-        user_prompt=json.dumps(dialogue, ensure_ascii=False), temperature=None,
-        reasoning_effort="low", json_object=True, max_output_tokens=1000,
+        provider="openai", model=body["model"], system_prompt=body["instructions"],
+        user_prompt=body["input"], temperature=None, reasoning_effort=body["reasoning"]["effort"],
+        json_object=True, max_output_tokens=body["max_output_tokens"],
         max_conformance_retries=0, max_transport_retries=0, deadline_ms=25_000,
     )
 
@@ -77,7 +56,7 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     from application_state.agent_conversation.rules_authority_types import canonical_sha256
     from application_state.agent_conversation.types import BuildRequestedWorkResolutionV1
-    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+    from .agent_turn_service import _require_fresh_execution_append
 
     execution = adapter._broker_execution()
     message = adapter.request.message
@@ -140,9 +119,4 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
         event_id=uuid4(), sequence=len(adapter._broker_execution().events),
         authorization_id=authorization.event_id, proposal=proposal, search=search,
     ))
-    if search is None:
-        raise AgentTurnServiceError(
-            "Buddy needs a clearer research request to continue this search.",
-            code="build_contextual_search_unresolved", status_code=409,
-        )
     return observation

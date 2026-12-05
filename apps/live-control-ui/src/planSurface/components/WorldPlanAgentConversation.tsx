@@ -7688,6 +7688,9 @@ export function WorldPlanAgentConversation({
     const questions = collaboration?.kind === 'questions' ? collaboration
       : descriptor?.kind === 'questions' && descriptor.source.document_id === turn.provenance.primary_work.object_id
         ? descriptor : null;
+    const contextualChoiceRequests = completion?.schema === 'dmb_surface_native_completion_v1'
+      ? completion.contextual_choice_requests ?? (descriptor?.kind === 'questions' ? descriptor.continuations : undefined)
+      : descriptor?.kind === 'questions' ? descriptor.continuations : undefined;
     const choiceWorkbook = questions?.questions.length === 1 && questions.questions[0].options?.length
       && verifiedWorldId && history?.conversation_id ? (
         <ConversationWorkbook
@@ -7712,7 +7715,9 @@ export function WorldPlanAgentConversation({
               return;
             }
             const message = `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\nMy answer to your clarifying question:\n\nQuestion: ${questions.questions[0].text}\nMy answer: ${option}`;
-            void submitPlay(undefined, false, message, undefined, undefined, undefined, {
+            const continuation = contextualChoiceRequests?.[index];
+            const request = continuation ? `${message}\n\nContinue with:\n${continuation}` : message;
+            void submitPlay(undefined, false, request, undefined, undefined, undefined, {
               turn_id: turn.turn_id, pointer_revision: history.pointer_revision, option_index: index,
             }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
           }}
@@ -7832,7 +7837,7 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
@@ -7940,7 +7945,7 @@ export function WorldPlanAgentConversation({
               </header>}
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
-            {reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
+            {choiceWorkbook && contextualChoiceRequests ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()
               : citedAnswer ?? <WorldPlanAgentAnswer

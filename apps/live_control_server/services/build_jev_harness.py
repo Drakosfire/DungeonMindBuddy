@@ -616,6 +616,14 @@ class BuildJevHarness:
             if observation is not None:
                 self._record_observation(observation.model_dump(mode="json"),
                                          (time.perf_counter() - started) * 1000, "contextual_reasoning")
+                from application_state.agent_conversation.build_contextual_execution import conversation_completion
+                from .agent_turn_service import _require_fresh_execution_append
+
+                if conversation_completion(adapter._broker_receipt(), adapter._broker_execution()) is not None:
+                    adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+                        "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
+                    ))
+                    return adapter.turn
             from .build_pending_retained import admit_pending_conversation
             admit_pending_conversation(adapter)
             from .build_pending_app_pages import acquire_pending_app_pages

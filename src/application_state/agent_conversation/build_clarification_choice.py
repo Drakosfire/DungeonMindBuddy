@@ -38,5 +38,8 @@ def validate_choice(conn, submission, pointer, intent):
         f"My answer to your clarifying question:\n\nQuestion: {question['text']}\n"
         f"My answer: {options[choice.option_index]}"
     )
+    continuations = reply.get("continuations")
+    if continuations is not None:
+        expected_message += f"\n\nContinue with:\n{continuations[choice.option_index]}"
     if submission.user_text != expected_message:
         raise BuildClarificationChoiceUnavailable("The selected answer differs from the saved question.")

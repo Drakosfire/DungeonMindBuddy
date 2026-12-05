@@ -4465,7 +4465,7 @@ class AgentConversationService:
             prepared=None):
         """Append a contextual SDK step under the active Build claim and access fence."""
         from .build_contextual_execution import (
-            BuildReasoningAuthorizedV1, BuildReasoningSettledV1, REASONING_EVENTS, request_hash,
+            BuildReasoningAuthorizedV1, BuildReasoningSettledV1, REASONING_EVENTS, reasoning_body, request_hash,
         )
         from .build_source_free import build_observations
         from .contextual_followup import ContextualBuildSearchV1, ContextualHandoffV1
@@ -4504,15 +4504,12 @@ class AgentConversationService:
                     if any(user_texts.get(user.turn_id) != user.text for user, _ in pairs):
                         raise ValueError("Contextual dialogue changed earlier user messages")
                     body = json.loads(prepared.body)
-                    dialogue = [{"message": index, **message}
-                                for index, message in enumerate(captured.provider_messages(), 1)]
                     if (event.input_sha256 != canonical_sha256(captured)
                             or event.sdk_attempt_id != UUID(prepared.attempt_id)
                             or event.body_sha256 != request_hash(prepared)
                             or (prepared.provider, prepared.model, prepared.api_mode) !=
                                ("openai", "gpt-6-luna", "responses")
-                            or json.loads(body["input"]) != dialogue
-                            or body.get("tools") or body.get("max_output_tokens") != 1000):
+                            or body != reasoning_body(captured)):
                         raise ValueError("Contextual authorization differs from its exact prepared input")
                 if type(event) is BuildReasoningSettledV1:
                     event.proposal.require_input(captured)
@@ -4525,6 +4522,29 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             return self._append_pending_checked(conn, turn, event, expected_revision,
                 authorize_current_access=authorize_current_access)
+
+    def complete_build_contextual_reasoning(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, authorize_current_access):
+        """Close a contextual answer without granting acquisition or writer authority."""
+        from .build_contextual_execution import conversation_completion
+        from .retry import require_leaf
+
+        with unit_of_work(_ready_dsn()) as conn:
+            turn = self._pending_source_turn_locked(conn, _world_id(world_id), conversation_id, turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt)
+            require_leaf(conn, turn)
+            if authorize_current_access(conn, turn, None) is not True:
+                raise ApplicationStateConflictError("Current access does not authorize Build completion")
+            completion = conversation_completion(turn.graph_context_receipt, turn.graph_context_execution)
+            if completion is None:
+                raise ApplicationStateValidationError("Build reasoning has no acknowledged conversation reply")
+            updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+                expected_revision=expected_revision, expected_attempt=expected_attempt,
+                assistant_text=completion.answer_segments[0].text, completion=completion,
+                graph_context_execution=turn.graph_context_execution)
+            if updated is None:
+                raise ApplicationStateConflictError("Build reasoning claim expired before completion")
+        return updated, True
 
     def _append_pending_checked(self, conn, turn, event, expected_revision, *,
                                 authorize_current_access, allow_native_build_intent=False,

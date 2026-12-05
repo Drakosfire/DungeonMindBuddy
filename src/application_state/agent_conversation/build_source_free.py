@@ -294,6 +294,12 @@ def _join_build_turn_completion(receipt, execution, completion, assistant_text):
             raise ValueError("Pending prefix has no registered terminal output owner")
 
         return
+    from .build_contextual_execution import conversation_completion
+    contextual = conversation_completion(receipt, execution)
+    if contextual is not None:
+        if completion != contextual or assistant_text != contextual.answer_segments[0].text:
+            raise ValueError("Build contextual reply differs from its acknowledged proposal")
+        return
     if type(completion) in (t.BuildImageMoveCompletionV1, t.BuildGeneratedImageCompletionV1):
         binding = execution.events[-1] if execution.events else None
         binding_type = (t.BuildImageMoveCompletionBindingV1

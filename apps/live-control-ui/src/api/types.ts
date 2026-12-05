@@ -1300,6 +1300,7 @@ export interface ConversationLorePageDraft {
   open_questions?: string[];
 }
 export interface SurfaceNativeCompletionV1 {
+  contextual_choice_requests?: string[];
   schema:'dmb_surface_native_completion_v1';surface_id:'build'|'plan'|'play';context_receipt_sha256:string;
   producing_provider_attempt_id:string;answer_basis:'mixed_evidence';
   answer_context_status:SurfaceEvidenceCompletionV1['answer_context_status']|'discussion';

@@ -130,3 +130,14 @@ export function isCollaboration(value:unknown,connected=false,relationship=false
   }
   return false;
 }
+
+
+export function isContextualChoiceRequests(value:unknown, collaboration:unknown):value is string[] {
+  if (!isCollaboration(collaboration) || typeof collaboration !== 'object' || collaboration === null
+    || !('kind' in collaboration) || collaboration.kind !== 'questions'
+    || !('questions' in collaboration) || !Array.isArray(collaboration.questions)
+    || collaboration.questions.length !== 1) return false;
+  const options = collaboration.questions[0].options;
+  return Array.isArray(options) && Array.isArray(value) && value.length === options.length
+    && value.every(request => typeof request === 'string' && request.trim() && [...request].length <= 2000);
+}
