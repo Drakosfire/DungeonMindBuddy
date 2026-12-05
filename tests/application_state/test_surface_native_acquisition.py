@@ -160,7 +160,10 @@ def test_prospective_source_batch_closes_only_actual_successful_reads(applicatio
                 def stop_after_grant(*args, **kwargs):
                     raise RuntimeError('interrupted source IO after durable grant')
                 with monkeypatch.context() as patch:
-                    patch.setattr(core, 'read_direct_native_source' if full else 'read_native_corpus_member', stop_after_grant)
+                    if full:
+                        patch.setattr(core.DirectNativeSourceBatch, 'read', stop_after_grant)
+                    else:
+                        patch.setattr(core, 'read_native_corpus_member', stop_after_grant)
                     with pytest.raises(RuntimeError, match='interrupted source IO'):
                         PlanJevDriver(adapter).native_sources.select(selection.selected_handles)
             else:

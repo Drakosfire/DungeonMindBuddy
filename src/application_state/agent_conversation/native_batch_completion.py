@@ -56,11 +56,17 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     before, after = events[:selection.sequence], events[selection.sequence + 1:]
     if any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after):
         return None
-    handles = tuple(selection.selected_handles)
+    handles = selection.selected_handles
+    if required_plan == 'finish_if_selected_reads_succeed':
+        from .native_source_keywords import KEYWORD_PREFIX
+
+        # An optional hint only ranks a later source offer. The explicit plan
+        # ends after its verified reads succeed, leaving no offer to rank.
+        handles = tuple(handle for handle in handles if not handle.startswith(KEYWORD_PREFIX))
     supported = ('native-object:', 'native-direct-source:', 'native-body:',
                  'native-full-document:', 'saved-authored-page:')
     if not handles or any(not h.startswith(supported) for h in handles):
-        return None  # Metadata/discovery/Rules/unknown choices still require review.
+        return None  # Discovery, expansion, Rules and unknown choices require review.
     reads = set()
     object_handles = tuple(h for h in handles if h.startswith('native-object:'))
     if object_handles:

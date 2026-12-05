@@ -432,6 +432,10 @@ The six-second gate applies to the ordinary writer-off path. Use a fixed replay 
 
 ### Locked selected-source batch closure
 
+Optional lexical keyword votes describe how to rank a later source offer. They stay in the admitted ballot and provide no evidence. When Jev chooses `finish_if_selected_reads_succeed`, prove every selected evidence read and close after the successful batch even if keyword hints were also selected. Require a nonempty set of successful evidence reads. Discovery, expansion, Rules, unknown choices and any unresolved or failed read still prevent closure. An explicit review plan still advances retrieval. Two signed-in Build recap turns each had two successful selected reads and an explicit finish-on-success verdict. One or two accompanying keyword hints caused App to request another Jev finish vote. Rechecking the same saved prefixes with only the optional hints excluded from the obligations proved both reads in each batch. [First live trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/6112#issuecomment-7446276413) · [Second live trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/6113#issuecomment-7446547151)
+
+The second trace spent 1,601 ms from the last source observation commit to the recorded finish selection. That interval includes 507 ms from Jev dispatch to the SDK result. Estimate the saving in a matched pair that includes the replacement App proof and commit.
+
 In the signed-in source-required Build trace, locked closure took **1,409.1 ms**. Disjoint Turn decode, two execution validation scopes, and producer owner binding took **871.3 ms**. The second owner binding took **243.6 ms** of that time. This is one measured turn. Use matched writer-off runs to measure the effect of deletion. [Production interval partition](../Reports/evidence/live-build-locked-batch-closure-0e273269450.json)
 
 | Step and owner | Decision and reason |
