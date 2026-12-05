@@ -3615,13 +3615,39 @@ that loader under the current App pointer, locked root, append-only
 checkpoint, leaf, claim and access checks. SDK entry has a separate one-shot
 decision and validates the captured request. The outcome transaction checks
 the actual result and publishes a checkpoint for the next consumer. Keep
-both lifecycle records and the authorization checks. First compare reuse
-of the acknowledged retrieval authorization at SDK entry using the existing
-checkpoint guard. It should remove a full Turn decode on the eligible path
-and retain ordinary authorization when the prior receipt is unavailable or
-an intervening lease renewal advances the claim. A replayed SDK entry must
-still return non-fresh and must issue no second provider call.
-[SDK entry and outcome](../../src/application_state/agent_conversation/service.py#L4404)
+both lifecycle records and the authorization checks.
+
+An isolated prototype on `6cd444ad15f3` carried the acknowledged retrieval
+authorization to SDK entry in the existing claim handoff. The closed App
+access owner staged an owned copy with its acknowledged storage image and
+published it after commit. The prompt capture wrote its separate trace row,
+so it could leave the Turn checkpoint current. Entry consumed the handoff
+once after matching the exact revision, attempt and last authorization event
+type. A new draft event or lease revision required a durable load. The
+same-revision guard and the fresh prompt, access and expiry checks remained.
+The `sdk_entered` commit still protected against sending the same admitted
+request twice after an uncertain acknowledgement.
+
+One matched fixed-response ordinary Build pair each made two retrieval
+authorizations and entered Jev twice for those authorizations. Turning reuse
+on removed **two full Turn decodes** and reduced entry SELECT tags from
+**42 to 38**. Authorization stayed at **40 SELECT tags**. Both arms kept all
+four authorization and entry commits and reopened the fixture citations
+exactly. Authorization plus entry scopes totaled **53.2 ms with the durable
+load and 50.4 ms with reuse**, including the extra copy at authorization.
+The timings are one local pair. Seven separate tests passed for exact entry
+replay, missing or changed prompt capture, changed request bytes, lost access,
+expiry and handoff invalidation. Those tests exercise the existing boundaries
+without the guarded ordinary route. The disposable App clone was removed.
+No provider time or integrated turn saving was measured.
+
+Leave SDK entry unchanged in the recap cap candidate. Preserve this as a
+separate handoff after qualifying the cap. Test same-revision checkpoint
+corruption and loss of a retained handoff on the guarded route before any
+production rollout. Include the grant copy and entry together when measuring
+larger prefixes. The local pair does not establish a material contribution to
+the cohort's 2.363 s median shortfall.
+[SDK entry and outcome](../../src/application_state/agent_conversation/service.py#L4410)
 · [Guarded loader](../../src/application_state/agent_conversation/service.py#L3583)
 · [Existing checkpoint proof](../../src/application_state/agent_conversation/repository.py#L285)
 
