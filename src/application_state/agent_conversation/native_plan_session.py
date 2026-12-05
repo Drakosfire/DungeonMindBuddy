@@ -444,6 +444,9 @@ class NativePlanSession:
                 if export_source:
                     if command in (PlanSessionCommand.BODY_GRANTS, PlanSessionCommand.DIRECT_GRANTS):
                         rows = owned['grants']
+                        if (command is PlanSessionCommand.DIRECT_GRANTS
+                                and owned.get('following_search_event_id') is not None):
+                            rows = (*rows, {'event_id': owned['following_search_event_id']})
                     elif command in (PlanSessionCommand.BODY_OBSERVATIONS, PlanSessionCommand.DIRECT_OBSERVATIONS):
                         rows = owned['reads']
                     elif command is PlanSessionCommand.DIRECT_OBSERVATION:

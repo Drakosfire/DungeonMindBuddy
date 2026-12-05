@@ -2641,7 +2641,7 @@ class AgentConversationService:
                             raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
                     from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
-                        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1)
+                        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1)
                     from .native_reads import (_NativeReadOperation, authorize_direct_sources_locked,
                         authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked)
                     family = ({authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
@@ -2649,7 +2649,16 @@ class AgentConversationService:
                         authorize_body_reads_locked: NativeBodyReadAuthorizedV1,
                         observe_body_reads_locked: NativeBodyReadObservedV1}.get(native_source_materializer.producer)
                         if type(native_source_materializer) is _NativeReadOperation else None)
-                    if type(event) is not tuple or not event or family is None or any(type(item) is not family for item in event):
+                    group = event
+                    if family is NativeDirectSourceAuthorizedV1:
+                        following = native_source_materializer.arguments.get('following_search_event_id')
+                        if following is not None:
+                            if (len(event) != len(native_source_materializer.arguments['grants']) + 1
+                                    or type(event[-1]) is not NativeBodySearchAuthorizedV1
+                                    or event[-1].event_id != following):
+                                raise ApplicationStateValidationError('Native source group lost its following lexical grant')
+                            group = event[:-1]
+                    if type(event) is not tuple or not group or family is None or any(type(item) is not family for item in group):
                         raise ApplicationStateValidationError("Native source groups require their exact closed producer and event family")
                     source_batch = event
                 produced = source_batch or (event,)
@@ -3353,12 +3362,13 @@ class AgentConversationService:
 
     def authorize_native_direct_sources(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, grants, authorize_current_access=None,
-            checkpoint_handoff=None, runtime_view=None):
+            checkpoint_handoff=None, runtime_view=None, following_search_event_id=None):
         from .native_reads import authorize_direct_sources_locked
+        following = {'following_search_event_id': following_search_event_id} if following_search_event_id is not None else {}
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
-            runtime_view=runtime_view, producer=authorize_direct_sources_locked, grants=grants)
+            runtime_view=runtime_view, producer=authorize_direct_sources_locked, grants=grants, **following)
 
     def observe_native_direct_source(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorization_event_id, read):
@@ -4148,9 +4158,9 @@ class AgentConversationService:
                                 authorize_body_reads_locked, authorize_body_search_locked)
         predecessor_types = {
             observe_selected_read_locked: (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
-            observe_direct_sources_locked: (NativeDirectSourceAuthorizedV1,),
+            observe_direct_sources_locked: (NativeDirectSourceAuthorizedV1, NativeBodySearchAuthorizedV1),
             observe_body_reads_locked: (NativeBodyReadAuthorizedV1,),
-            observe_body_search_locked: (NativeBodySearchAuthorizedV1,),
+            observe_body_search_locked: (NativeBodySearchAuthorizedV1, NativeDirectSourceObservedV1),
         }.get(producer)
         if granting:
             # The next grant still proves its current selection under App's lock.

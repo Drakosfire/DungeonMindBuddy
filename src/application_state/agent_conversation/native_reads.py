@@ -279,6 +279,10 @@ def _selected_controller(turn, handle, *, execution=None):
 
 def authorize_body_search_locked(turn, *, event_id, _admitted_pending_owner=None):
     receipt, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
+    return _authorize_body_search(turn, receipt, execution, authority, event_id)
+
+
+def _authorize_body_search(turn, receipt, execution, authority, event_id):
     query = sha256(lexical_query_text(execution, turn.user_text).encode()).hexdigest()
     prior = _prior_event(execution, event_id, NativeBodySearchAuthorizedV1, query_sha256=query)
     if prior is not None:
@@ -771,7 +775,7 @@ def _direct_source_selection(turn, execution):
     return read_selection(turn)
 
 
-def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=None):
+def authorize_direct_sources_locked(turn, *, grants, following_search_event_id=None, _admitted_pending_owner=None):
     """Authorize one consecutive batch under the same acknowledged selection."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, native_direct_source_handle
     from .native_context import SurfaceNativeContextReceiptV1
@@ -801,10 +805,26 @@ def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=Non
         if (not all(priors) or any(prior.provider_attempt_id != selection.controller_attempt_id for prior in priors)
                 or [prior.sequence for prior in priors] != list(range(priors[0].sequence, priors[0].sequence + len(priors)))):
             raise ValueError("Direct source batch replay is partial, reordered or belongs to another controller")
-        return tuple(priors)
-    return tuple(NativeDirectSourceAuthorizedV1(**row, sequence=len(execution.events) + index,
-        provider_attempt_id=selection.controller_attempt_id, authority=authority)
-        for index, row in enumerate(grants))
+        direct = tuple(priors)
+    else:
+        direct = tuple(NativeDirectSourceAuthorizedV1(**row, sequence=len(execution.events) + index,
+            provider_attempt_id=selection.controller_attempt_id, authority=authority)
+            for index, row in enumerate(grants))
+    if following_search_event_id is None:
+        return direct
+
+    search = _authorize_body_search(turn, receipt, execution, authority, following_search_event_id)
+    next_position = positions[-1] + 1
+    if (len(selection.selected_handles) <= next_position
+            or selection.selected_handles[next_position] != native_corpus_search_handle(search.query_sha256)
+            or search.provider_attempt_id != selection.controller_attempt_id
+            or search.event_id in {grant.event_id for grant in direct}):
+        raise ValueError('Lexical grant must immediately follow the direct group in the same selection')
+    next_sequence = direct[-1].sequence + 1
+    search_is_prior = search.sequence < len(execution.events)
+    if search_is_prior != (priors[0] is not None) or (search_is_prior and search.sequence != next_sequence):
+        raise ValueError('Direct and lexical grant replay is partial or reordered')
+    return (*direct, search.model_copy(update={'sequence': next_sequence}))
 
 
 def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read):
