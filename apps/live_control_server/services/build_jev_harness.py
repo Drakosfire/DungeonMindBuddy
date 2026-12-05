@@ -610,6 +610,12 @@ class BuildJevHarness:
         from application_state.agent_conversation.build_source_free import pending_source_free_terminal
 
         if pending_source_free_terminal(adapter._broker_execution()) is None:
+            from .build_contextual_reasoning import resolve_admitted_build_search
+            started = time.perf_counter()
+            observation = asyncio.run(resolve_admitted_build_search(adapter, transport=self.writer_transport))
+            if observation is not None:
+                self._record_observation(observation.model_dump(mode="json"),
+                                         (time.perf_counter() - started) * 1000, "contextual_reasoning")
             from .build_pending_retained import admit_pending_conversation
             admit_pending_conversation(adapter)
             from .build_pending_app_pages import acquire_pending_app_pages

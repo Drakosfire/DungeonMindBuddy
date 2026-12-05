@@ -59,3 +59,90 @@ async def reason_about_followup(captured: ContextualFollowupInputV1, *,
         return captured.bind_result(result.text), result.observation
     finally:
         await client.aclose()
+
+
+
+async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None):
+    """Resolve a short research follow-up before any App or corpus source reads."""
+    from uuid import UUID, uuid4
+
+    from application_state.agent_conversation.build_contextual_execution import (
+        BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+        effective_contextual_search,
+    )
+    from application_state.agent_conversation.build_source_free import build_observations
+    from application_state.agent_conversation.contextual_followup import (
+        ContextualBuildSearchV1, ContextualHandoffV1, build_followup_input,
+    )
+    from application_state.agent_conversation.native_execution import uses_build_source_observation
+    from application_state.agent_conversation.rules_authority_types import canonical_sha256
+    from application_state.agent_conversation.types import BuildRequestedWorkResolutionV1
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+
+    execution = adapter._broker_execution()
+    message = adapter.request.message
+    history = adapter.build_frozen_history
+    principal = getattr(adapter, "native_principal", None)
+    if (not uses_build_source_observation(execution) or not history
+            or len(message.split()) > 3 or len(message) > 80
+            or getattr(principal, "role", None) != "gm" or adapter.request.retry_of is not None
+            or getattr(adapter.request, "clarification_choice", None) is not None
+            or effective_contextual_search(execution) is not None):
+        return
+    work = execution.events[-1] if execution.events else None
+    if (type(work) is not BuildRequestedWorkResolutionV1 or work.requested_work != "discuss"
+            or work.resolution.get("source_scope") != "source_lookup"
+            or work.resolution.get("barrier") is not None):
+        return
+    turn = adapter.fence.turn
+    _, pointer = build_observations(turn.graph_context_receipt)
+    captured = build_followup_input(
+        world_id=turn.world_id, conversation_id=turn.conversation_id,
+        pointer_revision=pointer.pointer_revision, turn_id=turn.turn_id,
+        original_message=turn.user_text, history=history,
+    )
+    authorization = None
+
+    def append(event, **proof):
+        adapter.turn = _require_fresh_execution_append(adapter.fence.append(
+            "append_build_contextual_reasoning", "event", event, captured=captured,
+            authorize_current_access=adapter.pending_build_access, **proof,
+        ))
+
+    async def authorize(prepared):
+        nonlocal authorization
+        if authorization is not None:
+            return False
+        event = BuildReasoningAuthorizedV1(
+            event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+            work_event_id=work.event_id, sdk_attempt_id=UUID(prepared.attempt_id),
+            input_sha256=canonical_sha256(captured), body_sha256=prepared.body_sha256,
+        )
+        append(event, prepared=prepared)
+        authorization = event
+        return True
+
+    async def record(transition):
+        if authorization is None or transition.request.attempt_id != str(authorization.sdk_attempt_id):
+            return False
+        append(BuildReasoningOutcomeV1(
+            event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+            authorization_id=authorization.event_id, outcome=transition.outcome,
+        ))
+        return True
+
+    proposal, observation = await reason_about_followup(
+        captured, authorize=authorize, record=record, transport=transport, api_key=api_key,
+    )
+    search = (ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=turn.idempotency_key)
+              if isinstance(proposal.result, ContextualHandoffV1) else None)
+    append(BuildReasoningSettledV1(
+        event_id=uuid4(), sequence=len(adapter._broker_execution().events),
+        authorization_id=authorization.event_id, proposal=proposal, search=search,
+    ))
+    if search is None:
+        raise AgentTurnServiceError(
+            "Buddy needs a clearer research request to continue this search.",
+            code="build_contextual_search_unresolved", status_code=409,
+        )
+    return observation

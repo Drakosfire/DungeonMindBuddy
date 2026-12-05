@@ -310,3 +310,50 @@ def test_contextual_sdk_requires_admission_and_preserves_exact_followup(authoriz
         proposal.require_input(captured)
         assert proposal.result.request == "Verify the name in the played records."
         assert transcript == ["authorized", "sending", "network", "response_received"]
+
+
+def test_contextual_search_consumes_only_the_acknowledged_turn_handoff():
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation.build_contextual_execution import (
+        BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+        require_search_receipt, validate_reasoning_history,
+    )
+    from application_state.agent_conversation.native_corpus import lexical_query_text
+
+    captured = _build_capture()
+    query = "Find the Exchange name in the played record."
+    proposal = captured.bind_result(json.dumps({"route": "return_to_jev", "request": query, "basis": [1]}))
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    work = t.BuildRequestedWorkResolutionV1.model_construct(
+        event_id=UUID(int=7), requested_work="discuss", resolution={"source_scope": "source_lookup"},
+    )
+    admission = BuildReasoningAuthorizedV1(
+        event_id=UUID(int=8), sequence=1, work_event_id=work.event_id,
+        sdk_attempt_id=UUID(int=9), input_sha256=proposal.input_sha256, body_sha256="a" * 64,
+    )
+    sending = BuildReasoningOutcomeV1(
+        event_id=UUID(int=10), sequence=2, authorization_id=admission.event_id, outcome="sending",
+    )
+    received = sending.model_copy(update={"event_id": UUID(int=11), "sequence": 3, "outcome": "response_received"})
+    settled = BuildReasoningSettledV1(
+        event_id=UUID(int=12), sequence=4, authorization_id=admission.event_id, proposal=proposal, search=search,
+    )
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=None, intent=SimpleNamespace(world_id=captured.world_id),
+    )), events=[work, admission, sending, received, settled])
+    validate_reasoning_history(execution)
+    require_search_receipt(execution, captured)
+    assert lexical_query_text(execution, "Check again") == query
+
+    with pytest.raises(ValueError, match="captured Build conversation"):
+        require_search_receipt(execution, _build_capture(pointer_revision=3))
+    with pytest.raises(ValueError, match="admitted Build request"):
+        lexical_query_text(execution, "Unrelated request")
+    with pytest.raises(ValueError, match="cannot proceed"):
+        validate_reasoning_history(SimpleNamespace(policy=execution.policy, events=[
+            work, admission, sending, work,
+        ]))
+    with pytest.raises(ValueError, match="acknowledged response"):
+        validate_reasoning_history(SimpleNamespace(policy=execution.policy, events=[
+            work, admission, sending, settled.model_copy(update={"sequence": 3}),
+        ]))

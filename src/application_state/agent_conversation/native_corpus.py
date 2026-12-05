@@ -741,7 +741,9 @@ def native_corpus_search_handle(query_sha256):
 def lexical_query_text(execution, original_message):
     """Return the query owned by the policy while preserving the raw turn."""
     action = getattr(getattr(execution, "policy", None), "action", None)
-    search = getattr(action, "contextual_source_search", None)
+    from .build_contextual_execution import effective_contextual_search
+
+    search = effective_contextual_search(execution)
     if search is None:
         return original_message
     search.require_request(world_id=action.intent.world_id, original_message=original_message)
@@ -882,13 +884,15 @@ def validate_native_body_events(execution):
                 raise ValueError("Initial source discovery cannot repeat or follow the writer")
             grant = event
         elif isinstance(event, NativeBodySearchAuthorizedV1):
-            search = getattr(getattr(execution.policy, "action", None), "contextual_source_search", None)
+            from .build_contextual_execution import effective_contextual_search
+
+            contextual = effective_contextual_search(execution)
             if (grant is not None or writer or provider != event.provider_attempt_id
                     or outcome != "response_received"
                     or event.context_receipt_sha256 != execution.context_receipt_sha256
                     or event.execution_policy_sha256 != execution.execution_policy_sha256
                     or not selected(native_corpus_search_handle(event.query_sha256))
-                    or (search is not None and event.query_sha256 != sha256(search.query.encode()).hexdigest())
+                    or (contextual is not None and event.query_sha256 != sha256(contextual.query.encode()).hexdigest())
                     or sha256(canonical(event.authority).encode()).hexdigest()
                         != authority_commitment()):
                 raise ValueError("Native search requires its unique acknowledged current controller")
