@@ -6564,8 +6564,12 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
 
     from application_state.agent_conversation.build_contextual_execution import (
         BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+        source_scope_opening,
     )
     from application_state.agent_conversation.native_corpus import lexical_query_text
+    from application_state.agent_conversation.build_intentional_response import (
+        build_source_followup_wire, opening_work_question, verify_build_source_followup,
+    )
     from apps.live_control_server.services.build_contextual_reasoning import resolve_admitted_build_search
 
     receipt, policy, events, _ = pending_catalog_case()
@@ -6576,7 +6580,15 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         conversation_id=receipt.conversation_observation.conversation_id,
         idempotency_key=uuid4(), graph_context_receipt=receipt,
     )
-    execution = pending_execution(receipt, policy, events)
+    work = events[-1]
+    opening = t.BuildOpeningIntentSelectedV1(
+        kind="build_opening_intent_selected_v1",
+        event_id=work.event_id, sequence=work.sequence, requested_work=work.requested_work,
+        controller_attempt_id=work.controller_attempt_id,
+        controller_envelope_sha256=work.controller_envelope_sha256,
+        controller_response_sha256=work.controller_response_sha256,
+    )
+    execution = pending_execution(receipt, policy, [*events[:-1], opening])
     transport_entries = []
     proposed_query = "Find the Exchange name in the played source material."
 
@@ -6616,6 +6628,36 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     assert type(execution.events[-2]) is BuildReasoningOutcomeV1
     assert type(execution.events[-1]) is BuildReasoningSettledV1
     assert lexical_query_text(execution, turn.user_text) == proposed_query
+    saved_opening, resolved = source_scope_opening(execution.events)
+    state = {"user_question": turn.user_text, "interaction": {"current_page_title": "Exchange"}}
+    followup = build_source_followup_wire(state, saved_opening.requested_work,
+        menu_digest=policy.action.requested_work_menu_sha256, contextual_query=resolved)
+    assert followup["state"]["user_question"] == proposed_query
+    assert followup["state"]["original_followup"] == turn.user_text
+    assert state["user_question"] == "Check again"
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+    from copy import deepcopy
+
+    model, menu = followup["model"], policy.action.requested_work_menu_sha256
+    observation = InferenceObservation(provider="typesafe", resolved_model=model, response_model=model,
+        latency_ms=1, retry_count=0, state="completed", provider_attempt_count=1)
+
+    def vote(name, options, choice):
+        return DecisionResult(answers={name: ChoiceDecisionAnswer(selected=choice,
+            probabilities={option: float(option == choice) for option in options})},
+            observation=observation).model_dump(mode="json")
+
+    opening_ballot = opening_work_question(menu)
+    opening_request = {"model": model, "state": state, "questions": {"requested_work": opening_ballot}}
+    opening_response = vote("requested_work", opening_ballot["criteria"], "discuss")
+    source_vote = vote("source_need", followup["questions"]["source_need"]["criteria"], "source_lookup")
+    assert verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
+        wire=followup, response=source_vote, policy=policy, contextual_query=resolved) == "source_lookup"
+    tampered = deepcopy(followup)
+    tampered["state"]["user_question"] = "Read an unrelated note."
+    with pytest.raises(ValueError, match="differs from the verified intent"):
+        verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
+            wire=tampered, response=source_vote, policy=policy, contextual_query=resolved)
     assert turn.user_text == "Check again"
     assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is None
     assert len(transport_entries) == 1

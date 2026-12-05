@@ -3960,7 +3960,7 @@ class AgentConversationService:
         from .build_intentional_response import build_source_followup_wire, has_explicit_build_graph_reference
         from .native_execution import BuildSourceScopeAuthorizedV1
         from .source_writer_output import strict_json
-        from .types import BuildOpeningIntentSelectedV1
+        from .build_contextual_execution import source_scope_opening
 
         world_id = _world_id(world_id)
         if (type(authorization) is not BuildSourceScopeAuthorizedV1
@@ -3975,9 +3975,7 @@ class AgentConversationService:
             execution = turn.graph_context_execution
             try:
                 authorization = BuildSourceScopeAuthorizedV1.model_validate_json(authorization.model_dump_json())
-                intent = execution.events[-1] if execution.events else None
-                if type(intent) is not BuildOpeningIntentSelectedV1:
-                    raise ValueError('Build source scope requires the saved opening intent')
+                intent, contextual_query = source_scope_opening(execution.events)
                 opening = strict_json(initial_request_json)
                 expected = build_source_followup_wire(opening["state"], intent.requested_work,
                     menu_digest=execution.policy.action.requested_work_menu_sha256,
@@ -3985,7 +3983,7 @@ class AgentConversationService:
                     graph_reference=has_explicit_build_graph_reference(getattr(execution.policy.action.intent, "authored_references", None)),
                     related_pages=(authorization.discovered_pages if authorization.discovered_pages is not None
                                    else execution.policy.action.related_page_catalog),
-                    image_move=self._build_image_offer_locked(conn, turn))
+                    image_move=self._build_image_offer_locked(conn, turn), contextual_query=contextual_query)
                 validate_prepared(authorization, execution, request_json, host_phase="source_scope")
                 if strict_json(request_json) != expected:
                     raise ValueError('Build source scope differs from the admitted opening')

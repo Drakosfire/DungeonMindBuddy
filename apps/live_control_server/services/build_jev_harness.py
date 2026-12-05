@@ -256,6 +256,8 @@ class BuildJevHarness:
             )
             if driver._selection_intent is not None:
                 asyncio.run(self._decide(adapter, driver))
+            if adapter.turn is not None and adapter.turn.status == "completed":
+                return adapter.turn
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
                 from application_state.errors import ApplicationStateError
                 from . import hosted_auth
@@ -610,20 +612,6 @@ class BuildJevHarness:
         from application_state.agent_conversation.build_source_free import pending_source_free_terminal
 
         if pending_source_free_terminal(adapter._broker_execution()) is None:
-            from .build_contextual_reasoning import resolve_admitted_build_search
-            started = time.perf_counter()
-            observation = asyncio.run(resolve_admitted_build_search(adapter, transport=self.writer_transport))
-            if observation is not None:
-                self._record_observation(observation.model_dump(mode="json"),
-                                         (time.perf_counter() - started) * 1000, "contextual_reasoning")
-                from application_state.agent_conversation.build_contextual_execution import conversation_completion
-                from .agent_turn_service import _require_fresh_execution_append
-
-                if conversation_completion(adapter._broker_receipt(), adapter._broker_execution()) is not None:
-                    adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
-                        "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
-                    ))
-                    return adapter.turn
             from .build_pending_retained import admit_pending_conversation
             admit_pending_conversation(adapter)
             from .build_pending_app_pages import acquire_pending_app_pages
@@ -826,6 +814,20 @@ class BuildJevHarness:
                     raise ValueError("Build source handling requires its saved intent")
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
+                from .build_contextual_reasoning import resolve_admitted_build_search
+                reasoning_started = time.perf_counter()
+                observation = await resolve_admitted_build_search(adapter, transport=self.writer_transport)
+                if observation is not None:
+                    from application_state.agent_conversation.build_contextual_execution import conversation_completion
+                    from .agent_turn_service import _require_fresh_execution_append
+
+                    self._record_observation(observation.model_dump(mode="json"),
+                                             (time.perf_counter() - reasoning_started) * 1000, "contextual_reasoning")
+                    if conversation_completion(adapter._broker_receipt(), adapter._broker_execution()) is not None:
+                        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+                            "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
+                        ))
+                        return
                 if intent.requested_work not in {"clarify_request", "clarify_creation"}:
                     followup = PendingBuildSourceScopeDriver(adapter, request, result.model_dump(mode="json"),
                         image_move=getattr(driver, "image_move", None))

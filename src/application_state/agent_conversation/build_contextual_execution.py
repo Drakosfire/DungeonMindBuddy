@@ -77,9 +77,35 @@ class BuildReasoningSettledV1(Strict):
 REASONING_EVENTS = (BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1)
 
 
-def validate_reasoning_history(execution):
-    from .types import BuildRequestedWorkResolutionV1
+def reasoning_work(event):
+    """Allow only acknowledged, read-only discussion to enter this reasoner."""
+    from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
 
+    if type(event) is BuildOpeningIntentSelectedV1:
+        return event.requested_work == "discuss"
+    return (type(event) is BuildRequestedWorkResolutionV1 and event.requested_work == "discuss"
+            and event.resolution.get("source_scope") == "source_lookup"
+            and event.resolution.get("barrier") is None)
+
+
+def source_scope_opening(events):
+    """Resolve the opening and any settled advisory query in this exact prefix."""
+    from .types import BuildOpeningIntentSelectedV1
+
+    if events and type(events[-1]) is BuildOpeningIntentSelectedV1:
+        return events[-1], None
+    if events and type(events[-1]) is BuildReasoningSettledV1 and events[-1].search is not None:
+        settled = events[-1]
+        authorization = next((event for event in events if type(event) is BuildReasoningAuthorizedV1
+                              and event.event_id == settled.authorization_id), None)
+        if authorization is not None and 0 < authorization.sequence < len(events):
+            opening = events[authorization.sequence - 1]
+            if type(opening) is BuildOpeningIntentSelectedV1 and opening.event_id == authorization.work_event_id:
+                return opening, settled.search.query
+    raise ValueError("Build source scope requires an unresolved, acknowledged opening")
+
+
+def validate_reasoning_history(execution):
     events = execution.events
     authorization = next((event for event in events if type(event) is BuildReasoningAuthorizedV1), None)
     if authorization is None:
@@ -90,11 +116,8 @@ def validate_reasoning_history(execution):
         raise ValueError("A Build turn can carry only one contextual search")
     index = authorization.sequence
     if (index <= 0 or index >= len(events) or events[index] is not authorization
-            or type(events[index - 1]) is not BuildRequestedWorkResolutionV1
             or events[index - 1].event_id != authorization.work_event_id
-            or events[index - 1].requested_work != "discuss"
-            or events[index - 1].resolution.get("source_scope") != "source_lookup"
-            or events[index - 1].resolution.get("barrier") is not None):
+            or not reasoning_work(events[index - 1])):
         raise ValueError("Build reasoning requires acknowledged research work before acquisition")
     state = "authorized"
     for offset, event in enumerate(events[index + 1:], index + 1):
