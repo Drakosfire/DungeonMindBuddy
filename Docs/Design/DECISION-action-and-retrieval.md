@@ -867,10 +867,18 @@ validated in that transaction. The live named recap trace spent **4.112 s**
 in the grant and **3.076 s** in the observation. Both producers previously
 resolved the same pending owner again. Each continues to check the selected
 handles and ordered grants. Observation receives detached Core material and
-checks the new suffix under the current lock. Reuse ends at each transaction.
+checks the new suffix under the current lock. This deployed binding reuse
+ends at each transaction.
 Keep the detached guard for an access callback and the surface's existing
 owner on the shared Plan and Play routes.
 [Live host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn) · [Deployed change and measured limits](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner) · [Pending App owner](../../src/application_state/agent_conversation/service.py)
+
+The recap draft carries the committed body grant into observation through
+the existing one-use checkpoint. The current root image, claim, World, ordered
+grant and access checks precede settlement. A renewed claim uses the durable
+load. Ordinary fixture verification removed two SELECT tags and one full Turn
+decode from observation while both commits and exact reads survived.
+[Matched operation counts and recovery check](../Reports/REPORT-retrieval-rebuilds.md#carry-the-committed-selected-body-grant-into-observation)
 
 ### Use the shared checkpoint from ordinary Build's opening authorization
 

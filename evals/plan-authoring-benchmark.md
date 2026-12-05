@@ -13,6 +13,8 @@ The [bounded recap geometry check](../tests/test_native_corpus_source_access.py)
 
 The [named recap passage checks](../tests/test_native_direct_source_selection.py) exercise a direct registered recap choice and the shared lexical choice. Direct selection contributes one matched published passage. Lexical discovery nominates published spans from the named revision, preserves other eligible sources, and reopens the selected spans after the durable section grant. Verify that missing coverage is explicit and that saved citations reopen the exact UTF-8 bytes without a whole-source read of the named recap.
 
+The [selected-body checkpoint checks](../Docs/Reports/REPORT-retrieval-rebuilds.md#carry-the-committed-selected-body-grant-into-observation) compare guarded and full-load observation after the same selected published passage grants. Verify the ordered readback, one commit per transaction, corrupt checkpoint refusal and exact observation replay.
+
 The [capture reuse checks](../tests/test_native_direct_source_selection.py) keep current nomination and the direct grant after lexical capture while reusing verified bytes for the same exact pin and authority. Compare the catalog, observed excerpt, allowance, and citation. An epoch change requires a fresh open. Revocation returns no passage.
 
 The [direct companion check](../Docs/Reports/REPORT-retrieval-rebuilds.md#the-shorter-matching-direct-passage-recovered-q12) keeps one direct read and prefers a shorter proof with the same literal matches when it extends an exact captured section already selected on that ballot. An unavailable alternative permits one attempt at the original nomination if it still fits the shared budget. Verify the retained section, exact new citation and the exhaustion path.

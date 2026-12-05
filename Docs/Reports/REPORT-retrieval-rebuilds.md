@@ -394,6 +394,39 @@ timings and selections limit this one production comparison. Keep the fixed
 proof of the removed work, and keep total latency qualification open.
 [Signed-in verification and joined host times](https://github.com/Drakosfire/DungeonMindBuddy/pull/5878#issuecomment-7405762212)
 
+#### Carry the committed selected-body grant into observation
+
+#5878 removed repeated owner binding inside each transaction. The recap
+draft at `c843167f793c` also reuses the committed grant's checkpoint in the
+next observation transaction. The closed App owner publishes a private copy
+only after commit, releases its lock during Core I/O, and consumes
+the copy only against the exact current World, conversation, Turn revision,
+attempt and final body grant. A newer claim falls back to a full load. A
+conflicting image at the same claim is an integrity failure. Current access,
+the ordered grants, detached capture and suffix checks still own settlement.
+
+An ordinary Build fixture selected the same two published passages in each
+arm with fixed fixture responses. Grant remained at 21 SELECT tags and one
+commit. Observation went from **21 to 19 SELECT tags** and **one to zero
+full Turn decodes**, with one commit in each arm. Both arms verified exact
+published passage readback. A separate guarded arm rejected a corrupted
+checkpoint inside a savepoint and returned the committed result for exact
+observation replay. The registered direct control passed. The four focused
+cases used one disposable App clone with verified cleanup.
+
+The two local fixtures observed grant at 15.1 and 15.2 ms and observation at
+15.5 and 12.5 ms, full load and guarded respectively. The fixtures establish
+the work counts and readback. The single samples cannot establish a live
+latency effect. The fd92 trace retained 22 selected-body observations with
+one full decode each, totaling 1,259.6 ms across 15 cases and a per-case
+median of 43.4 ms. Four cases have incomplete App rows. These decode times
+exclude the cost of retaining a checkpoint and cannot predict the full turn.
+
+Independent review of `c843167f793c` against main `13f8a1124a01` found no
+actionable defect in this slice. A changed-claim race, ordinary Plan and
+Play and exact candidate serving qualification remain outside these checks.
+[Ordinary guarded and fallback controls](../../tests/test_native_direct_source_selection.py)
+
 ### Backfill proves ancestry using historical links
 
 One retained-source publication added four proper Session 5 ranges. It walked
