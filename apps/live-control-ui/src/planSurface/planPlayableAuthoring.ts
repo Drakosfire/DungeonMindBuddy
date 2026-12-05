@@ -247,9 +247,9 @@ function numberedOutlineSections(doc: PMNode) {
 }
 
 export function previewPlanOutline(state: EditorState): string[] {
-  const numbered = numberedOutlineSections(state.doc);
-  if (numbered.length) return numbered.map(section => section.title);
   const sections = planOutlineSections(state.doc);
+  const numbered = sections.length ? [] : numberedOutlineSections(state.doc);
+  if (numbered.length) return numbered.map(section => section.title);
   const first = state.doc.firstChild;
   const titleEnd = first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0;
   const titles = sections.map(section => section.title);
@@ -298,8 +298,8 @@ export function prepareUnstructuredPlanForPlay(
   });
   if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
   let titleEnd = 0;
-  const numbered = numberedOutlineSections(original);
-  const headings = numbered.length ? [] : planOutlineSections(original).map(section => section.pos);
+  const headings = planOutlineSections(original).map(section => section.pos);
+  const numbered = headings.length ? [] : numberedOutlineSections(original);
   const firstBeatPosition = headings[0] ?? null;
   const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {

@@ -152,6 +152,13 @@ it('converts pasted numbered labels and preserves the intervening bullet lists',
  editor.commands.undo();
  expect(editor.getJSON()).toEqual(before);
 });
+it('keeps an explicit section heading when its body has numbered questions and bullets', () => {
+ mount('# Adventure\n\n## Opening\n\nAn NPC waits.\n\n1. First question\n\n- First answer.\n\n2. Second question\n\n- Second answer.');
+ const original = editor.getJSON().content ?? [];
+ expect(previewPlanOutline(editor.state)).toEqual(['Opening']);
+ prepareUnstructuredPlanForPlay(editor, editor.state, [[]]);
+ expect(editor.getJSON().content?.slice(3)).toEqual(original.slice(2));
+});
 it('creates independent routes from the outline without changing the original beats', () => {
  const source = '# Edge\n\n## Split\n\nBoth groups set out.\n\n## Exchange\n\n- Check the cellar.\n\n## Bath House\n\n- Ask about the empty chair.\n\n## Reunion\n\nMeet if someone calls.';
  mount(source);
