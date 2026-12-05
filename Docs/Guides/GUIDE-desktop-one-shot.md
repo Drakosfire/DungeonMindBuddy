@@ -96,6 +96,13 @@ the opening scene and decide what the party does. Open **Notes** for the
 scene, record the party’s choice, and wait for the note to save. Reopen the
 same session in Play to pick up with the clue and the saved decision.
 
+Use **Add session fork** to capture an improvised scene and choose its rejoin
+scene. **Save for this session** keeps the option available while the current
+scene stays in place. **Save and enter** moves straight into the fork. After
+playing it, use **Keep in adventure** and confirm **Add fork to Plan** to make
+the path available in future runs. The original run keeps its notes and route
+history.
+
 The desktop onboarding acceptance path stays in this World from Build through
 Play. Export, import, and cross-account handoff are outside its scope.
 
