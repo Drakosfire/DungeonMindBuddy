@@ -47,6 +47,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 
 | Idea | Next useful slice or decision |
 | --- | --- |
+| [Structured clarification choices](#idea-high-priority--structured-clarification-choices) | **High priority.** Let the GM resolve an ambiguous follow-up by choosing a specific next action in chat. |
 | [Agent Graph writing](#idea-high-priority--finish-agent-graph-writing) | **High priority.** Prove real Graph writes from ordinary Buddy chat and track regressions. |
 | [Build page Graph visualization](#idea-build-page-graph-visualization) | Draft and review a design for a toggleable view of the open page’s nodes and connections. |
 | [Extend bulk selection and deletion](#idea-extend-bulk-selection-and-deletion-to-other-collections--captured-2026-11-25) | Extend verified conversation-library patterns to other collections. |
@@ -118,6 +119,15 @@ One row per product idea. These rows are pointers, not separate status records. 
 **Surfaces when:** Ingestion delivery, QA fundamentals, bounded worldbuilding and real collaborative follow-through have settled and the operator explicitly selects citation work again. This entry grants no implementation or provider authority.
 **Refs:** `Docs/Plans/HANDOFF-COMPOSITION-citation-first-experiment.md`; PR2357; retained `out/response-writing-contract-v1/citation-first-experiment-v1/`.
 
+
+## [IDEA] High priority — structured clarification choices
+
+**Priority:** HIGH, requested by the operator on 2026-12-04.
+**Context:** Revisit Buddy’s existing inline clarification flow after the short-follow-up routing experiment. “Check again” and “Yes” can leave multiple plausible next actions.
+**Action:** When Buddy can name the plausible next actions, ask one inline multiple-choice question with concise labels and a way to specify something else. Bind each choice to its exact follow-up request in the same conversation. Selecting a choice starts only that request. An ambiguous typed “Yes” leaves the choice open. Preserve existing review and confirmation for edits.
+**Verification:** Compare an unresolved choice with a clear contextual follow-up and a closed exchange. Verify that options represent the actual alternatives, the selected request reaches the intended workflow once, and a stale choice cannot dispatch work in another conversation.
+**Surfaces when:** Planning the next clarification or conversation recovery milestone, or evaluating the handoff after Jev chooses to ask the GM.
+**Refs:** [Existing inline clarification work](Docs/Plans/HANDOFF-CLARIFICATION-duplicate-question-delivery.md) · [Jev short-follow-up benchmark](evals/right-action-short-followup.md)
 
 ## [IDEA] High priority — finish Agent Graph writing
 
