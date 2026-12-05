@@ -1386,7 +1386,7 @@ export interface WorldBuildRelatedPageCompletionV1 extends Omit<WorldBuildDraftC
   answer_segments:(WorldBuildDraftContextCompletionV1['answer_segments'][number]
     | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string}})[];
 }
-type ConversationQuestions = {kind:'questions';questions:{text:string;options?:string[]|null}[]};
+export type ConversationQuestions = {kind:'questions';questions:{text:string;options?:string[]|null}[]};
 export type ConversationCollaborationV1 = {kind:"plan";steps:{text:string;kind:"discuss"|"prepare_insertion"}[]} | ConversationQuestions;
 export type ConversationCollaborationV2 = {kind:'plan';objective:string;steps:{text:string;kind:'discuss'|'prepare_insertion'}[]} | ConversationQuestions;
 export type ConversationCollaborationV3 = {kind:'plan';objective:string;steps:{text:string;kind:'discuss'|'prepare_insertion';selected:boolean}[]} | ConversationQuestions;

@@ -106,14 +106,14 @@ function ChoiceQuestion({question, options, disabled, onAdd}: {
 }) {
   const [answer, setAnswer] = useState('')
   const [added, setAdded] = useState(false)
-  return <fieldset className="conversation-workbook" disabled={disabled}>
+  return <fieldset className="conversation-workbook" disabled={disabled || added}>
     <legend>{question}</legend>
     <div className="conversation-workbook__choices">
       {options.map(option => <button key={option} type="button" aria-pressed={answer === option}
-        onClick={() => {setAnswer(option);setAdded(false)}}>{option}</button>)}
+        onClick={() => setAnswer(option)}>{option}</button>)}
     </div>
     <WorkbookTextArea aria-label="Your answer" placeholder="Or write your own answer" value={answer}
-      onChange={event => {setAnswer(event.target.value);setAdded(false)}} />
+      onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || added} onClick={() => {
       if (onAdd(`My answer to your clarifying question:\n\nQuestion: ${question}\nMy answer: ${answer.trim()}`) !== false)
         setAdded(true)

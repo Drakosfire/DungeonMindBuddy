@@ -329,6 +329,14 @@ def _conversation_response_task(execution):
     from application_state.agent_conversation.native_execution import (
         SurfaceNativeExecutionV1, NativePlanActionV1, NativePlanActionV2, NativePlanActionV3,
         NativePlayActionV1, NativeBuildActionV1, NATIVE_PLAN_WORK_SELECTION_TYPES)
+    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1
+    if type(execution) is BuildPendingExecutionV1:
+        from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+
+        terminal = pending_source_free_terminal(execution)
+        if terminal and terminal['reason'] in ('pending_source_free_clarify_request', 'pending_source_free_clarify_creation'):
+            return 'clarify'
+        return None
     if type(execution) is not SurfaceNativeExecutionV1:
         return None
     from application_state.agent_conversation.plan_contextual_questions import response_task
@@ -568,6 +576,8 @@ class PlanJevWriter:
                 related_page_instructions=RELATED_PAGE_RESPONSE
                     if self.provider_work.get('related_authored_pages', {}).get('pages') else None,
                 single_variant_base=single_variant_base,
+                build_clarification_choices=(self.shared and task == 'clarify'
+                                             and receipt.work_context.surface_id == 'build'),
                 build_source_status=(type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                                      and task in ('answer', 'build_discussion', 'scoped_discussion')))
             self.instructions = prompt.instructions

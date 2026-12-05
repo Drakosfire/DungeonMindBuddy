@@ -74,6 +74,8 @@ it('offers typed choices and sends only the selected answer to composer review',
  expect(screen.getByRole('button',{name:'The location'})).toHaveAttribute('aria-pressed','true');
  expect(add).not.toHaveBeenCalled();
  fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
+ expect(screen.getByRole('button',{name:'The name'})).toBeDisabled();
+ fireEvent.click(screen.getByRole('button',{name:'The name'}));
  fireEvent.click(screen.getByRole('button',{name:'Add to message'}));
  expect(add).toHaveBeenCalledTimes(1);
  expect(add).toHaveBeenCalledWith(expect.stringContaining('Question: Which should I verify?\nMy answer: The location'));
