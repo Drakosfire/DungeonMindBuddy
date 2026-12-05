@@ -31,7 +31,13 @@ export function isNativeAssertionClaim(v:unknown):v is NativeAssertionClaimV1 {
   if(!exact(v,['kind','text','assertion_ids','qualifications'])||v.kind!=='native_assertion_claim'||!text(v.text)
     ||!Array.isArray(v.assertion_ids)||!v.assertion_ids.length||!v.assertion_ids.every(text)
     ||new Set(v.assertion_ids).size!==v.assertion_ids.length||!Array.isArray(v.qualifications)||!v.qualifications.length)return false;
-  return v.qualifications.every(m=>exact(m,['scope','visibility','epistemic_basis','claim_mode','standing','evidence_ref_ids','temporal_scope','domain_metadata'])
-    &&[m.epistemic_basis,m.claim_mode,m.standing].every(text)&&Array.isArray(m.scope)&&Array.isArray(m.evidence_ref_ids)&&Array.isArray(m.domain_metadata)
-    &&typeof m.visibility==='object'&&m.visibility!==null&&typeof m.temporal_scope==='object'&&m.temporal_scope!==null);
+  const fields=['scope','visibility','epistemic_basis','claim_mode','evidence_ref_ids','temporal_scope','domain_metadata'];
+  return v.qualifications.every(m=>{
+    const validMetadata=(exact(m,[...fields,'standing'])&&text(m.standing))
+      ||(exact(m,[...fields,'lifecycle','explicit_release_allowed'])
+        &&(m.lifecycle==='active'||m.lifecycle==='retracted')&&typeof m.explicit_release_allowed==='boolean');
+    return validMetadata&&[m.epistemic_basis,m.claim_mode].every(text)
+      &&Array.isArray(m.scope)&&Array.isArray(m.evidence_ref_ids)&&Array.isArray(m.domain_metadata)
+      &&typeof m.visibility==='object'&&m.visibility!==null&&typeof m.temporal_scope==='object'&&m.temporal_scope!==null;
+  });
 }

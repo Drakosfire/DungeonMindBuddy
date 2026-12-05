@@ -31,6 +31,21 @@ it('keeps native Graph grounding distinct from source-only evidence and binds th
   expect(isSurfaceEvidenceCompletion(completion,hash,'plan')).toBe(false);
   expect(surfaceEvidenceReceiptBound(completion,receipt)).toBe(false);
 });
+it('accepts current audience qualifications on a receipt-bound Graph answer',async()=>{
+  const {completion,receipt,hash}=await fixture();
+  const claim=completion.answer_segments[0];
+  if(claim?.kind!=='native_assertion_claim')throw new Error('Expected a native Graph claim');
+  const {standing,...common}=claim.qualifications[0]!;
+  const audience={...common,lifecycle:'active',explicit_release_allowed:false};
+  claim.qualifications=[audience];
+  expect(isSurfaceEvidenceCompletion(completion,hash,'plan')).toBe(true);
+  expect(surfaceEvidenceReceiptBound(completion,receipt)).toBe(true);
+  for(const invalid of [{...audience,standing},{...audience,lifecycle:'provisional'},
+    {...audience,explicit_release_allowed:'false'},{...common,lifecycle:'active'}]){
+    claim.qualifications=[invalid];
+    expect(isSurfaceEvidenceCompletion(completion,hash,'plan')).toBe(false);
+  }
+});
 it.each(['missing','duplicate','wrong-status','extra-field'])('rejects unsupported presentation: %s',async change=>{
   const {completion,hash}=await fixture();
   if(change==='missing')completion.native_assertion_citations=[];
