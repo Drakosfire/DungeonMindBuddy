@@ -1,3 +1,4 @@
+import { isSceneRulingSubmit, sceneRulingRequest } from "../../rulesLookup/sceneRulingRequest";
 import { useConversationRequestOwner } from '../../agentInteraction/useConversationRequestOwner';
 import { removeConversationRequest, saveConversationRequest } from '../../agentInteraction/conversationRequestStorage';
 import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplyRecoveryCandidate, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
@@ -4714,12 +4715,13 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function submit(event: Pick<FormEvent<HTMLFormElement>, "preventDefault">, intent = composerIntent, questionOverride?: string, retryReferences?: import("../../api/types").AuthoredReferencesV2 | null, planOperation?: WorldPlanAgentTurnRequestV1["plan_requested_operation"]) {
+  async function submit(event: Pick<FormEvent<HTMLFormElement>, "preventDefault">, intent = composerIntent, questionOverride?: string, retryReferences?: import("../../api/types").AuthoredReferencesV2 | null, planOperation?: WorldPlanAgentTurnRequestV1["plan_requested_operation"], ruling = false) {
     const sendStartedAt = performance.now();
     event.preventDefault();
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const composerSnapshotAtSubmit = questionOverride ?? composerMessage;
-    const message = composerSnapshotAtSubmit.trim();
+    const question = composerSnapshotAtSubmit.trim();
+    const message = ruling && question ? sceneRulingRequest(question) : question;
     let pointerSnapshot = historySnapshotRef.current;
     const targetAtSubmit = playableTarget;
     const targetBasisAtSubmit = playableTargetBasis;
@@ -5528,7 +5530,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
+  async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault"> & Partial<Pick<FormEvent<HTMLFormElement>, "nativeEvent">>, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
     freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext,
     clarificationChoice?: WorldBuildAgentTurnRequestV1["clarification_choice"]) {
     event?.preventDefault();
@@ -5538,7 +5540,10 @@ export function WorldPlanAgentConversation({
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const admittedRun = playMode?.admittedRun;
     const source = buildMode?.savedSource;
-    const message = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
+    const question = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
+    const ruling = !isBuild && isSceneRulingSubmit(event);
+    if (ruling && (playEditMode || guestBuildActive())) return;
+    const message = ruling && question ? sceneRulingRequest(question) : question;
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     if (!isBuild && playMode && playEditMode && questionOverride === undefined) {
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
@@ -5792,7 +5797,7 @@ export function WorldPlanAgentConversation({
         try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id,'play');setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
         catch(reason){setError(String(reason));}
       }
-      setComposerMessage((current) => current.trim() === message ? "" : current);
+      setComposerMessage((current) => current.trim() === question ? "" : current);
     }
     await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt,token);
     } finally {
@@ -5815,6 +5820,14 @@ export function WorldPlanAgentConversation({
   }
 
   function submitComposer(event: FormEvent<HTMLFormElement>) {
+    if (isSceneRulingSubmit(event)) {
+      event.preventDefault();
+      if (guestBuildActive()) return;
+      setError(null);
+      setEditError(null);
+      void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, true);
+      return;
+    }
     const intent = detectedComposerIntent;
     setComposerIntent(intent);
     setError(null);
@@ -8917,6 +8930,13 @@ export function WorldPlanAgentConversation({
           >
             {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
+          {!isBuild && !guestBuildActive() && !playEditMode && (
+            <button type="submit" value="scene-ruling"
+              title="Ask Buddy for a cited ruling on this card"
+              disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
+              Ask for a ruling
+            </button>
+          )}
         </div>
         {error && !authorizationBlocked && !hasUncertainPlanNotice && !hasUncertainPlayNotice
           ? <p role="alert" ref={node => observeReplyFailure(node, error)}>{error}</p> : null}

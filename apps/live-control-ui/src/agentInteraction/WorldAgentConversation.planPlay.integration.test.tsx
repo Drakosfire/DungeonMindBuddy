@@ -5378,6 +5378,37 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(getHistoricalRulesPassage).not.toHaveBeenCalled();
   });
 
+  it.each([["plan", "ruling"], ["play", "ruling"], ["plan", "ordinary"], ["play", "ordinary"]] as const)
+  ("uses the existing %s request owner for a %s composer send", async (surface, route) => {
+    const question = "Can I willingly end movement in another creature’s space?";
+    vi.mocked(postWorldPlanAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
+    vi.mocked(postWorldPlayAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
+    render(<Harness initial={surface} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    fireEvent.change(input, { target: { value: question } });
+    const ruling = screen.getByRole("button", { name: "Ask for a ruling" });
+    await waitFor(() => expect(ruling).toBeEnabled());
+    const standard = screen.getByRole("button", { name: "Send message" });
+    expect(standard.compareDocumentPosition(ruling) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    if (route === "ruling") fireEvent.click(ruling);
+    else fireEvent.keyDown(input, { key: "Enter" });
+    const owner = surface === "plan" ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
+    await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
+    const request = owner.mock.calls[0]![0];
+    if (route === "ruling") {
+      expect(request.message).toContain("published adventure");
+      expect(request.message).toContain("cite the exact passages");
+      expect(request.message).toContain("what the GM has to decide");
+      expect(request.message.endsWith(question)).toBe(true);
+    } else expect(request.message).toBe(question);
+    expect(request.owner_scope).toEqual({ kind: "world", world_id: WORLD });
+    if (surface === "plan") {
+      expect(request).toMatchObject({ primary_work: { kind: "plan", object_id: "plan-one" } });
+      expect((request as WorldPlanAgentTurnRequestV1).plan_requested_operation).toBe(route === "ruling" ? "discuss" : undefined);
+    } else expect(request).toMatchObject({ primary_work: { kind: "run", object_id: RUN }, play_target: { scene_id: "scene:west-gate" } });
+  });
+
   it.each(['live','lost'] as const)('settles a Graph-off Plan Rules reply with the original saved Plan: %s', async mode => {
     const f = rulesAnswerFixture(), conversationId = f.context.accepted_binding.conversation_id;
     let current: WorldAgentConversationHistoryResponse = {...history(),conversation_id:conversationId,active_conversation_id:conversationId};
