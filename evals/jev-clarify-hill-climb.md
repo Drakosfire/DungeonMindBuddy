@@ -425,3 +425,30 @@ and two ambiguous handoffs. The affected handoffs retained the requested
 source and fact but left supporting evidence implicit. A further source
 fidelity variant retained all six closure routes and returned an invalid
 result on one evidence case. None of these variants qualifies for release.
+
+### Opening and choice-verifier development probes
+
+On 42 already-opened conversations, the current opening offered a reasoning
+route in four of twelve cases labeled as requiring choices. Removing generic
+clarification from eligible openings raised that count to ten. It also
+redirected an explicit action control into reasoning, which rules out that
+opening variant.
+
+Two finite Jev ballots reviewed the same 24 existing reasoner proposals.
+When the exact clickable request appeared in its own question, the ballot
+kept at least two alternatives in 16 of 18 proposals graded fully faithful.
+It rejected the unsolicited third alternative in three cases while retaining
+both named alternatives. That count measures filtering only. It does not
+verify every retained request. In the known source substitution, the ballot
+accepted both recording options even though the user asked for a transcript.
+The earlier ballot, which put the requests only in shared state, kept at
+least two choices in one of the 18 faithful proposals. Neither ballot is
+qualified. Any subsequent candidate must preserve explicit actions and
+reject source substitutions while retaining valid choices.
+
+The requested and returned decision model was Jev 1.14.0 through the
+configured TypeSafe gateway. The paired opening used 106,602 input and
+13,209 output tokens across 84 votes. The shared-state and exact-request
+reviews used 18,080 and 17,511 input tokens respectively, with 1,692 output
+tokens each across 24 votes per arm. Cached input and cost were unavailable.
+These are development results on opened cases.
