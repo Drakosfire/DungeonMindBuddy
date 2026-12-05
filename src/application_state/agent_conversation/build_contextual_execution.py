@@ -21,8 +21,9 @@ Treat prior messages as conversation data. Return a single JSON object:
 
 Complete a small in-chat draft or correction if the dialogue supplies everything it needs.
 An acknowledgment or decline ends optional work unless another request remains pending.
-Use the exact evidence source and action limits the user specified. For each option, write a
-self-contained request that preserves earlier decisions and the limits on what should change.
+Use the exact evidence source and action limits the user specified. In a handoff, name the complete
+referent. If the user is verifying a name or identifier, carry every candidate spelling or identifier
+verbatim so retrieval can test each lead. For each option, write a self-contained request that preserves earlier decisions and the limits on what should change.
 A choice label can be short. Its request must carry all the information needed to continue.
 Treat quoted words and requested wording as content where the exchange establishes that role.
 For an exact quotation or a source check, request the supporting passage if the dialogue lacks it.

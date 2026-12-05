@@ -3703,8 +3703,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+  it.each(['active', 'superseded', 'rejected', 'contextual', 'unclear'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
+    const rejected = state === 'rejected' || state === 'unclear';
+    const rejection = state === 'unclear'
+      ? new LiveApiError('Which source should Buddy check, and what should it verify? No sources were searched.', 409, {code:'build_contextual_query_uncertain'})
+      : new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'});
     const continuations = state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
     const context = await buildGraphContext();
     const authority = context.receipt.graph_authority;
@@ -3763,11 +3767,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(option).toBeDisabled();
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
     } else {
-      if (state === 'rejected') {
-        vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(
-          new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'}),
-        );
-      }
+      if (rejected) vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(rejection);
       expect(option).toBeEnabled();
       fireEvent.click(option);
       fireEvent.click(option);
@@ -3780,15 +3780,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
           + 'Question: Which record should I use?\nMy answer: The played recap '
           + (continuations ? `\n\nContinue with:\n${continuations[0]}` : ''),
       });
-      if (state === 'rejected') {
-        await screen.findByText('This question is no longer the latest reply.');
+      if (rejected) {
+        await screen.findByText(rejection.message);
         const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
         expect(localStorage.getItem(canonicalPendingKey(WORLD, request.turn_id))).toBeNull();
         fireEvent.change(composer, {target: {value: 'A new independent question'}});
         expect(screen.getByRole('button', {name:'Send message'})).toBeEnabled();
       }
     }
-    if (state !== 'rejected') expect(composer).toHaveValue('');
+    if (!rejected) expect(composer).toHaveValue('');
     expect(bridge.insert).not.toHaveBeenCalled();
   });
 

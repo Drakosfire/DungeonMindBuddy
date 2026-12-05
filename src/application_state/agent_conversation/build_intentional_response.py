@@ -273,6 +273,13 @@ class UnresolvedDiscussionSource(ValueError):
         super().__init__("Should I answer from this Page alone, or look for other sources?")
 
 
+class ContextualQueryUnclear(UnresolvedDiscussionSource):
+    """The source ballot declined the exact proposed query."""
+
+    def __init__(self):
+        ValueError.__init__(self, "Which source should Buddy check, and what should it verify? No sources were searched.")
+
+
 def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False):
     question = request["questions"].get("source_need")
     if question is None:
@@ -419,7 +426,7 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
         fit = _selected_choice(response["answers"]["contextual_query_fit"],
             ("preserves_request", "needs_clarification"), tie_fallback="needs_clarification")
         if fit != "preserves_request":
-            raise UnresolvedDiscussionSource()
+            raise ContextualQueryUnclear()
     if requested_work == PLACE_GENERATED_IMAGE:
         return "anchored"
     if image_move is not None and requested_work == "write_current_page":

@@ -5,7 +5,7 @@ from uuid import UUID, uuid4
 from application_state.agent_conversation import types as ledger
 from application_state.agent_conversation.build_contextual_execution import source_scope_opening
 from application_state.agent_conversation.build_intentional_response import (
-    UnresolvedDiscussionSource, build_source_followup_wire, has_explicit_build_graph_reference, verify_build_source_followup,
+    ContextualQueryUnclear, UnresolvedDiscussionSource, build_source_followup_wire, has_explicit_build_graph_reference, verify_build_source_followup,
 )
 from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
 
@@ -109,7 +109,8 @@ class PendingBuildSourceScopeDriver:
             from .agent_turn_service import AgentTurnServiceError
 
             raise AgentTurnServiceError(
-                str(exc), code="build_discussion_source_uncertain", status_code=409,
+                str(exc), code=("build_contextual_query_uncertain" if isinstance(exc, ContextualQueryUnclear)
+                                else "build_discussion_source_uncertain"), status_code=409,
             ) from exc
         self.result = scope
         self.response = canonical(actual_response.model_dump(mode="json"))

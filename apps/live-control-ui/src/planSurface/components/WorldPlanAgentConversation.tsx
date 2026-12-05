@@ -5359,16 +5359,18 @@ export function WorldPlanAgentConversation({
       const buildTargetUnavailable = request.surface.surface_id === "build"
         && reason instanceof LiveApiError
         && (reason.code === "build_compose_target_unavailable" || reason.code === "build_contextual_placement_unresolved");
+      const contextualQueryUnclear = request.surface.surface_id === "build"
+        && reason instanceof LiveApiError && reason.code === "build_contextual_query_uncertain";
       if (terminalMatches && sharedConversation) {
-        if (buildTargetUnavailable) setError(reason.message);
+        if (buildTargetUnavailable || contextualQueryUnclear) setError(reason.message);
         const cleared=await clearSavedPlayTurn(stored,true,terminalMatches.lifecycle_status !== 'completed');
         if(!requestOwner.owns(token)||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
         return;
       }
-      if (reason instanceof LiveApiError && reason.code === "build_choice_unavailable") {
-        const cleared = await clearSavedPlayTurn(stored, true);
+      if (reason instanceof LiveApiError && (reason.code === "build_choice_unavailable" || contextualQueryUnclear)) {
+        const cleared = await clearSavedPlayTurn(stored, true, contextualQueryUnclear);
         if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
         if (cleared) sharedConversation?.setPendingTurn(current => current?.turnId === request.turn_id ? null : current);
         setError(reason.message);
