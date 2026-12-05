@@ -15,6 +15,7 @@ import {readPlanAuthoringReview,type PlanReviewApplication} from "../api/planAut
 import {SurfaceContextPopover} from '../surfaceInteraction/contextHost';
 import {SceneEncounterLauncher} from '../combat/SceneEncounterLauncher';
 import {deferredComponent} from '../ui/deferredComponent';
+import { useAskPluginSlotOptional } from '../agentInteraction/AskPluginSlot';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import { readPlanScenePosition, writePlanScenePosition } from "./planScenePosition";
 import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
@@ -2203,6 +2204,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     ? sceneNavigation.sceneId : rememberedSceneId;
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
   const {activateProjectionTool:openSceneEncounterTool,setPaneOpen}=useAgentInteraction();
+  const askSlot = useAskPluginSlotOptional();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
   const cardScopeEpoch = useRef({ key: "", generation: 0 });
@@ -2700,7 +2702,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
           <strong>Prepare {navigationSceneTitle}</strong>
           <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
-          <button type="button" onClick={() => setPaneOpen(true)}>Ask Buddy for sources</button>
+          {askSlot && <button type="button" onClick={() => {
+            const target = { kind: "scene" as const, id: sceneEncounterContext.sceneId };
+            selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
+            setPaneOpen(true);
+          }}>Ask Buddy for sources</button>}
           {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
             && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
             <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
