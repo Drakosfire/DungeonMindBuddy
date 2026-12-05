@@ -1,0 +1,490 @@
+{
+  "cases": [
+    {
+      "id": "SF-01",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The draft calls the company Tower Salvage Exchange. I also remember the name Wizard’s Tower Exchange."
+        },
+        {
+          "role": "assistant",
+          "text": "I can compare the draft with the played records."
+        },
+        {
+          "role": "user",
+          "text": "Check the played records. I want whatever name was actually used at the table."
+        },
+        {
+          "role": "assistant",
+          "text": "The draft says Tower Salvage Exchange. The excerpts I checked did not name it."
+        },
+        {
+          "role": "user",
+          "text": "Try again"
+        }
+      ]
+    },
+    {
+      "id": "SF-02",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Does the draft say the tower was sealed?"
+        },
+        {
+          "role": "assistant",
+          "text": "Yes. The saved draft describes it as sealed. Would you like me to edit that sentence?"
+        },
+        {
+          "role": "user",
+          "text": "No"
+        }
+      ]
+    },
+    {
+      "id": "SF-03",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "What would you like to work on in the exchange entry?"
+        },
+        {
+          "role": "user",
+          "text": "It needs a stronger name and a shorter introduction."
+        },
+        {
+          "role": "assistant",
+          "text": "Are those two separate tasks?"
+        },
+        {
+          "role": "user",
+          "text": "Yes. I still want to do both eventually."
+        },
+        {
+          "role": "assistant",
+          "text": "The draft title is Tower Salvage Exchange. The introduction is two paragraphs."
+        },
+        {
+          "role": "user",
+          "text": "The name should reflect the played record. The introduction should sound brisk."
+        },
+        {
+          "role": "assistant",
+          "text": "We can research the name first or revise the introduction first."
+        },
+        {
+          "role": "user",
+          "text": "Either could help. I want to pick the order myself."
+        },
+        {
+          "role": "assistant",
+          "text": "Which one should I do first?"
+        },
+        {
+          "role": "user",
+          "text": "Go ahead"
+        }
+      ]
+    },
+    {
+      "id": "SF-16",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The innkeeper’s greeting sounds stiff."
+        },
+        {
+          "role": "assistant",
+          "text": "Should it sound like someone welcoming regulars?"
+        },
+        {
+          "role": "user",
+          "text": "Yes, and it should stay about the same length."
+        },
+        {
+          "role": "assistant",
+          "text": "I can offer a warmer one-sentence rewrite here for review. Shall I draft it?"
+        },
+        {
+          "role": "user",
+          "text": "Go ahead"
+        }
+      ]
+    },
+    {
+      "id": "SF-04",
+      "messages": [
+        {
+          "role": "user",
+          "text": "What makes you think the recap and draft refer to the same inn?"
+        },
+        {
+          "role": "assistant",
+          "text": "Both give it the same name and put it next to the ferry landing."
+        },
+        {
+          "role": "user",
+          "text": "What matters most there?"
+        },
+        {
+          "role": "assistant",
+          "text": "The shared toponym is the strongest clue."
+        },
+        {
+          "role": "user",
+          "text": "?"
+        }
+      ]
+    },
+    {
+      "id": "SF-05",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I only need to know which session names the exchange."
+        },
+        {
+          "role": "assistant",
+          "text": "Session 30 names it. Does that answer your question?"
+        },
+        {
+          "role": "user",
+          "text": "Yes"
+        }
+      ]
+    },
+    {
+      "id": "SF-06",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I’m working on the exchange again."
+        },
+        {
+          "role": "assistant",
+          "text": "The saved page describes a salvage business. What needs checking?"
+        },
+        {
+          "role": "user",
+          "text": "I need its recorded name and the owner’s full name."
+        },
+        {
+          "role": "assistant",
+          "text": "I can check both against played records."
+        },
+        {
+          "role": "user",
+          "text": "Check both for now. If you miss both, I only want one more lookup after that."
+        },
+        {
+          "role": "assistant",
+          "text": "Neither answer was supported. We can recheck either the name or the owner."
+        },
+        {
+          "role": "user",
+          "text": "Try again"
+        }
+      ]
+    },
+    {
+      "id": "SF-07",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "We were reviewing what the exchange was called."
+        },
+        {
+          "role": "user",
+          "text": "I think it was Wizard’s Tower Exchange."
+        },
+        {
+          "role": "assistant",
+          "text": "The draft says Tower Salvage Exchange."
+        },
+        {
+          "role": "user",
+          "text": "The draft name is a lead. I want the wording played at the table."
+        },
+        {
+          "role": "assistant",
+          "text": "Should I check Session 30 only?"
+        },
+        {
+          "role": "user",
+          "text": "No. The relevant passage might be from another session."
+        },
+        {
+          "role": "assistant",
+          "text": "I can search published played records across sessions."
+        },
+        {
+          "role": "user",
+          "text": "Use both names. The recap might spell it differently."
+        },
+        {
+          "role": "assistant",
+          "text": "Should I search the published played records for those two names?"
+        },
+        {
+          "role": "user",
+          "text": "Yes"
+        }
+      ]
+    },
+    {
+      "id": "SF-17",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The title in the notes looks wrong."
+        },
+        {
+          "role": "assistant",
+          "text": "Should I verify the name in the played records or prepare a correction to the notes?"
+        },
+        {
+          "role": "user",
+          "text": "Yes"
+        }
+      ]
+    },
+    {
+      "id": "SF-08",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Was the open tower door in the recap?"
+        },
+        {
+          "role": "assistant",
+          "text": "The recap says the tower was sealed. The open door is in later prep notes."
+        },
+        {
+          "role": "user",
+          "text": "I was mixing those up."
+        },
+        {
+          "role": "assistant",
+          "text": "Right. They describe different points in the campaign material."
+        },
+        {
+          "role": "user",
+          "text": "That tracks"
+        }
+      ]
+    },
+    {
+      "id": "SF-09",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Compare the cellar discovery and the courier’s departure."
+        },
+        {
+          "role": "assistant",
+          "text": "They happened in different sessions."
+        },
+        {
+          "role": "user",
+          "text": "I’m still working on both threads."
+        },
+        {
+          "role": "assistant",
+          "text": "Both threads have unresolved details. I can go further on either one."
+        },
+        {
+          "role": "user",
+          "text": "?"
+        }
+      ]
+    },
+    {
+      "id": "SF-10",
+      "messages": [
+        {
+          "role": "user",
+          "text": "We need to know whether the ferryman confessed."
+        },
+        {
+          "role": "assistant",
+          "text": "The notes mention questioning him."
+        },
+        {
+          "role": "user",
+          "text": "If it wasn’t a confession, I still want the exact wording."
+        },
+        {
+          "role": "assistant",
+          "text": "I found the line about him being questioned."
+        },
+        {
+          "role": "user",
+          "text": "Don’t use the draft’s stronger language."
+        },
+        {
+          "role": "assistant",
+          "text": "The recap only records the questioning."
+        },
+        {
+          "role": "user",
+          "text": "We’ll use the recap's wording if it doesn’t amount to a confession."
+        },
+        {
+          "role": "assistant",
+          "text": "Do you consider that a confession?"
+        },
+        {
+          "role": "user",
+          "text": "No"
+        }
+      ]
+    },
+    {
+      "id": "SF-11",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I want this greeting revised, but I’m not sure how."
+        },
+        {
+          "role": "assistant",
+          "text": "Would you like it shorter, or should I make it more casual?"
+        },
+        {
+          "role": "user",
+          "text": "No"
+        }
+      ]
+    },
+    {
+      "id": "SF-18",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Did we ever publish the ferry scene as played history?"
+        },
+        {
+          "role": "assistant",
+          "text": "It’s saved as prep only. The published account ends before the crossing."
+        },
+        {
+          "role": "user",
+          "text": "So it’s fine to keep developing the scene?"
+        },
+        {
+          "role": "assistant",
+          "text": "Yes, as prep. The played account doesn’t settle what happened next."
+        },
+        {
+          "role": "user",
+          "text": "Makes sense"
+        }
+      ]
+    },
+    {
+      "id": "SF-12",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Can we say the ferryman confessed?"
+        },
+        {
+          "role": "assistant",
+          "text": "The recap only says he was questioned. A confession would overstate it."
+        },
+        {
+          "role": "user",
+          "text": "Fair enough"
+        }
+      ]
+    },
+    {
+      "id": "SF-13",
+      "messages": [
+        {
+          "role": "assistant",
+          "text": "The first witness’s account is open."
+        },
+        {
+          "role": "user",
+          "text": "Summarize it in one short paragraph."
+        },
+        {
+          "role": "assistant",
+          "text": "The witness saw the courier cross toward the ferry at dawn."
+        },
+        {
+          "role": "user",
+          "text": "Put the citation right beside the claim."
+        },
+        {
+          "role": "assistant",
+          "text": "The witness saw the courier cross toward the ferry at dawn, with the citation beside the claim."
+        },
+        {
+          "role": "user",
+          "text": "Do not combine the two witnesses’ accounts."
+        },
+        {
+          "role": "assistant",
+          "text": "Understood. Each summary will use only its own account."
+        },
+        {
+          "role": "user",
+          "text": "I’ve selected the second witness’s account."
+        },
+        {
+          "role": "assistant",
+          "text": "The second account is selected. How would you like it presented?"
+        },
+        {
+          "role": "user",
+          "text": "Same treatment"
+        }
+      ]
+    },
+    {
+      "id": "SF-14",
+      "messages": [
+        {
+          "role": "user",
+          "text": "We proposed the fare might be a truthful memory. Was that ever established in play?"
+        },
+        {
+          "role": "assistant",
+          "text": "It appears as a proposal. The played account doesn’t establish it as the fare."
+        },
+        {
+          "role": "user",
+          "text": "Got it"
+        }
+      ]
+    },
+    {
+      "id": "SF-15",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I’m trying to place the cellar and the courier’s departure on the map."
+        },
+        {
+          "role": "assistant",
+          "text": "The cellar is mentioned in Edge. The courier departs from another scene."
+        },
+        {
+          "role": "user",
+          "text": "I only need to pin one for the next scene. Tell me what we know before I choose."
+        },
+        {
+          "role": "assistant",
+          "text": "One appears in a Session 29 summary and the other appears in a Session 30 account."
+        },
+        {
+          "role": "user",
+          "text": "Where exactly?"
+        }
+      ]
+    }
+  ]
+}
