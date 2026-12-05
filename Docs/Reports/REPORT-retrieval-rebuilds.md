@@ -3097,6 +3097,100 @@ unchanged by those publication fixes. Independent review approved
 conflict and idempotence checks. The owner ran 86 focused checks.
 [Q14 publication, coverage and timing receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+###### The reviewed recap reader reached 69 of 72 evidence items
+
+Draft [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924) at
+`fd92d0edae7c` delivered 15 verified writer-ready packets out of 15 and
+reopened all 3,445 offered citations exactly. Required coverage rose from
+61/72 to 69/72. Fully supported cases rose from eight to twelve. Q12, Q13
+and Q15 each missed one item. The 8.903 s dispatch-to-writer-ready median
+improved on the prior registered cohort's 9.355 s and exceeded the 6.54 s
+gate by 2.363 s. The candidate passed the recap bounds on these turns.
+Coverage, latency and production acceptance remain open.
+
+Both runs used 15 fresh ordinary Build requests, the same registered
+question and witness manifest, the same recap bytes, and the same Jev
+model and budget. The earlier runtime was `efe95ccf32de`. The candidate
+fixture kept the prior Graph assertions and all 658 indexed proof
+identities, and published and indexed nine additional proofs. Its repeat
+publication plan was empty. The writer provider was disabled and the
+local writer transport was intercepted. Cases used fresh Jev decisions,
+and both the reader and published proof inventory changed. The timings
+and scores compare observed ordinary turns and do not isolate the effect
+of a single change. The two runs each removed their isolated App and Core
+fixtures and verified HTTP 404 for all 15 created conversations.
+
+| Case | Evidence before → candidate | Ready before → candidate | Jev calls | Source grant groups | Graph source batches | Exact citation reopens |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q01 | 1 → 1/1 | 7.997 → 7.415 s | 4 | 3 | 1 | 29 |
+| Q02 | 2 → 2/2 | 11.351 → 19.014 s | 8 | 7 | 2 | 316 |
+| Q03 | 2 → 5/5 | 8.446 → 8.224 s | 4 | 4 | 1 | 289 |
+| Q04 | 4 → 4/4 | 9.256 → 11.562 s | 4 | 4 | 1 | 478 |
+| Q05 | 4 → 4/4 | 9.234 → 8.800 s | 4 | 3 | 1 | 435 |
+| Q06 | 7 → 8/8 | 17.347 → 25.015 s | 10 | 8 | 2 | 419 |
+| Q07 | 4 → 4/4 | 6.399 → 6.327 s | 4 | 3 | 0 | 25 |
+| Q08 | 5 → 5/5 | 20.203 → 24.525 s | 10 | 9 | 1 | 469 |
+| Q09 | 8 → 8/8 | 13.362 → 15.535 s | 8 | 8 | 2 | 114 |
+| Q10 | 6 → 6/6 | 8.568 → 8.380 s | 5 | 4 | 0 | 8 |
+| Q12 | 3 → 3/4 | 8.497 → 6.375 s | 4 | 3 | 0 | 9 |
+| Q13 | 2 → 2/3 | 9.355 → 8.903 s | 5 | 4 | 1 | 20 |
+| Q14 | 3 → 4/4 | 15.339 → 8.478 s | 5 | 3 | 1 | 257 |
+| Q15 | 6 → 8/9 | 17.456 → 12.378 s | 6 | 3 | 2 | 514 |
+| Q16 | 4 → 5/5 | 12.165 → 10.052 s | 6 | 5 | 1 | 63 |
+
+The candidate made 87 Jev calls, the same total as the prior cohort. Median
+first Jev transport entry was about 234 ms. The median case spent 2.625 s
+in Jev transport through SDK result, 3.905 s in attributed App storage and
+1.644 s in acquisition after subtracting earlier categories. These are
+separate medians of disjoint per-case spans. The App recorder kept 1,112
+of 1,188 rows. The packet size, physical recap transfers, storage counts
+and local writer transport timestamps for both arms are in the
+[aggregate receipt](evidence/shared-recap-reviewed-cohort-fd92d0ed.json).
+Local transport follows writer-ready. This fixture does not measure
+browser Send, live writer time or saved render.
+
+The slowest case, Q06, reached the first Jev call in 234 ms and then made
+ten calls, up from seven. Its measured spans include 6.338 s in Jev,
+7.246 s in App and 5.495 s in acquisition. Q08 entered Jev in 234 ms,
+made ten calls, and spent 6.009 s in Jev, 7.002 s in App and 5.395 s in
+acquisition. Both traces kept 96 of 122 App rows. Q06 and Q08 respectively
+recorded at least 1,399/1,401 SELECT tags and 129/129 commits. The Graph
+source batch timers total about 46/40 ms. The larger intervals were
+execution append and native source materialization, which overlap other
+timers. Trace counts make fewer decision-driven acquisition and settlement
+passes a candidate for a held replay. They do not establish that every
+extra read was redundant or that faster Graph batches would recover the
+observed tail.
+
+The three gaps occur at different points.
+
+- **Q12, search catalogue admission or earlier.** One item requires two
+  intervals. The packet contains the first through a 703-byte proof. A
+  published 834-byte primary proof covers the missing 271-byte interval.
+  Neither of the two passages for that source in the actual search
+  catalogue covers it. No later read or packet proof supplied it. A
+  separate held replay ranked the proof 56th, beyond the 32-result
+  shortlist. The ordinary turn did not retain its exact term ranking.
+  [Shortlist admission](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py#L941)
+- **Q13, before successful acquisition.** A published 360-byte primary
+  proof covers the missing 81-byte interval. None of the ten same-source
+  acquisition ranges or 28 final same-source proof occurrences cover it.
+  The trace cannot identify the exact nomination or admission boundary.
+  [Direct acquisition](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py#L1124)
+- **Q15, ballot selection.** The actual lexical catalogue contained a
+  760-byte proof that covers the missing 126-byte interval. The owning
+  source offer appeared in three authenticated Jev requests. Each request
+  matched its recorded authorization digest. Jev selected that offer in
+  none of the three. No grant, observed read or final packet covered the
+  interval. The capture gives no reason for the choice. This confirms
+  that expanding publication alone cannot recover this gap.
+  [Ballot construction](../../apps/live_control_server/services/corpus_source_navigation.py#L901)
+
+Use the retained offers and selections to isolate the remaining gaps
+before another full run. Hold accepted coverage constant when measuring
+removal of local work. The ordinary live Build, Plan and Play checks,
+anchored skip, productive second hop and recovery gates still apply.
+
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
 The retained App rows include SDK entry and controller outcome settlement
@@ -3141,6 +3235,12 @@ with the second codec and **19.736 ms** with the checked reuse projection.
 The retained prefixes ranged from 0.94 MB to 2.51 MB. These measurements
 exclude App, SQL and provider time. No user-facing speed change was tested.
 
+[#5210](https://github.com/Drakosfire/DungeonMindBuddy/pull/5210) reused the
+validated owner and pins within locked proof verification. [#5277](https://github.com/Drakosfire/DungeonMindBuddy/pull/5277)
+reused that work within ballot construction. The separate dispatch
+`selected_scope(turn)` reconstruction was already present at #5277 and
+survived those changes. This is a distinct remaining duplication.
+
 Independent review found that equality of scope and execution alone is
 weaker than the full codec's question and provenance checks. The revised
 local projection checks both on the same snapshot, rejects changed inputs,
@@ -3165,6 +3265,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Q06 publication and decision diagnosis: `out/recap-bounded-prefix-probe.0lk6wl8x/q06-geometry-and-rounds-local.py`, `q06-missing-nomination-local.py` and `q06-publication-gap-local.py` join the writer citations, the frozen term index and the current publisher using digest-verified retained evidence. `out/recap-lexical-nomination.3TbuuHXK/production-publisher-fix-verify.jsonl` holds the production readback.
 - Repaired-catalogue replay and dispatch projection: `out/recap-current-publication.HF6rSE99` holds the exact 464- and 498-pin inventories, retained term responses, publication and cleanup receipts, and the provider-free owner comparisons.
 - Repaired shortlist ordinary qualification: `out/recap-498-shortlist-ordinary.U2yUFMHw` holds the exact Q06 and Q10 requests, citation readbacks and cleanup receipts. It also holds the two digest-verified publication plans needed to reuse the same fixture basis. The earlier failed preflight log is in `out/recap-498-shortlist-ordinary.Ase2gu0W`.
+- Reviewed recap cohort: `out/recap-final-cohort.lLiUhR` holds the frozen publication and readback receipts, exact route captures, citation and lifecycle receipts, and the aggregate derivations. The witness join for Q12–Q15 uses the registered local evaluator and the retained offer and grant records.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.

@@ -2,6 +2,8 @@
 
 The [retrieval rebuild and regression audit](../Reports/REPORT-retrieval-rebuilds.md) traces the measured Plan baseline, shared surface migration and production release lineage.
 
+The [reviewed recap candidate](../Reports/REPORT-retrieval-rebuilds.md#the-reviewed-recap-reader-reached-69-of-72-evidence-items) passed the byte bounds on 15 ordinary writer-off Build turns with 69/72 required evidence items and an 8.903 s median. The coverage, time and live surface gates remain open.
+
 **Design authority for Build, Plan and Play.** This decision governs when a turn may acquire evidence, how acquisition finishes, and which work can be deleted. It describes the target architecture. The [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog) owns action availability and fulfillment evidence. The [context compilation decision](DECISION-agent-context-compilation.md) owns model-facing context. A change to a decision below belongs in this document and its affected benchmark contrast before a handoff relies on it.
 
 ## The ordinary path
