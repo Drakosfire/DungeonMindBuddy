@@ -544,6 +544,7 @@
       "apps/live-control-ui/src/tiptap/extensions/EmbeddedTableMove.test.ts",
       "apps/live-control-ui/src/tiptap/extensions/EmbeddedTableView.test.ts",
       "apps/live-control-ui/src/tiptap/extensions/MediaImageNode.test.tsx",
+      "apps/live-control-ui/src/tiptap/extensions/MarkdownLinkTyping.test.ts",
       "apps/live-control-ui/src/tiptap/extensions/SemanticMarkdownPaste.test.ts",
       "apps/live-control-ui/src/tiptap/extensions/WebSourceLink.test.ts",
       "apps/live-control-ui/src/tiptap/extensions/mediaImageDragScroll.test.ts",

@@ -36,6 +36,8 @@ export function MarkdownEditorToolbar({
   const pinned = model.pinnedActions ?? [];
   const sections = model.sections?.filter(section => !hiddenSections?.includes(section.id)) ?? [];
 
+  if (!pinned.length && !sections.length) return null;
+
   return (
     <div className="markdown-editor-toolbar" aria-label={ariaLabel} data-testid="markdown-editor-toolbar">
       {pinned.length > 0 ? (
