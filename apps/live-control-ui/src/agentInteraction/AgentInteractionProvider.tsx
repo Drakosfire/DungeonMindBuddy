@@ -57,10 +57,7 @@ import {
 import {
   bindSurfaceInteractionLease,
   createLeaseCallbackGate,
-  registerChromeCompatibilityFragment,
-  unregisterChromeCompatibilityFragment,
   updateSurfaceInteractionLease,
-  type SurfaceInteractionChromeFragment,
   type SurfaceInteractionLeaseSnapshot,
 } from "./surfaceInteractionLease";
 import {
@@ -91,7 +88,6 @@ interface ProviderLeaseBundle {
   snapshot: SurfaceInteractionLeaseSnapshot;
   legacyProjection: LegacyProjectionAttachment | null;
   authorizationEpoch: number;
-  appChromePublisherEpoch: number;
 }
 
 interface BindingRegistration<T> {
@@ -271,13 +267,9 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
 
   const applyLeaseBundle = useCallback((next: ProviderLeaseBundle) => {
     const nextEpoch = computeAuthorizationEpoch(next);
-    const priorEpoch = leaseBundleRef.current ? computeAuthorizationEpoch(leaseBundleRef.current) : -1;
     const bundle: ProviderLeaseBundle = {
       ...next,
       authorizationEpoch: nextEpoch,
-      appChromePublisherEpoch: priorEpoch !== nextEpoch
-        ? (leaseBundleRef.current?.appChromePublisherEpoch ?? 0) + 1
-        : (next.appChromePublisherEpoch ?? leaseBundleRef.current?.appChromePublisherEpoch ?? 0),
     };
     leaseBundleRef.current = bundle;
     setLeaseBundle(bundle);
@@ -436,7 +428,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
         snapshot: updated,
         legacyProjection: { validated },
         authorizationEpoch: current.authorizationEpoch,
-        appChromePublisherEpoch: current.appChromePublisherEpoch,
       });
       syncCatalogMetadataFromPublication();
       revalidateLeasedAttachmentsAfterSnapshot();
@@ -458,7 +449,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
         snapshot,
         legacyProjection: null,
         authorizationEpoch: 0,
-        appChromePublisherEpoch: leaseBundleRef.current?.appChromePublisherEpoch ?? 0,
       });
       const token = snapshot.token;
       return () => {
@@ -489,38 +479,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     revalidateLeasedAttachmentsAfterSnapshot();
   }, [applyLeaseBundle, revalidateLeasedAttachmentsAfterSnapshot, syncCatalogMetadataFromPublication]);
 
-  const publishAppChromeCompatibility = useCallback((fragment: SurfaceInteractionChromeFragment) => {
-    const current = leaseBundleRef.current;
-    const capturedToken = current?.snapshot.token ?? null;
-    const capturedPublisherEpoch = current?.appChromePublisherEpoch ?? 0;
-    if (!capturedToken || !current) return () => undefined;
-    const fragmentToken = Symbol("app-chrome-fragment");
-    const next = registerChromeCompatibilityFragment(
-      current.snapshot,
-      capturedToken,
-      fragmentToken,
-      fragment,
-      leaseCallbackGateRef.current,
-    );
-    if (!next) return () => undefined;
-    applyLeaseBundle({ ...current, snapshot: next });
-    revalidateLeasedAttachmentsAfterSnapshot();
-    return () => {
-      const live = leaseBundleRef.current;
-      if (!live || live.snapshot.token !== capturedToken) return;
-      if (live.appChromePublisherEpoch !== capturedPublisherEpoch) return;
-      const updated = unregisterChromeCompatibilityFragment(
-        live.snapshot,
-        capturedToken,
-        fragmentToken,
-        leaseCallbackGateRef.current,
-      );
-      if (!updated) return;
-      applyLeaseBundle({ ...live, snapshot: updated });
-      revalidateLeasedAttachmentsAfterSnapshot();
-    };
-  }, [applyLeaseBundle, leaseBundle?.appChromePublisherEpoch, leaseBundle?.authorizationEpoch, revalidateLeasedAttachmentsAfterSnapshot]);
-
   const publishProjectionSurface = useCallback(
     (publication: ProjectionSurfacePublication | null) => {
       if (publication !== null) {
@@ -540,7 +498,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
           snapshot,
           legacyProjection: { validated },
           authorizationEpoch: 0,
-          appChromePublisherEpoch: leaseBundleRef.current?.appChromePublisherEpoch ?? 0,
         });
         const token = snapshot.token;
         return () => {
@@ -562,7 +519,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
         snapshot,
         legacyProjection: { validated: null },
         authorizationEpoch: 0,
-        appChromePublisherEpoch: leaseBundleRef.current?.appChromePublisherEpoch ?? 0,
       });
       const token = snapshot.token;
       return () => {
@@ -1140,7 +1096,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     updateProjectionSurfaceConfig,
     publishSurfaceInteractionPublication,
     updateSurfaceInteractionPublication,
-    publishAppChromeCompatibility,
     openTool,
     activateProjectionTool,
     registerProjectionToolActivator,
@@ -1191,7 +1146,6 @@ export function AgentInteractionProvider({ children }: { children: ReactNode }) 
     surfaceInteractionBasePublication,
     publishProjectionSurface,
     publishSurfaceInteractionPublication,
-    publishAppChromeCompatibility,
     rehydrateScope,
     registerGraphReferenceBinding,
     registerToolProjectionPayload,

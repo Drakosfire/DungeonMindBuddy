@@ -1,7 +1,5 @@
 import type { ReactNode } from "react";
 
-import type { AppChromeAction, AppChromeToolSection, AppChromeTools, AppChromeToolsGeneration } from "../chrome/AppChrome";
-import type { SurfaceInteractionWorkObjectIdentity } from "../surfaceInteraction/types";
 
 export type MarkdownEditorToolAction = {
   id: string;
@@ -26,42 +24,6 @@ export type MarkdownEditorToolbarModel = {
   sections?: MarkdownEditorToolSection[];
 };
 
-function toAppChromeAction(action: MarkdownEditorToolAction): AppChromeAction {
-  return {
-    id: action.id,
-    label: action.label,
-    eyebrow: action.eyebrow,
-    onClick: action.onClick,
-    disabled: action.disabled,
-    disabledReason: action.disabledReason,
-    pressed: action.pressed,
-  };
-}
-
-function toAppChromeSection(section: MarkdownEditorToolSection): AppChromeToolSection {
-  return {
-    id: section.id,
-    title: section.title,
-    defaultOpen: section.defaultOpen,
-    actions: section.actions.map(toAppChromeAction),
-    panel: section.panel,
-  };
-}
-
-export function toAppChromeTools(model: MarkdownEditorToolbarModel): AppChromeTools {
-  return {
-    pinnedActions: model.pinnedActions?.map(toAppChromeAction),
-    sections: model.sections?.map(toAppChromeSection),
-  };
-}
-
-export function toAppChromeToolsGeneration(
-  model: MarkdownEditorToolbarModel,
-  target: SurfaceInteractionWorkObjectIdentity,
-): AppChromeToolsGeneration {
-  return { target, tools: toAppChromeTools(model) };
-}
-
 export function MarkdownEditorToolbar({
   model,
   "aria-label": ariaLabel = "Markdown editor toolbar",
@@ -69,9 +31,8 @@ export function MarkdownEditorToolbar({
   model: MarkdownEditorToolbarModel;
   "aria-label"?: string;
 }) {
-  const tools = toAppChromeTools(model);
-  const pinned = tools.pinnedActions ?? [];
-  const sections = tools.sections ?? [];
+  const pinned = model.pinnedActions ?? [];
+  const sections = model.sections ?? [];
 
   return (
     <div className="markdown-editor-toolbar" aria-label={ariaLabel} data-testid="markdown-editor-toolbar">
