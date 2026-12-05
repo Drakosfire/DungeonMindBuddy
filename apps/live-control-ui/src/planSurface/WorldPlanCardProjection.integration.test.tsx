@@ -558,6 +558,26 @@ it.each([
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it("authors an option destination through Edit and reopens it in saved Cards", async () => {
+  const { apis, mounted } = await mountOwner(navigationMarkdown);
+  const editHost = await openPlanEditHost();
+  const option = within(editHost).getByText("Choose the crossing · Take the boat", { selector: "summary" }).closest("details")!;
+  fireEvent.click(within(editHost).getByText("Option destinations", { selector: "summary" }));
+  fireEvent.click(option.querySelector("summary")!);
+  const target = within(option).getByRole("checkbox", { name: "Glass Regent (scene)" });
+  fireEvent.click(target);
+  await waitFor(() => expect(target).toBeChecked());
+  await savePlan();
+  expect(apis.readServer().savedMarkdown).toContain("id=option:boat activates=scene:regent");
+  mounted.unmount();
+  localStorage.clear();
+  renderPlan();
+  await screen.findByTestId("world-owned-plan");
+  await openCards();
+  fireEvent.click(screen.getByRole("button", { name: "Take the boat → Glass Regent" }));
+  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
+});
+
 it("retains the same editor, draft media, caret and undo history while browsing scenes and switching views", async () => {
   const {apis}=await mountOwner(navigationMarkdown); const editor=liveEditor(); const accepted=editor.getJSON();
   act(()=>{editor.commands.setTextSelection(2); editor.commands.insertContent("Draft lantern ");

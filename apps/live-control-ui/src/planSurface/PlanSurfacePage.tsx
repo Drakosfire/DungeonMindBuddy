@@ -25,7 +25,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from "./planPlayableAuthoring";
+import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -782,13 +782,55 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const structureSelectionGeneration = selectionGenerationRef.current;
     const structureActions = planStructureActions(editor);
     const structureProtected = saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
+    const indexed = editor ? indexPlayableStructureV2(editor.getJSON()) : null;
+    const titles = new Map<string, string>();
+    if (indexed?.status === "ready" && indexed.index.options.length) {
+      editor?.state.doc.descendants(node => {
+        const id = node.attrs.playableElementId;
+        if (typeof id === "string") titles.set(id, node.textContent.trim());
+      });
+    }
+    const destinations = indexed?.status === "ready"
+      ? indexed.index.elements.filter(element => element.kind === "scene" || element.kind === "beat") : [];
+    const destinationPanel = indexed?.status === "ready" && indexed.index.options.length ? (
+      <details>
+        <summary>Option destinations</summary>
+        {indexed.index.options.map(option => (
+          <details key={option.optionId}>
+            <summary>{titles.get(option.choiceId) || "Choice"} · {titles.get(option.optionId) || "Option"}</summary>
+            {destinations.map(target => (
+              <label key={target.id} style={{ display: "block" }}>
+                <input type="checkbox" checked={option.activates.includes(target.id)}
+                  disabled={sourceEditing || status !== "ready" || structureProtected || fidelityBlocked
+                    || !editor?.isEditable || option.suppresses.includes(target.id)}
+                  onChange={event => {
+                    const active = editorRef.current;
+                    if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
+                      || structureDraftGeneration !== editGenerationRef.current || sourceEditingRef.current) return;
+                    try {
+                      const next = event.currentTarget.checked ? [...option.activates, target.id]
+                        : option.activates.filter(id => id !== target.id);
+                      setPlanOptionDestinations(active, option.optionId, next);
+                      setError(null);
+                    } catch (cause) {
+                      setError(cause instanceof Error ? cause.message : "Could not change the option destination.");
+                    }
+                  }} />
+                {titles.get(target.id) || "Untitled"} ({target.kind})
+                {option.suppresses.includes(target.id) ? " · suppressed" : ""}
+              </label>
+            ))}
+          </details>
+        ))}
+      </details>
+    ) : null;
     return {
       sections: [
         {
           id: "world-plan-structure",
           title: "Playable structure",
           defaultOpen: true,
-          panel: <div><p>Beats contain Scenes. Put the cursor in an ordinary heading to make it playable without rewriting its text.</p>{structureActions.filter(item => item.disabledReason).map(item => <p key={item.kind}>{item.label}: {item.disabledReason}</p>)}</div>,
+          panel: <div><p>Beats contain Scenes. Put the cursor in an ordinary heading to make it playable without rewriting its text.</p>{structureActions.filter(item => item.disabledReason).map(item => <p key={item.kind}>{item.label}: {item.disabledReason}</p>)}{destinationPanel}</div>,
           actions: structureActions.map(item => ({
             ...action(`world-plan-add-${item.kind}`, item.label, active => {
               if (!structureState || structureProtectionRef.current || !active.isEditable || active.isDestroyed) return;
