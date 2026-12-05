@@ -28,7 +28,6 @@ import { useAgentInteraction } from "../agentInteraction/useAgentInteraction";
 import { parseBuildSourceNavigationQuery } from "../sourceNavigation/sourceNavigation";
 import { getWorldIdForCampaign } from "../worldGraph/worldGraphSurfaceContext";
 import { BuildGraphObjectContext, parseBuildGraphPointerFromLocation } from "./BuildGraphObjectContext";
-import { BUILD_DOCUMENT_SAVE_COMMAND_ID } from "./buildDocumentCommands";
 import { buildSaveStateFor, useBuildAutosave } from "./useBuildAutosave";
 import "./buildAutosave.css";
 import { useBuildMarkdownCanvasSlots } from "./buildMarkdownCanvasAdapter";
@@ -291,11 +290,8 @@ export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader }: {
   onDocumentHeader?: (target: HTMLDivElement | null) => void;
 }) {
   const session = useMarkdownCanvasSession();
-  const { rehydrateScope, publishSurfaceContext, surfaceInteractionPublication } = useAgentInteraction();
-  const hasSharedEditSave = (surfaceInteractionPublication?.editCommands ?? []).some(
-    (command) => command.id === BUILD_DOCUMENT_SAVE_COMMAND_ID,
-  );
-  const slots = useBuildMarkdownCanvasSlots({ hideFooterSave: hasSharedEditSave, hideDraftTools: true });
+  const { rehydrateScope, publishSurfaceContext } = useAgentInteraction();
+  const slots = useBuildMarkdownCanvasSlots({ hideFooterSave: true, hideDraftTools: true });
   const conversationContext = useMemo(() => session.record?.world_id && session.snapshot?.committed_markdown != null
     && session.snapshot.committed_content_sha256 && isPresentableSourcePhase(session.phase) ? {
       worldId: session.record.world_id, documentId: session.record.document_id,

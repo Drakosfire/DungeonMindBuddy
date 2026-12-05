@@ -84,16 +84,6 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     const referenceContext = useMemo<BuildReferenceContextBinding | null>(() => worldId && acceptedDocument ? {
         schema: 'dmb_build_reference_context_v3', documentId: acceptedDocument.documentId, worldId, insertChip, editorInsertDisabled: !insertionAllowed,
     } : null, [worldId, acceptedDocument, insertChip, insertionAllowed]);
-    const mounted = useRef(false), liveDocument = useRef<string | null>(null);
-    useEffect(() => { mounted.current = true; liveDocument.current = documentId; return () => { mounted.current = false; liveDocument.current = null; }; }, [documentId]);
-    const saveDocument = useMemo(() => {
-        const boundId = documentId, boundSession = session;
-        return async () => {
-            if (!mounted.current || liveDocument.current !== boundId || !boundId || !boundSession || boundSession.documentId !== boundId || unavailablePhases.has(boundSession.phase) || boundSession.record?.document_id !== boundId)
-                return;
-            await boundSession.saveMarkdown();
-        };
-    }, [documentId, session]);
     const [layoutRevision, refreshLayout] = useState(0);
     useEffect(() => {
         const editor = session?.editor;
@@ -118,9 +108,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
             if (currentAction?.enabled) currentAction.invoke();
         } }));
     }, [owner, session?.pageComposerEnabled, layoutAllowed, layoutRevision]);
-    const publication = useMemo(() => buildBuildSurfaceInteractionPublication({ documentId, acceptedDocument, referenceContext,
-        documentSave: acceptedDocument && session ? { saveDisabled: session.saveDisabled, disabledReason: session.saveDisabled ? session.statusLabel : undefined, save: saveDocument } : null,
-    }), [documentId, acceptedDocument, referenceContext, session, saveDocument]);
+    const publication = useMemo(() => buildBuildSurfaceInteractionPublication({ documentId, acceptedDocument, referenceContext }), [documentId, acceptedDocument, referenceContext]);
     usePublishSurfaceInteraction(publication);
     useRulesLookupProjection('build', true);
     useStatblockWorkbenchProjection('build');

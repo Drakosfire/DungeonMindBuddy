@@ -45,15 +45,14 @@ beforeAll(() => { HTMLDialogElement.prototype.showModal = function () { this.set
 beforeEach(() => { vi.clearAllMocks(); selection = { kind: "legacy" }; current = session(); publication = null; vi.mocked(api.getNativeGraphCatalog).mockResolvedValue(catalog); vi.mocked(api.inspectNativeGraph).mockResolvedValue({ schema: 'dmb_native_graph_entity_v1', scope: pin, entity: { found: true, assertions: [], evidence: [], completeness: { status: 'complete', reason: null } } }); });
 afterEach(() => { cleanup(); for (const editor of editors.splice(0))
     editor.destroy(); __resetGraphNodeChipRuntimeForTests(); });
-it('keeps null-campaign World pages, Save and tools available without eagerly loading either Graph', async () => {
+it('keeps null-campaign World pages and tools available without eagerly loading either Graph', async () => {
     render(<Harness />);
     await waitFor(() => expect(binding().worldId).toBe('w'));
     expect(binding().editorInsertDisabled).toBe(false);
     expect(api.getNativeGraphCatalog).not.toHaveBeenCalled();
     expect(api.postWorldGraphProjection).not.toHaveBeenCalled();
     expect(api.postManagedWorldGraphProjection).not.toHaveBeenCalled();
-    await act(async () => { await publication!.editCommands[0]!.invoke(); });
-    expect(current.saveMarkdown).toHaveBeenCalledOnce();
+    expect(publication?.editCommands).toEqual([]);
 });
 it('inserts an existing reference, roundtrips Markdown and opens the same native entity through the actual NodeView', async () => {
     const view = render(<Harness />);
@@ -71,16 +70,14 @@ it('inserts an existing reference, roundtrips Markdown and opens the same native
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
 });
-it('refuses stale insertion and Save callbacks after document replacement, even when World is unchanged', async () => {
+it('refuses stale insertion callbacks after document replacement, even when World is unchanged', () => {
     const view = render(<Harness />);
-    const old = binding(), save = publication!.editCommands[0]!.invoke, oldEditor = current.editor!, oldSave = current.saveMarkdown;
+    const old = binding(), oldEditor = current.editor!;
     current = session('doc-b');
     view.rerender(<Harness />);
     act(() => old.insertChip(pin, 'ent:fellinor', 'Wrong page'));
-    await act(async () => { await save(); });
     expect(oldEditor.getText()).toBe('');
     expect(current.editor!.getText()).toBe('');
-    expect(oldSave).not.toHaveBeenCalled();
 });
 it('does not insert a cross-World pin or route another editor through the portal fallback', async () => {
     render(<Harness />);
