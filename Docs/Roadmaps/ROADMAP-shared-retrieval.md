@@ -249,7 +249,9 @@ window tie-breaking recover the lost Q06 and Q10 lexical coverage in the
 fixed comparison. An ordinary Build run now carried the repaired exact
 591-byte passage to the writer and improved Q06 to 6/8 in 19.052 s. Q10
 held 6/6 in 9.186 s. All 419 citations reopened. Resolve the last two Q06
-items and verify the remaining ordinary and serving gates. Pin the
+items at the direct-choice and same-revision Graph allocation boundaries.
+One covering passage fits and the other exceeds the remaining substantive
+allowance by 71 bytes. Verify the remaining ordinary and serving gates. Pin the
 publisher, Graph, epoch and passage inventory in that qualification.
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)

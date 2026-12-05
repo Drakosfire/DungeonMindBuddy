@@ -4,6 +4,28 @@
     "owned_conversations_deleted_and_absent": 2,
     "owned_core_removed": true
   },
+  "contained_range_transfers": {
+    "Q06": {
+      "contained_bytes_checksum_verified_from_retained_earlier_bytes": 15733,
+      "contained_graph_bytes_prior_lexical_capture": 0,
+      "contained_graph_ranges_prior_lexical_capture": 0,
+      "contained_ranges_checksum_verified_from_retained_earlier_bytes": 21,
+      "exact_duplicate_range_transfers": 0,
+      "positive_width_ranges": 218,
+      "ranges_wholly_inside_an_earlier_range": 42,
+      "same_revision_contained_retransfer_bytes": 19574
+    },
+    "Q10": {
+      "contained_bytes_checksum_verified_from_retained_earlier_bytes": 0,
+      "contained_graph_bytes_prior_lexical_capture": 0,
+      "contained_graph_ranges_prior_lexical_capture": 0,
+      "contained_ranges_checksum_verified_from_retained_earlier_bytes": 0,
+      "exact_duplicate_range_transfers": 0,
+      "positive_width_ranges": 39,
+      "ranges_wholly_inside_an_earlier_range": 0,
+      "same_revision_contained_retransfer_bytes": 0
+    }
+  },
   "first_attempt_failure": {
     "owned_core_removed": true,
     "provider_calls": 0,
@@ -439,6 +461,26 @@
     "Q09": {},
     "Q10": {}
   },
+  "main_rebase": {
+    "focused_contextual_checks_passed": 34,
+    "focused_shortlist_checks_passed": 37,
+    "ordinary_rerun_on_rebased_head": false,
+    "retained_packet_integrity": {
+      "Q06": {
+        "authenticated_writer_request_revalidated": true,
+        "exact_granted_query_preserved": true,
+        "original_session_cutoff_preserved": true
+      },
+      "Q10": {
+        "authenticated_writer_request_revalidated": true,
+        "exact_granted_query_preserved": true,
+        "original_session_cutoff_preserved": true
+      }
+    },
+    "review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7431095392",
+    "reviewed_runtime": "2c534cf975488bfddcae80e1bbc087dd94264281",
+    "target_main": "3b207897c16f8c1b6f19d7140c4cc09190e0974f"
+  },
   "main_when_runtime_reviewed": "85de8d64dda1c770b1abcbda3590ecb628af72fa",
   "ordinary_comparisons": {
     "Q06": {
@@ -737,6 +779,134 @@
     "writer_provider_calls": 0,
     "writer_ready": 2
   },
+  "remaining_q06_exact_source_join": [
+    {
+      "candidate_covering_widths": [
+        703,
+        5163
+      ],
+      "cap_and_covered_retransfer_projection_before_grant": [
+        {
+          "addition_union_bytes": 360,
+          "already_covered_physical_bytes_by_one_prior_range": 1414,
+          "already_covered_physical_bytes_by_prior_union": 1414,
+          "fits": true,
+          "fits_geometry": true,
+          "fits_physical": true,
+          "fits_union": true,
+          "prior_physical_bytes": 3206,
+          "prior_union_bytes": 1792,
+          "source_body_bytes": 5502,
+          "union_limit": 4096,
+          "width": 703,
+          "would_fit_physical_removing_single_range_retransfers": true,
+          "would_fit_physical_removing_union_retransfers": true
+        },
+        {
+          "addition_union_bytes": 3371,
+          "already_covered_physical_bytes_by_one_prior_range": 1414,
+          "already_covered_physical_bytes_by_prior_union": 1414,
+          "fits": false,
+          "fits_geometry": false,
+          "fits_physical": false,
+          "fits_union": false,
+          "prior_physical_bytes": 3206,
+          "prior_union_bytes": 1792,
+          "source_body_bytes": 5502,
+          "union_limit": 4096,
+          "width": 5163,
+          "would_fit_physical_removing_single_range_retransfers": false,
+          "would_fit_physical_removing_union_retransfers": false
+        }
+      ],
+      "direct_cached_catalog": true,
+      "direct_grant_sequence": 51,
+      "direct_observation_sequence": 80,
+      "direct_width": 834,
+      "earlier_missing_ordinal": 1,
+      "exact_graph_support_ranges_before_grant_joined_to_ledger": 9,
+      "exact_graph_support_ranges_before_grant_without_a_unique_ledger_match": 0,
+      "fit_at_bounds": [
+        {
+          "fits_after_all_recorded_ranges": true,
+          "fits_after_proven_prior_lower_bound": true,
+          "fits_zero_prefix": true,
+          "width": 703
+        },
+        {
+          "fits_after_all_recorded_ranges": false,
+          "fits_after_proven_prior_lower_bound": false,
+          "fits_zero_prefix": false,
+          "width": 5163
+        }
+      ],
+      "physical_same_revision_ranges": 10,
+      "prior_exact_graph_spans_touching_covering_range": [
+        {
+          "overlaps": 4,
+          "touches": 1,
+          "width": 703
+        },
+        {
+          "overlaps": 9,
+          "touches": 0,
+          "width": 5163
+        }
+      ],
+      "same_ballot_exact_body_choice": true,
+      "same_revision_transfers_proven_before_grant_lower_bound": 10,
+      "same_source_direct_offer_used": true
+    },
+    {
+      "candidate_covering_widths": [
+        584
+      ],
+      "cap_and_covered_retransfer_projection_before_grant": [
+        {
+          "addition_union_bytes": 584,
+          "already_covered_physical_bytes_by_one_prior_range": 740,
+          "already_covered_physical_bytes_by_prior_union": 740,
+          "fits": false,
+          "fits_geometry": true,
+          "fits_physical": true,
+          "fits_union": false,
+          "prior_physical_bytes": 5083,
+          "prior_union_bytes": 3583,
+          "source_body_bytes": 6172,
+          "union_limit": 4096,
+          "width": 584,
+          "would_fit_physical_removing_single_range_retransfers": true,
+          "would_fit_physical_removing_union_retransfers": true
+        }
+      ],
+      "direct_cached_catalog": true,
+      "direct_grant_sequence": 40,
+      "direct_observation_sequence": 69,
+      "direct_width": 360,
+      "earlier_missing_ordinal": 3,
+      "exact_graph_support_ranges_before_grant_joined_to_ledger": 12,
+      "exact_graph_support_ranges_before_grant_without_a_unique_ledger_match": 0,
+      "fit_at_bounds": [
+        {
+          "fits_after_all_recorded_ranges": false,
+          "fits_after_proven_prior_lower_bound": false,
+          "fits_zero_prefix": true,
+          "width": 584
+        }
+      ],
+      "physical_same_revision_ranges": 14,
+      "prior_exact_graph_spans_touching_covering_range": [
+        {
+          "overlaps": 0,
+          "touches": 2,
+          "width": 584
+        }
+      ],
+      "same_ballot_exact_body_choice": true,
+      "same_revision_transfers_proven_before_grant_lower_bound": 14,
+      "same_source_direct_offer_used": true
+    }
+  ],
   "runtime_review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7430585764",
   "runtime_reviewed": "79738a904ba99f916cdfd9e2009794c5e157992a",
   "schema": "shared_recap_source_prevalence_writer_off_qualification_v1"

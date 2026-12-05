@@ -2129,6 +2129,33 @@ items still lack covering lexical offers in the ordinary trace. The full
 cohort, cross-surface and deployment gates remain open.
 [Fixed replay, ordinary packets and cleanup receipts](evidence/shared-recap-source-prevalence-79738a904ba.json)
 
+The two still-missing Q06 items each came from a recap Jev selected. Their
+direct reads reused 834- and 360-byte passages also selected by exact handle
+in the same ballot. The first missing item's 703-byte covering proof would
+have fit after all ten prior transfers. It adds 360 unique bytes and overlaps
+four verified Graph support ranges. The other item's 584-byte proof requires
+584 new bytes. The earlier lexical and Graph reads already covered 3,583
+bytes of that source, leaving 513 under the 4,096-byte union allowance. The
+join binds prior Graph observations to exact ledger ranges before the direct
+grant. Removing repeated physical transfers would preserve that union and
+would still leave the covering proof 71 bytes over the limit.
+
+Q06 transferred 42 ranges wholly contained in an earlier range of the same
+source revision, totaling 19,574 bytes. There were no exact duplicate range
+identities. Retained earlier bytes independently verified the slice digest
+for 21 contained transfers totaling 15,733 bytes. Q10 had no contained
+transfers. This bounds an opportunity to reuse verified Graph support bytes
+while preserving exact proof identity. Runtime savings and lifetime checks
+for any reuse change remain open. [Exact range and cap accounting](evidence/shared-recap-source-prevalence-79738a904ba.json)
+
+The subsequent rebase carried main's #5972 contextual-search authorization.
+The acquisition and ranking owner stayed byte-identical. Both retained
+ordinary packets revalidated against their exact authorized writer requests
+with the same unbound query digest and original cutoff. Thirty-seven
+focused recap checks and 34 contextual and scope checks passed on the
+rebased executable. Ordinary delivery on that executable remains a release
+check. [Independent rebase review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7431095392)
+
 #### Reuse the scope already checked at ballot construction
 
 Q06 also exposes a second full Turn reconstruction before dispatch. The
