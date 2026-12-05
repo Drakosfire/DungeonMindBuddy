@@ -2638,7 +2638,7 @@ The test conversation returned 404 after deletion, and both fixtures were remove
 
 Independent review identified an explicit campaign counterexample. A keyword
 ballot may add the window only when the request and contextual scope have no
-separate source or campaign hint. A recap excluded by the hard cutoff or an
+separate source, campaign, or opening-sessions hint. A recap excluded by the hard cutoff or an
 observed named bound cannot confirm continuity. The updated projection retains
 the ordinary Q15 offer sets against their captured inputs. The ordinary run
 above predates that guard. [Scope matrix and ordinary receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)

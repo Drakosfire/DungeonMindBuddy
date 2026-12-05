@@ -291,15 +291,17 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     assert nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None)) == tuple(candidates)
 
 
-@pytest.mark.parametrize('confirmed_window, additional_scope, named_bound, expected_indexes', [
-    (True, '', False, (0, 1, 2, 4)),
-    (False, '', False, (2, 4)),
-    (True, ' in Campaign 2', False, (2, 4)),
-    (True, ' in Session 5', False, (2, 4)),
-    (True, '', True, (4,)),
+@pytest.mark.parametrize('confirmed_window, additional_scope, named_bound, contextual_rewrite, expected_indexes', [
+    (True, '', False, False, (0, 1, 2, 4)),
+    (False, '', False, False, (2, 4)),
+    (True, ' in Campaign 2', False, False, (2, 4)),
+    (True, ' in Campaign 2', False, True, (2, 4)),
+    (True, ' in Session 5', False, False, (2, 4)),
+    (True, ' in the first two sessions', False, False, (2, 4)),
+    (True, '', True, False, (4,)),
 ])
 def test_explicit_session_window_supplements_keyword_choices(
-    confirmed_window, additional_scope, named_bound, expected_indexes, monkeypatch,
+    confirmed_window, additional_scope, named_bound, contextual_rewrite, expected_indexes, monkeypatch,
 ):
     from types import SimpleNamespace as Row
     from application_state.agent_conversation import native_corpus
@@ -320,6 +322,10 @@ def test_explicit_session_window_supplements_keyword_choices(
     nav._expanded = lambda _view: False
     nav._selected_keywords = lambda _view: {'keeper'}
     monkeypatch.setattr(native_corpus, 'request_source_discovery_enabled', lambda *_: True)
+    if contextual_rewrite:
+        query = 'As of session 5, what did the keeper learn about the bridge?'
+        monkeypatch.setattr(native_corpus, 'contextual_source_request',
+                            lambda *_: Row(query=query, lexical_query=query))
 
     catalogs, matches, candidates = [], [], []
     coverage = [('campaign-c1', 3, ('bridge',) if confirmed_window else ('gate',)),

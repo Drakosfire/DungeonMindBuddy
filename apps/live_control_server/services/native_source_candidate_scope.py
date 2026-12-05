@@ -34,7 +34,9 @@ def has_source_scope_besides_cutoff(question, displays):
     cutoff = session_cutoff(question)
     if cutoff is not None:
         question = question[:cutoff.start()] + " " + question[cutoff.end():]
-    return any(_source_scope_hints(question.casefold(), displays)) or bool(explicit_source_pairs(question, displays))
+    return (opening_session_end(question) is not None
+            or any(_source_scope_hints(question.casefold(), displays))
+            or bool(explicit_source_pairs(question, displays)))
 
 
 def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
