@@ -283,6 +283,18 @@ writer inputs.
 
 Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. Explicit recap attachments still need separate bounded selection. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
 
+The capped lexical search keeps the existing term-ranked shortlist and
+exact prose previews. When several shortlisted ranges from one revision
+would exceed its remaining substantive or physical allowance, that revision
+tries its smaller ranges first within its existing shortlist slots. Other
+revisions keep their slots. The same shared reservation owner still
+authorizes each actual transfer. The ordering check performs no reads and
+does not consume the allowance. The fixed Q10 replay kept the 951-byte
+covering range and reduced the transferred union from 3,568 to 2,715 bytes
+for that revision. Qualify the changed previews and selected citations on
+ordinary requests before releasing the cap.
+[Retained Q10 evidence](../Reports/REPORT-retrieval-rebuilds.md#the-rebased-cap-passed-q08-and-lost-two-q10-items)
+
 ### What every successor must preserve
 
 After intent and access are settled, the coordinator owns offer construction, selection, acquisition, progress and the handoff to the writer. A surface supplies its authorized scope and constraints. Given the same question, scope, source revisions and prior evidence, all three surfaces must produce equivalent eligible passages and apply the same progress and finish rules. A difference required by page access, scene visibility or requested source scope belongs at that boundary. Verify the first ordinary ballot and the final writer packet on each affected surface. Calling the same loop did not ensure either property in the previous migration.
