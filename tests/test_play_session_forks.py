@@ -74,3 +74,15 @@ def test_session_fork_rejects_clearing_active_state_without_rejoining():
     active = admit(BASE | {"session_forks": [FORK | {"visited": True}], "active_fork_id": FORK_ID})
     with pytest.raises(ApplicationStateValidationError, match="Rejoin"):
         admit(active | {"active_fork_id": None}, active)
+
+
+def test_session_fork_can_choose_rejoin_after_entering():
+    pending = FORK | {"visited": True, "rejoin_scene_id": None}
+    active = admit(BASE | {"session_forks": [pending], "active_fork_id": FORK_ID})
+    rejoined = admit(active | {
+        "session_forks": [FORK | {"visited": True}], "active_fork_id": None,
+        "current_scene_id": "scene:room", "current_beat_id": "beat:second",
+    }, active)
+    assert rejoined["session_forks"][0]["rejoin_scene_id"] == "scene:room"
+    with pytest.raises(ApplicationStateValidationError, match="unset rejoin Scene"):
+        admit(rejoined | {"session_forks": [pending | {"rejoin_scene_id": "scene:gate"}]}, rejoined)

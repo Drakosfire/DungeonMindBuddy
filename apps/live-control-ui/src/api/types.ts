@@ -2926,7 +2926,7 @@ export type PlayableReferenceKind = "scene" | "beat" | "choice" | "option";
 export interface PlaySessionFork {
   fork_id: string;
   from_scene_id: string;
-  rejoin_scene_id: string;
+  rejoin_scene_id: string | null;
   title: string;
   cue: string;
   visited: boolean;

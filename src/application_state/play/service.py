@@ -307,14 +307,19 @@ def _validate_session_fork_transition(previous: dict, next_progress: dict) -> No
         if prior is None:
             if was_active is not None or fork["from_scene_id"] != previous.get("current_scene_id"):
                 reject("A new fork must start at the current prepared Scene")
-        elif {key: value for key, value in fork.items() if key != "visited"} != {
-            key: value for key, value in prior.items() if key != "visited"
-        }:
-            reject("A saved fork must retain its cue and prepared Scene links")
+        else:
+            if any(fork[key] != prior[key] for key in ("title", "cue", "from_scene_id")):
+                reject("A saved fork must retain its cue and starting Scene")
+            if fork["rejoin_scene_id"] != prior["rejoin_scene_id"] and not (
+                identifier == was_active and prior["rejoin_scene_id"] is None
+                and fork["rejoin_scene_id"] is not None
+            ):
+                reject("Choose an unset rejoin Scene while the fork is current")
         if fork["visited"] != ((prior is not None and prior["visited"]) or identifier == active):
             reject("A fork is visited when Play enters it")
     if was_active is not None and active != was_active and (
-        active is not None or next_progress.get("current_scene_id") != old[was_active]["rejoin_scene_id"]
+        active is not None or new[was_active]["rejoin_scene_id"] is None
+        or next_progress.get("current_scene_id") != new[was_active]["rejoin_scene_id"]
     ):
         reject("Rejoin the fork’s prepared Scene before moving elsewhere")
     if was_active is None and active is not None and previous.get("current_scene_id") != new[active]["from_scene_id"]:

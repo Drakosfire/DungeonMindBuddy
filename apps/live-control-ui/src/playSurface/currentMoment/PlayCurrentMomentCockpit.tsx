@@ -17,7 +17,7 @@ import {
 import type { AnyPlayRunRecord, PlayRunProgress, WorldPlayRunRecordV2 } from "../../api/types";
 import { ReadOnlyBodyContent } from "../../markdownReader/ReadOnlyBodyContent";
 import { FloatingSceneNotes } from "./FloatingSceneNotes";
-import { SessionForkControls } from "./SessionForkControls";
+import { SessionForkControls, SessionForkRejoin } from "./SessionForkControls";
 import { SceneCard, type SceneCardChoice, type SceneCardChoiceActions, type SceneCardIdentity } from "../../shared/SceneCard";
 import {
   canonicalizePlayRunProgress,
@@ -469,7 +469,7 @@ export function PlayCurrentMomentCockpit({
   const currentBeat = moment.status === "ok" ? moment.beat : null;
   const currentScene = moment.status === "ok" ? moment.scene : null;
   const activeFork = run.progress.session_forks?.find(fork => fork.fork_id === run.progress.active_fork_id);
-  const rejoinScene = activeFork ? sceneInAnyBeat(deck, activeFork.rejoin_scene_id) : null;
+  const preparedScenes = deck.beats.flatMap(beat => beat.scenes);
   const surfaceIdentity = playSurfaceContextIdentity(run, run.run_id);
   const inspectedScene = workspace.kind === "scene-inspect"
     ? sceneInAnyBeat(deck, workspace.sceneId)
@@ -1012,13 +1012,16 @@ export function PlayCurrentMomentCockpit({
               scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}
               choices={[]} variant="play-current" kicker="Session fork" headingId="play-workspace-heading"
               headingRef={workspaceHeadingRef}
-              footer={rejoinScene ? <button type="button" disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
-                onClick={() => void replaceProgress({
+              footer={<SessionForkRejoin key={activeFork.fork_id} fork={activeFork} scenes={preparedScenes}
+                disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
+                onRejoin={rejoinScene => void replaceProgress({
                   ...run.progress,
                   active_fork_id: undefined,
+                  session_forks: run.progress.session_forks?.map(fork => fork.fork_id === activeFork.fork_id
+                    ? {...fork,rejoin_scene_id:rejoinScene.id} : fork),
                   current_beat_id: rejoinScene.beatId,
                   current_scene_id: rejoinScene.id,
-                })}>Rejoin {rejoinScene.title}</button> : null} />
+                })} />} />
           ) : null}
           {workspaceKind === "current" && currentBeat && currentScene && !activeFork ? (
             <article
@@ -1039,7 +1042,7 @@ export function PlayCurrentMomentCockpit({
 
               />
               {worldOwnedRun ? <SessionForkControls key={currentScene.id} currentScene={currentScene}
-                forks={run.progress.session_forks ?? []} scenes={deck.beats.flatMap(beat => beat.scenes)}
+                forks={run.progress.session_forks ?? []} scenes={preparedScenes}
                 disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
                 onSave={(fork, enter, onSaved) => void replaceProgress({
                   ...run.progress, session_forks: [...(run.progress.session_forks ?? []), fork],

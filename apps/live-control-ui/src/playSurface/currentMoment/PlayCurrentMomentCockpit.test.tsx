@@ -751,12 +751,12 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.click(screen.getByRole("button",{name:"Add session fork"}));
     await user.type(screen.getByRole("textbox",{name:"Fork title"}),"Follow the runner");
     await user.type(screen.getByRole("textbox",{name:"GM cue"}),"A runner drops the key.");
-    await user.selectOptions(screen.getByRole("combobox",{name:"Rejoin prepared scene"}),"scene:courtyard");
     await user.click(screen.getByRole("button",{name:"Save for this session"}));
     await waitFor(()=>expect(saved.progress.session_forks).toHaveLength(1));
     expect(saved.progress.current_scene_id).toBe("scene:tunnel");
     expect(saved.progress.active_fork_id).toBeUndefined();
     expect(saved.progress.session_forks?.[0].visited).toBe(false);
+    expect(saved.progress.session_forks?.[0].rejoin_scene_id).toBeNull();
     await user.click(screen.getByRole("button",{name:"Enter Follow the runner"}));
     expect(await screen.findByRole("heading",{name:"Follow the runner"})).toBeInTheDocument();
     expect(saved.progress.session_forks?.[0].visited).toBe(true);
@@ -768,10 +768,13 @@ describe("PlayCurrentMomentCockpit", () => {
     view.unmount();
     render(<WorldHarness initialRun={current}/>);
     expect(screen.getByText("A runner drops the key.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox",{name:"Rejoin prepared scene"}),"scene:courtyard");
     await user.click(screen.getByRole("button",{name:"Rejoin Courtyard"}));
     await waitFor(()=>expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
     expect(saved.progress.active_fork_id).toBeUndefined();
-    expect(saved.progress.session_forks).toEqual(current.progress.session_forks);
+    expect(saved.progress.session_forks).toEqual([
+      {...current.progress.session_forks![0],rejoin_scene_id:"scene:courtyard"},
+    ]);
     expect(saved.progress.notes_by_element_id[id]).toBe("The party grabbed the key.");
     expect(await screen.findByRole("heading",{name:"Courtyard"})).toBeInTheDocument();
   });

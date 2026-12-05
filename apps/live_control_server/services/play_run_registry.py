@@ -129,7 +129,7 @@ class PlaySessionFork(BaseModel):
 
     fork_id: str = Field(pattern=r"^fork:[0-9a-f]{32}$")
     from_scene_id: str
-    rejoin_scene_id: str
+    rejoin_scene_id: str | None
     title: str = Field(min_length=1, max_length=120)
     cue: str = Field(max_length=8000)
     visited: bool
@@ -664,7 +664,7 @@ def _admit_progress_v2(
             )
     forks = {fork.fork_id: fork for fork in canonical.session_forks}
     if len(forks) != len(canonical.session_forks) or any(
-        fork.from_scene_id not in scenes or fork.rejoin_scene_id not in scenes
+        fork.from_scene_id not in scenes or (fork.rejoin_scene_id is not None and fork.rejoin_scene_id not in scenes)
         for fork in canonical.session_forks
     ):
         reject("session_forks")
