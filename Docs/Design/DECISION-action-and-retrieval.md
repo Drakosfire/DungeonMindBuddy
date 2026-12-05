@@ -518,6 +518,8 @@ The deletion shipped in #5770. Three fixed-response Build pairs removed the same
 
 ### App proof of captured dispatch bytes
 
+Trace appends read the current execution only for prompt, Graph and authored-reference proofs and for snapshots referencing an earlier attempt of the same Turn. Ordinary response snapshots and failure records use the locked claim and trace identity without reconstructing the execution. Earlier-turn source references use the exact historical trace that owns the passage. The current claim, exact replay and historical source checks remain in the append owner. [Original deletion](https://github.com/Drakosfire/DungeonMindBuddy/pull/5284) · [Shared trace append](../../src/application_state/agent_conversation/context_trace_store.py)
+
 In an earlier Build recap, five guarded controller SDK entries totaled **2.660 s** inside the foreground App scope. Its writer-selection settlement took **1.641 s**. Both use the captured prompt-reference proof. These totals include lock, commit and append work. They do not isolate the prompt read. [Production trace](../Reports/evidence/live-build-lightweight-delivery-6be1fc0be96.json)
 
 | Step and owner | Decision and reason |
