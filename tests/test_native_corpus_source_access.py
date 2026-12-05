@@ -780,6 +780,53 @@ def test_published_recap_search_keeps_shorter_choices_for_contended_revision(
     assert incomplete
 
 
+@pytest.mark.parametrize('mode, expected', [
+    ('dominated-leading', ('long',)),
+    ('independent-leading', ('short',)),
+    ('dominated-trailing', ('short',)),
+    ('priority-leading', ('short',)),
+    ('both-fit', ('long', 'short')),
+])
+def test_published_recap_search_keeps_stronger_match_over_dominated_leading_range(
+    monkeypatch, mode, expected,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.services import native_source_candidate_scope
+
+    artifact = SimpleNamespace(source_artifact_id='recap',
+        source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='digest')
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision)
+    short_start = 4000 if mode == 'dominated-trailing' else 300
+    pins = {name: SimpleNamespace(evidence_ref_id=name, source_artifact_id='recap',
+            source_revision_id='revision', content_sha256='digest', start_byte=lo, end_byte=hi)
+        for name, lo, hi in [('long', 600, 3960), ('short', short_start, short_start + 40)]}
+    short_terms = ('tower', 'key') if mode == 'independent-leading' else ('tower',)
+    matches = tuple(SimpleNamespace(pin=pins[name], matched_terms=terms)
+        for name, terms in [('long', ('tower', 'river', 'ruins')), ('short', short_terms)])
+    size = 5000 if mode == 'both-fit' else 4481
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', size, 241)}
+    monkeypatch.setattr(core, 'search_admitted_native_spans',
+        lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    if mode == 'priority-leading':
+        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+            lambda *_: ({'short'}, True))
+
+    def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
+        opened = tuple(name for name in order if reserve_transfer(artifact, revision, pins[name], size))
+        return opened, len(opened) == len(order)
+
+    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(),
+        {('recap', 'revision'): (source, ('long', 'short'), True)},
+        'What happened near the tower?', reserve_transfer=budget,
+    )
+    assert opened == expected
+    assert incomplete == (len(expected) != len(pins))
+
+
 @pytest.mark.parametrize(
     'route_priority, replacement_available',
     [(False, True), (False, False), (True, True)],

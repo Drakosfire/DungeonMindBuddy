@@ -2450,17 +2450,38 @@ Check unchanged refusal for exhausted budget, incomplete reads and stale
 authority. Use the anchored and ordinary cross-surface controls before
 claiming a shared win.
 
-Q03's older held 498-pin term result had matches that could cover all three
-missing items. Only 18 of its 31 opened ranges occur among the registered
-Q03 acquisitions. That replay leaves the actual nomination and reservation
-decisions unresolved. Both upstream Q15 misses came from sources present in
-the real search catalog. The missing intervals had zero overlap with its
-sections. One item needed two intervals, one of which was read but omitted
-from the final packet. The other interval still had no covering catalog
-section or observation. Reuse the exact selected-search and Graph grants
-and obtain the corresponding ordered Core term results, shortlist and
-reservation dispositions before blaming a specific cap or raising it.
+Both upstream Q15 misses came from sources present in the real search
+catalog. The missing intervals had zero overlap with its sections. One item
+needed two intervals, one of which was read but omitted from the final packet.
+The other interval still had no covering catalog section or observation.
+Reuse the exact selected-search and Graph grants and obtain the corresponding
+ordered Core term results, shortlist and reservation dispositions before
+blaming a specific cap or raising it.
 [Fixed projection and acquisition boundaries](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+###### A shorter leading range blocked all three Q03 items
+
+The current owner reproduced all 30 registered Q03 catalog pins in exact
+order with the same unbound request, the retained 498-pin Core term output
+and an empty pre-search passage reservation. The older ordering reproduced
+only 18. All three missing items had a covering range in the first term
+position, in the 32-slot shortlist and in the final attempted slots. The
+first open took a 40-byte leading passage and left 3,352 bytes against a
+3,360-byte covering passage. It had three literal matches, all present in
+the following passage, which had eight. The physical bytes still fit the
+stored body. The substantive union was eight bytes over its limit.
+
+Preferring term supersets in any contended sibling set recovered all three
+Q03 items and lost three previously covered Q10 items. Keep the general
+shorter-first order. Within a contended pair in the same exact revision and
+priority tier, try the later range first when the disjoint leading range's
+terms are a strict subset. The held current-owner replay changed Q03 lexical
+coverage from 2/5 to 5/5. Its 30 opened ranges used 24,644 → 27,964 bytes.
+The other nine 498-pin controls kept their exact opened order and coverage,
+including Q10 at 6/6. This fixes a specific reservation order in the held
+comparison. It leaves ordinary writer-ready coverage, exact reopening
+under the new choices, and end-to-end timing to verify.
+[Exact order, refused bytes and control comparisons](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 

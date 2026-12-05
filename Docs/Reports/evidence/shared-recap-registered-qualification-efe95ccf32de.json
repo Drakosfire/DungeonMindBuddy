@@ -2148,5 +2148,356 @@
         "without_whole_offers": 4
       }
     }
+  },
+  "q03_reservation_order": {
+    "ordered_catalog_replay": {
+      "same_unbound_query": true,
+      "ordered_exact_inventory_match": true,
+      "old_opened_count": 31,
+      "old_exact_common": 18,
+      "replayed_exact_opened_count": 30,
+      "stages": {
+        "requested": {
+          "pins": 498,
+          "missing_items_coverable": 3
+        },
+        "core_matches": {
+          "pins": 221,
+          "missing_items_coverable": 3
+        },
+        "initial_shortlist": {
+          "pins": 32,
+          "missing_items_coverable": 3
+        },
+        "after_refill": {
+          "pins": 32,
+          "missing_items_coverable": 3
+        },
+        "exact_catalogued": {
+          "pins": 30,
+          "missing_items_coverable": 0
+        }
+      },
+      "missing_items_with_individually_eligible_literal_match": 3,
+      "earliest_eligible_single_cover_raw_match_positions": [
+        1,
+        1,
+        1
+      ],
+      "refused_at_transfer": [
+        {
+          "attempt_position": 2,
+          "raw_match_position": 1,
+          "bytes": 3360,
+          "prior_same_source_ranges": 1,
+          "prior_covered_bytes": 40,
+          "projected_covered_bytes": 3400,
+          "substantive_limit_bytes": 3392,
+          "projected_physical_bytes": 3400,
+          "physical_body_bytes": 4481,
+          "literal_term_count": 8,
+          "prior_ranges": [
+            {
+              "bytes": 40,
+              "literal_term_count": 3,
+              "independent_terms": 0,
+              "same_chronological_priority": true,
+              "exact_term_subset": true
+            }
+          ],
+          "missing_items_coverable_with_pin": 3
+        },
+        {
+          "attempt_position": 29,
+          "raw_match_position": 64,
+          "bytes": 3171,
+          "prior_same_source_ranges": 1,
+          "prior_covered_bytes": 1888,
+          "projected_covered_bytes": 5059,
+          "substantive_limit_bytes": 4050,
+          "projected_physical_bytes": 5059,
+          "physical_body_bytes": 5303,
+          "literal_term_count": 1,
+          "prior_ranges": [
+            {
+              "bytes": 1888,
+              "literal_term_count": 3,
+              "independent_terms": 2,
+              "same_chronological_priority": true,
+              "exact_term_subset": false
+            }
+          ],
+          "missing_items_coverable_with_pin": 0
+        }
+      ],
+      "limits": "Retained Core term output used as held input. Ordered ordinary catalog equality verifies the projection output, but does not independently identify every original term-result row."
+    },
+    "rejected_general_rule": {
+      "Q03": {
+        "baseline_coverage": 2,
+        "candidate_coverage": 5,
+        "previous_items_lost": 0,
+        "new_items": 3,
+        "baseline_open_pins": 30,
+        "candidate_open_pins": 30,
+        "same_ordered_pins": false,
+        "baseline_bytes_including_prior": 24644,
+        "candidate_bytes_including_prior": 27964,
+        "leading_pair_only": {
+          "coverage": 5,
+          "previous_items_lost": 0,
+          "new_items": 3,
+          "opens": 30,
+          "same_ordered_pins": false,
+          "bytes_including_prior": 27964
+        },
+        "changed_same_source_pairs": [
+          {
+            "gained_width": 3360,
+            "lost_width": 40,
+            "lost_starts_at_substantive_boundary": false,
+            "gained_starts_at_substantive_boundary": false,
+            "gained_starts_at_lost_end": false,
+            "lost_starts_at_gained_end": false,
+            "lost_terms": 3,
+            "gained_terms": 8,
+            "lost_independent_terms": 0,
+            "lost_only_after_gain": false,
+            "lost_only_before_gain": true
+          }
+        ]
+      },
+      "Q10": {
+        "baseline_coverage": 6,
+        "candidate_coverage": 3,
+        "previous_items_lost": 3,
+        "new_items": 0,
+        "baseline_open_pins": 32,
+        "candidate_open_pins": 31,
+        "same_ordered_pins": false,
+        "baseline_bytes_including_prior": 30343,
+        "candidate_bytes_including_prior": 30561,
+        "leading_pair_only": {
+          "coverage": 6,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 30343
+        },
+        "changed_same_source_pairs": [
+          {
+            "gained_width": 1804,
+            "lost_width": 951,
+            "lost_starts_at_substantive_boundary": false,
+            "gained_starts_at_substantive_boundary": false,
+            "gained_starts_at_lost_end": false,
+            "lost_starts_at_gained_end": false,
+            "lost_terms": 2,
+            "gained_terms": 3,
+            "lost_independent_terms": 0,
+            "lost_only_after_gain": true,
+            "lost_only_before_gain": false
+          },
+          {
+            "gained_width": 1804,
+            "lost_width": 635,
+            "lost_starts_at_substantive_boundary": false,
+            "gained_starts_at_substantive_boundary": false,
+            "gained_starts_at_lost_end": false,
+            "lost_starts_at_gained_end": false,
+            "lost_terms": 1,
+            "gained_terms": 3,
+            "lost_independent_terms": 0,
+            "lost_only_after_gain": true,
+            "lost_only_before_gain": false
+          }
+        ]
+      }
+    },
+    "leading_pair_actual_runtime_fixed_replay": {
+      "Q03": {
+        "after": {
+          "coverage": 5,
+          "previous_items_lost": 0,
+          "new_items": 3,
+          "opens": 30,
+          "same_ordered_pins": false,
+          "bytes_including_prior": 27964
+        },
+        "before": {
+          "coverage": 3,
+          "previous_items_lost": 0,
+          "new_items": 3,
+          "opens": 31,
+          "same_ordered_pins": false,
+          "bytes_including_prior": 27739
+        }
+      },
+      "Q06": {
+        "after": {
+          "coverage": 5,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 36496
+        },
+        "before": {
+          "coverage": 4,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 31,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 33420
+        }
+      },
+      "Q07": {
+        "after": {
+          "coverage": 3,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 30151
+        },
+        "before": {
+          "coverage": 3,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 30827
+        }
+      },
+      "Q10": {
+        "after": {
+          "coverage": 6,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 30343
+        },
+        "before": {
+          "coverage": 6,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 30343
+        }
+      },
+      "Q01": {
+        "before": {
+          "coverage": 1,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 34278
+        },
+        "after": {
+          "coverage": 1,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 30,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 32521
+        }
+      },
+      "Q02": {
+        "before": {
+          "coverage": 2,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 147979
+        },
+        "after": {
+          "coverage": 2,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 30,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 146476
+        }
+      },
+      "Q04": {
+        "before": {
+          "coverage": 0,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 31,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 164915
+        },
+        "after": {
+          "coverage": 0,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 31,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 164915
+        }
+      },
+      "Q05": {
+        "before": {
+          "coverage": 4,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 31,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 149100
+        },
+        "after": {
+          "coverage": 4,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 31,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 150352
+        }
+      },
+      "Q08": {
+        "before": {
+          "coverage": 4,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 32,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 33651
+        },
+        "after": {
+          "coverage": 4,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 31,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 33798
+        }
+      },
+      "Q09": {
+        "before": {
+          "coverage": 6,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 28,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 62809
+        },
+        "after": {
+          "coverage": 6,
+          "previous_items_lost": 0,
+          "new_items": 0,
+          "opens": 28,
+          "same_ordered_pins": true,
+          "bytes_including_prior": 62325
+        }
+      }
+    },
+    "focused_in_memory_checks_passed": 29,
+    "scope": "Held exact term results and no new provider, database or ordinary test. Runtime correction was checked at the shared shortlist and reservation boundary."
   }
 }

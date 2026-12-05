@@ -633,8 +633,8 @@ class NativeRecapTransferBudget:
         with self._lock:
             return self._reservation(key, ((pin.start_byte, pin.end_byte),)) is not None
 
-    def prioritize_shortlist(self, pins, *, priority=()):
-        """Prefer smaller ranges when siblings compete for the remaining allowance."""
+    def prioritize_shortlist(self, pins, *, priority=(), matched_terms=None):
+        """Order competing ranges before committing their shared allowance."""
         ordered = list(pins)
         groups = {}
         for index, pin in enumerate(ordered):
@@ -650,6 +650,14 @@ class NativeRecapTransferBudget:
                     siblings.sort(key=lambda pin: (
                         pin.evidence_ref_id not in priority, pin.end_byte - pin.start_byte,
                     ))
+                    if matched_terms and len(siblings) == 2:
+                        leading, later = siblings
+                        same_tier = (leading.evidence_ref_id in priority) == (later.evidence_ref_id in priority)
+                        if (same_tier and leading.end_byte <= later.start_byte
+                                and matched_terms[leading.evidence_ref_id] < matched_terms[later.evidence_ref_id]):
+                            # The leading range adds no literal match. Keep the
+                            # stronger following match when this pair cannot fit.
+                            siblings.reverse()
                     for index, pin in zip(indices, siblings, strict=True):
                         ordered[index] = pin
         return tuple(ordered)
@@ -856,7 +864,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         return (), incomplete
     if isinstance(reserve_transfer, NativeRecapTransferBudget):
         prioritized = reserve_transfer.prioritize_shortlist(
-            (pins[ref] for ref in selected), priority=priority,
+            (pins[ref] for ref in selected), priority=priority, matched_terms=hits,
         )
         if len(eligible) > len(selected):
             # One Core wave can hold all 32 budget-qualified spans, at most 4 KiB each.
