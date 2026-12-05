@@ -9,7 +9,7 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-export type PeekClaimKind = "world-object" | "tools" | "projection" | "document-reference";
+export type PeekClaimKind = "world-object" | "projection" | "document-reference";
 
 export interface PeekClaimDescriptor {
   kind: PeekClaimKind;
@@ -19,9 +19,8 @@ export interface PeekClaimDescriptor {
 
 const PEEK_PRIORITY: Record<PeekClaimKind, number> = {
   "world-object": 1,
-  tools: 2,
-  projection: 3,
-  "document-reference": 4,
+  projection: 2,
+  "document-reference": 3,
 };
 
 interface PeekRegionContextValue {

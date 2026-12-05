@@ -12,19 +12,19 @@ function StatefulObject() {
 
 function Harness() {
   const [world, setWorld] = useState(true);
-  const [tools, setTools] = useState(false);
+  const [reference, setReference] = useState(false);
   const [projection, setProjection] = useState(false);
   return (
     <PeekRegionProvider>
-      <button onClick={() => setTools((value) => !value)}>Toggle tools</button>
+      <button onClick={() => setReference((value) => !value)}>Toggle reference</button>
       <button onClick={() => setProjection((value) => !value)}>Toggle projection</button>
       <PeekRegionSlot />
       <PeekClaim kind="world-object" active={world} label="World object" onDismiss={() => setWorld(false)}>
         <StatefulObject />
         <button type="button" onClick={() => setWorld(false)}>Close object</button>
       </PeekClaim>
-      <PeekClaim kind="tools" active={tools} label="Tools" onDismiss={() => setTools(false)}>
-        <p>Tools content</p>
+      <PeekClaim kind="document-reference" active={reference} label="Document reference" onDismiss={() => setReference(false)}>
+        <p>Reference content</p>
       </PeekClaim>
       <PeekClaim
         kind="projection"
@@ -47,19 +47,19 @@ describe("PeekRegionProvider", () => {
     await user.click(screen.getByRole("button", { name: "Object state 0" }));
     expect(slot).toHaveAttribute("data-active-peek", "world-object");
 
-    await user.click(screen.getByRole("button", { name: "Toggle tools" }));
-    expect(slot).toHaveAttribute("data-active-peek", "tools");
-    expect(screen.getByText("Tools content")).toBeVisible();
-    expect(screen.getByRole("button", { name: "Object state 1", hidden: true })).not.toBeVisible();
-
     await user.click(screen.getByRole("button", { name: "Toggle projection" }));
     expect(slot).toHaveAttribute("data-active-peek", "projection");
     expect(screen.getByText("Projection content")).toBeVisible();
-    expect(screen.getByText("Tools content")).not.toBeVisible();
+    expect(screen.getByRole("button", { name: "Object state 1", hidden: true })).not.toBeVisible();
 
+    await user.click(screen.getByRole("button", { name: "Toggle reference" }));
+    expect(slot).toHaveAttribute("data-active-peek", "document-reference");
+    expect(screen.getByText("Reference content")).toBeVisible();
+    expect(screen.getByText("Projection content")).not.toBeVisible();
+
+    await user.click(screen.getByRole("button", { name: "Toggle reference" }));
+    expect(slot).toHaveAttribute("data-active-peek", "projection");
     await user.click(screen.getByRole("button", { name: "Toggle projection" }));
-    expect(slot).toHaveAttribute("data-active-peek", "tools");
-    await user.click(screen.getByRole("button", { name: "Toggle tools" }));
     expect(slot).toHaveAttribute("data-active-peek", "world-object");
     expect(screen.getByRole("button", { name: "Object state 1" })).toBeVisible();
 
@@ -68,7 +68,7 @@ describe("PeekRegionProvider", () => {
     expect(slot).toHaveAttribute("hidden");
   });
 
-  it("keeps ← Back for tools while world-object claims stay Back-free", async () => {
+  it("keeps ← Back for document references while world-object claims stay Back-free", async () => {
     const user = userEvent.setup();
     render(<Harness />);
 
@@ -76,10 +76,10 @@ describe("PeekRegionProvider", () => {
     expect(slot).toHaveAttribute("data-active-peek", "world-object");
     expect(slot).not.toHaveTextContent("← Back");
 
-    await user.click(screen.getByRole("button", { name: "Toggle tools" }));
-    expect(slot).toHaveAttribute("data-active-peek", "tools");
+    await user.click(screen.getByRole("button", { name: "Toggle reference" }));
+    expect(slot).toHaveAttribute("data-active-peek", "document-reference");
     expect(screen.getByRole("button", { name: "← Back" })).toBeVisible();
-    expect(slot).toHaveTextContent("Tools");
+    expect(slot).toHaveTextContent("Document reference");
   });
 
   it("collapses the physical slot when no claim is active", () => {
