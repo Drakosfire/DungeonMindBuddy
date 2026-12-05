@@ -367,7 +367,17 @@ function PlaySurfacePublisher({
     ...([{step:'combat',tool:'combat',label:'Open scene encounter'},{step:'roll',tool:'prepared-tables',label:'Open prepared tables'}] as const).map(({step,tool,label})=>({id:`play-${tool}`,step,label,target:navigationRun,impact:'projection' as const,perform:async(request:import('../guidedTour/Navigation').InspectionRequest)=>{if(request.isCurrent()&&!await activateProjectionTool(tool))throw new Error('These controls are not available for the current Run.');}})),
     {id:'play-memory',step:'memory',label:'Open Buddy for this Run',target:navigationRun,impact:'projection',perform:request=>{if(request.isCurrent())setPaneOpen(true);}},
   ]}:null);
-  return runEncounterContext?<PlaySurfaceContext id="play-scene-encounter" order={20} identity={publication.identity}><SceneEncounterLauncher onOpen={()=>void activateProjectionTool('combat')}/></PlaySurfaceContext>:null;
+  return (
+    <PlaySurfaceContext id="play-scene-tools" order={20} identity={publication.identity}>
+      {runEncounterContext ? <SceneEncounterLauncher onOpen={() => void activateProjectionTool(COMBAT_TOOL.id)} />
+        : !activeForkId && <button className="surface-context-action" type="button"
+          onClick={() => void activateProjectionTool(COMBAT_TOOL.id)}>{COMBAT_TOOL.label}</button>}
+      {preparedTables && <button className="surface-context-action" type="button"
+        onClick={() => void activateProjectionTool(TABLE_TOOL.id)}>{TABLE_TOOL.label}</button>}
+      <button className="surface-context-action" type="button"
+        onClick={() => void activateProjectionTool(RULES_LOOKUP_TOOL.id)}>{RULES_LOOKUP_TOOL.label}</button>
+    </PlaySurfaceContext>
+  );
 }
 
 function PlayChooser({
