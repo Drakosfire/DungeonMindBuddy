@@ -1,0 +1,132 @@
+# Jev and clarify_llm hill-climb plan
+
+**Status.** Registered for execution. The Jev decision baselines and the
+18-case reasoning pilot exist. The 54-case reasoning baseline, independent
+holdout, and joined workflow are pending.
+
+## Goal — Improve Buddy’s contextual routing without losing action precision
+
+When a GM sends a short, context-dependent follow-up, Buddy should do the
+right next thing with the conversation it already has. Jev should identify
+which turns need reasoning, which require a user choice, and which are
+finished. One `clarify_llm` pass should either answer in chat, ask a bounded
+multiple-choice question, or hand a faithful, self-contained request back to
+Jev. Improve on the pinned Jev and reasoning baselines while preserving
+ordinary action, destination, source-scope, and stopping behavior.
+
+**Done when**
+
+- On the known 54 full-context conversations, improve on Jev’s latest **46/54**
+  and correct the two repeatable false forwards. On a separately frozen
+  holdout, pass the existing 85% recall floor per route and 80% exact
+  matched-set gate. Count timeouts, invalid outputs, and guesses as misses.
+- On the 48-case mixed regression set, improve on **25/48**, preserve all
+  25 previously correct controls, and clear each known wrong-destination and
+  unsafe action substitution. Then run the complete owning ballots and
+  retrieval suite. Compare by family and case so an improvement in one
+  surface cannot cover a regression in another.
+- Run all 54 conversations through `clarify_llm` with full context. Compare
+  direct replies, clarification choices, and exact Jev handoffs against
+  independently adjudicated expectations. The finalist must reach at least
+  85% per outcome on the held-out reasoning cases, with zero guessed
+  consequential choices, reopened declined actions, or invented evidence.
+- In a disposable ordinary Buddy workflow, verify one scoped answer, one
+  contextual search, one structured clarification and selection, one decline,
+  and one edit that enters review. The search must deliver the actual
+  supporting passage to the writer. Acknowledgment and asking must cause
+  zero new acquisition or writes. Repeated or stale choice clicks must cause
+  zero duplicate or cross-conversation dispatches. Fix the false-sufficient
+  stopping case and preserve the explicit-requirements, challenge, and
+  coverage controller controls. Keep latency and reported cost visible.
+
+## Registered work and frozen inputs
+
+[Selection manifest](right_action_intent/hill-climb-selection.json) pins
+the fixture bytes and enumerates the 48 mixed cases. It is host-side
+benchkeeping. Only the selected candidate request fields reach providers.
+
+| ID | Cohort and scoring |
+| --- | --- |
+| `buddy.jev-hill-climb.development.v1` | The 54 full-context Jev follow-ups, with the eight misses called out. The 48 mixed ballots include 23 observed misses and 25 passing controls across Right Action v1/v2, Build opening and source scope, Plan and Play opening and dialogue, destination, and image work. Keep both Play destination prompt arms distinct. Include the same-time conflict canary and its ordinary controller contrasts. |
+| `buddy.clarify-llm.full-context.v1` | The same 54 dialogues, with a separate evaluator contract for the reasoning step. The first 18 have prior Luna and GLM Flash results. Establish the whole-set baseline before tuning. Score the user-facing reply, useful choices, or grounded handoff separately from Jev’s decision to dispatch reasoning. |
+| `buddy.jev-clarify-llm.joined.v1` | A new independently labelled holdout plus a disposable ordinary workflow. Score routing, interpretation, provider and host outcomes separately, then require the complete user outcome. |
+
+The 54 comprise the original 18 and the 36-case expansion. All 54 are now
+development material. Freeze a **new 120-case Jev holdout** before tuning,
+with 40 per expected route, matched short endings, and distinct scenario
+families from development. Independently label a 54-case reasoning panel
+from new scenarios, balanced across the three terminal outcomes. Include
+ambiguous endorsements, declines, context corrections, and confirmation vs.
+acknowledgment. Keep both holdouts sealed through candidate selection. Have
+two reviewers label ambiguous cases before seeing outputs and settle
+disagreements before freezing. Preserve independent reviewer notes locally.
+
+## Run order
+
+1. **Reproduce the controls.** Use the pinned Jev route, model and complete
+   fixture dialogue. Reproduce the known decision scores and the retrieval
+   stop/read outcomes. Give Luna and GLM Flash via Relace the same 54
+   `clarify_llm` inputs, capability wording, and output contract. Retain the
+   old 18-case result as a separate comparison. Verify the actual provider
+   route. Capture failures, output length limits, usage, and latency. Do
+   not substitute another provider into a pinned arm on a capacity failure.
+2. **Hill climb one change at a time.** Start with Jev’s decision boundary
+   when a recent exchange supplies a clear referent. Contrast it with two
+   plausible targets and a closed task. Tune the reasoning output contract
+   independently. Change one instruction, input projection, or choice
+   definition per iteration. Replay the exact misses with their matched
+   controls and the 48-case blend. A miss changing from an unnecessary
+   question to a wrong action is a regression.
+3. **Confirm the finalist.** Run the entire affected baseline family and
+   all 54 cases. Replay the four synthetic retrieval-controller arms.
+   Compare gold support and stopping as well as route choice. Review
+   failures by case and compare latency and reported cost with the pinned
+   baseline. Repeat finalists five times to measure instability. Score
+   repetitions as stability evidence, with unique conversations as the
+   accuracy sample. Then open the sealed holdouts once. Any tuning after
+   seeing that result requires a new sealed holdout.
+4. **Exercise the joined flow.** Keep at most one LLM clarification pass
+   and one return to Jev per request. Use a versioned host-validated result
+   with a user reply, choice question, or resolved request and exact prior
+   message references. The reasoning pass can answer from conversation or
+   propose the next request. The host still owns permissions, source
+   acquisition, review, and confirmation. A contextual recheck must bind
+   the resolved query through the owning search authorization and cite the
+   relevant source. Choosing a button must bind the exact selected request
+   to the current World, conversation, and clarification.
+
+Run independent cases and paired candidates in parallel, with an initial cap
+of **16 Jev calls in flight** and a separate bounded provider cap for
+`clarify_llm`. Keep rounds within a retrieval case serial. Use one pass for
+fast screening and parallelize the five finalist repetitions with the same
+cap. Back off on capacity errors, retain first-attempt results separately
+from recovery, and record queue and service time separately. Put exact case
+pins, returned model, provider, configuration, input/cache/output tokens,
+and available cost in each report. Gold, candidate scoring notes, and
+host metadata stay out of provider inputs.
+
+## Scoring the 54-case reasoning panel
+
+Force every dialogue through the reasoning pass once, including cases where
+Jev would already ask or acknowledge. This measures whether the LLM catches
+bad forwards. Score the joined route independently afterward. The Jev
+evaluator key specifies the routing decision. It does not grade the LLM’s
+reply or handoff. Before dispatch, add evaluator-only fields for acceptable
+terminal outcome, required intent and constraint, supporting message or
+passage, allowed choice requests, and prohibited effects. For example, the
+jargon `?` needs a plain-language explanation, while the two-finding `?`
+needs a specific choice. Record acceptable alternatives when the user’s
+request allows more than one equivalent response.
+
+A reply passes if it answers or closes the right issue without claiming
+unsupported facts. A question passes if it offers the genuine alternatives
+and a way to say something else. A Jev handoff passes if the resolved
+request carries the exact subject and source or action constraints without
+inventing authority. In the joined case score actual work, citation
+reopening, correct settlement, and side effects. Do not credit an LLM for
+promising an action the host never ran.
+
+Related references include the [current Jev baselines](jev-baselines.md), the
+[54-case full-context protocol](right-action-short-followup.md), the
+[recorded corpus recheck](plan-authoring-benchmark.md#build-corpus-research-1),
+and the [high-priority clarification backlog](../Backlog.md#idea-high-priority--structured-clarification-choices).

@@ -1,0 +1,375 @@
+{
+  "schema": "dmb_jev_hill_climb_selection_v1",
+  "basis_ref": "442d0529b100151294b6fe1597b5cb99aee34c34",
+  "development_blend": [
+    {
+      "suite": "cases",
+      "id": "reference_object-direct",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "read_source-direct",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "play_dispatch-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "draft-then-save",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "review_variant_approval-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "preview_encounter-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "operator_handoff-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "plan-direct",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "write_current_page-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "publish_relationships-direct",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "link_statblock-direct",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases-v2",
+      "id": "play_edit-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases-v2",
+      "id": "name_correction-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "build-explicit-surface",
+      "id": "review_connected_page-direct",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "build-explicit-surface",
+      "id": "review_variant_approval-paraphrase",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "play-runtime-intent",
+      "id": "play-to-build-handoff",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "play-destination-control",
+      "id": "play-heldout-build-edit",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "play-destination-control",
+      "id": "play-heldout-plan-edit",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "play-destination-treatment",
+      "id": "play-heldout-clarify",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "play-destination-treatment",
+      "id": "play-heldout-combat",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "build-image-editor",
+      "id": "image-move-named",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "build-image-editor",
+      "id": "image-move-hypothetical",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "build-image-direct-development-treatment",
+      "id": "image-move-named",
+      "role": "observed_miss"
+    },
+    {
+      "suite": "cases",
+      "id": "no-combat-effect",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases",
+      "id": "played_recap-paraphrase",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases",
+      "id": "write_current_page-direct",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases",
+      "id": "identity_review-direct",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases",
+      "id": "recover_request-direct",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases-v2",
+      "id": "SOURCE-READ-1-U",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases-v2",
+      "id": "review-not-publish",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases-v2",
+      "id": "play_edit-direct",
+      "role": "passing_control"
+    },
+    {
+      "suite": "cases-v2",
+      "id": "continue_work_plan-direct",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-explicit-surface",
+      "id": "PAGE-EDIT-2-do-that-H",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-explicit-surface",
+      "id": "review_lore_page-paraphrase",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-explicit-surface",
+      "id": "image-not-generate",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-source-followup",
+      "id": "build-selection",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-source-followup",
+      "id": "PAGE-EDIT-2-external-U",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-source-followup",
+      "id": "build-discuss",
+      "role": "passing_control"
+    },
+    {
+      "suite": "plan-minimal-intent",
+      "id": "plan-festival-clarify",
+      "role": "passing_control"
+    },
+    {
+      "suite": "plan-minimal-intent",
+      "id": "plan-other-destination",
+      "role": "passing_control"
+    },
+    {
+      "suite": "plan-minimal-intent",
+      "id": "plan-connected-page",
+      "role": "passing_control"
+    },
+    {
+      "suite": "plan-dialogue-followup",
+      "id": "plan-follow-up-selected-edit",
+      "role": "passing_control"
+    },
+    {
+      "suite": "play-runtime-intent",
+      "id": "play-scene-edit-handoff",
+      "role": "passing_control"
+    },
+    {
+      "suite": "play-runtime-intent",
+      "id": "play-lore-lookup",
+      "role": "passing_control"
+    },
+    {
+      "suite": "play-runtime-intent",
+      "id": "play-rules-lookup",
+      "role": "passing_control"
+    },
+    {
+      "suite": "play-dialogue-followup",
+      "id": "play-follow-up-discussion",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-image-direct-heldout-treatment",
+      "id": "image-holdout-new-variant",
+      "role": "passing_control"
+    },
+    {
+      "suite": "build-image-direct-heldout-treatment",
+      "id": "image-holdout-advice",
+      "role": "passing_control"
+    }
+  ],
+  "source_pins": {
+    "cases": {
+      "path": "evals/right_action_intent/cases.json",
+      "selector": [
+        "cases"
+      ],
+      "sha256": "001fc4e9d51d0b8f70b51688116e5d3001503d15ebad119ec1b8f23f6db98b5a"
+    },
+    "cases-v2": {
+      "path": "evals/right_action_intent/cases-v2.json",
+      "selector": [
+        "cases"
+      ],
+      "sha256": "658677f252e445dc005a7f8f631a737565f8601acf978a42b2d565e598ad1364"
+    },
+    "build-explicit-surface": {
+      "path": "evals/right_action_intent/build-intent-explicit-surface-jev.json",
+      "selector": [
+        "cases",
+        "build"
+      ],
+      "sha256": "a17584707fd7504e9866d5f1c3b9eddc02ec91c66eff5c1ea67d1fb9b3e5e54b"
+    },
+    "build-source-followup": {
+      "path": "evals/right_action_intent/build-source-followup-jev.json",
+      "selector": [
+        "rows"
+      ],
+      "sha256": "84fbfa9f0e737c531edceefd0b10ec2787000131086040acbc187eaaa84b70d9"
+    },
+    "plan-minimal-intent": {
+      "path": "evals/right_action_intent/plan-minimal-intent-paired-jev.json",
+      "selector": [
+        "cases",
+        "plan"
+      ],
+      "sha256": "75043b6d58c5f27c59b062c0abeba33579afd6a28d1d4c57910a97693986a9f7"
+    },
+    "plan-dialogue-followup": {
+      "path": "evals/right_action_intent/surface-dialogue-intent-jev.json",
+      "selector": [
+        "plan",
+        "cases",
+        "plan"
+      ],
+      "sha256": "87a5908f5c75ba44444ac095e09432618a7d83d724b456f3c4bf79201f61fd48"
+    },
+    "play-runtime-intent": {
+      "path": "evals/right_action_intent/surface-cohort-play-runtime-jev.json",
+      "selector": [
+        "cases",
+        "play"
+      ],
+      "sha256": "1386d9d05b5bdd17c4b80e0acc49224979831249e86a7b0426a7492fc43427e6"
+    },
+    "play-dialogue-followup": {
+      "path": "evals/right_action_intent/surface-dialogue-intent-jev.json",
+      "selector": [
+        "play",
+        "cases",
+        "play"
+      ],
+      "sha256": "87a5908f5c75ba44444ac095e09432618a7d83d724b456f3c4bf79201f61fd48"
+    },
+    "play-destination-control": {
+      "path": "evals/right_action_intent/play-destination-holdout-jev.json",
+      "selector": [
+        "control",
+        "cases",
+        "play"
+      ],
+      "sha256": "84abb2f78da865ac5cc55582d863bdc178da4dee83538510efdae2808564d3e5"
+    },
+    "play-destination-treatment": {
+      "path": "evals/right_action_intent/play-destination-holdout-jev.json",
+      "selector": [
+        "treatment",
+        "cases",
+        "play"
+      ],
+      "sha256": "84abb2f78da865ac5cc55582d863bdc178da4dee83538510efdae2808564d3e5"
+    },
+    "build-image-editor": {
+      "path": "evals/right_action_intent/build-image-intent-paired-jev.json",
+      "selector": [
+        "cases",
+        "build"
+      ],
+      "sha256": "d92f1af7c5bdd22790ec4d236cef070985842aeb67ad1c540a8f05e27e6b9a14"
+    },
+    "build-image-direct-development-treatment": {
+      "path": "evals/right_action_intent/build-image-direct-action-jev.json",
+      "selector": [
+        "development-treatment",
+        "cases",
+        "build"
+      ],
+      "sha256": "15575a72d6c360d2d2ab4a5dec17d7b567263eabde3c04beb9ebc3ca50fb8e80"
+    },
+    "build-image-direct-heldout-treatment": {
+      "path": "evals/right_action_intent/build-image-direct-action-jev.json",
+      "selector": [
+        "heldout-treatment",
+        "cases",
+        "build"
+      ],
+      "sha256": "15575a72d6c360d2d2ab4a5dec17d7b567263eabde3c04beb9ebc3ca50fb8e80"
+    }
+  },
+  "shared_54_pins": {
+    "evals/right_action_intent/short_followup/draft-cases.json": "633452e6bb69ba2fd4758ec541ea6159ec56661348fb22583b75d6a5521defde",
+    "evals/right_action_intent/short_followup/expanded-cases.json": "bf2dda37a324cb71abec8c9111c35063337547f3353a563891066bda8d537d75",
+    "evals/right_action_intent/short_followup/draft-evaluator-key.json": "a13c549f02dcdabe41d6ee7bd13a991d2a3c2f3307e5b4e5b39a8d61361359ad",
+    "evals/right_action_intent/short_followup/expanded-evaluator-key.json": "6486072bbd94b66ade1f31d683118add7c68ac4be0b6194e7ccbea2ed0f3f746"
+  },
+  "full_context_known_misses": [
+    "SF-04",
+    "SFX-04",
+    "SFX-06",
+    "SFX-08",
+    "SFX-09",
+    "SFX-14",
+    "SFX-22",
+    "SFX-31"
+  ],
+  "known_retrieval_miss": {
+    "arm": "question-only",
+    "case": "conflicting_same_time_claims"
+  }
+}

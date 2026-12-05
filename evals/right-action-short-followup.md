@@ -1,5 +1,7 @@
 # Jev short follow-up routing benchmark
 
+The [Jev and clarify_llm hill-climb plan](jev-clarify-hill-climb.md) owns the next benchmark cycle.
+
 **Full-context baseline captured. Independent qualification is pending.**
 
 Can Jev use conversation context to decide whether Buddy should reason about a
