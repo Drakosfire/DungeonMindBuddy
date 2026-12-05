@@ -916,3 +916,44 @@ def test_app_fence_cleanup_reports_retirement_before_later_error(helper, monkeyp
         'BUDDY_APP_FENCE_BACKUP_DOWNLOAD retired',
         'BUDDY_APP_FENCE_DISK after Images 1GB',
     ]
+
+
+@pytest.mark.parametrize("result", ["success", "backup failure", "restore failure", "wrong head"])
+def test_actions_preflight_requires_private_backup_and_isolated_restore(tmp_path, monkeypatch, result):
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2",
+        source_schema="20261202_0226", target_schema="20261205_0227",
+    )))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+    calls = []
+
+    def capture(admin, graph_dsn, network, *, purpose):
+        calls.append("capture")
+        assert (admin, graph_dsn, network, purpose) == ("app", "graph", "production", "preflight")
+        if result == "backup failure":
+            raise RuntimeError("backup")
+        return "/private/preflight"
+
+    def rehearse(backup, *, receipt):
+        calls.append("restore")
+        assert (backup, receipt) == ("/private/preflight", "accepted-preflight-rehearsal.json")
+        if result == "restore failure":
+            raise RuntimeError("restore")
+        head = operator.TARGET_SCHEMA if result == "success" else operator.SOURCE_SCHEMA
+        return {"head": head, "owned_workers_closed": True}
+
+    monkeypatch.setattr(operator, "capture_app_backup", capture)
+    monkeypatch.setattr(operator, "final_rehearsal", rehearse)
+    if result == "success":
+        assert operator.run_preflight("app", "graph", "production")["head"] == operator.TARGET_SCHEMA
+    else:
+        with pytest.raises((RuntimeError, AssertionError)):
+            operator.run_preflight("app", "graph", "production")
+    assert calls == (["capture"] if result == "backup failure" else ["capture", "restore"])

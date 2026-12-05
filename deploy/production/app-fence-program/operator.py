@@ -429,9 +429,8 @@ RECOVERY_READER_PROOF = (
 )
 
 
-def final_rehearsal(backup):
-    # The preceding apply phase has closed production writers. Restore only this
-    # exact final archive, on a network with no production database attachment.
+def final_rehearsal(backup, *, receipt="accepted-final-rehearsal.json"):
+    # Restore only the chosen archive, on a network with no production attachment.
     verify = (
         "EXPECTED_SOURCE = "
         + repr(SOURCE_SCHEMA)
@@ -607,7 +606,7 @@ print(json.dumps({'sha256': checksum, 'fingerprint': fingerprint['digest']}))
             "network", "ls", "-q", "--filter", "label=" + owner_label
         ).stdout.strip()
     proof["owned_workers_closed"] = True
-    save("accepted-final-rehearsal.json", proof)
+    save(receipt, proof)
     return proof
 
 
@@ -627,6 +626,59 @@ def require_preserved_rows(admin, network, expected_digest):
     assert digest(protected_snapshot(admin, network)) == expected_digest, (
         "Protected App rows differ from the pre-migration snapshot"
     )
+
+
+def capture_app_backup(admin, graph_dsn, network, *, purpose):
+    assert purpose in {"preflight", "final"}
+    backup = "/srv/dungeonmindbuddy/backups/" + OWNER + "-" + purpose
+    mkdir = (
+        "import os\np='/backup/"
+        + OWNER
+        + "-" + purpose + "'\nos.mkdir(p,0o700);os.chown(p,10001,10001)\n"
+    )
+    docker(
+        "run",
+        "--rm",
+        "--network",
+        "none",
+        "--read-only",
+        "--memory",
+        "128m",
+        "--pids-limit",
+        "32",
+        "--user",
+        "0:0",
+        "--cap-drop",
+        "ALL",
+        "--cap-add",
+        "CHOWN",
+        "--cap-add",
+        "DAC_OVERRIDE",
+        "--security-opt",
+        "no-new-privileges",
+        "--mount",
+        "type=bind,src=/srv/dungeonmindbuddy/backups,dst=/backup",
+        "--entrypoint",
+        "python",
+        CFG["candidate_image"],
+        "-c",
+        mkdir,
+    )
+    child(
+        CFG["backup_tool"],
+        {KEY: admin, GKEY: graph_dsn},
+        args=("backup", "--out", "/backup/app.dump"),
+        network=network,
+        mounts=[(backup, "/backup", True)],
+    )
+    return backup
+
+
+def run_preflight(admin, graph_dsn, network):
+    backup = capture_app_backup(admin, graph_dsn, network, purpose="preflight")
+    proof = final_rehearsal(backup, receipt="accepted-preflight-rehearsal.json")
+    assert proof["head"] == TARGET_SCHEMA and proof["owned_workers_closed"] is True
+    return proof
 
 
 def apply():
@@ -660,10 +712,6 @@ def apply():
         gate[key] is True
         for key in (
             "focused_source_verified",
-            "recovery_readback",
-            "historical_archive_preflight_passed",
-            "recovery_admission_refusal",
-            "worker_closure_verified",
         )
     )
     assert (
@@ -781,12 +829,24 @@ def apply():
     docker_free = int(rows[1][3]) * 1024
     reserve = 8 * 1024**3
     if rows[0][0] == rows[1][0]:
-        assert min(backup_free, docker_free) >= reserve + 7 * size + 3 * 1024**3
+        assert min(backup_free, docker_free) >= reserve + 9 * size + 3 * 1024**3
     else:
         assert (
-            backup_free >= reserve + 2 * size + 1024**3
+            backup_free >= reserve + 4 * size + 1024**3
             and docker_free >= reserve + 5 * size + 2 * 1024**3
         )
+    preflight = run_preflight(admin, env[GKEY], plan["network"])
+    current = inspect(SERVICE)
+    assert (
+        current["Id"] == old["Id"]
+        and current["State"]["StartedAt"] == plan["started_at"]
+        and current["State"]["Health"]["Status"] == "healthy"
+        and digest(current["Config"]) == plan["config_hash"]
+        and digest(current["HostConfig"]) == plan["host_hash"]
+        and networks(current) == plan["networks"]
+        and heads() == [SOURCE_SCHEMA]
+    ), "Production changed during preflight"
+    print("BUDDY_APP_PREFLIGHT_PASSED", CFG["candidate_source"], CFG["candidate_image"], flush=True)
     child(
         CFG["candidate_image"],
         {KEY: env[KEY]},
@@ -795,6 +855,7 @@ def apply():
     )
     record = {
         "phase": "drain_intent",
+        "preflight_restore": preflight,
         "old_id": old["Id"],
         "candidate_image": CFG["candidate_image"],
         "recovery_image": CFG["recovery_image"],
@@ -911,47 +972,7 @@ def apply():
         before = protected_snapshot(admin, plan["network"])
         record["pre_migration_snapshot_sha256"] = digest(before)
         save("journal.json", record)
-        backup = "/srv/dungeonmindbuddy/backups/" + OWNER + "-final"
-        mkdir = (
-            "import os\np='/backup/"
-            + OWNER
-            + "-final'\nos.mkdir(p,0o700);os.chown(p,10001,10001)\n"
-        )
-        docker(
-            "run",
-            "--rm",
-            "--network",
-            "none",
-            "--read-only",
-            "--memory",
-            "128m",
-            "--pids-limit",
-            "32",
-            "--user",
-            "0:0",
-            "--cap-drop",
-            "ALL",
-            "--cap-add",
-            "CHOWN",
-            "--cap-add",
-            "DAC_OVERRIDE",
-            "--security-opt",
-            "no-new-privileges",
-            "--mount",
-            "type=bind,src=/srv/dungeonmindbuddy/backups,dst=/backup",
-            "--entrypoint",
-            "python",
-            CFG["candidate_image"],
-            "-c",
-            mkdir,
-        )
-        output = child(
-            CFG["backup_tool"],
-            {KEY: admin, GKEY: env[GKEY]},
-            args=("backup", "--out", "/backup/app.dump"),
-            network=plan["network"],
-            mounts=[(backup, "/backup", True)],
-        )
+        backup = capture_app_backup(admin, env[GKEY], plan["network"], purpose="final")
         record["backup"] = backup
         save("journal.json", record)
         proof = final_rehearsal(backup)
@@ -1090,8 +1111,8 @@ def interrupted(signum, frame):
 
 
 def main(mode):
-    assert CFG.get("status") == "PREFLIGHT_ACCEPTED_FINAL_ARCHIVE_REQUIRED", (
-        "Accepted preflight and mandatory final-archive gate required"
+    assert CFG.get("status") == "ACTIONS_PREFLIGHT_AND_FINAL_ARCHIVE_REQUIRED", (
+        "Actions preflight and mandatory final-archive gate required"
     )
     import signal
 
