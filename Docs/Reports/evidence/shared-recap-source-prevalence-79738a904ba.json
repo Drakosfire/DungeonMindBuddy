@@ -1103,5 +1103,59 @@
       "draft_limit_bytes": 4096,
       "relative_only_limit_bytes": 4743
     }
+  },
+  "held_recap_refusal_fallback_reuse": {
+    "selected_ids": 482,
+    "ordered_reads_match_original": 402,
+    "ordered_unavailable_match_original": 80,
+    "frozen_lexical_transfers": 32,
+    "retained_graph": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "retained_source_epoch": 194,
+    "ordinary_graph": "rev:467984a36c45ef95d64b732ed70b458a",
+    "ordinary_source_epoch": 333,
+    "source_capture_sha256": "03fa3dba1ac9fc1438b9330ec6da55165a686d9b44e897050d3289b3869ad286",
+    "modes": {
+      "before": [
+        {
+          "ms": 528.402,
+          "connection_execute_calls": 489,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 80,
+          "whole_source_calls": 0
+        },
+        {
+          "ms": 645.933,
+          "connection_execute_calls": 489,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 80,
+          "whole_source_calls": 0
+        }
+      ],
+      "after": [
+        {
+          "ms": 117.211,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 0,
+          "whole_source_calls": 0
+        },
+        {
+          "ms": 108.444,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 0,
+          "whole_source_calls": 0
+        }
+      ]
+    },
+    "component_medians_ms": {
+      "before": 587.1675,
+      "after": 112.8275
+    },
+    "exact_core_pin": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+    "boundary": "Graph assertion materialization only. Same observed proof text and digest, canonical assertion DTOs and unavailable IDs. No provider, writer or App settlement.",
+    "readback_reconstruction": "Capture removes span text. Two initial comparison attempts failed on direct DTO comparison and on typed validation of the redacted text. The final comparison restored prose from exact citation reopens and verified each digest locally before comparing typed packets.",
+    "focused_tests_passed": 7,
+    "fixture_cleanup": "Passed and removed the one owned disposable App clone and its container. The materialization replay used the existing read-only Core evaluator."
   }
 }

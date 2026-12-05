@@ -17,6 +17,7 @@ from dungeonmind.application.vnext import (
     SearchReadService, EntityReadService, EvidenceReadService, list_admitted_native_text_sources,
     open_admitted_native_evidence_spans, open_admitted_native_text,
 )
+from apps.live_control_server.integrations.dungeonmind.native_corpus_source import is_recap_artifact
 from apps.live_control_server.integrations.dungeonmind.native_registry_source import assertion_contract
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
@@ -800,12 +801,23 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
 
 
 def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_transfer=None):
+    refused_recaps = set()
+
+    def reserve(artifact, revision, proof, body_size):
+        allowed = reserve_transfer(artifact, revision, proof, body_size)
+        if not allowed and is_recap_artifact(artifact):
+            refused_recaps.add(proof.evidence_ref_id)
+        return allowed
+
     with measure_detail("native_graph_source_batch"):
         batch = open_admitted_native_evidence_spans(
             access, support_ids, transfer_waves=MAX_NATIVE_TEXT_PASSAGE_WAVES,
-            reserve_transfer=reserve_transfer,
+            reserve_transfer=reserve if reserve_transfer is not None else None,
         )
-    return dict(zip(support_ids, batch.passages, strict=True))
+    # Core proved these are recaps before reserving. They cannot use the
+    # whole-source fallback even though the batch returned an empty slot.
+    return {identity: passage for identity, passage in zip(support_ids, batch.passages, strict=True)
+            if identity not in refused_recaps}
 
 
 def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_detail,
@@ -832,7 +844,7 @@ def _read_assertion_text_span(access, ref, *, opened, historical_view, measure_d
         if not metadata.complete or len(metadata.sources) != 1:
             return None
         source, = metadata.sources
-        if source.source_artifact.source_classification == "dungeonbuddy.source:session_recap":
+        if is_recap_artifact(source.source_artifact):
             return None
         if opened is not None:
             # The bounded reader's full-source exception requires a whole proof.

@@ -2169,6 +2169,19 @@ count SQL calls or include the App grant and observation transactions.
 This repeats the dominant cost in the earlier Q04 capture. [Q04 timing
 receipt](evidence/ordinary-q04-graph-support-open-accounting.json)
 
+The ordinary bounded reader now reuses Core's verified recap classification
+when the shared budget refuses a proof. The fixed Q06 grant replay preserved
+all 402 ordered assertion packets and the same 80 ordered unavailable
+assertions. It replaced 80 fallback catalog calls with zero and reduced
+PostgreSQL connection execute calls from 489 to 169. Across two reads per
+arm, median component time fell from 587.2 to 112.8 ms. Core used the older
+read-only evaluator epoch with the same 482 selected assertion IDs and 32
+prior lexical transfer reservations. The replay verified every resulting
+proof and byte against the original citation readback. It ran neither the
+App grant or observation transaction nor a Jev or writer call. Unknown misses
+keep their checks for whole non-recap supports. [Fixed grant replay and
+boundary checks](evidence/shared-recap-source-prevalence-79738a904ba.json)
+
 The 4 KiB cumulative ceiling is what excluded Q06's 584-byte passage.
 Admitting it at that point would cover 4,167 of 5,929 substantive bytes
 (70.3%), within the independent 80% ceiling. A fixed replay of the original
