@@ -55,7 +55,9 @@ def test_missing_travel_is_not_a_rule_denial():
 
 @pytest.mark.parametrize('question', [
     'Under D&D 5e rules, can a creature use Disengage to move out of an enemy’s reach without provoking an opportunity attack on that turn?',
+    'Can a creature move without provoking an opportunity attack?',
     'For 5e, can a prone creature spend movement to stand while grappled? Cite the rules for both conditions and standing from prone.',
+    'Can I move through an occupied square?',
 ])
 def test_partial_word_overlap_does_not_return_unrelated_occupancy_source(question):
     packet = service.query_rules(service.SEED_DIGEST, question)
@@ -67,6 +69,15 @@ def test_mixed_movement_question_retains_the_available_destination_rule():
     hit, = packet['hits']
     assert 'can’t willingly end a move' in hit['excerpt']
     assert packet['coverage_status'] == 'limited'
+
+@pytest.mark.parametrize('question', [
+    'Can I end my movement in an ally’s square?',
+    'Can I end a turn sharing an ally’s square if my original destination is blocked after I move?',
+    'May I stop in my teammate’s hex?',
+])
+def test_occupancy_paraphrases_do_not_require_words_verbatim_from_the_passage(question):
+    hit, = service.query_plan_rules(service.SEED_DIGEST, question)['hits']
+    assert hit['printed_page'] == 14
 
 def test_normalization_stable_identity_and_no_duplicate_hit():
     a = service.query_rules(service.SEED_DIGEST, '  ＰＲＯＮＥ   ally ')
