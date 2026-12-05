@@ -64,7 +64,9 @@ preparation saving. Intent-first routing in #4987 bypassed that helper for
 deferred Plan. Restore it only on a qualified exact Graph activation. Keep
 the same-revision ordinary reader on activation miss, the distinct source-only
 and recovery boundaries, and the no-preparation exit for anchored turns.
-Verify parity and timing inside the same ordinary route before activation.
+The current Core fixture reproduced both retained Build queries with about
+80 ms less repeat preparation on each. Verify selected evidence and timing
+inside the same ordinary route before enabling the serving path.
 [Selective preparation lineage](../Reports/REPORT-retrieval-rebuilds.md#intent-first-routing-bypassed-the-proven-selective-preparation-path)
 
 An ordinary Build scope ballot offers `anchored` or `source_lookup`. A factual

@@ -3735,6 +3735,17 @@ Build discovery out of this candidate. The ordinary Build scope can permit
 Graph-only or direct-only evidence, and only a later selected search handle
 currently authorizes lexical discovery. [Build scope owner](../../src/application_state/agent_conversation/build_intentional_response.py#L308) · [Plan request-owned search](../../apps/live_control_server/services/corpus_source_navigation.py#L620) · [App search grant](../../src/application_state/agent_conversation/native_reads.py#L274)
 
+All six turns also issued a separate Build scope call before retrieval.
+Its Jev transport took **248–285 ms** and its named App authorization
+took **14–19 ms**. Generic prompt, entry and outcome timers could not be
+joined reliably to those individual attempts. A combined intent and scope
+ballot is a separate candidate for straightforward discussion. Any combined
+proof must keep placement after admitted intent and preserve the distinct
+contextual-query, attachment, image and authoring paths. Current pending
+Build requires the intent-only request and distinct captured scope proof.
+Reusing the older combined handler alone would fail those validators.
+[Intent verifier](../../src/application_state/agent_conversation/build_intentional_response.py#L392) · [Retained resolution proof](../../src/application_state/agent_conversation/build_intentional_response.py#L1154)
+
 ###### Split measured Graph preparation out of App settlement
 
 In the same six turns, the named `settle_pending_build_source` operation
@@ -3795,13 +3806,30 @@ and verify exact ordered offers, gaps, selected support, packet bytes,
 citation reopens and anchored skips before changing the serving route.
 [Selective helper](../../apps/live_control_server/services/plan_source_turn.py#L63) · [Deferred gate and preparation](../../apps/live_control_server/services/agent_turn_service.py#L8061)
 
-The retained qualification archive contains one selective-read activation.
-Its revision differs from both the archived pre-tail head and the integrated
-cohort's post-publication head. Publishing section tails creates a new Graph
-pin, so the old receipt cannot qualify the new head. The next narrow check is
-an exact-activation and reader comparison on the retained Q03 and Q10 query
-inputs in an isolated Core fixture. This isolates preparation from fresh Jev
-choices and from the later absorption of selected evidence.
+The retained archive's only selective activation belonged to an older
+Graph revision. The Core-only check republished the integrated head
+`rev:5c052d7d5bd8e97bfa06fcf161278905` at epoch 388 in an owned fixture and
+activated the existing selective reader for that exact pin. Both arms
+reproduced the entire retained Build `NativeGraphQueryV4`, including
+authority, ordered offers, status, gaps and hops. The source authorities
+also matched across arms. The reader used a restricted Core login after
+activation. No App database or provider was used, and the fixture was removed.
+
+| Retained query | Exact assertion offers and hops | First ordinary → selective | Repeat ordinary → selective |
+| --- | ---: | ---: | ---: |
+| Q03 | 2,938 and 32 | 931.0 → 378.9 ms | 361.3 → 279.9 ms |
+| Q10 | 2,870 and 32 | 478.4 → 290.9 ms | 361.6 → 281.9 ms |
+
+Each question ran ordinary first and selective second. The ordinary arm
+kept the existing parsed revision and assertion digest caches. Fixture
+publication warmed database buffers before either arm. The repeat pairs
+establish about **80 ms less elapsed preparation** on these two inputs.
+First-invocation differences include cache fill and ordering effects. This
+check stops at the verified query, before selected read, writer packet or
+live routing. The next runtime slice should qualify the existing selective
+reader behind admitted preparation, with an exact activation and matching
+ordered support on the ordinary route. The integrated latency gate remains.
+[Exact activation and query comparison](evidence/shared-selective-preparation-18557701453.json)
 
 #### Reuse the scope already checked at ballot construction
 
