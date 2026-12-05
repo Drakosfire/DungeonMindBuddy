@@ -3699,9 +3699,12 @@ Q13's first two retrieval envelope digests matched. Both second ballots
 requested finish after successful reads. The candidate selected a different
 source set and recorded one direct read as `native_body_unavailable`.
 That outcome prevented the requested closure. Four more retrieval ballots
-followed. Classify the exact failed pin against retained Core completeness
-evidence before considering a typed empty observation. Keep failure visible
-when the scoped search cannot prove completeness.
+followed. The failed grant matched the exact source pin, authority, query,
+17 normalized terms and session exclusion in the earlier held Core
+diagnostic. Both term waves in that diagnostic found zero matches. Core
+had no primary publication completeness marker and issued no empty receipt.
+A typed empty observation requires that missing proof. Keep the current
+failure semantics until the proof exists.
 
 Target repeated decision and acquisition cycles while preserving the
 productive second hop. The provider-entry prototype removed work, and a
