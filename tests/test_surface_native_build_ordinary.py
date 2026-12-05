@@ -1346,6 +1346,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source == 'full-document':
+                selected = {i for i, c in enumerate(candidates)
+                    if c['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'}
             if direct_source == 'direct-then-passages':
                 passages = {i for i, c in enumerate(candidates)
                     if c['kind'] == 'Exact source section' and 'Session 9 recap' in c['label']}
@@ -3464,7 +3467,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
         previous_end = interval['end_offset_ms']
     writer_app, = [row for row in trace['app_storage']
                    if row['operation'] in {'authorize_pending_build_writer', 'authorize_native_writer'}]
-    assert previous_end <= writer_app['start_offset_ms'] <= writer_app['end_offset_ms']
+    assert previous_end <= round(writer_app['start_offset_ms'], 1) <= round(writer_app['end_offset_ms'], 1)
     writer = trace['writer_timing']
     assert writer_app['end_offset_ms'] <= writer['ready_offset_ms'] <= writer['dispatch_offset_ms']
     assert_writer_post_app_authorization_trace(trace)
@@ -3518,7 +3521,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
     (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
-    ("source_grant_ack", True),
+    ("source_grant_ack", True), ("writer_response_checkpoint", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3607,16 +3610,30 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     appended = []
     guarded_selections, guarded_writers, guarded_sources, guarded_dispatch = [], [], [], []
+    refused_writer_responses = []
     guard_checkpoint = repository.guard_retrieval_checkpoint
 
     def track_guard(conn, turn, checkpoint):
         if turn.provenance.surface_id == "build":
-            last = turn.graph_context_execution.events[-1]
+            events = turn.graph_context_execution.events
+            last = events[-1]
+            if (interrupt_after == "writer_response_checkpoint"
+                    and type(last) is t.ProviderOutcomeEventV1 and last.outcome == "sdk_entered"
+                    and type(events[-2]) is t.ProviderAttemptAuthorizedEventV5
+                    and events[-2].context_phase == "writer_selection"):
+                refused_writer_responses.append(last.provider_attempt_id)
+                with conn.transaction(force_rollback=True):
+                    assert conn.execute(
+                        "UPDATE agent.plan_execution_checkpoint SET event_count=event_count+1 WHERE turn_id=%s",
+                        (turn.turn_id,),
+                    ).rowcount == 1
+                    return guard_checkpoint(conn, turn, checkpoint)
             if type(last) is t.NativeDirectSourceAuthorizedV1:
                 guarded = guarded_sources
             elif type(last) is t.BuildWriterEvidenceSelectionV2:
                 guarded = guarded_writers
-            elif type(last) is t.ProviderOutcomeEventV1 and last.outcome == 'response_received':
+            elif (type(last) is t.ProviderOutcomeEventV1 and last.outcome == 'response_received'
+                    and type(events[-3]) is t.NativeRetrievalAuthorizedV1):
                 guarded = guarded_selections
             else:
                 guarded = guarded_dispatch
@@ -3739,7 +3756,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                     raise ApplicationStateConflictError("Injected lost acknowledgement after checkpoint commit")
 
             monkeypatch.setattr(service_module, "unit_of_work", lose_ack)
-    elif interrupt_after is not None:
+    elif interrupt_after in {"grant", "observation"}:
         original = AgentConversationService._pending_native_read_operation
         producers = {
             "grant": {"authorize_body_reads_locked", "authorize_direct_sources_locked"},
@@ -3797,8 +3814,15 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
-        direct_source=True, before_provider=before_provider)
+        direct_source="full-document", before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
+    if interrupt_after == "writer_response_checkpoint":
+        assert case.response.status_code >= 400 and not case.writer.calls
+        attempt, = refused_writer_responses
+        assert [e.outcome for e in case.turn.graph_context_execution.events
+                if type(e) is t.ProviderOutcomeEventV1 and e.provider_attempt_id == attempt] == ['sdk_entered']
+        assert not any(type(e) is t.BuildWriterEvidenceSelectionV2 for e in writer_selection_suffix)
+        return
     if interrupt_after in {
         "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
     }:
@@ -3843,6 +3867,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert_direct_source_app_timing(trace, pending_build=True)
     admission_operations = {
         'authorize_pending_native_retrieval', 'record_pending_native_selection', 'authorize_native_direct_sources',
+        'conclude_native_read_batch',
     }
     assert len(locked_admissions) == sum(row['operation'] in admission_operations for row in trace['app_storage'])
     assert locked_admissions
@@ -3850,8 +3875,17 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
+    storage = trace['app_storage']
+    writer_start = next(i for i, row in enumerate(storage) if row['operation'] == 'authorize_pending_writer_selection')
+    writer_stop = next(i for i, row in enumerate(storage) if row['operation'] == 'record_pending_build_writer_selection')
+    writer_operations = ('authorize_pending_writer_selection', 'enter_pending_app_page_sdk',
+                         'record_pending_app_controller_outcome', 'record_pending_build_writer_selection')
+    writer_steps = [row for row in storage[writer_start:writer_stop + 1] if row['operation'] in writer_operations]
+    assert tuple(row['operation'] for row in writer_steps) == writer_operations
+    assert all(row['metrics']['commit']['count'] == 1 and 'turn_decode_validation' not in row['metrics']
+               for row in writer_steps)
     for method in ('enter_pending_app_page_sdk', 'record_pending_app_controller_outcome'):
-        ballot_rows = [row for row in trace['app_storage'] if row['operation'] == method]
+        ballot_rows = [row for row in storage[:writer_start] if row['operation'] == method]
         assert sum('turn_decode_validation' not in row['metrics'] for row in ballot_rows) == len(selections)
     assert len(guarded_writers) == 1
     assert len(guarded_sources) == len(locked_source_observations) == 1
@@ -3889,6 +3923,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     last_selection = next(event for event in reversed(events) if event.kind == "native_retrieval_selected_v2")
     if finish_after_reads:
         settlement, = settlements
+        assert 'turn_decode_validation' not in settlement['metrics']
         # Retrieval-work rows retain tenths of a millisecond.
         assert proofs[-1]['end_offset_ms'] <= round(settlement['start_offset_ms'], 1)
         conclusion, = conclusions

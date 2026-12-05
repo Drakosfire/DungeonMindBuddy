@@ -1576,6 +1576,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         expected_revision: int, expected_attempt: int, selection: Any, producer_proof: Any,
         authorize_current_access: Callable[..., bool],
         checkpoint_handoff: NativeCheckpointHandoff | None = None,
+        runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def admit_pending_build_prior_body_evidence(
@@ -1633,12 +1634,16 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, outcome: Any,
         prepared_request_json: str, authorize_current_access: Callable[..., bool],
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
+        runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def record_pending_app_controller_outcome(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, outcome: Any,
         authorize_current_access: Callable[..., bool],
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
+        runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def record_pending_app_page_selection(
@@ -1983,11 +1988,13 @@ class _ClaimFence:
                             "authorize_native_body_reads", "observe_native_body_reads",
                             "authorize_native_body_search", "observe_native_body_search",
                             "authorize_pending_native_read", "observe_pending_native_read",
+                            "conclude_native_read_batch", "authorize_pending_writer_selection",
+                            "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
+                            "record_pending_build_writer_selection",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                             fields["runtime_view"] = current
-                        elif method_name in {"record_pending_app_controller_outcome", "record_pending_native_selection",
-                                             "record_pending_build_writer_selection", "authorize_pending_build_writer"}:
+                        elif method_name in {"record_pending_native_selection", "authorize_pending_build_writer"}:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:
                             self._checkpoint_handoff.committed = None

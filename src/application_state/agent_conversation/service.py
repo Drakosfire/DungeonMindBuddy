@@ -359,6 +359,36 @@ class NativeCheckpointHandoff:
         return owned
 
 
+def _take_pending_checkpoint(handoff, authorize_current_access, world_id, conversation_id, turn_id,
+                             revision, attempt, *, final_event_types=()):
+    if type(handoff) is not NativeCheckpointHandoff:
+        return None
+    owned = handoff.take(world_id, conversation_id, turn_id, revision, attempt, final_event_types=final_event_types)
+    if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
+        return owned
+    return None
+
+
+def _writer_selection_checkpoint(owned, provider_attempt_id, *, prior_outcomes=()):
+    """Reuse only the exact predecessor of the writer-selection SDK step."""
+    from .types import ProviderAttemptAuthorizedEventV5
+
+    if owned is None:
+        return None
+    events = owned[0].graph_context_execution.events
+    start = len(events) - len(prior_outcomes) - 1
+    if start < 0:
+        return None
+    authorization = events[start]
+    if (type(authorization) is ProviderAttemptAuthorizedEventV5
+            and authorization.context_phase == 'writer_selection'
+            and authorization.provider_attempt_id == provider_attempt_id
+            and all(type(event) is ProviderOutcomeEventV1 and event.provider_attempt_id == provider_attempt_id
+                    and event.outcome == outcome for event, outcome in zip(events[start + 1:], prior_outcomes, strict=True))):
+        return owned
+    return None
+
+
 def _lock_completion_app_pointer(conn, world_id, conversation_id, authorize_current_access):
     if authorize_current_access is None:
         return None
@@ -3160,12 +3190,13 @@ class AgentConversationService:
     def authorize_pending_writer_selection(self, world_id, conversation_id, turn_id, *,
                                            expected_revision, expected_attempt, authorization,
                                            prepared_request_json, initial_request_json,
-                                           authorize_current_access):
+                                           authorize_current_access, checkpoint_handoff=None, runtime_view=None):
         """Admit exact nonempty selection bytes and original captured dialogue."""
         from . import types as t
         from .writer_evidence_selection import validate_prepared_selection, native_terminal
         from .build_decision_context import validate_prepared
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
         world_id = _world_id(world_id)
         if (type(authorization) is not t.ProviderAttemptAuthorizedEventV5
                 or authorization.context_phase != 'writer_selection'
@@ -3177,9 +3208,12 @@ class AgentConversationService:
             authorization = t.ProviderAttemptAuthorizedEventV5.model_validate_json(authorization.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+            final_event_types=(NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             pages = pending_writer_access_pages(turn)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending writer selection')
@@ -3201,12 +3235,16 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('Pending writer selection reused a changed authorization')
-            return self._append_pending_writer_selection(conn, turn, authorization, expected_revision,
-                authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_writer_selection(conn, turn, authorization,
+                expected_revision, authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def record_pending_build_writer_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection, producer_proof, authorize_current_access,
-            checkpoint_handoff=None):
+            checkpoint_handoff=None, runtime_view=None):
         """Close actual pending evidence against its prepared producer and trace."""
         from . import types as t
         from .writer_evidence_selection import validate_selection_proof, native_work_terminal
@@ -3218,15 +3256,14 @@ class AgentConversationService:
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending selection requires its exact prepared-input owner')
         from .build_pending_app_coverage import pending_writer_access_pages
-        from .native_execution import SurfaceNativeExecutionV1
-
-        owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
-        if owns_handoff:
-            checkpoint_handoff.committed = None
         world_id = _world_id(world_id)
+        owned = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        guarded_prefix = _writer_selection_checkpoint(owned, selection.controller_attempt_id,
+            prior_outcomes=('sdk_entered', 'response_received')) if selection.mode == 'jev' else None
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize retained writer selection')
             if (selection.terminal_disposition != native_work_terminal(turn)
@@ -3242,25 +3279,30 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during retained selection')
-            if (not owns_handoff or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
-                    or _locked_pending_append_input(turn, authorize_current_access) is None):
-                return self._append_pending_writer_selection(conn, turn, selection, expected_revision,
-                    authorize_current_access=authorize_current_access)
-            updated, fresh, committed = self._append_pending_retrieval_suffix(
-                conn, turn, (selection,), retain_checkpoint=True,
-            )
-        checkpoint_handoff.committed = committed
+            updated, fresh, committed = self._append_pending_writer_selection(conn, turn, selection, expected_revision,
+                authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
         return updated, fresh
 
     def _append_pending_writer_selection(self, conn, turn, event, expected_revision, *,
-                                         authorize_current_access):
+                                         authorize_current_access, guarded_prefix=None,
+                                         checkpoint_handoff=None, runtime_view=None):
         from .native_execution import SurfaceNativeExecutionV1
 
         if (type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                 and _locked_pending_append_input(turn, authorize_current_access) is not None):
-            return self._append_pending_retrieval_suffix(conn, turn, (event,))
-        return self._append_pending_checked(conn, turn, event, expected_revision,
-            authorize_current_access=authorize_current_access)
+            guarded_image = guarded_prefix[1] if guarded_prefix is not None else None
+            if type(checkpoint_handoff) is NativeCheckpointHandoff and (
+                    runtime_view is None or (type(runtime_view) is Turn and runtime_view is not turn and runtime_view == turn)):
+                return self._append_pending_retrieval_suffix(conn, turn, (event,),
+                    guarded_image=guarded_image, retain_checkpoint=True, runtime_view=runtime_view)
+            updated, fresh = self._append_pending_retrieval_suffix(conn, turn, (event,), guarded_image=guarded_image)
+        else:
+            updated, fresh = self._append_pending_checked(conn, turn, event, expected_revision,
+                authorize_current_access=authorize_current_access)
+        return updated, fresh, None
 
     def admit_pending_build_prior_body_evidence(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorize_current_access):
@@ -3400,13 +3442,14 @@ class AgentConversationService:
 
     def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, selection_event_id,
-            exhausted_continuation=None, authorize_current_access=None):
+            exhausted_continuation=None, authorize_current_access=None, checkpoint_handoff=None, runtime_view=None):
         from .native_batch_completion import conclude_selected_batch
         if authorize_current_access is not None and exhausted_continuation is not None:
             raise ApplicationStateValidationError('Build closure requires its selected batch proof')
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
+            runtime_view=runtime_view,
             producer=conclude_selected_batch, event_id=event_id, selection_event_id=selection_event_id,
             exhausted_continuation=exhausted_continuation)
 
@@ -4178,9 +4221,8 @@ class AgentConversationService:
             observe_body_reads_locked: (NativeBodyReadAuthorizedV1,),
             observe_body_search_locked: (NativeBodySearchAuthorizedV1,),
         }.get(producer)
-        if granting:
-            # The next grant still proves its current selection under App's lock.
-            # A settled read already owns the exact prefix of that same ballot.
+        if granting or closing_batch:
+            # Grants and closure still prove the current selection under App's lock.
             predecessor_types = (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
                 NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1, NativePlanAssertionReadObservedV2,
                 NativeDirectSourceObservedV1, NativeBodyReadObservedV1, NativeBodySearchObservedV1)
@@ -4245,7 +4287,7 @@ class AgentConversationService:
             if (owns_handoff and reuse_locked_owner
                     and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                     and type(runtime_view) is Turn and runtime_view is not turn):
-                with storage_phase("native_graph_handoff_view_check" if family == "graph" else "native_source_handoff_view_check"):
+                with storage_phase(f"native_{family or 'source'}_handoff_view_check"):
                     if runtime_view == turn:
                         append_view = runtime_view
             if append_view is not None:
@@ -4487,7 +4529,8 @@ class AgentConversationService:
 
     def enter_pending_app_page_sdk(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, outcome,
-                                    prepared_request_json, authorize_current_access):
+                                    prepared_request_json, authorize_current_access,
+                                    checkpoint_handoff=None, runtime_view=None):
         """True is the one-shot SDK-entry grant for an already admitted request.
 
         A lost entry response must not be retried as another model call. Exact
@@ -4507,9 +4550,12 @@ class AgentConversationService:
             outcome = ProviderOutcomeEventV1.model_validate_json(outcome.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        owned = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        guarded_prefix = _writer_selection_checkpoint(owned, outcome.provider_attempt_id)
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
                               if isinstance(event, ProviderAttemptAuthorizedEventV1)]
             authorization = authorizations[-1] if authorizations else None
@@ -4541,8 +4587,15 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending controller already has an observed SDK outcome')
             if type(authorization) is NativeRetrievalAuthorizedV1:
                 return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
-            return self._append_pending_checked(conn, turn, outcome, expected_revision,
-                authorize_current_access=authorize_current_access)
+            if not writer_selection:
+                return self._append_pending_checked(conn, turn, outcome, expected_revision,
+                    authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_writer_selection(conn, turn, outcome, expected_revision,
+                authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def append_build_contextual_reasoning(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event, captured, authorize_current_access,
@@ -4659,13 +4712,11 @@ class AgentConversationService:
 
     def record_pending_app_controller_outcome(self, world_id, conversation_id, turn_id, *,
                                               expected_revision, expected_attempt, outcome,
-                                              authorize_current_access, checkpoint_handoff=None):
+                                              authorize_current_access, checkpoint_handoff=None, runtime_view=None):
         """Record the actual resolved/unknown observation; never grant SDK entry."""
         from .native_execution import BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
         from .types import ProviderAttemptAuthorizedEventV5
         from .build_source_free import BuildAppPageCatalogObservedV1
-        if type(checkpoint_handoff) is NativeCheckpointHandoff:
-            checkpoint_handoff.committed = None
         world_id = _world_id(world_id)
         if (type(outcome) is not ProviderOutcomeEventV1 or outcome.outcome == 'sdk_entered'
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4676,9 +4727,12 @@ class AgentConversationService:
             outcome = ProviderOutcomeEventV1.model_validate_json(outcome.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        owned = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        guarded_prefix = _writer_selection_checkpoint(owned, outcome.provider_attempt_id, prior_outcomes=('sdk_entered',))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
                               if isinstance(event, ProviderAttemptAuthorizedEventV1)]
             authorization = authorizations[-1] if authorizations else None
@@ -4705,18 +4759,25 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == outcome:
                     return turn, False
                 raise ApplicationStateConflictError('Pending outcome identity was reused with changed content')
-            if type(authorization) is not NativeRetrievalAuthorizedV1:
+            if writer_selection:
+                updated, fresh, committed = self._append_pending_writer_selection(conn, turn, outcome, expected_revision,
+                    authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                    checkpoint_handoff=checkpoint_handoff if outcome.outcome == 'response_received' else None,
+                    runtime_view=runtime_view)
+            elif type(authorization) is not NativeRetrievalAuthorizedV1:
                 return self._append_pending_checked(conn, turn, outcome, expected_revision,
                     authorize_current_access=authorize_current_access)
-            from .native_execution import SurfaceNativeExecutionV1
-            if (outcome.outcome != 'response_received' or type(checkpoint_handoff) is not NativeCheckpointHandoff
-                    or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
-                    or _locked_pending_append_input(turn, authorize_current_access) is None):
-                return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
-            updated, fresh, committed = self._append_pending_retrieval_suffix(
-                conn, turn, (outcome,), retain_checkpoint=True,
-            )
-        checkpoint_handoff.committed = committed
+            else:
+                from .native_execution import SurfaceNativeExecutionV1
+                if (outcome.outcome != 'response_received' or type(checkpoint_handoff) is not NativeCheckpointHandoff
+                        or type(turn.graph_context_execution) is not SurfaceNativeExecutionV1
+                        or _locked_pending_append_input(turn, authorize_current_access) is None):
+                    return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
+                updated, fresh, committed = self._append_pending_retrieval_suffix(
+                    conn, turn, (outcome,), retain_checkpoint=True,
+                )
+        if committed is not None:
+            checkpoint_handoff.committed = committed
         return updated, fresh
 
     def record_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
