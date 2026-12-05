@@ -184,7 +184,7 @@ def acquire_selected_pages(a):
             )
 
 
-def open_page(service, world_id, turn_id, read_id):
+def open_page(service, world_id, turn_id, read_id, *, segment_index=None):
     turn = service.inspect_turn(world_id=world_id, turn_id=turn_id)
     from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
     from application_state.agent_conversation.types import (
@@ -237,6 +237,29 @@ def open_page(service, world_id, turn_id, read_id):
         or rows[0].page.world_id != world_id
     ):
         raise ValueError("Related page differs from the completed answer's exact read")
+    if segment_index is not None:
+        if not 0 <= segment_index < len(turn.completion.answer_segments):
+            raise ValueError("Related page citation segment is absent")
+        claim = turn.completion.answer_segments[segment_index]
+        if not isinstance(claim, RelatedPageClaim) or claim.read_id != read_id or not claim.passages:
+            raise ValueError("Related page citation requires an exact recorded passage")
+        markdown = rows[0].markdown.encode("utf-8")
+        excerpts = []
+        for passage in claim.passages:
+            excerpt = markdown[passage.start_byte:passage.end_byte]
+            if passage.end_byte > len(markdown) or sha256(excerpt).hexdigest() != passage.content_sha256:
+                raise ValueError("Related page citation differs from the recorded passage")
+            excerpts.append(excerpt.decode("utf-8"))
+        return {
+            "schema": "dmb_agent_related_page_passage_read_v1",
+            "world_id": world_id,
+            "turn_id": str(turn_id),
+            "read_id": str(read_id),
+            "segment_index": segment_index,
+            "title": f"{claim.page.title} · saved revision {claim.page.registry_revision}",
+            "passages": [passage.model_dump(mode="json") for passage in claim.passages],
+            "excerpts": excerpts,
+        }
     return {
         "schema": "dmb_agent_related_page_read_v1",
         "world_id": world_id,

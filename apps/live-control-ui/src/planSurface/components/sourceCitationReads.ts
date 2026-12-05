@@ -22,6 +22,29 @@ export async function readSavedTextCitation(worldId:string, refId:string) {
   const target = parseSavedTextCitationId(refId);
   if (!target) throw new Error('Invalid saved passage reference');
   const {turnId,citationIndex} = target;
+  if (target.kind === 'related') {
+    const result = await getAgentRelatedPage(worldId, turnId, target.readId, citationIndex);
+    if (!exact(result, ['schema','world_id','turn_id','read_id','segment_index','title','passages','excerpts'])
+      || result.schema !== 'dmb_agent_related_page_passage_read_v1' || result.world_id !== worldId
+      || result.turn_id !== turnId || result.read_id !== target.readId || result.segment_index !== citationIndex
+      || typeof result.title !== 'string' || !result.title.trim() || !Array.isArray(result.excerpts)
+      || !Array.isArray(result.passages) || !result.passages.length || result.passages.length !== result.excerpts.length) {
+      throw new Error('Saved related passage binding differs');
+    }
+    const encoder = new TextEncoder();
+    const passages = result.passages;
+    const excerpts = await Promise.all(result.excerpts.map(async (text, index) => {
+      const passage = passages[index];
+      if (typeof text !== 'string' || !text || !exact(passage, ['start_byte','end_byte','content_sha256'])
+        || typeof passage.start_byte !== 'number' || !Number.isSafeInteger(passage.start_byte) || passage.start_byte < 0
+        || typeof passage.end_byte !== 'number' || !Number.isSafeInteger(passage.end_byte)
+        || encoder.encode(text).length !== passage.end_byte - passage.start_byte || await hash(text) !== passage.content_sha256) {
+        throw new Error('Saved related passage content differs');
+      }
+      return text;
+    }));
+    return {content: excerpts.join('\n\n'), title: result.title};
+  }
   if (target.kind === 'passage') {
     const result = await getAgentSourcePassage(worldId,turnId,citationIndex);
     const receipt = result.citation?.receipt;
@@ -77,7 +100,10 @@ export function relatedPageChoice(segment:Extract<import('../../api/types').Worl
     const page=segment.page;
     const title=`${page.title} · saved revision ${page.registry_revision}`;
     const passages=segment.passages ?? [];
+    const refId = `related_${turnId}_${segment.read_id}_${index}`;
     return {key:`related:${segment.read_id}:${index}`,number:index+1,segmentIndex:index,
+      savedReferenceMarkdown: passages.length && parseSavedTextCitationId(refId)
+        ? `[Read supporting passage](#dmb-ref:citation:${refId})` : undefined,
       title,label:`${passages.length ? 'Read supporting passage' : 'Read full document'} · ${title}`,
       kind:passages.length ? 'passage' : 'document',load:async()=>{
         const result=await getAgentRelatedPage(worldId,turnId,segment.read_id);
