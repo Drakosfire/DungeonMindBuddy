@@ -526,6 +526,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
 @pytest.mark.parametrize(('route', 'with_draft'), [
     pytest.param('direct', False, id='direct'),
     pytest.param('direct-published', False, id='direct-published'),
+    pytest.param('direct-published-hint', False, id='direct-published-hint'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
     pytest.param('broad-after-direct', False, id='broad-after-direct'),
@@ -553,7 +554,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
 
     lexical = not route.startswith('direct')
     after_direct = route == 'broad-after-direct'
-    published_geometry = route == 'direct-published' or route.startswith('broad')
+    mixed_hint = route == 'direct-published-hint'
+    published_geometry = route.startswith(('direct-published', 'broad'))
     oversized = route == 'broad-oversized'
     if oversized:
         estimate = plan_jev_writer._estimate_native_writer_input
@@ -678,12 +680,14 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             raise ValueError('Synthetic interruption after the first selected read')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
-    selection = 'direct-then-passages' if after_direct else 'lexical-sections' if lexical else True
+    selection = ('direct-then-passages' if after_direct else 'lexical-sections' if lexical
+                 else 'session-9-recap' if mixed_hint else True)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=selection,
         native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send,
         native_corpus_sources=((additional_digest, additional),) if after_direct else (),
+        include_keyword_hint=mixed_hint,
         before_provider=(lambda adapter, _: adapters.append(adapter)) if after_direct else None)
     if interrupt_direct:
         assert case.response.status_code == 503 and not case.writer.calls
@@ -706,6 +710,26 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     assert case.response.status_code == 200, case.response.text
     assert requested and published
     execution = case.turn.graph_context_execution
+    if mixed_hint:
+        from application_state.agent_conversation.native_batch_completion import selected_read_closure
+        from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV2
+        from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
+
+        selection, = [e for e in execution.events if type(e) is NativeRetrievalSelectedV2]
+        assert selection.operation == 'select_candidates'
+        assert selection.post_read_plan == 'finish_if_selected_reads_succeed'
+        hints = tuple(handle for handle in selection.selected_handles if handle.startswith(KEYWORD_PREFIX))
+        assert hints
+        conclusion, = [e for e in execution.events if type(e) is NativeReadBatchConcludedV1]
+        assert conclusion.selection_event_id == selection.event_id
+        assert set(conclusion.read_event_ids) == {
+            e.event_id for e in execution.events if type(e) is NativeDirectSourceObservedV1
+        }
+        for handles in (hints, (*selection.selected_handles, 'native-corpus-expand:fixture')):
+            prefix = list(execution.events[:conclusion.sequence])
+            prefix[selection.sequence] = selection.model_copy(update={'selected_handles': handles})
+            assert selected_read_closure(case.turn.graph_context_receipt,
+                execution.model_copy(update={'events': prefix}), selection.event_id) is None
     if after_direct:
         from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
 
@@ -719,8 +743,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         controllers = {e.provider_attempt_id for e in execution.events if e.event_id in direct_ids}
         assert controllers == {e.provider_attempt_id for e in body_grants}
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
-    expects_vote = oversized or not lexical or after_direct  # Whole non-recap documents require a vote.
-    if not lexical:
+    expects_vote = oversized or (not lexical and not mixed_hint) or after_direct
+    if not lexical and not mixed_hint:
         assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
                    for e in execution.events)
     assert sum(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events) == int(expects_vote)

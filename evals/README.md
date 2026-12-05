@@ -102,6 +102,8 @@ discussion. Keep the downstream selection and writer request exact, count openin
 Jev exchanges, and verify that the anchored control skips preparation.
 [Build opening checks](../tests/test_surface_native_build_ordinary.py)
 
+For final-batch changes, compare the same successful reads with optional keyword votes in the admitted selection. Preserve ordered source results, exact writer request and citation reopens. Count the eliminated finish decision separately from acquisition. Retain a review or partial-read control. [Batch-closure decision](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure)
+
 Use ordinary Jev as the control. The measured opening-batch cohort delivered
 15/15 eligible contexts with 72/72 required evidence items and a 6.54-second
 median from request dispatch to writer-ready. See the

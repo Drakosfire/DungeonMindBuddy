@@ -955,7 +955,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,extra_optional_pages=()):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,extra_optional_pages=(),include_keyword_hint=False):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1349,6 +1349,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if direct_source == 'full-document':
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'}
+            if direct_source == 'session-9-recap':
+                from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
+
+                selected = {i for i, candidate in enumerate(candidates)
+                    if candidate['kind'] == DIRECT_RECAP_PASSAGE_KIND and 'Session 9 recap' in candidate['label']}
             if direct_source == 'direct-then-passages':
                 passages = {i for i, c in enumerate(candidates)
                     if c['kind'] == 'Exact source section' and 'Session 9 recap' in c['label']}
@@ -1361,6 +1366,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 kinds = ({'Explicit admitted full-source read; metadata choice, not evidence', 'Exact source section'}
                     if scanned else {'Source lexical navigation; not evidence or semantic completeness'})
                 selected = {i for i,c in enumerate(candidates) if c['kind'] in kinds}
+            if include_keyword_hint and selected:
+                from application_state.agent_conversation.native_source_keywords import KEYWORD_KIND
+
+                hint = next((i for i, candidate in enumerate(candidates) if candidate['kind'] == KEYWORD_KIND), None)
+                if hint is not None:
+                    selected.add(hint)
             if saved_statblock and "operation" in body["questions"]:
                 from application_state.agent_conversation.build_saved_statblock import BuildSavedStatblockReadV1
                 events = writer.adapter._broker_execution().events
