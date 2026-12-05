@@ -4616,7 +4616,7 @@
     "q15_same_source_substantive_cap": 4096,
     "q15_same_source_admitted_bytes_before": 3350,
     "q15_same_source_admitted_bytes_after": 3475,
-    "focused_tests_passed": 39,
+    "focused_tests_passed": 40,
     "cases_with_identical_open_order": [
       "Q01",
       "Q02",
@@ -4644,6 +4644,186 @@
         "new_beyond_packet": 1,
         "missing_760_bytes_admitted": true
       }
-    ]
+    ],
+    "ordinary_q15": {
+      "runtime": "7683f7456f57609e4af69c7b2a13a8166f519ba7",
+      "scope": "Ordinary isolated Build, frozen registered corpus, writer transport sink, fresh Jev decisions.",
+      "metrics": {
+        "covered": 6,
+        "required": 9,
+        "exact_citations": 504,
+        "returned_jev_models": [
+          "jev-1.14.0"
+        ],
+        "jev_calls": 7,
+        "jev_input_tokens": 47987,
+        "jev_output_tokens": 10336,
+        "source_grant_groups": {
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2,
+          "native_body_read_authorized_v1": 1
+        },
+        "app_tags_before_ready": {
+          "connection": 147,
+          "sql_select": 1157,
+          "sql_mutation": 104,
+          "commit": 110,
+          "turn_decode_validation": 44,
+          "execution_validation": 54
+        },
+        "recap_transfer": {
+          "ranges": 226,
+          "bytes": 157911,
+          "duplicate_exact_ranges": 0,
+          "whole_body_requests": 0,
+          "sources_at_or_above_physical_cap": 0,
+          "unknown_substantive_extents": 0,
+          "individual_range_violations": 0,
+          "substantive_union_violations": 0
+        },
+        "writer_packet_bytes": 194817,
+        "dispatch_to_first_jev_ms": 326.16816299999954,
+        "writer_ready_ms": 15564.868163,
+        "transport_ms": 16147.680804,
+        "host_partition": {
+          "case": "Q15",
+          "ready_capture_ms": 15564.87,
+          "host_ready_ms": 15563.9,
+          "origin_shift_ms": 0.97,
+          "jev_attempts": 7,
+          "detailed_intervals_truncated": false,
+          "app_retained": 87,
+          "app_original": 87,
+          "last_jev_sdk_result_to_ready_ms": 1222.8,
+          "disjoint_host_ms": {
+            "dispatch_to_first_jev": 325.2,
+            "jev_dispatch_to_headers": 3108.0,
+            "jev_headers_to_sdk_result": 1394.8,
+            "app_storage_outside_above": 7601.25,
+            "acquisition_outside_above": 1285.28,
+            "controller_prep_outside_above": 892.24,
+            "writer_prep_outside_above": 9.46,
+            "unassigned": 947.66
+          }
+        }
+      },
+      "exact_anchor_and_witness_join": {
+        "old_catalogue_pins": 30,
+        "new_catalogue_pins": 30,
+        "same_open_order_as_corrected_held_prediction": true,
+        "common_catalogue_pins": 29,
+        "raw_byte_transfer_of_target": true,
+        "target_pin_catalogued": true,
+        "target_acquired_exact": false,
+        "target_reopened_as_exact_citation": false,
+        "target_writer_judgments": [],
+        "coverage_retained": 6,
+        "coverage_lost": 2,
+        "coverage_gained": 0,
+        "current_required_coverage": 6,
+        "prior_remaining_item_recovered": false,
+        "remaining_by_boundary": {
+          "catalogued_then_unselected": 1,
+          "acquired_then_omitted": 2
+        },
+        "final_selection_mode": "jev"
+      },
+      "writer_provider_calls": 0,
+      "cleanup": {
+        "conversation_deleted_and_404": true,
+        "app_removed": true,
+        "core_removed": true
+      },
+      "target_offer_reconstruction": [
+        {
+          "prefix": 22,
+          "owning_source_projection_count_for_exact_handle": 1,
+          "authenticated_exact_label_matches": 1,
+          "reconstructed_exact_label_matches": 1,
+          "operation": "select_candidates",
+          "observed_exact_host_exclusion": false,
+          "observed_host_selection": false
+        },
+        {
+          "prefix": 49,
+          "owning_source_projection_count_for_exact_handle": 1,
+          "authenticated_exact_label_matches": 1,
+          "reconstructed_exact_label_matches": 1,
+          "operation": "select_candidates",
+          "observed_exact_host_exclusion": false,
+          "observed_host_selection": false
+        },
+        {
+          "prefix": 55,
+          "owning_source_projection_count_for_exact_handle": 1,
+          "authenticated_exact_label_matches": 1,
+          "reconstructed_exact_label_matches": 1,
+          "operation": "finish_retrieval",
+          "observed_exact_host_exclusion": false,
+          "observed_host_selection": false
+        }
+      ],
+      "two_lost_items_share_exact_acquired_unit": {
+        "bytes": 779,
+        "prior_writer_judgment": "direct_support",
+        "observed_writer_judgment": "irrelevant",
+        "present_in_authenticated_final_evidence_ballot": true,
+        "omitted_from_actual_writer_packet": true,
+        "required_items_coverable_by_unit_plus_packet": 2
+      },
+      "bounded_forwarding_predicate_counterfactual": {
+        "whole_nonrecap_bytes": 10987,
+        "observed_whole_unit_judgment_in_both": "irrelevant",
+        "both_actual_prefixes_eligible": false,
+        "both_prefixes_with_whole_observation_withheld_eligible": true,
+        "scope": "Eligibility predicate only. Packet formation and authority were not replayed."
+      },
+      "earlier_attempt": {
+        "stage": "exact checkout guard before vendor call",
+        "writer_provider_calls": 0,
+        "jev_provider_calls": 0,
+        "owned_core_removed": true
+      }
+    },
+    "other_held_shortlist_boundaries": {
+      "scope": "Retained registered open orders. The coverage witness is local and never supplies a runtime rank.",
+      "remaining_individually_covering_span_bytes": {
+        "Q12": 834,
+        "Q13": 360,
+        "Q16": 863
+      },
+      "cases": [
+        {
+          "case": "Q12",
+          "refused_slots": 3,
+          "later_individually_affordable": 118,
+          "target_rank_in_affordable": [
+            28
+          ],
+          "affordable_and_adjacent": 13,
+          "target_rank_in_affordable_adjacent": [
+            4
+          ]
+        },
+        {
+          "case": "Q13",
+          "refused_slots": 1,
+          "later_individually_affordable": 164,
+          "target_rank_in_affordable": [
+            25
+          ],
+          "affordable_and_adjacent": 22,
+          "target_rank_in_affordable_adjacent": []
+        },
+        {
+          "case": "Q16",
+          "refused_slots": 0,
+          "later_individually_affordable": 90,
+          "target_rank_in_affordable": [],
+          "affordable_and_adjacent": 20,
+          "target_rank_in_affordable_adjacent": []
+        }
+      ]
+    }
   }
 }

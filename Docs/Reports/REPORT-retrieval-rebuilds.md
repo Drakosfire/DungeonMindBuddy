@@ -2661,8 +2661,42 @@ neighbor. The revision's selected bytes rose from 3,350 to 3,475 under a
 4,096-byte ceiling. One more requirement became coverable. No measured
 lexical coverage dropped, and the other 14 cases opened exactly the same
 pins in the same order. This is a transfer projection. It demonstrates
-availability before Jev selection and leaves ordinary packet qualification
-open. [Refill comparison](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+availability before Jev selection. [Refill comparison](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+The ordinary writer-off run at `7683f7456f57` reproduced all 30 projected
+catalogue pins in order, including the exact 760-byte transfer. Twenty-nine
+pins were shared with the earlier ordinary case. The new range had no
+selected read and did not reach the writer. The exact host passage projected
+one unique section label at each of three retained ballot prefixes. That
+label matched one entry in each authenticated provider request. The exact
+handle is absent from the durable selections and from the retained sample
+of exclusions. The label join establishes offer visibility without a direct
+exclusion receipt. The packet retained six of the
+previous eight items. The same acquired 779-byte passage that supported
+two items before was marked irrelevant and omitted at final selection. The
+same 10,987-byte nonrecap whole-document observation kept the bounded
+forwarding path from applying in both runs. Holding back that observation
+alone made the existing forwarding predicate accept each retained prefix.
+The new packet covered **6/9**
+with **504** exact citation reopens and zero substantive-cap violations or
+whole recap reads. Seven Jev calls and four source grant groups took
+15.565 s to verified writer-ready, compared with six calls, four groups and
+13.465 s. App storage accounted for 7.601 s in the latest disjoint trace.
+The refill explains the catalogue substitution. Fresh decisions changed
+later inclusion and work. The 2.100 s timing difference and the packet
+regression are observed outcomes. The held side isolates the refill change
+at transfer only. The test conversation returned 404 and both disposable
+fixtures were removed. An earlier attempt stopped at the clean-checkout
+guard before a provider request. Its Core fixture was removed.
+[Ordinary refill receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+The other shortlist misses need different treatment. Under retained inputs,
+Q12's 834-byte covering span is fourth among affordable adjacent
+alternatives and has three refused slots. Q13's 360-byte covering span fits
+but has no adjacent admitted range. Q16's 863-byte covering span fits alone,
+but there is no refused slot and the source has only 395 substantive bytes
+left. A wider refill pool alone does not qualify any of these three cases.
+[Held slot and byte checks](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### Distinguish whole-article offer timing from writer selection
 
