@@ -4498,6 +4498,9 @@ it('connects a named choice from the selected scene without using the editor cur
   fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
   expect(prep.getByRole('alert')).toHaveTextContent('different labels');
   fireEvent.change(prep.getByLabelText('Outcome 2'), {target: {value: 'Retreat quietly'}});
+  fireEvent.change(prep.getByLabelText('Destination 2'), {target: {value: 'new'}});
+  fireEvent.change(prep.getByLabelText('New scene title for outcome 2'), {target: {value: 'The quiet lane'}});
+  fireEvent.change(prep.getByLabelText('Rejoin after outcome 2'), {target: {value: 'scene:arrival'}});
   fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
   expect(prep.queryByRole('form')).not.toBeInTheDocument();
   expect(prep.getByRole('button', {name: 'Add a choice'})).toHaveFocus();
@@ -4505,6 +4508,7 @@ it('connects a named choice from the selected scene without using the editor cur
   const flow = within(screen.getByRole('dialog', {name: 'Adventure flow'}));
   expect(flow.getByText('Go back', {exact: false})).toBeInTheDocument();
   expect(flow.getByText('Retreat quietly', {exact: false})).toBeInTheDocument();
+  expect(flow.getByText(/opens The quiet lane/)).toBeInTheDocument();
 });
 
 

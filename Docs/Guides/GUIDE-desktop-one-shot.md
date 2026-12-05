@@ -55,6 +55,11 @@ When Buddy answers with a verified passage, open the citation and choose
 **Markdown** view. In Document, Cards, or Play, open the link to read the
 recorded passage. Keep the source conversation available while the Plan uses it.
 
+When a choice changes what happens next, select its scene in Plan and choose
+**Add a choice**. Name the outcomes, then choose an existing scene or create
+a new one. For a detour that returns to the prepared route, pick its rejoin
+scene. The new scene and both links save together.
+
 ## Run the opening and pick up where you left off
 
 Stay in the World where you wrote and planned the adventure. In Play, read
