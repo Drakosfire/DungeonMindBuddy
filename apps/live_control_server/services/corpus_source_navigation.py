@@ -658,7 +658,7 @@ class NativeBodyNavigation:
             for catalog, excerpt in capture.published_recaps
         }
 
-    def offered(self, *, view=None):
+    def offered(self, *, view=None, retain_selected_passages=()):
         from application_state.agent_conversation.native_corpus import (
             NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
             native_body_handle, native_full_document_handle,
@@ -770,7 +770,12 @@ class NativeBodyNavigation:
                 if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
                     continue
                 handle = native_body_handle(catalog.catalog_sha256, section.section_id)
-                if handle not in attempted and not opened(excerpts, section.byte_start, section.byte_end, section_vote=True):
+                # On resume the acknowledged vote still owns its exact proof.
+                # A containing read can hide a new offer but cannot settle that vote.
+                retained = (isinstance(catalog, NativePublishedRecapCatalogV1)
+                            and handle in retain_selected_passages)
+                if handle not in attempted and (retained
+                        or not opened(excerpts, section.byte_start, section.byte_end, section_vote=True)):
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"
@@ -903,7 +908,7 @@ class NativeBodyNavigation:
             current_selection_only=current_selection_only,
         ))
 
-    def select(self, handles):
+    def select(self, handles, *, retain_selected_passages=()):
         # Reuse transports across selected work. Each source operation retains
         # its own durable grant and outcome boundaries.
         from application_state.agent_conversation.service import reuse_source_append_connection
@@ -911,9 +916,9 @@ class NativeBodyNavigation:
         measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
         with (measure("native_source_selection"), reuse_source_append_connection(),
               closing(ExitStack()) as source_session):
-            return self._select_with_read_session(handles, source_session)
+            return self._select_with_read_session(handles, source_session, retain_selected_passages)
 
-    def _select_with_read_session(self, handles, source_session):
+    def _select_with_read_session(self, handles, source_session, retain_selected_passages):
         from application_state.agent_conversation.native_corpus import (
             NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
         )
@@ -932,7 +937,7 @@ class NativeBodyNavigation:
             if not _navigation_source_context_matches(view.turn, context, view.authority):
                 raise ValueError("Native navigation requires its original trusted source context")
             reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
-            offered = {row.handle for row in self.offered(view=view)}
+            offered = {row.handle for row in self.offered(view=view, retain_selected_passages=retain_selected_passages)}
             if (not handles or len(set(handles)) != len(handles)
                     or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
                 raise ValueError("Native source selection differs from its offered current catalog")

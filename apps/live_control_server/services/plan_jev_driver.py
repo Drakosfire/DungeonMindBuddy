@@ -922,8 +922,11 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
+            select_sources = sources.select
             if previous is None:
-                native_offers = {row.handle for row in sources.offered()}
+                retained_passages = frozenset(selected.selected_handles)
+                native_offers = {row.handle for row in sources.offered(retain_selected_passages=retained_passages)}
+                select_sources = partial(select_sources, retain_selected_passages=retained_passages)
             else:
                 if (previous.selection_event != selected or previous.parent.request_id != selected.decision_request_id
                         or previous.parent.digest != selected.parent_request_sha256):
@@ -951,12 +954,12 @@ class PlanJevDriver:
             graph_started = previous is None and any(isinstance(
                 event, (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
             ) for event in execution.events[selected.sequence + 1:])
-            before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, sources.select)
+            before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, select_sources)
                             if not graph_started else None)
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                 before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                sources.select(batch)
+                select_sources(batch)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')

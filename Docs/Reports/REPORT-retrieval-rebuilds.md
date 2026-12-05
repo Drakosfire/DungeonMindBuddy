@@ -2226,13 +2226,30 @@ original body handles without rereading them and reopened all three saved
 citations, including the new direct passage. Live writer-ready coverage and
 latency remain open. [Pending-body comparison](evidence/shared-recap-source-prevalence-79738a904ba.json)
 
+Dropping the in-memory Build ballot after the direct observation first
+returned HTTP 503. The rebuilt offer list hid a selected passage fully
+contained by the new direct text. Grant settlement still required its exact
+published byte and line coordinates. Resume now carries the acknowledged
+published passage handles through offer filtering and grant preparation.
+The same-claim fixture resumed with one direct grant, settled both pending
+body passages without another transfer, and reopened all three saved
+citations. Three adjacent retained Graph and search checks also passed.
+After process loss and lease expiry, the existing App owner interrupts an
+authorized Build execution. A user retry creates a fresh turn.
+[Evidence](evidence/shared-recap-source-prevalence-79738a904ba.json)
+· [Resume owner](../../apps/live_control_server/services/plan_jev_driver.py#L868)
+· [Claim expiry](../../src/application_state/agent_conversation/service.py#L1745)
+
 For the second missing item, a 538-byte punctuation-bounded range extends
 the 208-byte interval through the next reserved support. It would add 487
 unique bytes and stay within both limits even after all observed transfers.
 It crosses two publisher sections with the same played or planned
 classification. The publisher has no such exact span among the current
-proofs. Qualify repeatable publication and nomination before depending on
-that geometry.
+proofs. Adding this range alone to the frozen source leaves 5,942 candidate
+bytes below the 6,172-byte per-source scan ceiling, so all twelve existing
+pins and the new pin would be scanned regardless of its position. Qualify
+repeatable publication and the shared shortlist before depending on that
+geometry.
 
 Both items also had exact Graph evidence in earlier captures. All seven
 historical assertion owners were discovered in the current query and

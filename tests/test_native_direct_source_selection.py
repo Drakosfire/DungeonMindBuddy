@@ -676,6 +676,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('broad', False, id='broad'),
     pytest.param('broad-then-direct', False, id='broad-then-direct'),
     pytest.param('broad-prefix', False, id='broad-prefix'),
+    pytest.param('broad-prefix-resume', False, id='broad-prefix-resume'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
@@ -701,8 +702,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
-    prefix_case = route == 'broad-prefix'
-    lexical_then_direct = route in ('broad-then-direct', 'broad-prefix')
+    resume_prefix = route == 'broad-prefix-resume'
+    prefix_case = route == 'broad-prefix' or resume_prefix
+    lexical_then_direct = route == 'broad-then-direct' or prefix_case
     published_geometry = route == 'direct-published' or route.startswith('broad')
     oversized = route == 'broad-oversized'
     if oversized:
@@ -794,6 +796,38 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         nominations.append((tuple(evidence_ids), result))
         return result
     monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
+    interrupted = []
+    if resume_prefix:
+        from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+        from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+        class DirectObservationCommitted(Exception):
+            pass
+
+        commit = NativeBodyNavigation._commit
+        advance = PlanJevDriver._settled_build_arguments
+
+        def interrupt_after_direct(nav, method, **fields):
+            result = commit(nav, method, **fields)
+            if method == 'observe_native_direct_sources':
+                read, = result
+                assert read.excerpt.text.encode() == prefix
+                interrupted.append(read.event_id)
+                raise DirectObservationCommitted
+            return result
+
+        def resume_from_selection(driver, previous):
+            try:
+                return advance(driver, previous)
+            except DirectObservationCommitted:
+                assert previous is not None
+                events = driver.adapter.fence.turn.graph_context_execution.events
+                assert events[-1].event_id == interrupted[-1]
+                assert not any(e.kind == 'native_body_read_authorized_v1' for e in events)
+                return advance(driver, None)
+
+        monkeypatch.setattr(NativeBodyNavigation, '_commit', interrupt_after_direct)
+        monkeypatch.setattr(PlanJevDriver, '_settled_build_arguments', resume_from_selection)
     if not lexical:
         monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
@@ -834,6 +868,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         read, = (e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1))
         assert search.sequence < grant.sequence < read.sequence
         assert read.authorization_event_id == grant.event_id
+        assert interrupted == ([read.event_id] if resume_prefix else [])
         if prefix_case:
             from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
 

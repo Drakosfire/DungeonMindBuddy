@@ -1388,7 +1388,27 @@
       "bounded_rule": "Keep earlier adjacent and novel-term logic. A new same-source proof can fill mostly unreserved earlier context when the cached incumbent has a separate exact pending body handle.",
       "ordinary_build_fixture": "Two simulated-provider HTTP checks passed. The changed path reopened all three saved citations. Both already captured lexical passages settled without retransfer.",
       "focused_in_memory_cases_passed": 21,
-      "limitations": "The original direct Core term request and response are not retained. The held packet assumes previously selected evidence remains included and does not qualify ordinary provider selection, end-to-end latency or all-surface serving readiness."
+      "limitations": "The original direct Core term request and response are not retained. The held packet assumes previously selected evidence remains included and does not qualify ordinary provider selection, end-to-end latency or all-surface serving readiness.",
+      "same_claim_recovery": {
+        "injection": "Drop the volatile dispatch value after the direct observation commits and before any selected body read grant; keep the App claim, retained events, and native navigator.",
+        "before": {
+          "http_status": 503,
+          "failure": "Pending native selection differs from its actual acquisition catalogue"
+        },
+        "after": {
+          "http_status": 200,
+          "direct_grants": 1,
+          "direct_observations": 1,
+          "cached_body_observations": 2,
+          "source_transfer_batch_sizes": [
+            2,
+            1
+          ],
+          "saved_citations_reopened_exactly": 3
+        },
+        "fixture_checks_passed": 5,
+        "process_loss_boundary": "App fences an expired authorized Build execution as interrupted. A user Retry submits a fresh turn. This fixture verifies recovery within the existing claim."
+      }
     }
   },
   "held_q06_unpublished_lead_in": {
