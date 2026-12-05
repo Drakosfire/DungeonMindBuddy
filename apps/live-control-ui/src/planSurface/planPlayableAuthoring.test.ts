@@ -30,6 +30,27 @@ it('round-trips a connected scene choice and rejects a missing destination witho
   }});
   editor.commands.undo();
   expect(editor.getJSON()).toEqual(before);
+  expect(() => addConnectedSceneChoice(editor, editor.state, 'scene:arrival', 'How do we enter?', [
+    outcomes[0], {label:'Look for a guide', sceneTitle:'Find the keeper', rejoinSceneId:'scene:missing'},
+  ])).toThrow('scene to rejoin');
+  expect(editor.getJSON()).toEqual(before);
+  addConnectedSceneChoice(editor, editor.state, 'scene:arrival', 'How do we enter?', [
+    outcomes[0], {label:'Look for a guide', sceneTitle:'Find the keeper', rejoinSceneId:'scene:yard'},
+  ]);
+  const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  const reopened = indexPlayableStructureV2(markdownToTiptapDoc(saved).doc);
+  if (reopened.status !== 'ready') throw new Error('Expected a saved playable Plan');
+  const branch = reopened.index.beats.at(-1)!;
+  const branchScene = reopened.index.scenes.at(-1)!;
+  expect(branch.beatKind).toBe('optional');
+  expect(branchScene.beatId).toBe(branch.beatId);
+  expect(reopened.index.choices).toMatchObject([{sceneId:'scene:arrival'}, {sceneId:branchScene.sceneId}]);
+  expect(reopened.index.options.map(option => option.activates)).toEqual([
+    ['scene:yard'], [branch.beatId], ['scene:yard'],
+  ]);
+  expect(saved).toContain('Find the keeper');
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(before);
 });
 
 it("keeps a played fork as one optional route with its original departure and rejoin",()=>{
