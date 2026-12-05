@@ -94,6 +94,8 @@ An outline is useful all evening. In **Plan**, the GM shapes the prepared advent
 
 Teach this with one continuous example. Insert a cold open, let a player invent a shortcut through a mill, then link the mill back to the tower. Ask the learner to point out the current scene and predict which changes another session will see. [Three desktop mockups and walkthrough](DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour)
 
+**Keep table references on the scene card.** Let the author embed a roll table, statblock or image alongside the cue that uses it. A collapsed summary identifies the type and name. Opening one reference leaves the others as the GM set them. Roll inside the expanded table, highlight the result, and preserve it when the GM folds the table. Give images meaningful alternative text and keep statblock mechanics legible at desktop reading size. [Hempholm desktop rehearsal](../Roadmaps/ROADMAP-first-world-onboarding.md#hempholm-desktop-rehearsal-for-slices-1-and-4)
+
 ### Learn from Sizzek, then create something original
 
 The first experience is a real adventure to explore, followed by the creator's own project. The user can move among normal Buddy surfaces instead of completing a separate demonstration application. The whole intended Sizzek example is player-safe, per the owner; selecting or filtering individual facts as a condition of demonstrating it is not the goal. Signed-out actions should have clear, verified persistence and reset behavior, and the user should be able to tell example work from their own World.

@@ -45,7 +45,32 @@
 #hempholm-at-table .summary strong{font-family:Georgia,serif}
 @media(prefers-reduced-motion:no-preference){#hempholm-at-table .reveal{animation:hm-in .24s ease-out}@keyframes hm-in{from{transform:scale(.976);opacity:.65}to{transform:scale(1);opacity:1}}}
 @container(max-width:560px){#hempholm-at-table .flow{grid-template-columns:1fr;padding:15px 0;gap:9px}#hempholm-at-table .fork{border-left:2px solid #bdac8f;padding-left:14px;gap:6px}#hempholm-at-table .wire{display:none}#hempholm-at-table .flow button{min-height:45px}#hempholm-at-table .hm-nav{gap:8px;padding:9px}}
+#hempholm-at-table details{margin-top:10px;border-top:1px solid #d8c9ae;padding:8px 0}
+#hempholm-at-table summary{cursor:pointer;font:600 15px/1.5 system-ui;color:#633b26}
+#hempholm-at-table details table{border-collapse:collapse;margin:8px 0}
+#hempholm-at-table details td,#hempholm-at-table details th{padding:4px 14px;text-align:left}
+#hempholm-at-table .rolled{background:#dce6cf;font-weight:bold}
+#hempholm-at-table details svg{display:block;max-width:520px;width:100%;height:auto;margin:8px 0}
 </style>
+<template id="hm-fire-assets">
+<details data-ref="houses"><summary>Roll table · Houses lost (d4)</summary>
+<table><thead><tr><th>d4</th><th>Damage to Hempholm</th></tr></thead><tbody>
+<tr><td>1</td><td>One house lost</td></tr><tr><td>2</td><td>Two houses lost</td></tr><tr><td>3</td><td>Three houses lost</td></tr><tr><td>4</td><td>Four houses lost</td></tr>
+</tbody></table><button data-roll type="button">Roll d4</button> <output aria-live="polite"></output></details>
+</template>
+<template id="hm-raid-assets">
+<details data-ref="stats"><summary>Statblock · Caretaker (twig blight)</summary>
+<p><strong>Small plant</strong> · AC 13 · HP 4 (1d6 + 1) · Speed 20 ft.</p>
+<p><strong>Claws.</strong> +3 to hit, reach 5 ft., one target. Hit: 3 (1d4 + 1) piercing damage.</p>
+<p><strong>Vulnerability.</strong> Fire. <strong>False Appearance.</strong> A motionless twig blight resembles a dead shrub.</p></details>
+<details data-ref="sketch"><summary>Image · Village lane</summary>
+<svg viewBox="0 0 440 138" role="img" aria-label="Illustrative GM sketch. The Shacks and houses face one another across a lane, with root openings on the eastern approach.">
+<rect width="440" height="138" rx="6" fill="#ece0c4"/><path d="M0 96 Q130 40 246 78 T440 66" fill="none" stroke="#c4ac82" stroke-width="25"/>
+<g fill="#b99e79" stroke="#724f3a" stroke-width="2"><path d="M38 50V17h80v33z M51 17l27-10 26 10"/><path d="M161 94h38v25h-38z M211 99h28v27h-28z"/></g>
+<g fill="none" stroke="#79483a" stroke-width="3"><path d="m336 54 14 11 24-8m-24 8 2 12m34-29 13 9 12-9"/></g>
+<g fill="#43362a" font-family="Georgia" font-size="14"><text x="44" y="39">The Shacks</text><text x="162" y="135">Houses</text><text x="316" y="96">Root openings</text></g></svg>
+<p>GM sketch for this prototype.</p></details>
+</template>
 <script>
 (()=>{
 const r=document.getElementById('hempholm-at-table'),q=s=>r.querySelector(s);
@@ -61,7 +86,14 @@ const btn=(a,id,label,primary=false)=>'<button data-action="'+a+'" data-id="'+id
 const card=id=>scenes[id][0];
 function node(id,label){return '<button data-action="inspect" data-id="'+id+'" aria-pressed="'+(id===s.pick)+'"><small>'+label+'</small>'+card(id)+'</button>'}
 function wire(join){return '<svg class="wire" viewBox="0 0 42 112" preserveAspectRatio="none" aria-hidden="true"><path d="'+(join?'M0 8 L21 8 L21 104 L0 104 M21 56 H42':'M0 56 H21 M21 56 V8 H42 M21 56 V104 H42')+'" fill="none" stroke="currentColor" stroke-width="2"/></svg>'}
+const opened=new Set(); let rolled=0;
+function showRoll(){
+ const table=q('[data-ref="houses"]');if(!table||!rolled)return;
+ table.querySelectorAll('tbody tr').forEach((row,i)=>row.classList.toggle('rolled',i+1===rolled));
+ table.querySelector('output').textContent='Rolled '+rolled+' · '+(rolled===1?'1 house lost':rolled+' houses lost');
+}
 function render(){
+ q('#hm-stage').querySelectorAll('details[data-ref]').forEach(box=>{if(box.open)opened.add(box.dataset.ref);else opened.delete(box.dataset.ref)});
 r.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode)));
 q('#hm-zoom').textContent=s.view==='card'?'↗  Zoom out to outline':'↙  Open selected card';
 q('#hm-strip').innerHTML=Object.keys(scenes).map(id=>'<button data-action="inspect" data-id="'+id+'" aria-pressed="'+(id===s.pick)+'">'+card(id)+'</button>').join('');
@@ -70,9 +102,14 @@ const advance=s.mode==='Play'&&s.pick!==s.current?btn('follow',s.pick,'Follow in
 if(s.view==='outline'){body='<header><small class="hm-kind">SCENE OUTLINE</small><h2>After the tree falls</h2></header><div class="flow">'+node('tree','THE TURNING POINT')+wire(false)+'<div class="fork">'+node('feast','VILLAGE SPARED')+node('fire','VILLAGE ON FIRE')+'</div>'+wire(true)+node('raid','HOURS LATER · PARTY STAYS')+'</div><div class="summary"><strong>'+name+'</strong><div class="actions">'+btn('open',s.pick,'Open prepared card',!advance)+advance+'</div></div>'}
 else{body='<header><small class="hm-kind">SPINE  /  '+name.toUpperCase()+'</small><h2>'+beat+'</h2></header><h3>At the table</h3><p>'+table+'</p><div class="read"><h3>Read aloud</h3>'+read+'</div><h3>'+kind+'</h3><p>'+detail+'</p><div class="actions">'+(advance|| (s.mode==='Plan'?btn('begin',s.pick,'Play from this card',true):btn('outline',s.pick,'Explore the next scene',true)))+'</div>'}
 q('#hm-stage').innerHTML='<article class="reveal">'+body+'</article>';
+if(s.view==='card' && ['fire','raid'].includes(s.pick)){
+ const article=q('#hm-stage article');
+ article.insertBefore(document.getElementById('hm-'+s.pick+'-assets').content.cloneNode(true),article.querySelector('.actions'));
+ article.querySelectorAll('details').forEach(box=>box.open=opened.has(box.dataset.ref));showRoll();
+}
 q('#hm-status').textContent=s.mode==='Plan'?'Planning · Prepared adventure':'At the table · '+s.visited.map(card).join(' → ')+(s.pick!==s.current?'   |   Inspecting '+name:'');
 }
-r.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;if(b.dataset.mode)s.mode=b.dataset.mode;else if(b.id==='hm-zoom')s.view=s.view==='card'?'outline':'card';else switch(b.dataset.action){case'inspect':s.pick=id;break;case'open':s.view='card';break;case'outline':s.view='outline';break;case'begin':s.mode='Play';s.current=id;s.visited=[id];s.view='card';break;case'follow':s.current=id;s.pick=id;s.visited=[...s.visited,id].slice(-12);s.view='card';break;}
+r.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;if(b.hasAttribute('data-roll')){rolled=1+Math.floor(Math.random()*4);showRoll();return}const id=b.dataset.id;if(b.dataset.mode)s.mode=b.dataset.mode;else if(b.id==='hm-zoom')s.view=s.view==='card'?'outline':'card';else switch(b.dataset.action){case'inspect':s.pick=id;break;case'open':s.view='card';break;case'outline':s.view='outline';break;case'begin':s.mode='Play';s.current=id;s.visited=[id];s.view='card';break;case'follow':s.current=id;s.pick=id;s.visited=[...s.visited,id].slice(-12);s.view='card';break;}
 render();if(!b.isConnected)q('#hm-zoom').focus({preventScroll:true})});
 render();
 })();
