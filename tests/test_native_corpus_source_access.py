@@ -1037,6 +1037,38 @@ def test_recap_window_balance_replaces_only_represented_terms_in_the_same_tier(
     assert not budget._charged and not budget._covered
 
 
+@pytest.mark.parametrize('condition', ['fit', 'gap', 'overlap', 'missing-term', 'priority', 'digest', 'cap'])
+def test_recap_section_tail_coalesces_only_equivalent_shortlisted_ranges(condition):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    def pin(ref, start, end, *, digest='digest'):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id='revision',
+            content_sha256=digest, start_byte=start, end_byte=end)
+
+    head, sibling = pin('head', 0, 350), pin('sibling', 350, 700)
+    if condition in ('gap', 'overlap'):
+        sibling = pin('sibling', 351 if condition == 'gap' else 349, 700)
+    tail = pin('tail', 0, 700, digest='changed' if condition == 'digest' else 'digest')
+    other = pin('other', 700, 750)
+    terms = {'head': {'tower'}, 'sibling': {'ford'}, 'tail': {'tower', 'ford'}, 'other': {'market'}}
+    if condition == 'missing-term':
+        terms['tail'].remove('ford')
+    budget = NativeRecapTransferBudget(lambda: None)
+    key = ('recap', 'revision', 'digest')
+    budget._extents = {key[:2]: ('digest', 1000, 0)}
+    if condition == 'cap':
+        budget._covered[key] = [(750, 810)]
+        budget._charged[key] = 60
+    ordered = (sibling, other, head)
+    priority = ('head',) if condition == 'priority' else ()
+
+    result = budget.coalesce_section_tails(ordered, (tail,), matched_terms=terms, priority=priority)
+
+    assert result == ((tail, other) if condition == 'fit' else ordered)
+    assert budget._charged == ({key: 60} if condition == 'cap' else {})
+    assert budget._covered == ({key: [(750, 810)]} if condition == 'cap' else {})
+
+
 def test_maximum_recap_shortlist_fits_one_core_transfer_wave():
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_MATCHES, MAX_NATIVE_TEXT_BYTES
     from dungeonmind.infrastructure.postgres.vnext_sources import _PostgresNativeTextSourceView
@@ -1387,7 +1419,7 @@ def test_corpus_rejects_missing_batched_provenance(lane, monkeypatch):
         capture(lane, prepared=prepared)
 
 
-@pytest.mark.parametrize('mode', ['tail', 'fallback', 'no_window', 'unavailable', 'wrong_source'])
+@pytest.mark.parametrize('mode', ['tail', 'coalesce', 'fallback', 'no_window', 'unavailable', 'wrong_source'])
 def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypatch, mode):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
     from dungeonmind.domain.errors import PersistenceUnavailableError
@@ -1408,7 +1440,8 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
     else:
         specs.append(('alternative', 'unrelated', 0, 10, ('tower',)))
     pins = {name: pin(name, artifact, lo, hi) for name, artifact, lo, hi, _ in specs}
-    pins['tail'] = pin('tail', 'wrong' if mode == 'wrong_source' else 'target', 600, 850)
+    bounds = (0, 550) if mode == 'coalesce' else (600, 850)
+    pins['tail'] = pin('tail', 'wrong' if mode == 'wrong_source' else 'target', *bounds)
     primary = tuple(SimpleNamespace(pin=pins[name], matched_terms=matched)
                     for name, _, _, _, matched in specs)
     sources = {}
@@ -1442,8 +1475,9 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
         assert tuple(tokens) == calls[0][1] and kwargs == {'max_matches': 1}
         if mode == 'unavailable':
             raise PersistenceUnavailableError('unavailable')
+        matched_terms = ('tower', 'road', 'ford') if mode == 'coalesce' else ('tower', 'bridge')
         return SimpleNamespace(matches=(SimpleNamespace(pin=pins['tail'],
-            matched_terms=('tower', 'bridge')),), complete=True)
+            matched_terms=matched_terms),), complete=True)
 
     def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
         opened_orders.append(order)
@@ -1478,6 +1512,10 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
     if mode == 'tail':
         assert 'tail' in opened and 'donor' not in opened and 'lead' in opened
         assert budget._charged[('target', 'target-rev', 'target-digest')] == 700
+    elif mode == 'coalesce':
+        assert len(opened) == 31 and opened[:2] == ('tail', 'other')
+        assert not {'lead', 'donor'}.intersection(opened)
+        assert budget._charged[('target', 'target-rev', 'target-digest')] == 600
     elif mode == 'fallback':
         assert 'alternative' in opened and 'tail' not in opened
     else:

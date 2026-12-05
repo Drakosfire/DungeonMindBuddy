@@ -790,6 +790,39 @@ class NativeRecapTransferBudget:
                     break
         return tuple(updated)
 
+    def coalesce_section_tails(self, ordered, tails, *, matched_terms, priority=()):
+        """Replace two shortlisted adjacent ranges with their one published proof."""
+        groups = defaultdict(list)
+        for index, pin in enumerate(ordered):
+            groups[pin.source_artifact_id, pin.source_revision_id, pin.content_sha256].append((index, pin))
+        updated = {}
+        with self._lock:
+            for tail in tails:
+                key = tail.source_artifact_id, tail.source_revision_id, tail.content_sha256
+                group = groups.get(key, ())
+                tier = tail.evidence_ref_id in priority
+                sides = [(index, pin) for index, pin in group if index not in updated
+                         and (pin.evidence_ref_id in priority) == tier
+                         and tail.start_byte <= pin.start_byte < pin.end_byte <= tail.end_byte
+                         and (pin.start_byte == tail.start_byte or pin.end_byte == tail.end_byte)]
+                if len(sides) != 2:
+                    continue
+                (left_index, left), (right_index, right) = sorted(sides, key=lambda entry: entry[1].start_byte)
+                if ((left.start_byte, left.end_byte, right.end_byte)
+                        != (tail.start_byte, right.start_byte, tail.end_byte)
+                        or not (matched_terms[left.evidence_ref_id] | matched_terms[right.evidence_ref_id])
+                        <= matched_terms[tail.evidence_ref_id]):
+                    continue
+                ranges = [(tail.start_byte, tail.end_byte)]
+                ranges.extend((pin.start_byte, pin.end_byte) for index, pin in group
+                              if index not in (left_index, right_index))
+                if self._reservation(key, ranges) is None:
+                    continue
+                first, second = sorted((left_index, right_index))
+                updated[first], updated[second] = tail, None
+        result = (updated.get(index, pin) for index, pin in enumerate(ordered))
+        return tuple(pin for pin in result if pin is not None)
+
     def covers_pin(self, pin):
         """Prove that replaying captured bytes adds no new coverage."""
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
@@ -986,9 +1019,13 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                                 by_ref[ref] = sources[pair][0]
                                 hits[ref] = set(match.matched_terms)
                                 addresses[ref] = pair
+                            tail_pins = tuple(match.pin for match in tail_matches)
                             balanced = reserve_transfer.balance_window_shortlist(prioritized,
-                                (match.pin for match in tail_matches), matched_terms=hits,
+                                tail_pins, matched_terms=hits,
                                 source_frequencies=_source_match_counts(hits, addresses), priority=priority)
+                            if balanced == prioritized:
+                                balanced = reserve_transfer.coalesce_section_tails(prioritized, tail_pins,
+                                    matched_terms=hits, priority=priority)
                 prioritized = balanced
         selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
