@@ -85,7 +85,8 @@ vi.mock("../tiptap/MarkdownEditorToolbar", async (original) => {
     ...actual,
     MarkdownEditorToolbar: (props: Parameters<typeof actual.MarkdownEditorToolbar>[0]) => {
       chromeCapture.editorTools = { tools: props.model };
-      return <actual.MarkdownEditorToolbar {...props} />;
+      // Exercise retained authoring commands independently of hosted visibility.
+      return <actual.MarkdownEditorToolbar {...props} hiddenSections={undefined} />;
     },
   };
 });

@@ -140,6 +140,13 @@ type SelectedWorldPlanPlayableEditTarget = {
   stale: boolean;
 };
 
+// Preserve the authoring commands while their inline presentation is paused.
+const HIDDEN_PLAN_TOOLBAR_SECTIONS = [
+  "world-plan-layout",
+  "world-plan-structure",
+  "world-plan-format",
+  "world-plan-blocks",
+] as const;
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
 
 function markdownFidelityWarnings(
@@ -2794,7 +2801,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             disabled={saving || recoveryConflict || fidelityBlocked || !!presentationRef.current}
             onSave={ideas => updateSceneIdeas(ideas)}
             onPlace={(title, beforeSceneId) => updateSceneIdeas(readSceneIdeas(markdownRef.current).filter(idea => idea !== title), {title, beforeSceneId})} />}
-        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} aria-label="Plan document controls" />}
+        {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}

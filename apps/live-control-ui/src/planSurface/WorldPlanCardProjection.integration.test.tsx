@@ -94,6 +94,16 @@ const record: WorldOwnedPlanRecordV2 = {
   updated_at: "2026-01-01T00:00:00Z",
 };
 
+// Keep testing option destination behavior while its inline controls are hidden.
+vi.mock("../tiptap/MarkdownEditorToolbar", async importOriginal => {
+  const actual = await importOriginal<typeof import("../tiptap/MarkdownEditorToolbar")>();
+  return {
+    ...actual,
+    MarkdownEditorToolbar: (props: Parameters<typeof actual.MarkdownEditorToolbar>[0]) =>
+      <actual.MarkdownEditorToolbar {...props} hiddenSections={undefined} />,
+  };
+});
+
 function renderPlan(selectedWorldId = worldId) {
   return render(
     <SelectedWorldProvider locationSnapshot={`/plan?world=${selectedWorldId}`}>

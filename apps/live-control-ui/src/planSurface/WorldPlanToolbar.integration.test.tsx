@@ -42,7 +42,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-it("routes World Plan title, Save, formatting and insertion through the inline toolbar at 390×844", async () => {
+it("routes World Plan title and Save through the visible toolbar at 390×844", async () => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
@@ -152,10 +152,13 @@ it("routes World Plan title, Save, formatting and insertion through the inline t
   expect(within(host).getByLabelText("Plan title")).toHaveValue("Plan");
   fireEvent.change(within(host).getByLabelText("Plan title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
-  expect(within(host).getByRole("button", { name: "Bold" })).toBeEnabled();
-  fireEvent.click(within(host).getByRole("button", { name: "Bold" }));
-  fireEvent.click(within(host).getByRole("button", { name: "Read aloud" }));
-  await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Read aloud"));
+  expect(within(host).getByRole("button", { name: "Edit Markdown source" })).toBeEnabled();
+  for (const label of ["Page layout", "Playable structure", "Text", "Insert blocks"]) {
+    expect(within(host).queryByText(label, { selector: "summary" })).not.toBeInTheDocument();
+  }
+  for (const name of ["Bold", "Read aloud", "Insert roll table", "Add Beat"]) {
+    expect(within(host).queryByRole("button", { name })).not.toBeInTheDocument();
+  }
   fireEvent.click(within(host).getByRole("button", { name: "Save Plan" }));
   await screen.findByText("Saved to this World.");
   expect(screen.getByRole("heading", { level: 1, name: "Edited title" })).toHaveClass("sr-only");

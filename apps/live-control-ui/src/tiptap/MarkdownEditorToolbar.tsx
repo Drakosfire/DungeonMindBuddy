@@ -26,13 +26,15 @@ export type MarkdownEditorToolbarModel = {
 
 export function MarkdownEditorToolbar({
   model,
+  hiddenSections,
   "aria-label": ariaLabel = "Markdown editor toolbar",
 }: {
   model: MarkdownEditorToolbarModel;
+  hiddenSections?: readonly string[];
   "aria-label"?: string;
 }) {
   const pinned = model.pinnedActions ?? [];
-  const sections = model.sections ?? [];
+  const sections = model.sections?.filter(section => !hiddenSections?.includes(section.id)) ?? [];
 
   return (
     <div className="markdown-editor-toolbar" aria-label={ariaLabel} data-testid="markdown-editor-toolbar">
