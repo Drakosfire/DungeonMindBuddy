@@ -97,6 +97,12 @@ When a choice changes what happens next, select its scene in Plan and choose
 a new one. For a detour that returns to the prepared route, pick its rejoin
 scene. The new scene and both links save together.
 
+For a reinforcement, open the actor’s edit menu in the prepared encounter
+and choose **Wait to enter**. Save the roster. The captured Play preview
+lists the actor as waiting, and turn order skips them. When the scene cue
+calls for them, open their actor menu and choose **Enter encounter**.
+Save the live fight to keep that change with the current round and turn.
+
 ## Run the opening and pick up where you left off
 
 Stay in the World where you wrote and planned the adventure. In Play, read
