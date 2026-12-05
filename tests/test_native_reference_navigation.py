@@ -88,14 +88,14 @@ def test_successful_section_is_examined_and_not_offered_again_but_other_context_
 
 @pytest.mark.parametrize('human', [False, True])
 @pytest.mark.parametrize('surface', ['build', 'plan', 'play'])
-def test_full_acquisition_covers_its_sections_without_hiding_identical_other_source(lane, human, surface):
+def test_full_acquisition_leaves_exact_passages_available_for_plan_and_play(lane, human, surface):
     nav, catalog, catalogs = navigation(lane, full=True, human=human, two_sources=True)
     turn = nav.adapter.fence.turn
     turn.graph_context_receipt.work_context = SimpleNamespace(surface_id=surface)
     offered = {row.handle for row in nav.offered()}
     assert bodies.native_full_document_handle(catalog.catalog_sha256) not in offered
     own_sections = {bodies.native_body_handle(catalog.catalog_sha256, s.section_id) for s in catalog.sections}
-    assert own_sections & offered == (own_sections if surface == 'plan' else set())
+    assert own_sections & offered == (own_sections if surface in {'plan', 'play'} else set())
     other = next(c for c in catalogs if c.catalog_sha256 != catalog.catalog_sha256)
     assert bodies.native_full_document_handle(other.catalog_sha256) in offered
     assert all(bodies.native_body_handle(other.catalog_sha256, s.section_id) in offered for s in other.sections)
