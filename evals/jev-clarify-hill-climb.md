@@ -49,9 +49,10 @@ last verified Jev baseline is 46/54 with full dialogue. The initial
 Relace responses exhausted the shared output budget. The benchmark captures
 decisions only. The joined Buddy workflow has yet to run.
 
-The 54-case reasoning baseline and fresh Jev control are complete. Holdout
-qualification has yet to run. Proceed with single-change tuning against the
-development misses and the registered 48-ballot blend.
+The 54-case reasoning baseline and fresh Jev control are complete. The
+development checkpoint below records the first candidate changes and
+remaining misses. Holdout qualification and joined hosted verification have
+yet to run.
 [Conversation roadmap checkpoint](../Docs/Roadmaps/ROADMAP-conversation-experience.md#stopping-point--december-4-2026)
 
 ## Full-context baseline
@@ -86,6 +87,38 @@ undispatched, with evaluator files kept local. Their input SHA-256 pins are
 `00b7cd1263b73870dbfabe3f98619e4b887d0b11c1eb0f1973aec998b7b68fb0`
 and `505dca584ba29afef67fe83e3fd5d9e85dff2b92b3165dc6145009815e8edc4d`,
 respectively.
+
+## Development tuning checkpoint
+
+The strongest short-follow-up Jev ballot clarified when one referenced task
+can be resolved from dialogue and when a vague reference to several live
+alternatives needs a choice. It scored 48/54 in screening. The five
+repetitions scored **49, 50, 49, 47, and 49 out of 54**, with both repeatable
+false forwards corrected in every repetition. The result is development
+evidence. The frozen Jev holdout remains undispatched.
+
+The live control replay of the pinned mixed ballot scored **27/48**, against
+the registered historical 25/48. Instructions that distinguished the
+requested surface, operation, and review stage reached **38/48** in the
+two strongest screens, with all 25 historical passing controls correct.
+The screens corrected different cases. Incorrect substitutions remained
+around scene edits, publishing, reviewed variants, artifact opening, and
+image placement. A single mixed-set score cannot qualify those paths.
+
+The first Luna candidate, which emphasized retaining source and action
+constraints, scored 46/54 on content and format together. Using JSON response
+mode with the same instructions raised that score to **48/54** and passed
+the output contract on all 54. Gateway receipts verified the OpenAI route.
+The median inference time was 1.37 seconds. Total usage was 23,781 uncached
+input, zero cached input, and 7,753 output tokens, with $0.00625 reported
+gateway cost. Six semantic misses remained, including replacing an exact
+source lookup with a dead end and supplying more suggestions after the user
+signaled they had enough.
+
+Keep tuning those development failures before opening either holdout.
+Signed-in tests still need to prove that the resolved query reaches evidence
+acquisition and that the selected clarification option continues the same
+conversation exactly once.
 
 ## Registered work and frozen inputs
 
