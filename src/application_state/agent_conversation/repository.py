@@ -338,13 +338,15 @@ def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt):
     row["graph_context_execution"] = execution
 
 
-def _finish_plan_checkpoint(conn, turn):
-    row = {"surface_id": "plan", "turn_id": turn.turn_id,
-           "world_id": turn.world_id,
-           "revision": turn.revision, "attempt": turn.attempt}
+def finish_retrieval_checkpoint(conn, turn):
+    """Finish the checkpoint for a verified, locked execution before completing it."""
+    execution = turn.graph_context_execution.model_dump(mode="json", by_alias=True)
+    row = {"turn_id": turn.turn_id, "world_id": turn.world_id,
+           "revision": turn.revision, "attempt": turn.attempt,
+           "graph_context_execution": execution}
     _settle_plan_checkpoint(conn, row, prior_revision=turn.revision, prior_attempt=turn.attempt)
-    if row.get("graph_context_execution") != turn.graph_context_execution.model_dump(mode="json", by_alias=True):
-        raise ApplicationStateIntegrityError("Plan writer frontier differs from its committed events")
+    if row["graph_context_execution"] != execution:
+        raise ApplicationStateIntegrityError("Retrieval checkpoint differs from its verified execution")
 
 
 @storage_phase("write_readback")
