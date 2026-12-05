@@ -810,6 +810,7 @@ class BuildJevHarness:
                 self._capture_controller_decision(adapter, plan, result)
             split_proof = None
             if getattr(driver, "split_opening", False):
+                from application_state.agent_conversation.build_intentional_response import UnresolvedDiscussionSource
                 from .build_pending_source_scope import PendingBuildSourceScopeDriver
 
                 intent = adapter._broker_execution().events[-1]
@@ -831,7 +832,14 @@ class BuildJevHarness:
                             "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
                         ))
                         return
-                if intent.requested_work not in {"clarify_request", "clarify_creation"}:
+                if intent.discussion_scope == "unresolved":
+                    from .agent_turn_service import AgentTurnServiceError
+
+                    raise AgentTurnServiceError(str(UnresolvedDiscussionSource()),
+                                                code="build_discussion_source_uncertain", status_code=409)
+                if intent.discussion_scope is not None:
+                    split_proof["scope"] = intent.discussion_scope
+                elif intent.requested_work not in {"clarify_request", "clarify_creation"}:
                     followup = PendingBuildSourceScopeDriver(adapter, request, result.model_dump(mode="json"),
                         image_move=getattr(driver, "image_move", None))
                     await self._decide(adapter, followup)
@@ -939,7 +947,9 @@ class BuildJevHarness:
     def _capture_controller_decision(adapter, projection, result):
         from hashlib import sha256
         from uuid import UUID, uuid4
-        from application_state.agent_conversation.build_intentional_response import verify_build_intent_opening
+        from application_state.agent_conversation.build_intentional_response import (
+            opening_discussion_scope, verify_build_intent_opening,
+        )
         from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1
         from application_state.agent_conversation.types import BuildOpeningIntentSelectedV1
         from .agent_turn_service import _require_fresh_execution_append
@@ -954,7 +964,9 @@ class BuildJevHarness:
             adapter.context_capture.controller_decision_response(
                 raw, producing_provider_attempt_id=adapter.last_provider_attempt_id,
             )
-        if (projection.host_phase != "select" or set(projection.questions()) != {"requested_work"}
+        if (projection.host_phase != "select" or set(projection.questions()) not in (
+                {"requested_work"}, {"requested_work", "source_need"})
+                or not getattr(getattr(adapter, "_build_jev_driver", None), "split_opening", False)
                 or type(adapter._broker_receipt()) not in (BuildPendingContextReceiptV1, SurfaceNativeContextReceiptV1)):
             return
         access = getattr(adapter, "build_intent_access", None) or adapter.pending_build_access
@@ -963,12 +975,14 @@ class BuildJevHarness:
         prepared = adapter._prepared_build_decision
         execution = adapter._broker_execution()
         request = prepared.body.decode()
-        choice = verify_build_intent_opening(json.loads(request), response,
+        wire = json.loads(request)
+        choice = verify_build_intent_opening(wire, response,
             menu_digest=execution.policy.action.requested_work_menu_sha256)
         event = BuildOpeningIntentSelectedV1(
             kind="build_opening_intent_selected_v1", event_id=uuid4(), sequence=len(execution.events),
             controller_attempt_id=UUID(prepared.attempt_id), controller_envelope_sha256=prepared.body_sha256,
             controller_response_sha256=sha256(raw.encode()).hexdigest(), requested_work=choice,
+            discussion_scope=opening_discussion_scope(execution, wire, response, choice),
         )
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
             "record_pending_build_opening_intent", decision=event, request_json=request,

@@ -1000,10 +1000,13 @@ class SurfaceNativeExecutionV1(Strict):
             if work is not None:
                 from .build_intentional_response import split_build_clarification
 
-                scope = [event for event in self.events[:work.sequence] if type(event) is BuildSourceScopeAuthorizedV1]
-                if split_build_clarification(self) != work and (
+                prefix = self.events[:work.sequence]
+                opening_scope = any(type(event) is t.BuildOpeningIntentSelectedV1 and event.discussion_scope is not None
+                                    for event in prefix)
+                scope = [event for event in prefix if type(event) is BuildSourceScopeAuthorizedV1]
+                if not opening_scope and split_build_clarification(self) != work and (
                         len(scope) != 1 or scope[0].provider_attempt_id != work.controller_attempt_id):
-                    raise ValueError("Shared Build work requires its acknowledged separate source scope")
+                    raise ValueError("Shared Build work requires its acknowledged source scope")
             return self
         if any(type(event) in (
                 *REASONING_EVENTS, NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,

@@ -3929,7 +3929,9 @@ class AgentConversationService:
             expected_revision, expected_attempt, decision, request_json, response_json,
             authorize_current_access):
         """Persist the intent from the exact acknowledged opening ballot."""
-        from .build_intentional_response import require_captured_controller_response, verify_build_intent_opening
+        from .build_intentional_response import (
+            opening_discussion_scope, require_captured_controller_response, verify_build_intent_opening,
+        )
         from .source_writer_output import strict_json
         from .types import BuildOpeningIntentSelectedV1
 
@@ -3949,9 +3951,10 @@ class AgentConversationService:
                 if hashlib.sha256(response_json.encode()).hexdigest() != decision.controller_response_sha256:
                     raise ValueError('Build opening response differs from its intent commitment')
                 menu = turn.graph_context_execution.policy.action.requested_work_menu_sha256
-                work = verify_build_intent_opening(strict_json(request_json), strict_json(response_json),
-                    menu_digest=menu)
-                if work != decision.requested_work:
+                wire, response = strict_json(request_json), strict_json(response_json)
+                work = verify_build_intent_opening(wire, response, menu_digest=menu)
+                scope = opening_discussion_scope(turn.graph_context_execution, wire, response, work)
+                if (work, scope) != (decision.requested_work, decision.discussion_scope):
                     raise ValueError('Build opening intent differs from the actual vote')
                 row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
                     (turn.turn_id, turn.attempt)).fetchone()
@@ -4008,6 +4011,8 @@ class AgentConversationService:
                 authorization = BuildSourceScopeAuthorizedV1.model_validate_json(authorization.model_dump_json())
                 intent, contextual = source_scope_opening(execution.events)
                 opening = strict_json(initial_request_json)
+                if intent.discussion_scope is not None:
+                    raise ValueError("Build discussion already has a source vote in its opening")
                 expected = build_source_followup_wire(opening["state"], intent.requested_work,
                     menu_digest=execution.policy.action.requested_work_menu_sha256,
                     write_capability=execution.policy.action.write_capability,

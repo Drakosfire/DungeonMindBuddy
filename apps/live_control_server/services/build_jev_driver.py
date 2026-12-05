@@ -565,6 +565,7 @@ class BuildJevDriver:
         )
         split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
         self.split_opening = fresh and (pending or split_reference or split_image)
+        contextual_followup = False
         if fresh:
             from application_state.agent_conversation.build_intentional_response import contextual_opening_state, semantic_routing_state
             from .build_contextual_reasoning import contextual_opening_eligible
@@ -572,10 +573,10 @@ class BuildJevDriver:
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability, include_paragraph_catalog=not self.split_opening,
                 include_surface=True, include_related_catalog=not self.split_opening)
-            if (pending and self.split_opening
-                    and getattr(getattr(a, "native_principal", None), "role", None) == "gm"
-                    and contextual_opening_eligible(a.request, self._interaction["history"])
-                    and contextual_opening_state(state)):
+            contextual_followup = (pending
+                and getattr(getattr(a, "native_principal", None), "role", None) == "gm"
+                and contextual_opening_eligible(a.request, self._interaction["history"]))
+            if contextual_followup and contextual_opening_state(state):
                 work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=True)
         questions = (DecisionQuestion(name='requested_work',kind='choice',question=work_question["instructions"],options=tuple(work_question["criteria"])),)
         if capture is not None:
@@ -600,10 +601,15 @@ class BuildJevDriver:
                 state["interaction"][OPENING_STATE_KEY] = self.image_move.semantic_state()
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
-        if fresh and not self.split_opening:
-            from application_state.agent_conversation.build_intentional_response import source_need_question
+        opening_discussion_scope = (pending and capture is None and not contextual_followup
+            and not has_explicit_build_graph_reference(a.request.build_authored_references))
+        if fresh and (not self.split_opening or opening_discussion_scope):
+            from application_state.agent_conversation.build_intentional_response import (
+                opening_discussion_source_question, source_need_question,
+            )
 
-            source_question = source_need_question()
+            source_question = (opening_discussion_source_question() if opening_discussion_scope
+                               else source_need_question())
             questions += (DecisionQuestion(name="source_need", kind=source_question["type"],
                                            question=source_question["instructions"],
                                            options=tuple(source_question["criteria"])),)

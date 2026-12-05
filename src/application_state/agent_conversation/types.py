@@ -4953,6 +4953,9 @@ class BuildOpeningIntentSelectedV1(GraphExecutionEventBaseV1):
     controller_envelope_sha256: Digest
     controller_response_sha256: Digest
     requested_work: str = Field(min_length=1, max_length=64)
+    discussion_scope: Literal["anchored", "source_lookup", "unresolved"] | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
 
 class BuildRequestedWorkResolutionV1(BuildJevActionSelectionV1):

@@ -261,6 +261,16 @@ def source_need_question(*, contextual=False):
     return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
+def opening_discussion_source_question():
+    question = source_need_question()
+    question["instructions"] = (
+        "This choice applies only if you select discuss in requested_work. "
+        "For any other action choose anchored here; the host will ignore this choice. "
+        + question["instructions"]
+    )
+    return question
+
+
 def _retained_source_need_question(guidance):
     return {"type": "choice", "instructions": guidance,
             "criteria": dict.fromkeys(RECORDED_SOURCE_NEED_OPTIONS)}
@@ -284,7 +294,8 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question == source_need_question(contextual="original_followup" in request.get("state", {})):
+    if question in (source_need_question(contextual="original_followup" in request.get("state", {})),
+                    opening_discussion_source_question()):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
         _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
@@ -387,7 +398,10 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     from generationengine.types import DecisionResult
     from .jev_retrieval_contract import MODEL, validated_choice_answers
 
-    question = opening_wire.get("questions", {}).get("requested_work")
+    offered = opening_wire.get("questions")
+    if not isinstance(offered, dict):
+        raise ValueError("Build opening requires its exact questions")
+    question = offered.get("requested_work")
     state = opening_wire.get("state")
     if not isinstance(state, dict) or set(state) != {"user_question", "interaction"}:
         raise ValueError("Build opening request requires the semantic routing state")
@@ -395,18 +409,40 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     if contextual and not contextual_opening_state(state):
         raise ValueError("Contextual opening requires an eligible transcript-only follow-up")
     expected = opening_work_question(menu_digest, contextual=contextual)
+    questions = {"requested_work": expected}
+    if not contextual and "source_need" in offered:
+        questions["source_need"] = opening_discussion_source_question()
     if (
         set(opening_wire) != {"model", "state", "questions"}
         or opening_wire["model"] != MODEL
-        or set(opening_wire["questions"]) != {"requested_work"}
-        or question != expected
+        or offered != questions
         or tuple(question["criteria"]) != tuple(expected["criteria"])
+        or ("source_need" in offered and tuple(offered["source_need"]["criteria"]) != SOURCE_NEED_OPTIONS)
     ):
-        raise ValueError("Build opening request differs from the intent-only ballot")
+        raise ValueError("Build opening request differs from its admitted ballot")
 
-    validated_choice_answers(DecisionResult.model_validate(opening_response), {"requested_work"})
+    validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
     choice = _selected_choice(opening_response["answers"]["requested_work"], expected["criteria"])
     return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
+
+
+def opening_discussion_scope(execution, request, response, requested_work):
+    """Apply a scope vote only to the ordinary discussion that offered it."""
+    if requested_work != "discuss" or request["questions"].get("source_need") != opening_discussion_source_question():
+        return None
+    from .build_contextual_execution import BuildReasoningAuthorizedV1
+    from .native_execution import uses_build_source_observation
+
+    action = execution.policy.action
+    if (not uses_build_source_observation(execution)
+            or action.image_move_capture is not None or action.related_page_catalog is not None
+            or has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None))
+            or any(type(event) is BuildReasoningAuthorizedV1 for event in execution.events)):
+        raise ValueError("Opening scope cannot replace a decision that uses newly resolved context")
+    try:
+        return source_need(request, response, clarify_scope_tie=True)
+    except UnresolvedDiscussionSource:
+        return "unresolved"
 
 
 def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None, contextual_search_text=None):
@@ -414,6 +450,8 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
     from .jev_retrieval_contract import validated_choice_answers
 
     requested_work = verify_build_intent_opening(opening_wire, opening_response, menu_digest=menu_digest)
+    if requested_work == "discuss" and "source_need" in opening_wire["questions"]:
+        raise ValueError("Build discussion already has a source vote in its opening")
     expected = build_source_followup_wire(opening_wire["state"], requested_work, menu_digest=menu_digest,
         write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move, contextual_query=contextual_query,
         contextual_search_text=contextual_search_text)
@@ -1087,6 +1125,7 @@ def validate_native_action_events(execution):
                 or (latest.provider, latest.model, latest.api_mode)
                 != execution.policy.provider_roles.controller.identity()
                 or event.requested_work not in _menu_work(menu)
+                or (event.discussion_scope is not None and event.requested_work != "discuss")
             ):
                 raise ValueError("Build opening intent differs from its acknowledged controller")
             opening_intent = event
@@ -1095,6 +1134,12 @@ def validate_native_action_events(execution):
                     and event.requested_work not in {opening_intent.requested_work,
                         resolve_question_retry_work(execution.policy, opening_intent.requested_work)}):
                 raise ValueError("Build resolution cannot replace the retained opening intent")
+            if (opening_intent is not None and opening_intent.discussion_scope is not None and (
+                    opening_intent.discussion_scope == "unresolved"
+                    or event.controller_attempt_id != opening_intent.controller_attempt_id
+                    or event.controller_response_sha256 != opening_intent.controller_response_sha256
+                    or event.resolution.get("source_scope") != opening_intent.discussion_scope)):
+                raise ValueError("Build resolution differs from its acknowledged opening scope")
             if (selection is not None or latest is None or outcome!='response_received'
                     or latest.provider_attempt_id!=event.controller_attempt_id
                     or latest.envelope_sha256!=event.controller_envelope_sha256
@@ -1110,6 +1155,7 @@ def validate_native_action_events(execution):
                         or owned_opening != opening_intent
                         or event.opening_intent_event_id != opening_intent.event_id
                         or opening_intent.requested_work in {"clarify_request", "clarify_creation"}
+                        or opening_intent.discussion_scope is not None
                         or (event.provider, event.model, event.api_mode)
                         != execution.policy.provider_roles.controller.identity()):
                     raise ValueError("Build source scope requires its unresolved opening intent")
@@ -1193,7 +1239,9 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
         elif label in {"clarify_request", "clarify_creation"}:
             source_scope = "anchored"
         else:
-            raise ValueError("Build resolution requires the separate source ballot")
+            source_scope = split.discussion_scope
+            if source_scope not in {"anchored", "source_lookup"}:
+                raise ValueError("Build resolution requires the separate source ballot")
     capture = getattr(getattr(policy, "action", None), "image_move_capture", None)
     from application_state.build_proposal.image_move_decision import (
         CONTEXTUAL_IDENTITY, IMAGE_MOVE_AFFIRMATION, OPENING_STATE_KEY,

@@ -87,7 +87,7 @@ def reasoning_work(event):
     from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
 
     if type(event) is BuildOpeningIntentSelectedV1:
-        return event.requested_work == "discuss"
+        return event.requested_work == "discuss" and event.discussion_scope is None
     return (type(event) is BuildRequestedWorkResolutionV1 and event.requested_work == "discuss"
             and event.resolution.get("source_scope") == "source_lookup"
             and event.resolution.get("barrier") is None)
