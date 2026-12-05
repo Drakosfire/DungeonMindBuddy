@@ -77,10 +77,10 @@ function ContextSnapshot({ event, trace, passages }: { event: Extract<BuddyTrace
       : event.snapshot_kind === 'compaction_output' && !!event.comparison_id
         && item.snapshot_kind === 'compaction_input' && item.comparison_id === event.comparison_id)).at(-1)
   const label = traceSnapshotLabel(event)
-  const retrievalMaterial = event.materials.find(item => /^(unvalidated-native-retrieval-result|unvalidated-plan-jev-result):/.test(item.item_id))
-  const retrievalAttempt = retrievalMaterial?.item_id.split(':')[1]
+  const decisionMaterial = event.materials.find(item => /^(unvalidated-controller-decision|unvalidated-native-retrieval-result|unvalidated-plan-jev-result):/.test(item.item_id))
+  const retrievalAttempt = decisionMaterial?.item_id.split(':')[1]
   const effective = retrievalAttempt ? trace.effective_retrieval_selections?.find(item => item.controller_attempt_id === retrievalAttempt) : undefined
-  const showRetrievalNote = !!effective || !!retrievalMaterial?.item_id.startsWith('unvalidated-native-retrieval-result:')
+  const showRetrievalNote = !!effective || !!decisionMaterial?.item_id.startsWith('unvalidated-native-retrieval-result:')
   const changes = previous ? [...new Set([...previous.materials.map(item => item.item_id), ...event.materials.map(item => item.item_id)])].flatMap(id => {
     const before = previous.materials.find(item => item.item_id === id)
     const now = event.materials.find(item => item.item_id === id)
