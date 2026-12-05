@@ -5096,20 +5096,28 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
     from hashlib import sha256
     from tests.test_surface_native_execution import outcomes, choice
     with pending_native_dispatch_case(monkeypatch) as (state, auth, proof, response, call):
-        from application_state.agent_conversation import build_pending_native
+        from application_state.agent_conversation import build_pending_native, jev_retrieval_contract
 
         owner_checks = []
+        checked_wires = []
         original_owner = build_pending_native.pending_native_owner
+        original_check = jev_retrieval_contract.validate_wire_body
 
         def record_owner(turn, *, reuse_locked_turn=False):
             owner_checks.append(turn.revision)
             assert reuse_locked_turn is False
             return original_owner(turn)
 
+        def check_wire(parent, raw, **fields):
+            checked_wires.append(raw)
+            return original_check(parent, raw, **fields)
+
         monkeypatch.setattr(build_pending_native, 'pending_native_owner', record_owner)
+        monkeypatch.setattr(jev_retrieval_contract, 'validate_wire_body', check_wire)
         before = state.persisted
         assert call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)[1]
         assert len(owner_checks) == 1
+        assert checked_wires == [proof['request_json'].encode()]
         assert call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)[1] is False
         entry, outcome = outcomes(auth, len(state.turn.graph_context_execution.events))
         outcome = outcome.model_copy(update={'response_sha256': sha256(response.encode()).hexdigest()})
@@ -5121,9 +5129,11 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
                 'controller_response_sha256': sha256(response.encode()).hexdigest()})
         evidence = proof | {'response_json': response}
         owner_checks.clear()
+        checked_wires.clear()
         assert call('record_pending_native_selection', selection=selected, producer_proof=evidence)[1]
         assert len(owner_checks) == 1
         assert call('record_pending_native_selection', selection=selected, producer_proof=evidence)[1] is False
+        assert not checked_wires
         assert state.persisted == before + 4
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
@@ -5243,7 +5253,9 @@ def test_pending_native_sdk_entry_refuses_missing_capture_or_lost_access(monkeyp
         assert not any(e.event_id == entry.event_id for e in state.turn.graph_context_execution.events)
 
 
-@pytest.mark.parametrize('failure', ['capture', 'foreign_trace', 'response', 'selection', 'access', 'expired', 'cas', 'unknown', 'generic'])
+@pytest.mark.parametrize('failure', [
+    'capture', 'foreign_trace', 'response', 'parent', 'wire', 'selection', 'access', 'expired', 'cas', 'unknown', 'generic',
+])
 def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypatch, failure):
     from datetime import timedelta
     from hashlib import sha256
@@ -5264,6 +5276,11 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
         if failure == 'capture': state.native_trace['observations'] = []
         elif failure == 'foreign_trace': state.native_trace['world_id'] = 'foreign'
         elif failure == 'response': evidence['response_json'] += ' '
+        elif failure == 'parent':
+            parent = json.loads(evidence['parent_request_json'])
+            parent['question'] = 'Another request'
+            evidence['parent_request_json'] = json.dumps(parent)
+        elif failure == 'wire': evidence['request_json'] += ' '
         elif failure == 'selection': selected = selected.model_copy(update={'operation': 'discover_more'})
         elif failure == 'access': state.denied = True
         elif failure == 'expired': state.now += timedelta(hours=1)

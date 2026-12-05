@@ -261,13 +261,28 @@ def controller_accounting(execution):
 
 
 def verify_input(turn, auth, proof, *, reuse_locked_pending_turn=False):
+    """Prove the exact wire before committing a new retrieval authorization."""
+    from .jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3, validate_wire_body
+
     receipt, execution, pins = _ballot_binding(turn, reuse_locked_pending_turn=reuse_locked_pending_turn)
-    return _verify_input(turn, receipt, execution, auth, proof, pins)
+    parent = _matching_input(turn, receipt, execution, auth, proof, pins)
+    raw = proof["request_json"]
+    accounting = controller_accounting(execution)
+    if accounting is None:
+        if auth.build_context is not None:
+            raise ValueError("Plan retrieval cannot borrow Build dispatch context")
+    else:
+        from .build_decision_context import validate_prepared
+
+        validate_prepared(auth, execution, raw,
+            host_phase="navigate" if isinstance(parent, NativeBuildRetrievalDecisionInputV3) else None)
+    validate_wire_body(parent, raw.encode(), controller_accounting=accounting)
+    return parent
 
 
-def _verify_input(turn, receipt, execution, auth, proof, pins):
+def _matching_input(turn, receipt, execution, auth, proof, pins):
+    """Bind producer bytes and parent to the current authorized scope."""
     from .source_writer_output import strict_json
-    from .jev_retrieval_contract import validate_wire_body
 
     if (
         type(auth) is not NativeRetrievalAuthorizedV1
@@ -343,19 +358,6 @@ def _verify_input(turn, receipt, execution, auth, proof, pins):
     focus = tuple(c for c in parent.examined_candidates if c.kind == RETAINED_KEYWORD_KIND)
     if focus and focus != retained_keyword_candidates(turn):
         raise ValueError("Native keyword focus differs from its actual acknowledged scope")
-    accounting = controller_accounting(execution)
-    if accounting is None:
-        if auth.build_context is not None:
-            raise ValueError("Plan retrieval cannot borrow Build dispatch context")
-    else:
-        from .build_decision_context import validate_prepared
-
-        from .jev_retrieval_contract import NativeBuildRetrievalDecisionInputV3
-        validate_prepared(auth, execution, proof["request_json"],
-            host_phase="navigate" if isinstance(parent, NativeBuildRetrievalDecisionInputV3) else None)
-    validate_wire_body(
-        parent, proof["request_json"].encode(), controller_accounting=accounting
-    )
     return parent
 
 
@@ -400,7 +402,9 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         or auth.provider_attempt_id != event.controller_attempt_id
     ):
         raise ValueError("Native selection lacks its current native controller")
-    parent = _verify_input(
+    # App already verified the semantic wire before committing this controller.
+    # Both digests must match that durable authorization under the current scope.
+    parent = _matching_input(
         turn, receipt, execution, auth,
         {key: proof[key] for key in ("parent_request_json", "request_json")}, pins,
     )
