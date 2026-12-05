@@ -5196,7 +5196,7 @@ def test_native_checkpoint_handoff_is_consumed_and_discards_changed_claim(monkey
         assert handoff.committed is None
         handoff.committed = prefix
         assert handoff.take(*owner, turn.revision, turn.attempt,
-            final_event_type=t.BuildWriterEvidenceSelectionV2) is None
+            final_event_types=(t.BuildWriterEvidenceSelectionV2,)) is None
         assert handoff.committed is None
 
 

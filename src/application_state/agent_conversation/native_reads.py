@@ -158,14 +158,18 @@ def _validate_prospective_read(receipt, execution, event):
         validate_execution_binding(receipt, execution.model_copy(update={"events": [*execution.events, event]}))
 
 
-def authorize_read(turn, *, event_id, record_kind, record_ids):
+def authorize_read(turn, *, event_id, record_kind, record_ids, _admitted_pending_owner=None):
     """Authorize one native record family through the shared selected-read ledger."""
     from .build_pending_native import read_selection as current_selection
     from . import types as t
     from .native_plan_assertions import NativePlanQueryV2, NativePlanAssertionReadAuthorizedV1
+    from .native_retrieval import _current_selection_from_execution
     if record_kind not in {"statement", "assertion"}:
         raise ValueError("Unknown native selected-read record kind")
-    receipt, execution = _owner(turn)
+    if _admitted_pending_owner is None:
+        receipt, execution = _owner(turn)
+    else:
+        receipt, execution, _ = _admitted_pending_owner
     from .native_execution import effective_native_query
     from .native_context import BuildPendingContextReceiptV1
     query = (effective_native_query(receipt, execution)
@@ -177,8 +181,10 @@ def authorize_read(turn, *, event_id, record_kind, record_ids):
         raise ValueError("Native query is unavailable for the selected record kind")
     event_type, ids_field = ((NativePlanAssertionReadAuthorizedV1, "assertion_ids")
         if record_kind == "assertion" else (NativePlanStatementReadAuthorizedV1, "statement_ids"))
+    selection = (current_selection(turn) if _admitted_pending_owner is None
+                 else _current_selection_from_execution(execution))
     event = event_type(event_id=event_id, sequence=len(execution.events),
-        provider_attempt_id=current_selection(turn).controller_attempt_id,
+        provider_attempt_id=selection.controller_attempt_id,
         query_sha256=query.sha256, **{ids_field: tuple(record_ids)})
     _validate_prospective_read(receipt, execution, event)
     return event

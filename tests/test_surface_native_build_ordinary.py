@@ -5371,7 +5371,10 @@ def test_deferred_build_display_keeps_admission_and_exact_native_citations(
         assert membership["assertions"]
 
 
-def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_path, monkeypatch, application_state_dsn):
+@pytest.mark.parametrize('renew_during_read', [False, True])
+def test_pending_build_shared_object_navigation_settles_graph_support(
+    lane, tmp_path, monkeypatch, application_state_dsn, renew_during_read,
+):
     from contextvars import ContextVar
 
     import psycopg
@@ -5386,10 +5389,9 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     projected_queries = []
     read_selected = native_graph_reads.read_selected
     traced = []
-    owner_bindings = []
-    active_bindings = ContextVar("graph_observation_bindings", default=None)
+    owner_bindings = {"grant": [], "observation": []}
+    active_bindings = ContextVar("graph_read_bindings", default=None)
     bind = build_pending_native.pending_native_owner
-    observe_read = AgentConversationService.observe_pending_native_read
 
     def count_binding(turn, *, reuse_locked_turn=False):
         calls = active_bindings.get()
@@ -5397,17 +5399,22 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             calls.append(reuse_locked_turn)
         return bind(turn, reuse_locked_turn=reuse_locked_turn)
 
-    def track_observation(service, *args, **kwargs):
-        calls = []
-        token = active_bindings.set(calls)
-        try:
-            return observe_read(service, *args, **kwargs)
-        finally:
-            active_bindings.reset(token)
-            owner_bindings.append(calls)
+    def track_operation(method, phase):
+        def tracked(service, *args, **kwargs):
+            calls = []
+            token = active_bindings.set(calls)
+            try:
+                return method(service, *args, **kwargs)
+            finally:
+                active_bindings.reset(token)
+                owner_bindings[phase].append(calls)
+        return tracked
 
     monkeypatch.setattr(build_pending_native, "pending_native_owner", count_binding)
-    monkeypatch.setattr(AgentConversationService, "observe_pending_native_read", track_observation)
+    monkeypatch.setattr(AgentConversationService, "authorize_pending_native_read",
+        track_operation(AgentConversationService.authorize_pending_native_read, "grant"))
+    monkeypatch.setattr(AgentConversationService, "observe_pending_native_read",
+        track_operation(AgentConversationService.observe_pending_native_read, "observation"))
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traced.append(agent_turn_trace.retained_trace_payload(trace)))
 
@@ -5419,7 +5426,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
     def read_without_app_lock(context, grant, principal, **timing):
-        claim = adapters[-1].fence.renewer._claim
+        fence = adapters[-1].fence
+        claim = fence.renewer._claim
+        private, _ = fence._checkpoint_handoff.committed
+        assert private.graph_context_execution.events[-1] == grant
+        assert private.graph_context_execution.events[-1] is not grant
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute(
                 "SELECT turn_id FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE NOWAIT",
@@ -5436,7 +5447,15 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             with pytest.raises(ValueError, match="Graph read has an unresolved result"):
                 read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles)
         opened_grants.append(grant.event_id)
-        return read_selected(context, grant, principal, **timing)
+        results = read_selected(context, grant, principal, **timing)
+        if renew_during_read:
+            with fence.renewer._lock:
+                current = fence.turn
+                renewed = fence.service.renew_turn_claim(current.world_id, current.conversation_id, current.turn_id,
+                    expected_revision=current.revision)
+                assert renewed.revision == current.revision + 1
+                fence.renewer._turn = renewed
+        return results
 
     monkeypatch.setattr(native_graph_reads, "read_selected", read_without_app_lock)
 
@@ -5487,7 +5506,7 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     app = trace["app_storage"]
     authorization = [row for row in app if row["operation"] == "authorize_pending_native_read"]
     observation = [row for row in app if row["operation"] == "observe_pending_native_read"]
-    assert owner_bindings == [[True] for _ in observation]
+    assert owner_bindings == {"grant": [[True] for _ in authorization], "observation": [[True] for _ in observation]}
     progress = [row for row in app if row["operation"] == "record_native_graph_progress"]
     first_grant = authorization[0]
     selected_pass = next(row for row in trace["retrieval_work"]
@@ -5506,6 +5525,8 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
         assert row["metrics"]["native_graph_access"]["count"] == 2
         assert row["metrics"]["native_graph_event"]["failures"] == 0
         assert row["metrics"]["native_graph_access"]["failures"] == 0
+    assert all(row["metrics"]["native_graph_handoff_view_check"]["count"] == 1 for row in authorization)
+    assert all(("turn_decode_validation" in row["metrics"]) is renew_during_read for row in observation)
     assert progress == []
     captured = AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)[-1]
     assert len(captured.native_graph_read_progress) == len(opened_grants)
