@@ -28,7 +28,7 @@ from application_state.agent_conversation.build_draft_context import BuildDraftC
 from application_state.agent_conversation.rules_authority_types import RulesAcceptedBinding, canonical_sha256
 
 from application_state.agent_conversation.types import (
-    RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
+    BuildClarificationChoiceV1, RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
     GraphContextReceipt,
     SurfaceNativeContextReceiptV1,  # noqa: F401 - resolves the shared receipt alias in this model namespace
     BuildGraphCompletionV1, BuildIntentionalResponseCompletionV1, BuildIntentionalResponseCompletionV2, BuildRelationshipReviewCompletionV2, BuildIntentionalResponseCompletionV3, BuildRelationshipReviewCompletionV3,
@@ -279,6 +279,7 @@ class AgentTurnRequest(BaseModel):
     build_authored_references: AuthoredReferenceInput | None = None
     authored_references: AuthoredReferencesV2 | None = None
     plan_requested_operation: Literal["discuss", "write_current_page"] | None = None
+    clarification_choice: BuildClarificationChoiceV1 | None = Field(default=None, exclude_if=lambda value: value is None)
     retry_of: RetryTurnReference | None = None
     reviewed_step: ReviewedStepReference | None = None
     plan_context_policy: PlanContextPolicyV2 | PlanContextPolicyV1 | None = None
@@ -314,6 +315,13 @@ class AgentTurnRequest(BaseModel):
                     or self.reviewed_step is not None or self.plan_authoring_capture is not None
                     or self.plan_placement_catalog is not None):
                 raise ValueError("Native statement selection requires its explicit graphless Plan question capability")
+        if self.clarification_choice is not None and (
+                self.surface.surface_id != "build" or self.graph_request.mode != "world"
+                or self.primary_work is None or self.primary_work.kind != "build"
+                or self.build_draft_context is None or self.retry_of is not None
+                or self.reviewed_step is not None or self.build_write_capability is not None
+                or self.build_image_move_capture is not None or self.build_authored_references is not None):
+            raise ValueError("A clarification choice requires ordinary captured World Build context")
         if self.retry_of is not None and (self.surface.surface_id != "build" or self.graph_request.mode != "world" or self.build_draft_context is None or self.reviewed_step is not None):
             raise ValueError("Retry requires fresh ordinary World Build context")
         if self.retry_of is not None and self.retry_of.question_only and any(value is not None for value in (

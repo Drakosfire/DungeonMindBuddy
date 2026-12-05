@@ -5819,6 +5819,7 @@ def _submitted_turn_intent(
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(str(exc), code="reviewed_step_unavailable", status_code=409, provider_dispatched=False) from exc
         return (BuildGraphIntentV2 if request.build_authored_references is not None else BuildGraphIntentV1)(**common,
+            clarification_choice=request.clarification_choice,
             **({"authored_references": request.build_authored_references} if request.build_authored_references is not None else {}), retry_of=request.retry_of, reviewed_step=reviewed_step, build_draft_context_sha256=(
             None if request.build_draft_context is None else _canonical_sha256(request.build_draft_context.model_dump(mode="json", by_alias=True))), build_write_capability_sha256=(
             None if request.build_write_capability is None else _canonical_sha256(request.build_write_capability.model_dump(mode="json"))),
@@ -7299,7 +7300,10 @@ def _accept_world_turn(
                 return service.accept_turn(submission, build_retry_capability=request.build_write_capability)
             return service.accept_turn(submission)
         except ApplicationStateConflictError as exc:
+            from application_state.agent_conversation.build_clarification_choice import BuildClarificationChoiceUnavailable
             from application_state.agent_conversation.retry import RetryUnavailableError
+            if isinstance(exc, BuildClarificationChoiceUnavailable):
+                raise AgentTurnServiceError(str(exc), code="build_choice_unavailable", status_code=409, provider_dispatched=False) from exc
             if isinstance(exc, RetryUnavailableError):
                 raise AgentTurnServiceError(str(exc), code="build_retry_unavailable", status_code=409, provider_dispatched=False) from exc
             message = str(exc)

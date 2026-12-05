@@ -1063,6 +1063,12 @@ class RetryTurnReference(StrictModel):
         return value
 
 
+class BuildClarificationChoiceV1(StrictModel):
+    turn_id: UUID
+    pointer_revision: int = Field(strict=True, ge=1)
+    option_index: int = Field(strict=True, ge=0, lt=5)
+
+
 class BuildGraphIntentV1(SubmittedTurnIntentV1):
     """Saved Build source plus an explicitly requested managed World Graph."""
 
@@ -1070,6 +1076,9 @@ class BuildGraphIntentV1(SubmittedTurnIntentV1):
         default="dmb_build_graph_intent_v1", alias="schema"
     )
     surface_id: Literal["build"]
+    clarification_choice: BuildClarificationChoiceV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
     retry_of: RetryTurnReference | None = None
     reviewed_step: ReviewedStepBindingV3 | ReviewedStepBinding | None = None
     build_write_capability_sha256: str | None = Field(default=None, pattern=r"^[a-f0-9]{64}$")
@@ -1097,6 +1106,13 @@ class BuildGraphIntentV1(SubmittedTurnIntentV1):
 
     @model_validator(mode="after")
     def validate_build(self) -> "BuildGraphIntentV1":
+        if self.clarification_choice is not None and (
+            self.retry_of is not None or self.reviewed_step is not None
+            or self.build_draft_context_sha256 is None or self.build_write_capability_sha256 is not None
+            or self.build_image_move_capture_sha256 is not None
+            or getattr(self, "authored_references", None) is not None
+        ):
+            raise ValueError("A clarification choice requires ordinary captured Build context")
         if self.build_reference_image_id is not None and (
             self.build_write_capability_sha256 is None or self.build_draft_context_sha256 is None
             or self.reviewed_step is not None

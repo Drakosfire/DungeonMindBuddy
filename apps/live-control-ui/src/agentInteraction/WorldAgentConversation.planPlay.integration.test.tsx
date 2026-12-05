@@ -3743,26 +3743,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
             document_id:'source-one',surface_id:'build' as const}},
       })};
     });
-    render(<Harness initial="build" />);
+    render(<Harness initial="build" buildBridge={retryBridge()} />);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const option = await screen.findByRole('button',{name:'The played recap'});
     const composer = screen.getByLabelText('Message DungeonBuddy');
     if (superseded) {
       expect(option).toBeDisabled();
-      expect(composer).toHaveValue('');
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
     } else {
       expect(option).toBeEnabled();
       fireEvent.click(option);
-      const add = screen.getByRole('button',{name:'Add to message'});
-      expect(add).toBeEnabled();
-      fireEvent.click(add);
-      expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue(
-        'Continue my original Build request using my answers below.\n\nOriginal request:\n'
-        + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
-        + 'Question: Which record should I use?\nMy answer: The played recap',
-      );
+      fireEvent.click(option);
+      await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+        clarification_choice: {turn_id: row.turn_id, pointer_revision: 1, option_index: 0},
+        message: 'Continue my original Build request using my answers below.\n\nOriginal request:\n'
+          + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
+          + 'Question: Which record should I use?\nMy answer: The played recap',
+      });
     }
-    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    expect(composer).toHaveValue('');
   });
 
   it('opens a named related saved-page citation inline without technical details through the mounted Build conversation',async()=>{
