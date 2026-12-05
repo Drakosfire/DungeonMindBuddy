@@ -3294,6 +3294,76 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
                for event in events) == (lost_ack == 'graph_observation')
 
 
+@pytest.mark.parametrize('lost_ack', [False, True])
+def test_ordinary_graph_checkpoint_survives_lease_renewal(lane, tmp_path, monkeypatch, lost_ack):
+    from contextlib import contextmanager
+
+    from application_state.agent_conversation import service as app
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    traces, observed = [], []
+    commit = _ClaimFence._commit
+    transaction = app.unit_of_work
+
+    @contextmanager
+    def lose_ack(dsn):
+        with transaction(dsn) as conn:
+            yield conn
+        raise ApplicationStateConflictError('Synthetic lost claim renewal acknowledgement')
+
+    def renew_after_observation(fence, method_name, **fields):
+        result = commit(fence, method_name, **fields)
+        if method_name != 'observe_pending_native_read':
+            return result
+        with fence.renewer._lock:
+            before = fence.turn
+            private, _ = fence._checkpoint_handoff.committed
+            assert private == before and private is not before
+            if lost_ack:
+                with monkeypatch.context() as failure:
+                    failure.setattr(app, 'unit_of_work', lose_ack)
+                    with pytest.raises(ApplicationStateConflictError, match='lost claim renewal') as raised:
+                        fence.renewer._renew_locked()
+                assert fence.turn is before and fence._checkpoint_handoff.committed is None
+            else:
+                fence.renewer._renew_locked()
+                resumed, _ = fence._checkpoint_handoff.committed
+                assert resumed.graph_context_execution is private.graph_context_execution
+                assert fence.turn.graph_context_execution is before.graph_context_execution
+            stored = fence.service.inspect_turn(world_id=before.world_id, turn_id=before.turn_id)
+            assert stored.revision == before.revision + 1
+            assert stored.graph_context_execution == before.graph_context_execution
+            observed.append(stored.graph_context_execution.events[-1])
+            if lost_ack:
+                raise raised.value
+            assert stored == fence.turn
+        return result
+
+    monkeypatch.setattr(_ClaimFence, '_commit', renew_after_observation)
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
+    case = _fresh_case(lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+                       message='Describe A and B.', capture_pending=True)
+    observation, = observed
+    assert observation in case.turn.graph_context_execution.events
+    events = case.turn.graph_context_execution.events
+    later_ballots = [event for event in events[observation.sequence + 1:]
+                     if type(event) is t.NativeRetrievalAuthorizedV1]
+    if lost_ack:
+        assert case.response.status_code >= 400 and not later_ballots and not case.writer.calls
+        return
+
+    assert case.response.status_code == 200 and later_ballots and case.turn.completion.native_assertion_citations
+    trace = next(row for row in traces if (row.get('writer_timing') or {}).get('ready_offset_ms') is not None)
+    renewal, = [row for row in trace['app_storage'] if row['operation'] == 'turn_claim_renewal_lock_hold']
+    ballot = next(row for row in trace['app_storage'] if row['operation'] == 'authorize_pending_native_retrieval'
+                  and row['start_offset_ms'] >= renewal['end_offset_ms'])
+    assert all('turn_decode_validation' not in row['metrics'] for row in (renewal, ballot))
+    assert all(row['metrics']['commit']['count'] == 1 for row in (renewal, ballot))
+
+
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import (
         assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,

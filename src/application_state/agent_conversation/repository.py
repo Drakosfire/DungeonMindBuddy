@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections import OrderedDict
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from hashlib import sha256
 import json
 from threading import Lock
@@ -50,7 +50,7 @@ from application_state.agent_conversation.types import (
     request_fingerprint as model_fingerprint,
 )
 from .rules_authority_reads import MixedCompletedTurnV1, MixedHistoryAttributionV1, TurnReadModel
-from application_state.errors import ApplicationStateIntegrityError
+from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 from application_state.storage_observation import storage_phase
 
 _CONVERSATION_COLS = """
@@ -308,6 +308,28 @@ def guard_retrieval_checkpoint(conn, turn, checkpoint):
     if current != checkpoint.storage:
         raise ApplicationStateIntegrityError("Retrieval prefix differs from current locked storage")
     _verify_plan_checkpoint(conn, turn, checkpoint.base_count, marker_version=checkpoint.marker_version)
+
+
+def renew_retrieval_checkpoint(conn, turn, checkpoint, *, lease_seconds):
+    """Advance the lease on an exact locked prefix without reconstructing it."""
+    guard_retrieval_checkpoint(conn, turn, checkpoint)
+    started = database_clock(conn)
+    renewed = renew_turn_claim(conn, world_id=turn.world_id, turn_id=turn.turn_id,
+        expected_revision=turn.revision, lease_seconds=lease_seconds, retained_turn=turn)
+    if renewed is None:
+        raise ApplicationStateConflictError('Retrieval claim expired or moved during renewal')
+    image = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
+    finished = database_clock(conn)
+    before = checkpoint.storage
+    duration = timedelta(seconds=lease_seconds)
+    expected = dict(before[0]) | {'revision': turn.revision + 1,
+        'updated_at': renewed.updated_at, 'claim_expires_at': renewed.claim_expires_at}
+    if (image is None or dict(image[0]) != expected or image[1:] != before[1:]
+            or not started <= renewed.updated_at <= finished
+            or not started + duration <= renewed.claim_expires_at <= finished + duration):
+        raise ApplicationStateIntegrityError('Retrieval renewal changed its locked storage image')
+    marker = _verify_plan_checkpoint(conn, renewed, checkpoint.base_count)
+    return renewed, RetrievalCheckpointImage(image, checkpoint.base_count, marker)
 
 
 def _read_plan_checkpoint(conn, turn_id, revision, attempt):
@@ -1933,7 +1955,9 @@ def renew_turn_claim(
     turn_id: UUID,
     expected_revision: int,
     lease_seconds: int,
+    retained_turn: Turn | None = None,
 ) -> Turn | None:
+    columns = _TURN_COLS if retained_turn is None else 'revision, attempt, updated_at, claim_expires_at'
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -1943,7 +1967,7 @@ def renew_turn_claim(
                 updated_at = clock_timestamp()
             WHERE world_id = %s AND turn_id = %s AND status = 'running'
               AND revision = %s AND claim_expires_at > clock_timestamp()
-            RETURNING {_TURN_COLS}
+            RETURNING {columns}
             """,
             (lease_seconds, world_id, turn_id, expected_revision),
         )
@@ -1963,9 +1987,18 @@ def renew_turn_claim(
             ).fetchone()
             if ack != (row["revision"], row["attempt"]):
                 raise ApplicationStateIntegrityError("Plan renewal changed its checkpoint")
-            row["graph_context_execution"] = _read_plan_checkpoint(
-                conn, turn_id, row["revision"], row["attempt"])
-    return None if row is None else _turn_from_row(conn, row)
+            if retained_turn is None:
+                row["graph_context_execution"] = _read_plan_checkpoint(
+                    conn, turn_id, row["revision"], row["attempt"])
+        elif retained_turn is not None:
+            raise ApplicationStateIntegrityError('Retrieval renewal lost its locked checkpoint')
+        if retained_turn is not None:
+            return retained_turn.model_copy(update={
+                'revision': row['revision'], 'updated_at': row['updated_at'],
+                'claim_expires_at': row['claim_expires_at'],
+            })
+        return _turn_from_row(conn, row)
+    return None
 
 
 @storage_phase("write_readback")
