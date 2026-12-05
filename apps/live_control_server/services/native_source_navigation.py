@@ -36,7 +36,7 @@ def section_query_terms(markdown,sections,question):
     return {key:sorted(values & distinctive,key=lambda term:(frequency[term],term)) for key,values in words.items()}
 
 
-def navigator(adapter):
+def navigator(adapter, *, view=None):
     if getattr(adapter,'_native_source_navigator',None) is None:
         receipt=adapter.fence.turn.graph_context_receipt if adapter.fence is not None else None
         if (type(receipt) is t.BuildPendingContextReceiptV1 or isinstance(receipt,t.PlanSourceContextReceiptV1) or
@@ -45,7 +45,7 @@ def navigator(adapter):
                  and adapter.fence.turn.graph_context_execution.policy.action.surface_id in {"plan","build","play"})
                 or adapter.fence is None and adapter.native_source_authority is not None):
             from .corpus_source_navigation import NativeBodyNavigation
-            adapter._native_source_navigator = NativeBodyNavigation(adapter)
+            adapter._native_source_navigator = NativeBodyNavigation(adapter, view=view)
         else:
             adapter._native_source_navigator = NativeSourceNavigator(adapter)
     return adapter._native_source_navigator

@@ -3573,9 +3573,30 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     reader = native_corpus_source.DirectNativeSourceBatch.read
     offer_checks_before_read = []
     if interrupt_after is None and finish_after_reads:
-        from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+        from apps.live_control_server.services import corpus_source_navigation
+        from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
 
-        offered = NativeBodyNavigation.offered
+        project = corpus_source_navigation._navigation_view
+        pass_arguments = PlanJevDriver._settled_build_arguments
+        offered = corpus_source_navigation.NativeBodyNavigation.offered
+        projections = []
+
+        def track_projection(turn):
+            view = project(turn)
+            projections.append(view)
+            return view
+
+        def retain_first_projection(driver, previous, *, source_view=None):
+            before = len(projections)
+            result = pass_arguments(driver, previous, source_view=source_view)
+            if previous is None:
+                assert source_view is not None
+                assert source_view is projections[before - 1]
+                assert len(projections) == before
+            return result
+
+        monkeypatch.setattr(corpus_source_navigation, '_navigation_view', track_projection)
+        monkeypatch.setattr(PlanJevDriver, '_settled_build_arguments', retain_first_projection)
 
         def track_selected_offer(navigation, **kwargs):
             events = navigation.adapter.fence.turn.graph_context_execution.events
@@ -3585,7 +3606,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 offer_checks_before_read.append(selection.event_id)
             return offered(navigation, **kwargs)
 
-        monkeypatch.setattr(NativeBodyNavigation, "offered", track_selected_offer)
+        monkeypatch.setattr(corpus_source_navigation.NativeBodyNavigation, "offered", track_selected_offer)
 
     def read_without_app_lock(*args, **kwargs):
         claim = adapters[-1].fence.renewer._claim

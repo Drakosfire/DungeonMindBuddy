@@ -247,6 +247,7 @@ class _NativeSourceView:
     authority: object
     query: object = None
     scope_sha256: str | None = None
+    admitted_execution: t.SurfaceNativeExecutionV1 | t.BuildPendingExecutionV1 | None = None
 
     @cached_property
     def events(self):
@@ -282,7 +283,7 @@ def _navigation_view(turn):
         receipt, execution, settlement = pending_native_owner(turn)
         authority, query = settlement.source_authority, settlement.native_query
         return _NativeSourceView(turn, authority, query,
-            _scope_digest(turn, receipt, execution, _source_pins(authority, query)))
+            _scope_digest(turn, receipt, execution, _source_pins(authority, query)), execution)
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
     return _NativeSourceView(turn, effective_plan_source_authority(
         turn.graph_context_receipt, turn.graph_context_execution.events))
@@ -309,17 +310,18 @@ def _navigation_query(turn):
 
 class NativeBodyNavigation:
     """Native source navigation; no classic registry dispatch or body cache."""
-    def __init__(self, adapter):
+    def __init__(self, adapter, *, view=None):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
         from ..integrations.dungeonmind.native_corpus_source import NativeCorpusContext
-        turn = adapter.fence.turn if adapter.fence is not None else None
-        authority = _navigation_view(turn).authority if turn is not None else adapter.native_source_authority
+        self.adapter = adapter
+        view = self.projection_view(view=view)
+        turn = view.turn if view is not None else None
+        authority = view.authority if view is not None else adapter.native_source_authority
         context = getattr(adapter, "native_corpus_context", None)
         if isinstance(authority, NativeCorpusAuthorityV1) and (
                 not isinstance(context, NativeCorpusContext)
                 or not _navigation_source_context_matches(turn, context, authority)):
             raise ValueError("Native navigation requires its original trusted source context")
-        self.adapter = adapter
         self._source_choice_context = None
         self._source_display = None
         self._direct_sources = None
@@ -850,12 +852,15 @@ class NativeBodyNavigation:
                 rows.extend(focus)
         return tuple(rows)
 
-    def ballot_rows(self):
-        view = self.projection_view()
+    def ballot_rows(self, *, view=None):
+        view = self.projection_view(view=view)
         return self.offered(view=view), self.examined(view=view)
 
-    def projection_view(self):
-        return _navigation_view(self.adapter.fence.turn) if self.adapter.fence is not None else None
+    def projection_view(self, *, view=None):
+        if self.adapter.fence is None:
+            return None
+        turn = self.adapter.fence.turn
+        return view if view is not None and view.turn is turn else _navigation_view(turn)
 
     def _commit(self, method, **fields):
         a = self.adapter
