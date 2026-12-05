@@ -42,6 +42,23 @@ In slice 4, let a GM add a session-local fork, enter it immediately or leave it 
 
 Use the [three-frame walkthrough](../Design/DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour) as a desktop paper prototype. Ask the GM to add an opening, improvise the mill, reconnect to the tower and explain where the party is after each action. Record whether they can resume the fight and predict what a fresh session inherits. Use the results to decide whether to consolidate the navbar entries into **Adventure**. The core interaction can ship behind the existing shortcuts.
 
+### Hempholm desktop rehearsal for slices 1 and 4
+
+Use the [clickable Hempholm mockup](../Design/assets/hempholm-at-the-table.html) as the visual reference for moving between a prepared card and its outline. Open the HTML file locally from a checkout or download it from GitHub. It runs offline and resets on refresh. The compact scene strip, wide parchment reading area, red read-aloud rule and separate GM cues come from the [August convention deck](../Design/ui-language/EVIDENCE-of-conks-styling.md). The mockup illustrates proposed navigation using the [adventure’s aftermath fork](../../evals/conks-source-to-plan-gold.md).
+
+Start in **Plan** on *Surface tree down*. Give the GM this prompt before demonstrating any controls: “The tree is down, Hempholm is burning, and the party stays to help. Show me what you would run now. Then look ahead at the raid and come back to the fire.”
+
+| GM action in the prototype | What the observer should see |
+| --- | --- |
+| Choose **Play from this card**, then **Zoom out to outline**. | The tree remains current. Both aftermath cards are visible, and the two paths rejoin at *Caretaker rampage* if the party stays. |
+| Select *Hempholm caught fire*, then **Follow into this scene**. | *Firefighting* opens with read-aloud prose and the Athletics check. The visited route records the fire branch. |
+| Zoom out, select *Caretaker rampage* and **Open prepared card**. | The GM can read the prepared roster and tactics. The session still identifies the fire as current. Opening the next card does not start combat. |
+| Return to the fire card. Repeat from the opening with the village spared. | The GM can recover their place and reach the same raid through *Premature celebration*. Each run records only the route taken. |
+
+**Embed table references in the card.** In Plan, let the author insert a saved roll table, statblock or image at a chosen point in a scene and give the disclosure a recognizable title. In Plan and Play, show the title when collapsed and expand the content in place by click or keyboard. On *Firefighting*, expand **Houses lost**, roll d4, and verify the result and highlighted row survive collapse and reopen. On *Caretaker assault*, open the caretaker statblock and village sketch independently. The GM can read either while keeping the card, notes and current scene in place. The prototype demonstrates reading, rolling and folding these sample embeds. Author insertion, saved reference identity and reopening the prepared card in a real session require product verification.
+
+Capture the first hesitation and ask “Where is the party now?” while the GM is reading ahead. Use that observation to decide whether the current-scene cue and return action are clear enough. Carry the same exercise into deployed desktop acceptance. Starting combat and resuming its tracker after reload remain separate slice 4 checks.
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
