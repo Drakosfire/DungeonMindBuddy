@@ -10,6 +10,7 @@ from collections.abc import Callable
 from functools import lru_cache, partial
 from contextlib import nullcontext
 from dataclasses import dataclass
+from hashlib import sha256
 import json
 import re
 from threading import Lock
@@ -24,7 +25,7 @@ from dungeonmind.contracts.vnext.native_source import (
 )
 from dungeonmind.contracts.vnext.source import EvidenceRefV3
 from dungeonmind.infrastructure.postgres.selective_query import RetainedSelectiveQuery
-from application_state.agent_conversation.native_statement_input import digest
+from application_state.agent_conversation.native_statement_input import canonical, digest
 from application_state.agent_conversation.native_plan_assertions import (
     NativeEpisodeCampaignFocusV1, NativeNamedRecapBoundV1, NativePlanAssertionMatchV1, NativePlanQueryV2, NativePlanAssertionReadAuthorizedV1,
     NativePlanAssertionReadV1, NativeAssertionSpanV1, NativeAssertionPdfRegionV1, NativeGraphQueryV3, NativeGraphQueryV4, NativeObjectMatchV1, NativeAuthoredTargetV1,
@@ -38,6 +39,10 @@ from .native_statement_answer_context import header, build_support, authority as
 from .native_pdf_evidence import open_admitted_pdf_evidence
 from .managed_world_graph_projection import resolve_managed_world_binding
 from .world_graph_projection import WorldGraphProjectionServiceError
+
+
+_MAX_OFFER_DIGESTS = 8192
+_MAX_SELECTIVE_OFFER_WIRE_BYTES = 8 * 1024 * 1024
 
 
 @dataclass(frozen=True)
@@ -127,8 +132,12 @@ def _subject_labels(statement_id, paths, entities, campaign, *, labels=None):
     return ', '.join(sorted(set(subjects)))
 
 
+def _wire_assertion_bytes(assertion):
+    return canonical(assertion_contract(assertion)).encode()
+
+
 def _wire_assertion_digest(assertion):
-    return digest(assertion_contract(assertion))
+    return sha256(_wire_assertion_bytes(assertion)).hexdigest()
 
 
 @lru_cache(maxsize=1)
@@ -151,8 +160,36 @@ def _offer_digest_for_revision(revision):
             return existing
         value = _wire_assertion_digest(assertion)
         with lock:
-            if len(cached) < 8192:
+            if len(cached) < _MAX_OFFER_DIGESTS:
                 cached.setdefault(key, value)
+        return value
+
+    return offer_digest
+
+
+@lru_cache(maxsize=1)
+def _selective_offer_digest(revision_identity):
+    """Reuse the wire digest of the exact immutable record Core admitted again."""
+    cached = {}
+    lock = Lock()
+    retained_wire_bytes = 0
+
+    def offer_digest(assertion):
+        nonlocal retained_wire_bytes
+        key = assertion.assertion_id
+        with lock:
+            entry = cached.get(key)
+            if entry is not None and entry[0] is assertion:
+                return entry[1]
+        wire = _wire_assertion_bytes(assertion)
+        value = sha256(wire).hexdigest()
+        with lock:
+            entry = cached.get(key)
+            previous_size = entry[2] if entry is not None else 0
+            total = retained_wire_bytes - previous_size + len(wire)
+            if total <= _MAX_SELECTIVE_OFFER_WIRE_BYTES and (entry is not None or len(cached) < _MAX_OFFER_DIGESTS):
+                cached[key] = (assertion, value, len(wire))
+                retained_wire_bytes = total
         return value
 
     return offer_digest
@@ -616,8 +653,12 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     discovery_hops = []
     # Cache only the wire digest of an immutable record already admitted by
     # Core. Every query still runs scoped discovery, eligibility, and labels.
-    assertion_digest = (_offer_digest_for_revision(access.parsed)
-                        if source_context is not None and selective is None else _wire_assertion_digest)
+    if selective is not None:
+        assertion_digest = _selective_offer_digest(access.parsed.identity)
+    elif source_context is not None:
+        assertion_digest = _offer_digest_for_revision(access.parsed)
+    else:
+        assertion_digest = _wire_assertion_digest
     with measure("native_turn_graph_match_catalog"):
         matches, assertion_matches, entity_gaps, _entities = _entity_catalog(discovered, pinned,
             space=space, revision_id=revision_id, scope_mode=scope_mode, campaign_id=campaign_id,
