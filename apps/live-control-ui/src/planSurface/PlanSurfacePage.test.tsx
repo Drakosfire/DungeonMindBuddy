@@ -4595,6 +4595,7 @@ it('inserts a named card before the selected outline card', async () => {
   const insert = within(outline.getByText('Insert a card before Warehouse', { exact: true }).closest('details')!);
   fireEvent.change(insert.getByLabelText('New card title'), { target: { value: 'Across the bridge' } });
   fireEvent.click(insert.getByRole('button', { name: 'Insert card' }));
+  expect(await screen.findByRole('region', { name: 'Prepare Across the bridge' })).toBeVisible();
   fireEvent.click(outlineButton);
   const entries = within(await screen.findByRole('list', { name: 'Plan cards' })).getAllByRole('listitem');
   expect(entries.findIndex(entry => entry.textContent?.startsWith('Across the bridge')))

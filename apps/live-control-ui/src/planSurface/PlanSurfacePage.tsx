@@ -2733,7 +2733,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                               const title = String(new FormData(event.currentTarget).get("title") ?? "");
                               try {
                                 const inserted = insertSceneBeforeOutlineCard(active, sceneId, title);
-                                navigatePlanScene(inserted);
+                                setSceneNavigation({ identity: navigationIdentity, sceneId: inserted });
+                                writePlanScenePosition(worldId, documentId, inserted);
+                                setDocumentSceneJump({ identity: editorIdentity, sceneId: inserted });
                                 setOutlinePreview(null);
                                 setStartPlayError(null);
                                 setMessage("Card inserted before the selected scene.");
