@@ -558,6 +558,17 @@ it.each([
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it("opens and exits raw source from Edit tools without a Plan write", async () => {
+  const { apis } = await mountOwner(navigationMarkdown);
+  const editHost = await openPlanEditHost();
+  fireEvent.click(within(editHost).getByRole("button", { name: "Edit Markdown source" }));
+  expect(screen.getByRole("textbox", { name: "Plan Markdown" })).toHaveValue(navigationMarkdown);
+  fireEvent.click(within(editHost).getByRole("button", { name: "Return to editor" }));
+  expect(screen.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
+  expect(apis.prepare).not.toHaveBeenCalled();
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
 it("authors an option destination through Edit and reopens it in saved Cards", async () => {
   const { apis, mounted } = await mountOwner(navigationMarkdown);
   const editHost = await openPlanEditHost();
@@ -568,7 +579,7 @@ it("authors an option destination through Edit and reopens it in saved Cards", a
   fireEvent.click(target);
   await waitFor(() => expect(target).toBeChecked());
   await openCards();
-  expect(within(editHost).getByText("Open Document view to change option destinations.")).toBeVisible();
+  expect(within(editHost).getByText("Turn off Cards to change option destinations.")).toBeVisible();
   expect(target).toBeDisabled();
   await savePlan();
   expect(apis.readServer().savedMarkdown).toContain("id=option:boat activates=scene:regent");

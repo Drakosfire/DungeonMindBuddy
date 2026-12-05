@@ -838,7 +838,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const destinationPanel = indexed?.status === "ready" && indexed.index.options.length ? (
       <details>
         <summary>Option destinations</summary>
-        {cardsViewActive ? <p>Open Document view to change option destinations.</p> : null}
+        {cardsViewActive ? <p>Turn off Cards to change option destinations.</p> : null}
         {indexed.index.options.map(option => (
           <details key={option.optionId}>
             <summary>{titles.get(option.choiceId) || "Choice"} · {titles.get(option.optionId) || "Option"}</summary>
@@ -2087,7 +2087,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, workObject) : null, [status, saving, fidelityBlocked, createUncertain, recoveryConflict, uncertainCreateDraft,
     documentId, markdown, title, documentActions, toolbarModel, workObject, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Use Document to make it.") })], [worldId]);
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
   const documentEditingExtensions = useMemo(
     () => composing ? [SemanticMarkdownPaste, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
@@ -2205,7 +2205,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     if(!tourIsCurrent())return;
     if (!canStartPlayFromSavedPlan || !documentId) return;
     if (playableStructure.status !== "ready") {
-      setStartPlayError("This Plan's playable structure needs attention. Open Document view and review its headings before starting Play.");
+      setStartPlayError("This Plan's playable structure needs attention. Turn off Cards and review the editor headings before starting Play.");
       return;
     }
     if (needsPlayPreparation) {
@@ -2707,7 +2707,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
           key={`${worldId}:${documentId}:${forkRequest.runId}:${forkRequest.forkId}`}
           worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId} scenes={navigationScenes}
-          disabledReason={cardsViewActive || sourceEditing ? "Open Document view to add this fork."
+          disabledReason={cardsViewActive || sourceEditing ? "Return to the editor to add this fork."
             : !editor || status !== "ready" || structureProtectionRef.current ? "Wait for the Plan to be ready to edit." : null}
           onKeep={fork=>{
             const active = editorRef.current;
@@ -2732,7 +2732,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
                 }
               }}>Prepare Plan for Play</button>
-            {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
+            {(sourceEditing || composing || cardsViewActive) && <p>Return to the editor to prepare the whole Plan.</p>}
           </section>
         ) : null}
         {documentId && canAddOpeningScene ? (
@@ -2750,7 +2750,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   setStartPlayError(cause instanceof Error ? cause.message : "Could not add an opening Scene.");
                 }
               }}>Add opening Scene</button>
-            {(sourceEditing || composing || cardsViewActive) && <p>Open Document view to prepare the whole Plan.</p>}
+            {(sourceEditing || composing || cardsViewActive) && <p>Return to the editor to prepare the whole Plan.</p>}
           </section>
         ) : null}
         {createUncertain ? (

@@ -132,8 +132,9 @@ export function SurfaceContextPopover({
       };
       const alternative = align === "start" ? "end" : "start";
       setResolvedAlign(fits(align) || !fits(alternative) ? align : alternative);
+      const left = Math.max(margin, Math.min(rect.left, window.innerWidth - margin - rect.width));
       const top = Math.max(margin, Math.min(rect.top, window.innerHeight - margin - rect.height));
-      panel.style.translate = `0 ${top - rect.top}px`;
+      panel.style.translate = `${left - rect.left}px ${top - rect.top}px`;
     }
     function handleScroll(event: Event) {
       if (event.target instanceof Node && panel?.contains(event.target)) return;
@@ -166,6 +167,9 @@ export function SurfaceContextPopover({
 
     function handleKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        if (panelRef.current?.contains(document.activeElement)) {
+          rootRef.current?.querySelector<HTMLElement>(":scope > button")?.focus();
+        }
         onOpenChange(false);
       }
     }
@@ -199,6 +203,7 @@ export function SurfaceContextPopover({
           data-placement={placement}
           data-align={resolvedAlign}
           role="dialog"
+          aria-label={title}
         >
           {title ? <div className="surface-context-popover__title">{title}</div> : null}
           <div className="surface-context-popover__body">{children}</div>

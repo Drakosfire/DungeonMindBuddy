@@ -43,6 +43,11 @@ it('attaches only the previewed section of an exact World revision', async () =>
   await expect(readSavedTextCitation(world, refId)).resolves.toEqual({title: 'Consequences', content: '## Consequences\nAn exact publisher passage.'});
   read.mockResolvedValueOnce({...snapshot, committed_content_sha256: 'a'.repeat(64)} as Awaited<ReturnType<typeof getCommittedPageSnapshot>>);
   await expect(readSavedTextCitation(world, refId)).rejects.toThrow('source changed');
+  expect(screen.getByRole('dialog', {name: 'Add a passage from a World document'})).toContainElement(add);
+  add.focus();
+  fireEvent.keyDown(add, {key: 'Escape'});
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+  expect(screen.getByRole('button', {name: 'Add source passage'})).toHaveFocus();
 });
 
 it('distinguishes repeated Actions headings while retaining their exact saved passage IDs', async () => {
