@@ -5573,9 +5573,17 @@
       "Q15": {
         "covering_proof_bytes": 760,
         "first_observed_gap": "authenticated_section_offer_to_selected_read",
+        "catalogue_position": 30,
+        "catalogue_pins": 30,
+        "exact_transfer_joined_to_catalogue": true,
+        "matches_sharing_only_term": 13,
+        "matches_with_same_term_set": 5,
+        "target_specific_jev_reason_retained": false,
         "exact_label_prefixes": [
           {
             "prefix": 22,
+            "provider_candidate_position": 60,
+            "provider_candidates": 75,
             "owning_source_projection_count_for_exact_handle": 1,
             "authenticated_exact_label_matches": 1,
             "reconstructed_exact_label_matches": 1,
@@ -5585,6 +5593,8 @@
           },
           {
             "prefix": 53,
+            "provider_candidate_position": 48,
+            "provider_candidates": 62,
             "owning_source_projection_count_for_exact_handle": 1,
             "authenticated_exact_label_matches": 1,
             "reconstructed_exact_label_matches": 1,

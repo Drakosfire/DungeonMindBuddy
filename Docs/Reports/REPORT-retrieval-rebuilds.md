@@ -2874,12 +2874,18 @@ checks. The owner ran 54 focused checks. The 15-case coverage,
 latency, and signed-in release gates remain open.
 [Ordinary and held receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
-Q15 already presents the exact missing proof. Its navigation label and
-matched terms do not expose the source text to Jev. The existing preview
-wire accepts a verified excerpt under the request budget. Its ordinary
-Plan control proved authorization, selection, and citation reopening.
-It established no coverage gain for this case, and no preview change was
-made here. [Existing preview wire and boundary](../Plans/HANDOFF-RETRIEVAL-native-section-preview-wire.md)
+Q15 had already opened the exact 760-byte passage at catalogue position
+30 of 30. Its unique label appeared at positions 60 of 75 and 48 of 62 on
+the authenticated ballots. Thirteen other search matches shared its only
+term, and five shared the exact term set. Neither selection records a
+reason for skipping this row. Its catalogue acquisition already supplied
+the bytes to the request-local capture. The existing preview wire can
+show those bytes without another source read or authorizing writer use.
+Its ordinary Plan control proved separate selection, authorization, and
+citation reopening. Q15 still needs a way to choose a small useful set of
+previews without using the evaluation answer. The existing read authority
+check still owns admission when Jev selects a passage.
+[Existing preview wire and boundary](../Plans/HANDOFF-RETRIEVAL-native-section-preview-wire.md)
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The archived term index confirms that the existing adjacent publication
