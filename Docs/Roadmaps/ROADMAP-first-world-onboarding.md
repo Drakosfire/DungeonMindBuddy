@@ -42,6 +42,8 @@ In slice 4, let a GM add a session-local fork, enter it immediately or leave it 
 
 Use the [three-frame walkthrough](../Design/DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour) as a desktop paper prototype. Ask the GM to add an opening, improvise the mill, reconnect to the tower and explain where the party is after each action. Record whether they can resume the fight and predict what a fresh session inherits. Use the results to decide whether to consolidate the navbar entries into **Adventure**. The core interaction can ship behind the existing shortcuts.
 
+**Flow outline in Contents.** Plan maps authored destinations from the open document. Play maps the captured session edition and marks the current scene while the GM browses. Choose an option to inspect its destination in the outline, then open that scene card. Return to **Flow outline** to pick up at the same scroll position. In editable Plan Document view, **Insert scene** on a path introduces a card and keeps its original onward destination. Verify the deployed fire route and lookahead against Hempholm before treating the walkthrough as complete.
+
 ### Hempholm desktop rehearsal for slices 1 and 4
 
 Use the [clickable Hempholm mockup](../Design/assets/hempholm-at-the-table.html) as the visual reference for moving between a prepared card and its outline. Open the HTML file locally from a checkout or download it from GitHub. It runs offline and resets on refresh. The compact scene strip, wide parchment reading area, red read-aloud rule and separate GM cues come from the [August convention deck](../Design/ui-language/EVIDENCE-of-conks-styling.md). The mockup illustrates proposed navigation using the [adventure’s aftermath fork](../../evals/conks-source-to-plan-gold.md).
