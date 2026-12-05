@@ -3702,7 +3702,8 @@ class AgentConversationService:
 
     def settle_pending_build_source(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
-                                    materialize_source, authorize_current_access):
+                                    materialize_source, authorize_current_access,
+                                    runtime_view=None):
         """Admit one public-owner preparation after current request/access checks.
 
         Callbacks are host-owned, never model/client values. Materialization runs
@@ -3712,7 +3713,7 @@ class AgentConversationService:
         perform their own current-access checks.
         """
         from . import types as t
-        from .native_execution import NativeBuildSourceSettledV1
+        from .native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
         from .build_source_free import build_observations, pending_source_work, validate_pending_source_settlement
         from .native_plan_assertions import NativeGraphQueryV4
         from .native_plan_statements import NativePlanQueryUnavailableV1
@@ -3724,8 +3725,17 @@ class AgentConversationService:
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, replay_event_id=event_id)
-            if authorize_current_access(conn, before, None) is not True:
+            checkpoint = None
+            if (type(before.graph_context_execution) is SurfaceNativeExecutionV1
+                    and type(runtime_view) is Turn and runtime_view is not before and runtime_view == before):
+                checkpoint = repo.capture_retrieval_checkpoint(conn, before)
+            guarded_prefix = (before, checkpoint) if checkpoint is not None else None
+            # Callbacks use the host's separate view. The locked Turn stays private to App.
+            materialization_turn = runtime_view if guarded_prefix is not None else before
+            if authorize_current_access(conn, materialization_turn, None) is not True:
                 raise ApplicationStateConflictError('Current access does not authorize pending source preparation')
+            if guarded_prefix is not None and runtime_view != before:
+                raise ApplicationStateConflictError('Pending source callback changed its admitted Turn')
             if before.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending source claim expired before preparation')
             prior = [event for event in before.graph_context_execution.events if type(event) is NativeBuildSourceSettledV1]
@@ -3745,13 +3755,14 @@ class AgentConversationService:
             captured_receipt = before.graph_context_receipt
             captured_message, work_event_id = before.user_text, work.event_id
             event_sequence = len(before.graph_context_execution.events)
-            frozen = (before.graph_context_receipt.context_receipt_sha256,
-                      before.graph_context_execution.execution_policy_sha256,
-                      t.canonical_sha256(before.graph_context_execution),
-                      before.submitted_intent_fingerprint_v2)
+            if guarded_prefix is None:
+                frozen = (captured_receipt.context_receipt_sha256,
+                          before.graph_context_execution.execution_policy_sha256,
+                          t.canonical_sha256(before.graph_context_execution),
+                          before.submitted_intent_fingerprint_v2)
         # No App transaction/row lock remains held during external source IO.
         with storage_phase("source_materialization"):
-            prepared = materialize_source(before)
+            prepared = materialize_source(materialization_turn)
         if (type(prepared) is not tuple or len(prepared) != 2
                 or type(prepared[0]) is not t.NativeCorpusAuthorityV1
                 or type(prepared[1]) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)):
@@ -3759,7 +3770,7 @@ class AgentConversationService:
         try:
             settlement = NativeBuildSourceSettledV1.model_validate_json(json.dumps({
                 'event_id': str(event_id), 'sequence': event_sequence,
-                'pending_context_receipt_sha256': frozen[0], 'work_event_id': str(work_event_id),
+                'pending_context_receipt_sha256': captured_receipt.context_receipt_sha256, 'work_event_id': str(work_event_id),
                 'admitted_from_revision': expected_revision,
                 'source_authority': prepared[0].model_dump(mode='json', by_alias=True),
                 'native_query': prepared[1].model_dump(mode='json', by_alias=True)}))
@@ -3771,30 +3782,22 @@ class AgentConversationService:
         prepared = (settlement.source_authority, settlement.native_query)
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
-            actual = (current.graph_context_receipt.context_receipt_sha256,
-                      current.graph_context_execution.execution_policy_sha256,
-                      t.canonical_sha256(current.graph_context_execution),
-                      current.submitted_intent_fingerprint_v2)
-            if actual != frozen:
-                raise ApplicationStateConflictError('Pending request or execution changed during source preparation')
-            if authorize_current_access(conn, current, prepared) is not True:
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+            if guarded_prefix is None:
+                actual = (current.graph_context_receipt.context_receipt_sha256,
+                          current.graph_context_execution.execution_policy_sha256,
+                          t.canonical_sha256(current.graph_context_execution),
+                          current.submitted_intent_fingerprint_v2)
+                if actual != frozen:
+                    raise ApplicationStateConflictError('Pending request or execution changed during source preparation')
+            if authorize_current_access(conn, runtime_view if guarded_prefix is not None else current, prepared) is not True:
                 raise ApplicationStateConflictError('Current access changed during pending source preparation')
-            # The public access check can itself take time; retain the live claim fence.
-            if current.claim_expires_at <= repo.database_clock(conn):
-                raise ApplicationStateConflictError('Pending source claim expired before admission')
-            try:
-                prior = current.graph_context_execution
-                execution = self._bind_execution_append(current.graph_context_receipt,
-                    prior.model_copy(update={'events': [*prior.events, settlement]}))
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution,
-                locked_turn=_locked_pending_append_input(current, authorize_current_access))
-            if updated is None:
-                raise ApplicationStateConflictError('Pending source claim changed before append')
-            return updated, True
+            if guarded_prefix is None:
+                return self._append_pending_checked(conn, current, settlement, expected_revision,
+                    authorize_current_access=authorize_current_access)
+            if runtime_view != current:
+                raise ApplicationStateConflictError('Pending source callback changed its admitted Turn')
+            return self._append_pending_retrieval_suffix(conn, current, (settlement,), guarded_image=checkpoint)
 
     def reopen_pending_build_source(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt,

@@ -1551,6 +1551,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, event_id: UUID,
         materialize_source: Callable[..., Any], authorize_current_access: Callable[..., bool],
+        runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def complete_pending_native_base_turn(self, result: TurnResult, *, output_proof: Any,
@@ -1996,6 +1997,9 @@ class _ClaimFence:
                             fields["runtime_view"] = current
                         elif method_name in {"record_pending_native_selection", "authorize_pending_build_writer"}:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
+                        elif method_name == "settle_pending_build_source":
+                            self._checkpoint_handoff.committed = None
+                            fields["runtime_view"] = current
                         else:
                             self._checkpoint_handoff.committed = None
                     with measure("native_writer_authorization_persistence"):

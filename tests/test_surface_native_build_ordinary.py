@@ -3522,15 +3522,18 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
     (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
     ("source_grant_ack", True), ("writer_response_checkpoint", True),
+    ("source_preparation_checkpoint", True), ("source_preparation_callback", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     import psycopg
     from application_state.agent_conversation import build_pending_native, repository
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
     from application_state.agent_conversation.native_corpus import acquired_body_reads
     from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+    from apps.live_control_server.services.build_pending_source import PendingBuildSourcePreparation
     from tests.test_agent_turn_trace import assert_direct_source_app_timing
     from tests.test_plan_jev_dispatch import assert_retrieval_driver_entry_trace
 
@@ -3611,12 +3614,45 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     appended = []
     guarded_selections, guarded_writers, guarded_sources, guarded_dispatch = [], [], [], []
     refused_writer_responses = []
+    guarded_source_preparations = []
+    preparation_prefix = None
+    capture_checkpoint = repository.capture_retrieval_checkpoint
     guard_checkpoint = repository.guard_retrieval_checkpoint
+
+    def track_preparation(conn, turn):
+        nonlocal preparation_prefix
+        checkpoint = capture_checkpoint(conn, turn)
+        if checkpoint is not None:
+            assert preparation_prefix is None
+            preparation_prefix = turn
+        return checkpoint
+
+    monkeypatch.setattr(repository, "capture_retrieval_checkpoint", track_preparation)
+    if interrupt_after == "source_preparation_callback":
+        authorize_preparation = PendingBuildSourcePreparation._authorize
+
+        def change_host_view(owner, conn, turn, prepared):
+            allowed = authorize_preparation(owner, conn, turn, prepared)
+            if prepared is not None:
+                assert turn is not preparation_prefix and turn == preparation_prefix
+                turn.user_text = "Changed by the host callback"
+            return allowed
+
+        monkeypatch.setattr(PendingBuildSourcePreparation, "_authorize", change_host_view)
 
     def track_guard(conn, turn, checkpoint):
         if turn.provenance.surface_id == "build":
             events = turn.graph_context_execution.events
             last = events[-1]
+            if turn is preparation_prefix:
+                guarded_source_preparations.append(turn.turn_id)
+                if interrupt_after == "source_preparation_checkpoint":
+                    with conn.transaction(force_rollback=True):
+                        assert conn.execute(
+                            "UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
+                            "WHERE turn_id=%s", (turn.turn_id,),
+                        ).rowcount == 1
+                        return guard_checkpoint(conn, turn, checkpoint)
             if (interrupt_after == "writer_response_checkpoint"
                     and type(last) is t.ProviderOutcomeEventV1 and last.outcome == "sdk_entered"
                     and type(events[-2]) is t.ProviderAttemptAuthorizedEventV5
@@ -3816,6 +3852,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source="full-document", before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
+    if interrupt_after in {"source_preparation_checkpoint", "source_preparation_callback"}:
+        assert guarded_source_preparations == [case.turn.turn_id]
+        assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
+        assert all("operation" not in json.loads(call.content)["questions"] for call in case.decisions.calls)
+        assert not any(type(e) is NativeBuildSourceSettledV1 for e in case.turn.graph_context_execution.events)
+        return
     if interrupt_after == "writer_response_checkpoint":
         assert case.response.status_code >= 400 and not case.writer.calls
         attempt, = refused_writer_responses
@@ -3876,6 +3918,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
     storage = trace['app_storage']
+    [prepared_source] = [row for row in storage if row['operation'] == 'settle_pending_build_source']
+    assert prepared_source['metrics']['turn_decode_validation']['count'] == 1
+    assert guarded_source_preparations == [case.turn.turn_id]
     writer_start = next(i for i, row in enumerate(storage) if row['operation'] == 'authorize_pending_writer_selection')
     writer_stop = next(i for i, row in enumerate(storage) if row['operation'] == 'record_pending_build_writer_selection')
     writer_operations = ('authorize_pending_writer_selection', 'enter_pending_app_page_sdk',
