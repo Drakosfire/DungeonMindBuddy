@@ -3496,6 +3496,60 @@ single-case qualification. The combined cohort, latency gate and
 signed-in Build, Plan and Play verification remain open.
 [Q13 proof and timing receipts](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
 
+###### Early Build discovery changes the first ballot
+
+All 15 retained writer-off Build turns had an acknowledged `source_lookup`
+before their first retrieval ballot. All 15 first ballots selected lexical
+search and keyword hints. Twelve also selected Graph objects, 11 selected
+direct sources and four selected pages. Moving search before the ballot can
+give that same decision better offers. These choices give no basis to count
+the whole ballot as removable.
+
+The local candidate reuses the shared discovery grant and observation after
+Build settles corpus authority. One published-recap Build discussion recorded
+both before the first retrieval authorization. The ballot offered exact
+sections and keyword hints, and the selected citations reopened. The anchored
+Build control and existing Plan discovery check also passed. These were
+three focused tests with fixture transports and one disposable App database.
+
+The current Build scope does not distinguish broad corpus lookup from a
+direct read or sufficient Graph support. The existing direct-only fixture
+uses the same opening scope and question as broad retrieval and requires
+zero corpus scans. Early discovery would add a scan there. The retained
+15 cases establish frequency only within that cohort. Keep this candidate
+out of the release baseline until direct and Graph controls and a matched
+ordinary writer-off capture establish the work and evidence impact.
+
+###### Separate complete recap searches from failed reads
+
+The Q13 batch selected 46 handles and requested finish after successful
+reads. The unsuccessful source had five published primary pins with zero
+matches in the 17 direct query terms. The five ranges total 5,442 bytes
+against the source's 5,670-byte scan bound. The held inventory fits both
+Core term batches. The retained publication record lacks the target's
+complete-coverage marker, and the retained turn lacks a Core completion
+receipt for the two scans.
+
+The independent challenge found that the existing finish vote assumes a
+successful read. The missing recap could carry a unique requested detail,
+even when another selected read succeeds. The candidate therefore adds a
+separate prospective choice. When Jev explicitly accepts an empty literal
+result from a selected recap, App can use that result for closure alongside
+at least one successful selected evidence read. The empty outcome supplies
+no writer excerpt or citation. The producer needs a complete primary
+publication marker and a complete scan of every admitted primary pin for
+each term batch at the exact granted revision and authority epoch. The
+marker records generation of the bounded primary inventory. It carries
+no commitment to every historical proof or any proof excluded by the
+grant's audience. The option describes only the admitted scope. Budget
+refusal, a short scan and unavailable or changed authority prevent closure.
+
+The held Q13 prefix closes on 37 positive observation IDs only when the
+test substitutes both that prospective choice and a source-bound empty
+outcome for the one unavailable read. Each substitution alone leaves the
+batch open. This proves the closure boundary on the recorded order. It
+leaves the actual Core completion, Jev's choice and elapsed savings open.
+
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
 The retained App rows include SDK entry and controller outcome settlement

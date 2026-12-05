@@ -43,6 +43,8 @@ The [saved-scene Play control](../Docs/Design/DECISION-action-and-retrieval.md#s
 
 The [ordinary Build source-scope controls](right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire) verify the two offered choices, `anchored` and `source_lookup`. An unclear task uses opening clarification. A tied discussion scope stops before fresh acquisition.
 
+The [prospective recap finish controls](../tests/application_state/test_surface_native_acquisition.py) pair a complete, empty recap scan with a positive selected read. Check that Jev explicitly chose to finish with examined recaps and that the empty result supplies no citation. An unavailable, incomplete or unresolved search keeps the batch open, as does a batch with no positive read.
+
 The [locked batch-closure check](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure) verifies that Build can close an already observed source batch with one pending owner validation, then replay the same closure without another append. The action and citation expectations still apply to the resulting packet.
 
 The [selected body batch check](../tests/test_surface_native_build_ordinary.py) verifies that pending Build's search and selected body transactions each use their own validated locked owner. Core I/O stays between the durable grant and observation, and the saved evidence reopens at the exact extent.
