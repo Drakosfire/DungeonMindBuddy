@@ -53,7 +53,7 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
     world_id: worldId,
     document_id: null,
     title: "Plan",
-    markdown: "# Session plan\n",
+    markdown: "---\ndmb_scene_ideas: [Dormant idea]\n---\n\n# Session plan\n",
     revision: null,
   }));
   vi.spyOn(liveApi, "listWorldContainers").mockResolvedValue({
@@ -138,10 +138,9 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   });
 
   renderPlan();
-  const host = await screen.findByTestId("markdown-editor-toolbar");
   const navbar = await screen.findByRole("group", { name: "Plan document actions" });
   await waitFor(() => expect(within(navbar).getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  expect(within(host).queryByRole("button", { name: "Save Plan" })).not.toBeInTheDocument();
+  expect(screen.queryByTestId("markdown-editor-toolbar")).not.toBeInTheDocument();
   expect(screen.queryByLabelText("Idea title")).not.toBeInTheDocument();
   const planPage = screen.getByTestId("world-owned-plan");
   expect(within(planPage).getByRole("heading", { level: 1, name: "New Plan" })).toHaveClass("sr-only");
@@ -155,12 +154,12 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   expect(within(navbar).getByLabelText("Plan title")).toHaveValue("Plan");
   fireEvent.change(within(navbar).getByLabelText("Plan title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
-  expect(within(host).getByRole("button", { name: "Edit Markdown source" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Edit Markdown source" })).not.toBeInTheDocument();
   for (const label of ["Page layout", "Playable structure", "Text", "Insert blocks"]) {
-    expect(within(host).queryByText(label, { selector: "summary" })).not.toBeInTheDocument();
+    expect(screen.queryByText(label, { selector: "summary" })).not.toBeInTheDocument();
   }
   for (const name of ["Bold", "Read aloud", "Insert roll table", "Add Beat"]) {
-    expect(within(host).queryByRole("button", { name })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name })).not.toBeInTheDocument();
   }
   fireEvent.click(within(navbar).getByRole("button", { name: "Save Plan" }));
   await screen.findByText("Saved to this World.");
@@ -171,4 +170,6 @@ it("routes World Plan title and Save through the visible toolbar at 390×844", a
   expect(commit).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldId, document_id: savedRecord.document_id }));
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`document:${savedRecord.document_id}`));
   expect(commit).toHaveBeenCalledTimes(1);
+  expect(commit.mock.calls[0]?.[0].markdown).toContain("dmb_scene_ideas: [Dormant idea]");
+  expect(screen.queryByRole("button", { name: "Show scene: Dormant idea" })).not.toBeInTheDocument();
 });

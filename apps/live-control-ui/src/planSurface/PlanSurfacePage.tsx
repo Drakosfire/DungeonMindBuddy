@@ -110,6 +110,7 @@ import {
 } from "./agentEdit/planAgentEditProposal";
 import { MarkdownEditorToolbar, type MarkdownEditorToolbarModel } from "../tiptap/MarkdownEditorToolbar";
 import { CALLOUT_KINDS, defaultCalloutLabel } from "../tiptap/markdown/calloutMarkdown";
+import { MarkdownLinkTyping } from "../tiptap/extensions/MarkdownLinkTyping";
 import { SemanticMarkdownPaste } from "../tiptap/extensions/SemanticMarkdownPaste";
 import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from '../rulesLookup/rulesLookupProjection';
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
@@ -141,6 +142,7 @@ type SelectedWorldPlanPlayableEditTarget = {
 
 // Preserve the authoring commands while their inline presentation is paused.
 const HIDDEN_PLAN_TOOLBAR_SECTIONS = [
+  "world-plan-source",
   "world-plan-layout",
   "world-plan-structure",
   "world-plan-format",
@@ -172,7 +174,7 @@ function markdownFidelityDetails(warnings: readonly string[]): string {
 }
 
 function markdownFidelityWarningText(warnings: readonly string[]): string {
-  return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit Markdown source under Plan document controls to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
+  return `This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Repair Markdown to resolve these constructs; the original and local recovery copy remain unchanged. ${markdownFidelityDetails(warnings)}`;
 }
 
 function markdownFidelityRejectionText(warnings: readonly string[]): string {
@@ -2047,9 +2049,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     ],
   }) : null, [status, saving, fidelityBlocked, recoveryConflict, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
   const documentEditingExtensions = useMemo(
-    () => composing ? [SemanticMarkdownPaste, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
+    () => composing ? [SemanticMarkdownPaste, MarkdownLinkTyping, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
   );
   const selectPlanView = (view: "cards" | "document") => {
@@ -2750,11 +2752,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         ) : null}
         {fidelityWarnings.length ? (
           <section role="alert" aria-label="Markdown preservation warning">
-            <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Edit Markdown source under Plan document controls to resolve these constructs; the original and local recovery copy remain unchanged.</p>
+            <p>This Plan contains Markdown the editor cannot safely preserve. Visual editing and autosave are paused to protect the saved text. Use Repair Markdown to resolve these constructs; the original and local recovery copy remain unchanged.</p>
             <ul>{fidelityWarnings.map((warning, index) => <li key={`${index}:${warning}`}>{warning}</li>)}</ul>
           </section>
         ) : null}
 
+        {(fidelityBlocked || sourceEditing) && status === "ready" && !composing && !cardsViewActive && (
+          <button type="button" onClick={() => {
+            setSourceEditing(!sourceEditing);
+            if (!sourceEditing) setEditorGeneration(value => value + 1);
+          }}>{sourceEditing ? "Finish Markdown repair" : "Repair Markdown"}</button>
+        )}
         {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}

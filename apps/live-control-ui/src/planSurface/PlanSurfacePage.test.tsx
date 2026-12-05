@@ -3427,12 +3427,16 @@ it("preserves unsupported source and recovery bytes and refuses Save before prep
   const editorSurface = await screen.findByTestId("world-owned-plan-markdown-editor");
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeDisabled());
   expect(screen.getByRole("alert", { name: "Markdown preservation warning" })).toHaveTextContent(/cannot safely preserve/i);
-  expect(screen.getByRole("alert", { name: "Markdown preservation warning" })).toHaveTextContent("Edit Markdown source under Plan document controls");
-  expect(within(screen.getByTestId("markdown-editor-toolbar")).getByRole("button", { name: "Edit Markdown source" })).toBeEnabled();
+  expect(screen.getByRole("alert", { name: "Markdown preservation warning" })).toHaveTextContent("Use Repair Markdown");
   expect(editorSurface.querySelector(".ProseMirror")).toHaveAttribute("contenteditable", "false");
   const recoveryKey = `dmb:world-plan-local-draft:v2:${worldId}`;
   const recoveryBytes = localStorage.getItem(recoveryKey);
   expect(JSON.parse(recoveryBytes ?? "null").markdown).toBe(unsupportedMarkdown);
+
+  fireEvent.click(screen.getByRole("button", { name: "Repair Markdown", exact: true }));
+  expect(await screen.findByRole("textbox", { name: "Plan Markdown" })).toHaveValue(unsupportedMarkdown);
+  fireEvent.click(screen.getByRole("button", { name: "Finish Markdown repair" }));
+  expect(screen.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
 
   await act(async () => { capturedPlanControls().save(); });
 
