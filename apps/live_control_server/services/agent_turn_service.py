@@ -1974,9 +1974,11 @@ class _ClaimFence:
                             "record_pending_build_writer_selection", "authorize_pending_build_writer",
                             "authorize_native_direct_sources", "observe_native_direct_sources",
                             "authorize_native_body_reads", "observe_native_body_reads",
+                            "authorize_native_body_search", "observe_native_body_search",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
-                            if method_name in {"authorize_native_direct_sources", "authorize_native_body_reads"}:
+                            if method_name in {"authorize_native_direct_sources", "authorize_native_body_reads",
+                                               "authorize_native_body_search"}:
                                 fields["runtime_view"] = current
                         else:
                             self._checkpoint_handoff.committed = None
