@@ -1,12 +1,5 @@
-import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
-import { ROUTE_COMPATIBILITY_PUBLICATIONS } from "../agentInteraction/surfaceInteractionCompat";
-import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { ToolHostView, type ToolHostViewGroup } from "../surfaceInteraction/toolHost/ToolHostView";
-import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
-import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
-import { WorldPlanSurfaceContext } from "../planSurface/components/PlanSurfaceContext";
-import { buildWorldPlanSurfaceIdentity, worldPlanWorkObject } from "../planSurface/worldPlanIdentity";
 import "../styles.css";
 
 const groups: readonly ToolHostViewGroup[] = [{
