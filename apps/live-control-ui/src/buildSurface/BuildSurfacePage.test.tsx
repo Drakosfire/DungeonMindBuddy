@@ -928,7 +928,19 @@ describe("BuildSurfacePage", () => {
     }
   });
 
-  it("E5: BuildSurfacePage → ToolHost → shared native inspection", async () => {
+  it.each([
+    ["Rules Lookup", "rules-lookup"],
+    ["Statblocks", "statblock-workbench"],
+  ])("opens %s directly from blank Build", async (label, projection) => {
+    const user = userEvent.setup();
+    window.history.replaceState({}, "", "/build");
+    renderBuildPage();
+    const toolbar = within(await screen.findByTestId("surface-context-host"));
+    await user.click(await toolbar.findByRole("button", { name: label, exact: true }));
+    await waitFor(() => expect(document.querySelector(".surface-projection-host")).toHaveAttribute("data-projection-key", projection));
+  });
+
+  it("E5: Build Link node opens shared native inspection", async () => {
     const user = userEvent.setup();
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue({
       schema_version: "dmb_workspace_document_snapshot_v1",
@@ -960,11 +972,9 @@ describe("BuildSurfacePage", () => {
     window.history.pushState({}, "", `/build?documentId=${DOC_ID}&campaign=longmont-c1`);
     renderBuildPage();
 
-    await waitFor(() => {
-      expect(screen.getByTestId("surface-tool-host")).toBeInTheDocument();
-    });
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(screen.getByRole("button", { name: /Find existing object/ }));
+    const linkNode = await screen.findByRole("button", { name: "Link existing node" });
+    await waitFor(() => expect(linkNode).toBeEnabled());
+    await user.click(linkNode);
 
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
