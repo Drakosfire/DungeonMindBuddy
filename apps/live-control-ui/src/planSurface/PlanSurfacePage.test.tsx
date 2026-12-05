@@ -4557,6 +4557,7 @@ it('opens a citation from the editable Plan card without writing to the Plan', a
 
 it('keeps a saved idea outside the playable scene order until it is placed', async () => {
   const base = `---\nauthor: GM\n---\n${currentTwoScenePlanMarkdown}`;
+  const title = 'A lantern <b> &amp; dmb-playable-element: #';
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, base);
   const path = record.target_relpath!;
   vi.spyOn(liveApi, 'prepareTiptapMarkdownWrite').mockImplementation(async request => ({
@@ -4578,27 +4579,34 @@ it('keeps a saved idea outside the playable scene order until it is placed', asy
   const tree = <SelectedWorldProvider locationSnapshot={route}><VerifiedPlanPage /></SelectedWorldProvider>;
   const initial = render(tree);
   fireEvent.click(await screen.findByText('Scene ideas', {exact: true}));
-  fireEvent.change(screen.getByLabelText('Idea title'), {target: {value: 'A lantern in the rain'}});
+  fireEvent.change(screen.getByLabelText('Idea title'), {target: {value: title}});
   fireEvent.click(screen.getByRole('button', {name: 'Save idea'}));
-  expect(screen.queryByRole('button', {name: 'Show scene: A lantern in the rain'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('button', {name: `Show scene: ${title}`})).not.toBeInTheDocument();
   await act(async () => { capturedPlanControls().save(); });
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(1));
-  expect(saved).toBe(base.replace('author: GM', 'dmb_scene_ideas: ["A lantern in the rain"]\nauthor: GM'));
+  expect(saved).toBe(base.replace('author: GM', `dmb_scene_ideas: ${JSON.stringify([title])}\nauthor: GM`));
   initial.unmount();
   localStorage.removeItem(`dmb:world-plan-local-draft:v2:${worldId}`);
   mockSavedPlanForAgent(savedAgentPlanId, 8, 8, saved);
-  render(tree);
+  const reopened = render(tree);
   fireEvent.click(await screen.findByText('Scene ideas (1)', {exact: true}));
-  const idea = within(screen.getByRole('form', {name: 'Place A lantern in the rain'}));
+  const idea = within(screen.getByRole('form', {name: `Place ${title}`}));
   fireEvent.change(idea.getByLabelText('Place before'), {target: {value: 'scene:arrival'}});
   fireEvent.click(idea.getByRole('button', {name: 'Place scene'}));
-  expect(await screen.findByRole('button', {name: 'Show scene: A lantern in the rain'})).toBeInTheDocument();
-  expect(screen.queryByRole('form', {name: 'Place A lantern in the rain'})).not.toBeInTheDocument();
+  expect(await screen.findByRole('button', {name: `Show scene: ${title}`})).toBeInTheDocument();
+  expect(screen.queryByRole('form', {name: `Place ${title}`})).not.toBeInTheDocument();
   await act(async () => { capturedPlanControls().save(); });
   await waitFor(() => expect(commit).toHaveBeenCalledTimes(2));
   expect(saved).toMatch(/dmb_scene_ideas: \[\]\nauthor: GM/);
-  expect(saved.indexOf('### A lantern in the rain')).toBeLessThan(saved.indexOf('### Arrival'));
+  expect(saved.indexOf('### A lantern')).toBeLessThan(saved.indexOf('### Arrival'));
   expect(saved).toContain('The keeper waits beneath the black arch.');
+  reopened.unmount();
+  localStorage.removeItem(`dmb:world-plan-local-draft:v2:${worldId}`);
+  mockSavedPlanForAgent(savedAgentPlanId, 9, 9, saved);
+  render(tree);
+  await screen.findByRole('button', {name: `Show scene: ${title}`});
+  expect(screen.getAllByRole('button', {name: /Show scene:/}).map(button => button.getAttribute('aria-label')))
+    .toEqual([`Show scene: ${title}`, 'Show scene: Arrival', 'Show scene: Warehouse']);
 });
 
 it('attaches a saved Build section through the selected Plan scene and reopens its citation', async () => {
