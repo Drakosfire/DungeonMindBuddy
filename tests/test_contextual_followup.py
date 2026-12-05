@@ -42,6 +42,8 @@ def test_accepts_each_route_without_rewriting_proposed_work():
     '{"route":"reply_user","reply":" \\n "}',
     '{"route":"reply_user","route":"return_to_jev","reply":"Done."}',
     '{"route":"reply_user","reply":"Done.","world_id":"injected"}',
+    r'{"route":"reply_user","reply":"x\u0000y"}',
+    r'{"route":"reply_user","reply":"x\ud800y"}',
     '{"route":"return_to_jev","request":"Check the name.","basis":[true]}',
     '{"route":"return_to_jev","request":"Check the name.","basis":["1"]}',
     '{"route":"return_to_jev","request":"Check the name.","basis":[0]}',
@@ -64,6 +66,10 @@ def test_rejects_invalid_authority_or_dialogue_references(payload):
     [
         {"label": "Name", "request": "Check the played records."},
         {"label": "Records", "request": "Check the played  records."},
+    ],
+    [
+        {"label": "Café", "request": "Check the played records."},
+        {"label": "Cafe\u0301", "request": "Check the current draft."},
     ],
 ])
 def test_rejects_missing_or_indistinguishable_choices(options):

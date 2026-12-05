@@ -1,6 +1,7 @@
 """Decode a clarification model's proposal before the host can use it."""
 
 from typing import Annotated, Literal
+from unicodedata import normalize
 
 from pydantic import AfterValidator, Field, TypeAdapter
 
@@ -11,6 +12,10 @@ from .source_writer_output import strict_json
 def _nonblank(value: str) -> str:
     if not value.strip():
         raise ValueError("Clarification text must not be blank")
+    if "\x00" in value:
+        raise ValueError("Clarification text must not contain NUL")
+    # Reject unpaired surrogates accepted by JSON escapes before storing text.
+    value.encode("utf-8")
     return value
 
 
@@ -63,8 +68,8 @@ def decode_contextual_followup(raw: str, *, message_count: int) -> ContextualFol
         if max(result.basis) > message_count or len(set(result.basis)) != len(result.basis):
             raise ValueError("Clarification basis must identify distinct supplied messages")
     elif isinstance(result, ContextualQuestionV1):
-        labels = {" ".join(option.label.split()).casefold() for option in result.options}
-        requests = {" ".join(option.request.split()).casefold() for option in result.options}
+        labels = {normalize("NFC", " ".join(option.label.split()).casefold()) for option in result.options}
+        requests = {normalize("NFC", " ".join(option.request.split()).casefold()) for option in result.options}
         if len(labels) != len(result.options) or len(requests) != len(result.options):
             raise ValueError("Clarification choices must have distinct labels and requests")
     return result
