@@ -384,10 +384,10 @@ class NativeBodyNavigation:
 
     def _keyword_catalog(self, view=None):
         from application_state.agent_conversation.native_retrieval import scope_digest
-        from application_state.agent_conversation.native_source_keywords import keyword_catalog
+        from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
         turn = view.turn if view is not None else self.adapter.fence.turn
         scope = view.scope_sha256 if view is not None else None
-        return keyword_catalog(turn.user_text, scope if scope is not None else scope_digest(turn))
+        return keyword_catalog_for_turn(turn, scope if scope is not None else scope_digest(turn))
 
     def _keyword_offers(self, view):
         from application_state.agent_conversation.native_retrieval import native_selection_types

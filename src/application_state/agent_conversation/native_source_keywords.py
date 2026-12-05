@@ -23,6 +23,15 @@ def keyword_catalog(question, scope_sha256):
         for word in terms(question)}
 
 
+
+def keyword_catalog_for_turn(turn, scope_sha256):
+    from .native_corpus import contextual_source_request
+
+    contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
+    text = contextual.search_text if contextual is not None and contextual.search_text is not None else turn.user_text
+    return keyword_catalog(text, scope_sha256)
+
+
 RETAINED_KEYWORD_KIND = 'Previously acknowledged literal content keyword; navigation focus only, not acquired evidence'
 RECOVERY_KEYWORD_GUIDANCE = (
     'Carry selected_content_keywords into broad recovery. Broad expansion broadens source availability; '
@@ -41,7 +50,7 @@ def acknowledged_keyword_catalog(turn, *, scope_sha256=None):
         for handle in event.selected_handles if handle.startswith(KEYWORD_PREFIX)}
     if not handles:
         return {}
-    catalog = keyword_catalog(turn.user_text, scope_sha256 if scope_sha256 is not None else scope_digest(turn))
+    catalog = keyword_catalog_for_turn(turn, scope_sha256 if scope_sha256 is not None else scope_digest(turn))
     return {handle: word for handle, word in catalog.items() if handle in handles}
 
 

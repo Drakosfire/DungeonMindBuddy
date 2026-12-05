@@ -217,6 +217,38 @@ def test_contextual_search_capture_uses_granted_query_and_keeps_original(monkeyp
     assert searches == [(search_text, query)]
 
 
+def test_contextual_keyword_selection_uses_the_same_compact_search_text():
+    from application_state.agent_conversation.native_retrieval import native_selection_types
+    from application_state.agent_conversation.native_source_keywords import (
+        acknowledged_keyword_catalog, keyword_catalog, retained_keyword_candidates,
+    )
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    captured = _build_capture()
+    proposal = captured.bind_result(json.dumps({
+        "route": "return_to_jev", "request": "Verify Tower Salvage Exchange in played records.",
+        "basis": [1], "search_text": "Tower Salvage Exchange",
+    }))
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    execution = SimpleNamespace(events=(), policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id),
+    )))
+    turn = SimpleNamespace(user_text="Check again", graph_context_execution=execution)
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    scope = "a" * 64
+    view = SimpleNamespace(turn=turn, scope_sha256=scope)
+    offered = navigation._keyword_catalog(view)
+    assert set(offered.values()) == {"tower", "salvage", "exchange"}
+
+    generic = next(iter(keyword_catalog(turn.user_text, scope)))
+    relevant = next(key for key, word in offered.items() if word == "salvage")
+    execution.events = (native_selection_types()[0].model_construct(
+        operation="select_candidates", selected_handles=[generic, relevant],
+    ),)
+    assert acknowledged_keyword_catalog(turn, scope_sha256=scope) == {relevant: "salvage"}
+    assert [row.label for row in retained_keyword_candidates(turn, scope_sha256=scope)] == ["salvage"]
+
+
 def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(monkeypatch):
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
