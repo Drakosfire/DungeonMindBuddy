@@ -105,6 +105,28 @@ _STOP_WORDS = frozenset("a an the i my me you your can could would should is are
 def _terms(text: str) -> set[str]:
     return set(re.findall(r"[^\W_]+", normalize_query(text), re.UNICODE)) - _STOP_WORDS
 
+_SPACE_TERMS = frozenset({"space", "spaces", "square", "squares", "tile", "tiles", "hex", "hexes"})
+_END_POSITION_TERMS = frozenset({"end", "ending", "ends", "finish", "finishing", "stop", "stopping", "stay", "remain", "destination"})
+_SHARED_SPACE_TERMS = frozenset({"share", "shares", "shared", "sharing", "same"})
+_OCCUPANCY_TERMS = _SHARED_SPACE_TERMS | {"occupy", "occupies", "occupied", "occupying", "occupancy"}
+_CREATURE_TERMS = frozenset({"ally", "allies", "enemy", "enemies", "creature", "creatures", "teammate", "another", "other"})
+
+def _occupancy_seed_covers(terms: set[str]) -> bool:
+    """The seed is a single end-position rule, with Prone as a consequence."""
+    terms = terms - {"s"}  # Tokenizer splits possessives such as “ally’s”.
+    if {"where", "standing"} <= terms and terms & _CREATURE_TERMS and terms & _END_POSITION_TERMS:
+        return True
+    if terms & _SPACE_TERMS:
+        has_occupant = bool(terms & (_OCCUPANCY_TERMS | _CREATURE_TERMS))
+        if has_occupant and terms & _END_POSITION_TERMS:
+            return True
+        if terms & _SHARED_SPACE_TERMS and terms & _CREATURE_TERMS and "through" not in terms:
+            return True
+        # Allow direct topic searches like 'occupied square' without treating
+        # a question about moving through that space as an end-position rule.
+        return terms <= (_SPACE_TERMS | _OCCUPANCY_TERMS | _CREATURE_TERMS)
+    return "prone" in terms and terms <= (_CREATURE_TERMS | {"prone", "condition"})
+
 def citation_id(corpus: str, unit: RulesUnit) -> str:
     return sha256(json.dumps([corpus, unit.unit_id, unit.text_sha256], separators=(",", ":")).encode()).hexdigest()
 
@@ -136,13 +158,17 @@ def _query_rules(corpus: str, question: str, limit: int) -> dict:
     bundle = admitted_bundle(corpus)
     normalized = normalize_query(question)
     terms = _terms(normalized)
-    # Conservative lexical discovery. No match and truncated coverage are explicit.
+    # The one-passage seed has an explicit coverage boundary. Keep lexical
+    # discovery for other admitted bundles rather than applying that boundary
+    # to material with different coverage.
+    occupancy_seed = corpus == SEED_DIGEST
     ranked = []
-    for unit in bundle.units:
-        matched = terms & _terms(unit.text + " " + unit.section)
-        if matched:
-            score = len(matched) + len(terms & _terms(unit.section))
-            ranked.append((-score, unit.unit_id, unit))
+    if not occupancy_seed or _occupancy_seed_covers(terms) or any(terms == _terms(unit.section) for unit in bundle.units):
+        for unit in bundle.units:
+            matched = terms & _terms(unit.text + " " + unit.section)
+            if matched or occupancy_seed:
+                score = len(matched) + len(terms & _terms(unit.section))
+                ranked.append((-score, unit.unit_id, unit))
     ranked.sort(key=lambda item: (item[0], item[1]))
     hits = []
     remaining = MAX_EXCERPT_BYTES
