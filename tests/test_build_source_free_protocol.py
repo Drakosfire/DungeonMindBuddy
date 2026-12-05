@@ -6775,6 +6775,23 @@ def test_contextual_choice_completes_running_build_checkpoint(application_state_
             expected_attempt=turn.attempt, authorize_current_access=lambda *_: False)
     assert service.inspect_turn(world_id=world, turn_id=turn_id) == turn
 
+    if checkpointed:
+        def reject_completion(conn, **_):
+            assert conn.execute("SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                (turn_id,)).fetchone() is None
+            return None
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(repository, "complete_claimed_turn", reject_completion)
+            with pytest.raises(ApplicationStateConflictError, match="before completion"):
+                service.complete_build_contextual_reasoning(world, chat_id, turn_id,
+                    expected_revision=turn.revision, expected_attempt=turn.attempt,
+                    authorize_current_access=lambda *_: True)
+        assert service.inspect_turn(world_id=world, turn_id=turn_id) == turn
+        with unit_of_work(application_state_dsn) as conn:
+            assert conn.execute("SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                (turn_id,)).fetchone() == (1,)
+
     completed, fresh = service.complete_build_contextual_reasoning(world, chat_id, turn_id,
         expected_revision=turn.revision, expected_attempt=turn.attempt, authorize_current_access=lambda *_: True)
     assert fresh and completed.status == "completed" and completed.assistant_text == reply
@@ -6797,4 +6814,7 @@ def test_contextual_choice_completes_running_build_checkpoint(application_state_
         with unit_of_work(application_state_dsn) as conn:
             conn.execute("UPDATE agent.turn SET completion=%s WHERE turn_id=%s",
                 (Jsonb(tampered), turn_id))
+    with pytest.raises(CheckViolation, match="agent_turn_lifecycle_check"):
+        with unit_of_work(application_state_dsn) as conn:
+            conn.execute("UPDATE agent.turn SET failure_code='forged_failure' WHERE turn_id=%s", (turn_id,))
     assert service.inspect_turn(world_id=world, turn_id=turn_id) == completed

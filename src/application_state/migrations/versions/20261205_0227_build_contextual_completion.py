@@ -99,7 +99,7 @@ def upgrade():
     replacement = (
         "CASE WHEN status='completed' AND surface_id='build' "
         "AND graph_context_execution#>>'{events,-1,kind}'='build_reasoning_settled_v1' "
-        f"THEN ({_CALL}) ELSE ({prior}) END"
+        f"THEN (failure_code IS NULL AND {_CALL}) ELSE ({prior}) END"
     )
     conn.exec_driver_sql(definition[:start] + replacement + definition[end:])
 
