@@ -288,3 +288,9 @@ Both agents controlled their own signed-in browser tabs. The author received the
 - **Separate ruling smoke.** On the same release, an ordinary tower ruling with no passage selected opened the exact publisher Actions section. The excerpt contained the adventure-specific attack and flee trigger. Closing the citation left the tower current. [Ruling evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6056)
 
 **Remaining proof:** A fresh author must be able to discover, prepare, and verify connected routes, evidence links, and a usable combat roster before passing the Plan to a separate GM. The replay should follow a prepared branch and exercise damage and recovery on prepared actors.
+
+### December 5 edition-matched combat reference for the next replay
+
+On serving revision `8a917b755071577f9d2600dd0542daeda8f3b6cc`, Review for Play identified four town and five woods combatants without starting HP on the original independent Plan. **Edit encounter** opened the town roster, where the corresponding damage controls were disabled. The original Plan and encounters were left as evidence. [Deployed advisory](https://github.com/Drakosfire/DungeonMindBuddy/pull/6060)
+
+For the next replay, the operator added one new Build document to the isolated Sheep World through the ordinary New page and Save page controls. It lists the five applicable SRD 5.1 creatures' AC and starting HP, with edition, page numbers and attribution, and was reopened from its saved link. This is disclosed World setup using the official rules source. It contains no Plan, path choices, or encounter assignments. The fresh author receives the ordinary task and World link and must discover and use the material through the product. [Saved SRD reference](https://buddy.dungeonmind.net/build?world=world-34f907f8b83f4b27a8f26c35cbe413e9&documentId=16f226ea-2999-45d4-9d6d-587b94008af4) · [Wizards’ SRD 5.1](https://media.dndbeyond.com/compendium-images/srd/5.1/SRD_CC_v5.1.pdf)
