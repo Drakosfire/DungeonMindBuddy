@@ -83,13 +83,13 @@ it.each(['build','plan'] as const)('opens a saved authored citation on %s withou
   const details=vi.spyOn(api,'getWorldAgentConversationHistory');
   const view=render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
   expect(source).not.toHaveBeenCalled();expect(details).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'Read Edge · saved revision 3'}));
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'}));
   expect(await screen.findByText(body)).toBeInTheDocument();
   expect(source).toHaveBeenCalledExactlyOnceWith('world','turn',claim.read_id);
   expect(details).not.toHaveBeenCalled();
   view.unmount();
   render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
-  expect(screen.getByRole('button',{name:'Read Edge · saved revision 3'})).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'})).toBeInTheDocument();
   expect(source).toHaveBeenCalledTimes(1);
 });
 
@@ -102,8 +102,8 @@ it.each(['world','turn','read','page','hash'])('refuses a changed related-page %
   if(change==='hash')result.markdown='Changed source';
   vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue(result);
   render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId="turn"/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read Edge · saved revision 3'}));
-  expect(await screen.findByText(/exact cited section is unavailable/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'}));
+  expect(await screen.findByText(/exact cited document is unavailable/)).toBeInTheDocument();
   expect(screen.queryByText('Changed source')).toBeNull();
 });
 
@@ -123,10 +123,10 @@ it('discards a delayed saved-page result after changing turns',async()=>{
   let resolve!:(v:typeof result)=>void;
   vi.spyOn(api,'getAgentRelatedPage').mockReturnValue(new Promise(r=>{resolve=r;}));
   const view=render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId="turn"/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read Edge · saved revision 3'}));
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'}));
   view.rerender(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId="next"/>);
   resolve(result);
-  await waitFor(()=>expect(screen.queryByRole('region',{name:'Opened source section'})).toBeNull());
+  await waitFor(()=>expect(screen.queryByRole('region',{name:'Opened source document'})).toBeNull());
   expect(screen.queryByText(body)).toBeNull();
 });
 
