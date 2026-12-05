@@ -2770,7 +2770,28 @@ fallback stays available because no matching proper section survived to
 its original wire ballot. Three directly bound pre-search full choices
 remain available. Two earlier titles could not be bound uniquely and are
 outside the held comparison. The held projection changes visibility.
-Ordinary selection and packet coverage still need qualification.
+
+At `11899be382d5`, two ordinary Build requests produced writer-ready
+packets without a whole nonrecap read or a final Jev selection call.
+All 571 offered citations reopened. Q15 kept all six prior items and
+regained two. Q16 kept all four prior items. From the Q16 revision that
+previously supplied a 22,272-byte whole citation, the new packet reopened
+three proper passages of 703, 813 and 4,046 bytes.
+
+| Writer-off ordinary Build | Required coverage | Jev calls / source grant groups | Dispatch to verified writer-ready | Writer packet bytes |
+|---|---:|---:|---:|---:|
+| Q15, scoped refill to deferral | 6/9 → 8/9 | 7 / 4 → 5 / 3 | 15.565 → 11.166 s | 194,817 → 192,571 |
+| Q16, registered cohort to deferral | 4/5 → 4/5 | 7 / 5 → 6 / 4 | 12.165 → 10.821 s | 90,770 → 113,413 |
+
+The Q15 baseline is `7683f7456f57`. Q16 uses the older registered
+execution at `efe95ccf32de`, so its comparison also spans intervening
+recap and scope changes. Both use fresh Jev choices. The table describes
+observed changes in work and wait. The held projection isolates the offer
+change. Q16 completed without using expansion in this run. The focused
+expansion control verifies that the scope-bound choice restores the whole
+offer. Both test conversations returned 404 after deletion, and the owned
+App and Core fixtures were removed. The final receipt guard preserves the
+same held offer outcomes. Full-cohort and signed-in gates remain open.
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The archived term index confirms that the existing adjacent publication

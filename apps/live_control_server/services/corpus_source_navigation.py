@@ -777,7 +777,9 @@ class NativeBodyNavigation:
                 event_labels.setdefault((support.catalog_sha256, support.section_id), support.label)
         event_nominations = set()
         direct_pairs = {pair for pair, _, _ in direct.values()}
-        section_sources = {} if for_ballot and direct else None
+        section_sources = {} if for_ballot and type(turn.graph_context_receipt) in (
+            t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1,
+        ) else None
         whole_catalogue_sources = {}
         from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
         for catalog in search.catalogs:

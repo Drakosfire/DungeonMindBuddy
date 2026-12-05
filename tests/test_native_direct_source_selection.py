@@ -1860,8 +1860,17 @@ def test_ballot_defers_whole_source_only_while_its_smaller_section_is_offered(la
             monkeypatch.setattr(native_corpus, 'contextual_source_request',
                                 lambda *_: SimpleNamespace(query=question, lexical_query=question))
     if preserve == 'no-section':
-        monkeypatch.setattr(nav, 'offered',
-                            lambda **_: tuple(row for row in raw if row.kind != 'Exact source section'))
+        events = view.turn.graph_context_execution.events
+        search_index, = (i for i, event in enumerate(events)
+                         if isinstance(event, native_corpus.NativeBodySearchObservedV1))
+        search = events[search_index]
+        # Keep only the already-observed section in the real search catalogue.
+        remaining = tuple(hit for hit in search.matches if hit.section_id == catalog.sections[1].section_id)
+        events[search_index] = search.model_copy(update={'matches': remaining})
+        view = replace(_navigation_view(view.turn), scope_sha256='a'*64)
+        raw = nav.offered(view=view)
+        assert whole in {row.handle for row in raw}
+        assert all(row.kind != 'Exact source section' for row in raw)
 
     ballot = nav.ballot_offers(view=view)
     handles = [row.handle for row in ballot]
@@ -1874,8 +1883,12 @@ def test_ballot_defers_whole_source_only_while_its_smaller_section_is_offered(la
     # The unfiltered inventory remains available to retained selections and recovery.
     assert whole in {row.handle for row in nav.offered(view=view)}
 
-    monkeypatch.setattr(nav, '_expanded', lambda _view: True)
-    expanded = [row.handle for row in nav.ballot_offers(view=view)]
+    # The same scope-bound metadata choice restores the original raw offer.
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+    view.turn.graph_context_execution.events.append(NativeRetrievalSelectedV1.model_construct(
+        operation='select_candidates', selected_handles=(nav.expansion_handle(view),)))
+    expanded_view = replace(_navigation_view(view.turn), scope_sha256='a'*64)
+    expanded = [row.handle for row in nav.ballot_offers(view=expanded_view)]
     assert whole in expanded and section in expanded
     assert len(expanded) == len(set(expanded))
 
