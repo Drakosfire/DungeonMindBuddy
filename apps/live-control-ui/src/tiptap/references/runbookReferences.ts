@@ -232,3 +232,10 @@ export function assertionPdfCitationId(turnId: string, citationIndex: number): s
   if (!parseAssertionPdfCitationId(id)) throw new Error("Invalid saved PDF citation");
   return id;
 }
+
+export function parseSavedTextCitationId(refId: string) {
+  const match = /^(passage|excerpt)_([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})_(0|[1-9][0-9]{0,4})$/.exec(refId);
+  if (!match || Number(match[3]) > 16383) return null;
+  return { kind: match[1] === 'passage' ? 'passage' as const : 'excerpt' as const,
+    turnId: match[2]!, citationIndex: Number(match[3]) };
+}

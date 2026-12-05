@@ -6,7 +6,8 @@ import {parseTableFence} from "../preparedTables/tableGrammar";
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
 import { SavedPdfCitation, SavedPdfCitationWorld } from "./SavedPdfCitation";
-import { parseAssertionPdfCitationId } from "../tiptap/references/runbookReferences";
+import { SavedTextCitation } from './SavedTextCitation';
+import { parseAssertionPdfCitationId, parseSavedTextCitationId } from "../tiptap/references/runbookReferences";
 import { SavedMediaImage } from "../media/SavedMediaImage";
 import { imagePresentation, MEDIA_ASSET_ID, starterIllustrationMarkdown } from "../media/mediaReferences";
 import { generateHTML, mergeAttributes, Node, type AnyExtension, type JSONContent } from "@tiptap/core";
@@ -229,7 +230,8 @@ export function ReadOnlyBodyContent({
   /** Opt-in only; callers without a World-scoped handler retain inert reference spans. */
   onActivateGraphNode?: (nodeId: string, trigger?: HTMLElement) => void;
 }) {
-  const citationWorld = useContext(SavedPdfCitationWorld);
+  const citationContextWorld = useContext(SavedPdfCitationWorld);
+  const citationWorld = sceneWorldId ?? citationContextWorld;
   const activatable = typeof onActivateGraphNode === "function";
   const contentKey = useMemo(() => JSON.stringify(content), [content]);
   const html = useMemo(() => {
@@ -304,9 +306,11 @@ export function ReadOnlyBodyContent({
       }
       if (element.dataset.mdRefType === "citation") {
         const refId = element.dataset.mdRefId ?? "";
-        if (!citationWorld || !parseAssertionPdfCitationId(refId)) return null;
-        return createPortal(<SavedPdfCitation worldId={citationWorld} refId={refId}
-          label={element.textContent ?? "PDF source"} />, element, `${citationWorld}:${refId}:${index}`);
+        if (!citationWorld) return null;
+        const Citation = parseAssertionPdfCitationId(refId) ? SavedPdfCitation
+          : parseSavedTextCitationId(refId) ? SavedTextCitation : null;
+        return Citation ? createPortal(<Citation worldId={citationWorld} refId={refId}
+          label={element.textContent ?? "Supporting passage"} />, element, `${citationWorld}:${refId}:${index}`) : null;
       }
       const presentation = imagePresentation(element.dataset.mediaPresentation);
       return createPortal(<SavedMediaImage assetId={element.dataset.mediaAssetId ?? ""}

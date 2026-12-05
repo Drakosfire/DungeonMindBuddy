@@ -2,6 +2,7 @@ import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {beforeEach,it,expect,vi} from 'vitest';
 import {createHash,webcrypto} from 'node:crypto';
 import {SourceCitedAnswer} from './SourceCitedAnswer';
+import {readSavedTextCitation} from './sourceCitationReads';
 import {getAgentSavedSection,getAgentRelatedPage,getAgentSourcePassage} from '../../api/liveApi';
 import type {WorldBuildConnectedPageReviewCompletionV1,SavedBuildSectionTargetV1} from '../../api/types';
 vi.mock('../../api/liveApi',()=>({getAgentSavedSection:vi.fn(),getAgentRelatedPage:vi.fn(),getAgentSourcePassage:vi.fn()}));
@@ -23,6 +24,16 @@ beforeEach(()=>{vi.clearAllMocks();vi.stubGlobal('crypto',webcrypto);const {comp
  const s=completion.answer_segments[1]!;if(s.kind!=='related_page_claim')throw new Error('fixture');
  vi.mocked(getAgentRelatedPage).mockResolvedValue({schema:'dmb_agent_related_page_read_v1',world_id:'world',turn_id:id,read_id:read,page:s.page,markdown:related});
  vi.mocked(getAgentSourcePassage).mockResolvedValue({schema:'dmb_agent_source_passage_read_v1',target:{schema:'dmb_agent_source_passage_open_target_v1',kind:'source_passage',world_id:'world',turn_id:id,citation_index:0},citation:completion.source_citations[0]!,content:world});
+});
+it('reopens a recorded passage only when the World, index, and returned bytes match',async()=>{
+ const ref=`passage_${id}_0`;
+ await expect(readSavedTextCitation('world',ref)).resolves.toEqual({content:world,title:'World record'});
+ const valid=await vi.mocked(getAgentSourcePassage)('world',id,0);
+ vi.mocked(getAgentSourcePassage).mockResolvedValue({...valid,content:'A different passage'});
+ await expect(readSavedTextCitation('world',ref)).rejects.toThrow('binding differs');
+ vi.mocked(getAgentSourcePassage).mockResolvedValue(valid);
+ await expect(readSavedTextCitation('other',ref)).rejects.toThrow('binding differs');
+ await expect(readSavedTextCitation('world',`passage_${id}_16384`)).rejects.toThrow('Invalid saved passage reference');
 });
 it('renders each statement once and numbers all source families in reply order without passive reads',async()=>{
  const {props}=fixture();render(<SourceCitedAnswer {...props}/>);
