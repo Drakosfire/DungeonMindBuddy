@@ -1,4 +1,4 @@
-import {stepCombatTurn} from "../../combat/combatTurn";
+import {isCombatantInAction, stepCombatTurn} from "../../combat/combatTurn";
 import {CombatSamplePreview} from "../../combat/CombatSamplePreview";
 import {combatEncounterHref} from "../../combat/combatEncounterLocation";
 import type {SavedConversationVariantTarget} from '../../statblocks/savedStatblockLocation';
@@ -51,13 +51,13 @@ function manualStatValue(value: string): number | string | null {
 function activeActor(draft: CombatEncounterDraft | null): CombatEntity | null {
   if (!draft) return null;
   return draft.entities.find(
-    (entity) => entity.id === draft.active_turn_entity_id && !entity.defeated,
+    (entity) => entity.id === draft.active_turn_entity_id && isCombatantInAction(entity),
   ) ?? null;
 }
 
 function nextActor(draft: CombatEncounterDraft | null): CombatEntity | null {
   if (!draft) return null;
-  const living = draft.entities.filter((entity) => !entity.defeated);
+  const living = draft.entities.filter(isCombatantInAction);
   if (living.length === 0) return null;
   const activeIndex = living.findIndex((entity) => entity.id === draft.active_turn_entity_id);
   return living[(activeIndex + 1 + living.length) % living.length] ?? living[0] ?? null;
@@ -145,6 +145,7 @@ function RosterRow({
         <span className="combat-roster-team-label">{entity.team === "pc" ? "PC" : entity.team}</span>
         {active ? <span className="combat-roster-now">Now</span> : next && <span className="combat-roster-next">Next</span>}
         {entity.defeated && <span className="combat-roster-out">Defeated</span>}
+        {entity.waiting_to_enter && <span className="combat-roster-out">Waiting to enter</span>}
       </th>
       <td role="cell" className="combat-roster-defense" data-column="AC">{entity.ac ?? "—"}</td>
       <td role="cell" className="combat-roster-health" data-column="HP">
@@ -224,10 +225,19 @@ function RosterRow({
             <label className="combat-roster-edit-text">Notes<textarea rows={3}
               aria-label={`Notes for ${entity.name}`} value={entity.notes} onChange={event => update({notes: event.target.value})}/></label>
             <div className="combat-roster-edit-options">
-              <button type="button" aria-label={`Set ${entity.name} as current actor`} onClick={onSetActive} disabled={entity.defeated}>Set current</button>
+              <button type="button" aria-label={`Set ${entity.name} as current actor`} onClick={onSetActive} disabled={!isCombatantInAction(entity)}>Set current</button>
               <button type="button" aria-label={`Move ${entity.name} earlier`} disabled={!canMoveEarlier} onClick={() => {editor.current?.close(); onMove("earlier");}}>↑</button>
               <button type="button" aria-label={`Move ${entity.name} later`} disabled={!canMoveLater} onClick={() => {editor.current?.close(); onMove("later");}}>↓</button>
               <label><input type="checkbox" checked={entity.defeated} onChange={event => {editor.current?.close(); update({defeated: event.target.checked});}}/> Defeated</label>
+              <button type="button" onClick={() => {
+                editor.current?.close();
+                if (entity.waiting_to_enter) {
+                  const { waiting_to_enter, ...joining } = entity;
+                  onChange(joining);
+                } else {
+                  update({ waiting_to_enter: true });
+                }
+              }}>{entity.waiting_to_enter ? "Enter encounter" : "Wait to enter"}</button>
               <button type="button" aria-label={`Remove ${entity.name} from encounter draft`}
                 title="Remove from the draft. Revert restores the saved roster before Save."
                 onClick={() => {editor.current?.close(); onRemove();}}>Remove</button>
@@ -339,7 +349,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
 
   const visibleRecord = record?.world_id === worldId ? record : null;
   const visibleDraft = visibleRecord ? draft : null;
-  const livingOrder = visibleDraft?.entities.filter(entity => !entity.defeated).map(entity => entity.id) ?? [];
+  const livingOrder = visibleDraft?.entities.filter(isCombatantInAction).map(entity => entity.id) ?? [];
   useLayoutEffect(() => {
     const rail = turnRailRef.current, panel = panelRef.current;
     if (!rail || !panel) return;
@@ -409,9 +419,9 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       const entities = current.entities.map((entity) => entity.id === entityId ? replacement : entity);
       const index = entities.findIndex(entity => entity.id === entityId);
       const successor = [...entities.slice(index + 1), ...entities.slice(0, index)]
-        .find(entity => !entity.defeated)?.id ?? null;
+        .find(isCombatantInAction)?.id ?? null;
       return {...current, entities,
-        active_turn_entity_id: replacement.defeated && current.active_turn_entity_id === entityId
+        active_turn_entity_id: !isCombatantInAction(replacement) && current.active_turn_entity_id === entityId
           ? successor : current.active_turn_entity_id,
       };
     });
@@ -531,7 +541,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
       const index = current.entities.findIndex((entity) => entity.id === entityId);
       if (index < 0) return current;
       const successor = [...current.entities.slice(index + 1), ...current.entities.slice(0, index)]
-        .find((entity) => !entity.defeated)?.id ?? null;
+        .find(isCombatantInAction)?.id ?? null;
       return {
         ...current,
         entities: current.entities.filter((entity) => entity.id !== entityId)
@@ -548,7 +558,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
 
   function moveEntity(entityId: string, direction: 'earlier' | 'later') {
     updateDraft(current => {
-      const participating = current.entities.filter(entity => !entity.defeated);
+      const participating = current.entities.filter(isCombatantInAction);
       const index = participating.findIndex(entity => entity.id === entityId);
       const neighbor = participating[index + (direction === 'earlier' ? -1 : 1)];
       if (index < 0 || !neighbor) return current;
@@ -561,7 +571,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
   }
 
   function setActive(entityId: string) {
-    updateDraft((current) => current.entities.some((entity) => entity.id === entityId && !entity.defeated)
+    updateDraft((current) => current.entities.some((entity) => entity.id === entityId && isCombatantInAction(entity))
       ? { ...current, active_turn_entity_id: entityId, round_start_entity_id: current.round_start_entity_id ?? entityId }
       : current);
   }
@@ -718,8 +728,8 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                   <span>Round</span> {visibleDraft.round} · <strong>{active?.name ?? "No active actor"}</strong>
                   {next && <> <span aria-label="Next">→</span> {next.name}</>}
                 </span>
-                <button type="button" onClick={() => advance("previous")} disabled={operationsBlocked || visibleDraft.entities.length === 0}>Back</button>
-                <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={operationsBlocked || visibleDraft.entities.length === 0}>Next turn</button>
+                <button type="button" onClick={() => advance("previous")} disabled={operationsBlocked || livingOrder.length === 0}>Back</button>
+                <button className="combat-toolbar-next" type="button" onClick={() => advance("next")} disabled={operationsBlocked || livingOrder.length === 0}>Next turn</button>
               </div>
               {assembly}
             </>}
@@ -805,7 +815,7 @@ export function CombatRosterModule({scope,variant,encounterListHref}:{scope?:Com
                           projection={projection}
                           onMove={direction => moveEntity(entity.id, direction)}
                           canMoveEarlier={livingOrder.indexOf(entity.id) > 0}
-                          canMoveLater={!entity.defeated && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
+                          canMoveLater={isCombatantInAction(entity) && livingOrder.indexOf(entity.id) < livingOrder.length - 1}
                           disabled={replacingDraft}
                           onChange={(updated) => updateEntity(entity.id, updated)}
                           onSetActive={() => setActive(entity.id)}

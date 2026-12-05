@@ -206,6 +206,7 @@ class CombatEntity(BaseModel):
     max_hp: int | str | None = None
     temp_hp: int = Field(default=0, ge=0, le=999999)
     defeated: bool = False
+    waiting_to_enter: bool = Field(default=False, strict=True, exclude_if=lambda value: not value)
     notes: str = Field(default="", max_length=4096)
     conditions: list[str] = Field(default_factory=list, max_length=32)
     tags: list[str] = Field(default_factory=list, max_length=32)
@@ -303,6 +304,8 @@ class CombatEncounterDraft(BaseModel):
         id_set = set(ids)
         if self.active_turn_entity_id is not None and self.active_turn_entity_id not in id_set:
             raise ValueError("active turn must reference a combatant in this encounter")
+        if any(entity.waiting_to_enter and entity.id == self.active_turn_entity_id for entity in self.entities):
+            raise ValueError("a waiting combatant cannot have the active turn")
         if self.round_start_entity_id is not None and self.round_start_entity_id not in id_set:
             raise ValueError("round start must reference a combatant in this encounter")
         seen_group_members: set[str] = set()

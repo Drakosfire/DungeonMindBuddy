@@ -72,6 +72,7 @@ export interface CombatEntity {
   max_hp: number | string | null;
   temp_hp: number;
   defeated: boolean;
+  waiting_to_enter?: boolean;
   notes: string;
   conditions: string[];
   tags: string[];

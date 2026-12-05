@@ -1,6 +1,7 @@
 import {cleanup, render, screen} from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import {afterEach, expect, it, vi} from 'vitest';
+import {stepCombatTurn} from './combatTurn';
 import {CombatRosterTable} from './CombatRosterTable';
 import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
 
@@ -32,4 +33,17 @@ it('requests persisted collapse changes without moving or rewriting actors', asy
   expect(initial.entities.map(entity=>entity.id)).toEqual(['a','b','c','d']);
   view.rerender(<CombatRosterTable draft={{...initial, groups:initial.groups.map(group=>({...group,collapsed:false}))}} disabled={false} onToggleGroup={onToggleGroup} renderRow={row}/>);
   expect(screen.getAllByRole('row').map(item=>item.textContent).filter(text=>['a','b','c','d'].includes(text??''))).toEqual(['a','b','c','d']);
+});
+
+it('keeps waiting reinforcements visible but skips them until they enter', () => {
+  const initial = draft();
+  initial.entities = [actor('a'), {...actor('b'), waiting_to_enter:true}, actor('c')];
+  render(<CombatRosterTable draft={initial} disabled={false} onToggleGroup={vi.fn()} renderRow={row}/>);
+  expect(screen.getByRole('row',{name:'b'})).toBeVisible();
+  expect(screen.getByText('2 in action · 0 defeated · 1 waiting')).toBeInTheDocument();
+  const next = stepCombatTurn(initial, 'next');
+  expect(next.active_turn_entity_id).toBe('c');
+  expect(stepCombatTurn(next, 'next').round).toBe(2);
+  const joined = {...next, entities:[actor('a'), actor('b'), actor('c')]};
+  expect(stepCombatTurn(joined, 'previous').active_turn_entity_id).toBe('b');
 });

@@ -1,7 +1,11 @@
-import type {CombatEncounterDraft} from './combatTypes';
+import type {CombatEncounterDraft, CombatEntity} from './combatTypes';
+
+export function isCombatantInAction(entity: CombatEntity): boolean {
+  return !entity.defeated && !entity.waiting_to_enter;
+}
 
 export function stepCombatTurn(current: CombatEncounterDraft, direction: "next" | "previous"): CombatEncounterDraft {
-  const living = current.entities.filter((entity) => !entity.defeated);
+  const living = current.entities.filter(isCombatantInAction);
   if (living.length === 0) return current;
   const activeIndex = living.findIndex((entity) => entity.id === current.active_turn_entity_id);
   if (activeIndex < 0) {
@@ -16,7 +20,7 @@ export function stepCombatTurn(current: CombatEncounterDraft, direction: "next" 
   const anchorIndex = current.entities.findIndex(entity => entity.id === current.round_start_entity_id);
   const anchoredOrder = anchorIndex < 0 ? current.entities
     : [...current.entities.slice(anchorIndex), ...current.entities.slice(0, anchorIndex)];
-  const roundStart = anchoredOrder.find(entity => !entity.defeated)?.id;
+  const roundStart = anchoredOrder.find(isCombatantInAction)?.id;
   const wrapped = direction === "next" ? living[nextIndex]?.id === roundStart : living[from]?.id === roundStart;
   return {
     ...current,
