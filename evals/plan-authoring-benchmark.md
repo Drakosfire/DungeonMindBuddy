@@ -27,6 +27,8 @@ The [shared Graph offer check](../tests/test_native_plan_assertions.py) compares
 
 The [pending Build dispatch check](../tests/test_build_source_free_protocol.py) verifies that dispatch reuses the prepared scope without a second Turn codec. Changed question, provenance, receipt or execution refuses the request before Jev transport. Locked App admission still verifies the scope and exact request bytes.
 
+The [native ballot selection check](../tests/test_build_source_free_protocol.py) counts semantic wire verification in App authorization and selection recording. Selection uses the durable parent and wire digests. A substituted parent or wire still refuses the append, as do a changed protected response and a lost claim.
+
 The [saved Play Graph reply check](../apps/live-control-ui/src/rulesLookup/playContextProtocol.test.ts) verifies the current audience metadata on a saved assertion with exact settled Graph membership. Mixed or malformed metadata fails. Qualify the full saved receipt and the ability to continue the conversation separately from opening a citation preview.
 
 The [retrieval replay checks](../tests/test_agent_context_trace_projection.py) preserve the predicate and its direction relative to a recorded hop through the saved trace. The [live stream check](../tests/test_build_construction_stream.py) verifies the same fields appear on the observed hop. Missing predicates stay absent. These presentation fields require no additional retrieval or model calls.
