@@ -4006,6 +4006,9 @@ def test_pending_source_free_terminal_settles_writer_without_retained_or_source_
             schema='dmb_plan_rules_evidence_v1', ruleset='synthetic', lookups=(), supports=()), authoring=None)
         writer = PlanJevWriter(adapter, {}, rules)
         assert writer.shared and writer.messages
+        if label == "clarify_request":
+            assert "two to five short answer options" in writer.instructions
+            assert "options null when the alternatives are unknown" in writer.instructions
         assert state.retained_reads == 0 and state.materialized == 0 and state.persisted == 1
         execution = state.turn.graph_context_execution
         # An unacknowledged response cannot become a source-free terminal.

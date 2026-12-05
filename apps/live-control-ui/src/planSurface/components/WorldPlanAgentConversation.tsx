@@ -847,9 +847,12 @@ function readPendingNewConversations(worldId: string): StoredPendingNewConversat
     .map(({ storageKey, raw }) => parsePendingNewConversation(storageKey, raw, worldId));
 }
 
+type HistoryPointer = Pick<WorldAgentConversationHistoryResponse,
+  "world_id" | "pointer_revision" | "active_conversation_id" | "conversation_id">;
+
 function sameHistoryPointer(
-  left: WorldAgentConversationHistoryResponse | null,
-  right: WorldAgentConversationHistoryResponse,
+  left: HistoryPointer | null,
+  right: HistoryPointer,
 ): boolean {
   return Boolean(left
     && left.world_id === right.world_id
@@ -7671,6 +7674,44 @@ export function WorldPlanAgentConversation({
       ?messagePage.messages.find(row=>row.turn_id===turn.turn_id):undefined;
     const completion = graphContextForTurn(turn)?.completion;
     const descriptor = savedMessage?.reply_object;
+    const collaboration = completion && 'collaboration' in completion ? completion.collaboration : undefined;
+    const questions = collaboration?.kind === 'questions' ? collaboration
+      : descriptor?.kind === 'questions' && descriptor.source.document_id === turn.provenance.primary_work.object_id
+        ? descriptor : null;
+    const choiceWorkbook = questions?.questions.length === 1 && questions.questions[0].options?.length
+      && verifiedWorldId && history?.conversation_id ? (
+        <ConversationWorkbook
+          key={`choices:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
+          source={turn.assistant_text ?? ''} worldId={verifiedWorldId} conversationId={history.conversation_id}
+          turnId={turn.turn_id} collaboration={{kind:'questions',questions:questions.questions}}
+          disabled={composerBusy}
+          choiceDisabled={!isBuild || historicalAttempt || !visible
+            || buildMode?.savedSource?.worldId !== verifiedWorldId
+            || turn.provenance.world_id !== verifiedWorldId
+            || turn.provenance.surface_id !== 'build'
+            || history.active_conversation_id !== history.conversation_id
+            || buildMode?.savedSource?.documentId !== turn.provenance.primary_work.object_id
+            || displayHistory?.turns.some(later => later.sequence > turn.sequence)}
+          onAdd={text => {
+            const pointer = historySnapshotRef.current;
+            const messages = messagePageRef.current;
+            if (!latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.buildSurface
+              || latestRef.current.verifiedWorldId !== verifiedWorldId
+              || latestRef.current.buildDocumentId !== turn.provenance.primary_work.object_id
+              || pointer?.world_id !== verifiedWorldId
+              || pointer.conversation_id !== history.conversation_id
+              || pointer.active_conversation_id !== history.conversation_id
+              || pointer?.pointer_revision !== history.pointer_revision
+              || pointer.turns.some(later => later.sequence > turn.sequence)
+              || (messages && sameHistoryPointer(messages, pointer)
+                && messages.messages.some(later => later.sequence > turn.sequence))) return false;
+            retireComposerReferenceSubmission();
+            composerEditGenerationRef.current += 1;
+            const message = `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\n${text}`;
+            setComposerMessage(current => current.trim() ? `${current}\n\n${message}` : message);
+            return true;
+          }} />
+      ) : null;
     const referenceDigest = completion?.schema === 'dmb_build_graph_reference_completion_v1'
       ? completion.action_id === turn.turn_id ? completion.placement_sha256 : null
       : !completion && descriptor?.kind === 'build_graph_reference'
@@ -7767,11 +7808,12 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
+          {choiceWorkbook}
           {!historicalAttempt && (isBuild || !isReadOnly) && !turn.assistant_text
             && ['failed','interrupted'].includes(turn.lifecycle_status)
             && (isBuild ? turn.provenance.surface_id === 'build'
@@ -7799,7 +7841,6 @@ export function WorldPlanAgentConversation({
       || completed?.schema === 'dmb_build_image_move_completion_v1'
       || completed?.schema === 'dmb_build_generated_image_completion_v1'
       || completed?.schema === 'dmb_plan_graph_need_clarification_v1' ? null : completed;
-    const collaboration=completed&&'collaboration' in completed?completed.collaboration:undefined;
     const loreTitle = collaboration?.kind === 'lore_page' ? collaboration.destination.title : null;
     const loreDraftSuperseded = loreTitle !== null && history?.turns.some((later) => {
       if (later.sequence <= turn.sequence) return false;
@@ -7941,7 +7982,8 @@ export function WorldPlanAgentConversation({
               />}
             {draftEditor}
             {variantApproval}
-            {verifiedWorldId && history?.conversation_id && !pageWorkPlan && <ConversationWorkbook
+            {choiceWorkbook}
+            {verifiedWorldId && history?.conversation_id && !pageWorkPlan && !choiceWorkbook && <ConversationWorkbook
               key={`workbook:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
               collaboration={collaboration?.kind === 'lore_page' ? undefined : collaboration}
               source={replyText} worldId={verifiedWorldId} conversationId={history.conversation_id}

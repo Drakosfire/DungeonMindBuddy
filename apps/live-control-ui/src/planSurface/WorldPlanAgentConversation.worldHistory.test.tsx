@@ -6174,7 +6174,7 @@ describe("World Plan conversation consumer", () => {
     expect(await verifiedCommandResolution(response, command)).toBeNull();
   });
 
-  it('rehydrates an intentional object-only clarification inline without a filler reply', async()=>{
+  it.each([false,true])('rehydrates an object-only clarification inline with typed choices %s', async(withOptions)=>{
     const context=await planGraphContext('graph_grounded');
     const {plan_basis:_basis,plan_context_policy:_policy,playable_target:_target,...receipt}=context.receipt;
     const turnId='11111111-1111-4111-8111-111111111111';
@@ -6184,7 +6184,8 @@ describe("World Plan conversation consumer", () => {
         graph_authority:{...receipt.graph_authority,admissibility_version:'gm-v1'}},
       completion:{schema:'dmb_build_intentional_response_completion_v1' as const,context_receipt_sha256:receipt.context_receipt_sha256,
         answer_basis:'conversation' as const,answer_context_status:'discussion' as const,answer_segments:[],citation_map:null,source_citations:[],
-        collaboration:{kind:'questions' as const,questions:[{text:'Which shop should we develop?'}]}},
+        collaboration:{kind:'questions' as const,questions:[{text:'Which shop should we develop?',
+          ...(withOptions ? {options:['The bakery','The bookshop']} : {})}]}},
       execution:null,delivery_replay:true,source_open_targets:[],evidence_anchor_statuses:[],related_recap_context_statuses:[]};
     const {context_receipt_sha256:_hash,...forHash}=knowledge.receipt;
     const digest=await sha256Hex(canonicalJson(forHash));
@@ -6198,8 +6199,14 @@ describe("World Plan conversation consumer", () => {
     ].map(([kind,object_id,revision])=>({resolution:'resolved',kind,object_id,revision,content_sha256:null,object_revision:null,work_revision_id:null,revision_n:null}));
     setupApi({...history('conversation-a',1,[]),schema:'dmb_agent_conversation_history_v2',turns:[{...turn,knowledge_context:knowledge}]} as WorldAgentConversationHistoryResponse);
     await mountComponent();
-    expect(await screen.findByRole('region',{name:'Clarifying questions'})).toBeInTheDocument();
-    expect(screen.getByLabelText('Question 1')).toHaveValue('Which shop should we develop?');
+    if (withOptions) {
+      const option = await screen.findByRole('button',{name:'The bakery'});
+      expect(option).toBeDisabled();
+      expect(screen.getByRole('group',{name:'Which shop should we develop?'})).toBeInTheDocument();
+    } else {
+      expect(await screen.findByRole('region',{name:'Clarifying questions'})).toBeInTheDocument();
+      expect(screen.getByLabelText('Question 1')).toHaveValue('Which shop should we develop?');
+    }
     expect(screen.queryByText(/invalid Graph-context receipt/)).not.toBeInTheDocument();
   });
 

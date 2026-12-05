@@ -3703,6 +3703,68 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
+  it.each([false,true])('grounds a saved clarification choice in its original Build turn (superseded %s)', async superseded => {
+    const context = await buildGraphContext();
+    const authority = context.receipt.graph_authority;
+    const reference = (kind: string, object_id: string, revision: string) => ({
+      resolution: 'resolved' as const, kind, object_id, revision, content_sha256: null,
+      object_revision: null, work_revision_id: null, revision_n: null,
+    });
+    const base = turn('plan', 1, 'I can check either record.');
+    const row = {
+      ...base,
+      user_text: 'Check what the Exchange called itself.',
+      provenance: {...base.provenance, surface_id:'build', surface_instance_id:'build-instance',
+        primary_work: {...reference('build','source-one','2'),content_sha256:SHA},
+        supporting_work: [reference('dmb_build_source_visibility_v1','internal','1'),
+          reference('dmb_build_graph_binding_v1',authority.native_world_id,String(authority.binding_version)),
+          reference('world_graph_revision',authority.native_world_id,authority.graph_revision)]},
+      knowledge_context: {...context, execution:null, delivery_replay:true,
+        source_open_targets:[], evidence_anchor_statuses:[], related_recap_context_statuses:[],
+        completion: {schema:'dmb_build_intentional_response_completion_v1' as const,
+          context_receipt_sha256:context.receipt.context_receipt_sha256, answer_basis:'conversation' as const,
+          answer_context_status:'discussion' as const,
+          answer_segments:[{kind:'connective' as const,text:base.assistant_text}], citation_map:null, source_citations:[],
+          collaboration:{kind:'questions' as const,questions:[{
+            text:'Which record should I use?',options:['The played recap','The draft'],
+          }]}}},
+    };
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+      ...history(), schema:'dmb_agent_conversation_history_v3',
+      turns:[row,...(superseded ? [turn('plan',2,'The thread has moved on.')] : [])]
+        .map((item,index)=>({...item,idempotency_key:`11111111-1111-4111-8111-00000000000${index+1}`})),
+    });
+    const readMessages = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    vi.mocked(readActiveConversationMessages).mockImplementationOnce(async (...args) => {
+      const page = await readMessages(...args);
+      return {...page,messages:page.messages.map(message => message.turn_id !== row.turn_id ? message : {
+        ...message, reply_object:{...row.knowledge_context.completion.collaboration,
+          source:{world_id:WORLD,conversation_id:page.conversation_id!,turn_id:row.turn_id,
+            document_id:'source-one',surface_id:'build' as const}},
+      })};
+    });
+    render(<Harness initial="build" />);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const option = await screen.findByRole('button',{name:'The played recap'});
+    const composer = screen.getByLabelText('Message DungeonBuddy');
+    if (superseded) {
+      expect(option).toBeDisabled();
+      expect(composer).toHaveValue('');
+    } else {
+      expect(option).toBeEnabled();
+      fireEvent.click(option);
+      const add = screen.getByRole('button',{name:'Add to message'});
+      expect(add).toBeEnabled();
+      fireEvent.click(add);
+      expect(screen.getByLabelText('Message DungeonBuddy')).toHaveValue(
+        'Continue my original Build request using my answers below.\n\nOriginal request:\n'
+        + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
+        + 'Question: Which record should I use?\nMy answer: The played recap',
+      );
+    }
+    expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+  });
+
   it('opens a named related saved-page citation inline without technical details through the mounted Build conversation',async()=>{
     const context=await buildGraphContext(),base=turn('plan',1,'The saved Households table names Copper House.');
     const readId='11111111-1111-4111-8111-111111111111',body='A saved households table.';
