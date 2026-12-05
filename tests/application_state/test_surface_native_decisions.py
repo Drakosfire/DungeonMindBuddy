@@ -453,7 +453,14 @@ def test_session_refuses_unchanged_revision_storage_corruption(application_state
         session.finish()
 
 
-def test_session_renewal_refuses_after_trigger_lease_change(application_state_dsn):
+@pytest.mark.parametrize(('trigger_action', 'error'), [
+    ("UPDATE agent.turn SET claim_expires_at=NEW.claim_expires_at+interval '1 hour' WHERE turn_id=NEW.turn_id",
+     'renewal changed'),
+    ("INSERT INTO agent.plan_execution_event(turn_id, sequence, payload) "
+     "SELECT turn_id, event_count, jsonb_build_object('sequence', event_count) "
+     "FROM agent.plan_execution_checkpoint WHERE turn_id=NEW.turn_id", 'current event checkpoint'),
+], ids=['lease', 'suffix'])
+def test_session_renewal_refuses_trigger_changes(application_state_dsn, trigger_action, error):
     import psycopg
     from application_state.errors import ApplicationStateIntegrityError
     from application_state.agent_conversation.native_plan_session import NativePlanSession
@@ -462,12 +469,11 @@ def test_session_renewal_refuses_after_trigger_lease_change(application_state_ds
     session = NativePlanSession(case.turn)
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("CREATE FUNCTION agent.session_renewal_probe() RETURNS trigger LANGUAGE plpgsql AS $$ "
-            "BEGIN IF pg_trigger_depth()=1 THEN UPDATE agent.turn "
-            "SET claim_expires_at=NEW.claim_expires_at+interval '1 hour' WHERE turn_id=NEW.turn_id; "
+            f"BEGIN IF pg_trigger_depth()=1 THEN {trigger_action}; "
             "END IF; RETURN NEW; END $$")
         conn.execute("CREATE TRIGGER session_renewal_probe AFTER UPDATE ON agent.turn "
             "FOR EACH ROW EXECUTE FUNCTION agent.session_renewal_probe()")
-    with pytest.raises(ApplicationStateIntegrityError, match='renewal changed'):
+    with pytest.raises(ApplicationStateIntegrityError, match=error):
         session.renew(expected_revision=case.turn.revision, lease_seconds=120)
     assert case.service.inspect_turn(world_id=case.turn.world_id, turn_id=case.turn.turn_id) == case.turn
     with pytest.raises(ApplicationStateConflictError, match='sealed'):

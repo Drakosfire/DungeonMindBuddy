@@ -1740,6 +1740,7 @@ class _TurnClaimRenewer:
         renewal_interval_seconds: int = 30,
         state_lock: Lock | None = None,
         trace: AgentTurnTraceBuilder | None = None,
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> None:
         self._service = service
         self._turn = turn
@@ -1749,6 +1750,7 @@ class _TurnClaimRenewer:
         self._stop = Event()
         self._lock = state_lock or RLock()
         self._session = None
+        self._checkpoint_handoff = checkpoint_handoff
         self._error: Exception | None = None
         self._thread = Thread(target=self._run, name="agent-turn-claim-renewer", daemon=True)
         self._thread.start()
@@ -1772,24 +1774,26 @@ class _TurnClaimRenewer:
         with self._lock:
             self._turn = turn
 
+    def _renew_locked(self):
+        with self._measure_renewal("turn_claim_renewal_lock_hold"):
+            if self._session is not None:
+                self._turn = self._session.renew(expected_revision=self._claim.revision,
+                    lease_seconds=self._lease_seconds)
+                return
+            turn = self._turn
+            guarded = {}
+            if self._checkpoint_handoff is not None and type(self._service) is AgentConversationService:
+                guarded = {'checkpoint_handoff': self._checkpoint_handoff, 'runtime_view': turn}
+            self._turn = self._service.renew_turn_claim(turn.world_id, turn.conversation_id, turn.turn_id,
+                expected_revision=turn.revision, lease_seconds=self._lease_seconds, **guarded)
+
     def _run(self) -> None:
         while not self._stop.wait(self._renewal_interval_seconds):
             with self._lock:
                 if self._stop.is_set():
                     return
                 try:
-                    with self._measure_renewal("turn_claim_renewal_lock_hold"):
-                        if self._session is not None:
-                            self._turn = self._session.renew(expected_revision=self._claim.revision,
-                                lease_seconds=self._lease_seconds)
-                            continue
-                        self._turn = self._service.renew_turn_claim(
-                            self._turn.world_id,
-                            self._turn.conversation_id,
-                            self._turn.turn_id,
-                            expected_revision=self._turn.revision,
-                            lease_seconds=self._lease_seconds,
-                        )
+                    self._renew_locked()
                 except Exception as exc:
                     self._error = exc
                     self._stop.set()
@@ -1810,7 +1814,7 @@ class _ClaimFence:
         self.trace = trace
         self.pending_build_access = pending_build_access
         self._checkpoint_handoff = NativeCheckpointHandoff() if pending_build_access is not None else None
-        self.renewer = _TurnClaimRenewer(service, turn, trace=trace)
+        self.renewer = _TurnClaimRenewer(service, turn, trace=trace, checkpoint_handoff=self._checkpoint_handoff)
 
     @property
     def turn(self) -> Turn:

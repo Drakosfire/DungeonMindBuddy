@@ -5173,9 +5173,23 @@ class AgentConversationService:
         *,
         expected_revision: int,
         lease_seconds: int = DEFAULT_TURN_CLAIM_LEASE_SECONDS,
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
+        runtime_view: Turn | None = None,
     ) -> Turn:
         world_id = _world_id(world_id)
         _validate_turn_claim_lease(lease_seconds)
+        owned = None
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            attempt = runtime_view.attempt if type(runtime_view) is Turn else None
+            owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, attempt)
+            if owned is not None and (owned[0] is runtime_view or owned[0] != runtime_view):
+                owned = None
+        if owned is not None:
+            with self._transaction(_ready_dsn()) as conn:
+                renewed, checkpoint = repo.renew_retrieval_checkpoint(conn, *owned, lease_seconds=lease_seconds)
+            checkpoint_handoff.committed = renewed, checkpoint
+            return runtime_view.model_copy(update={'revision': renewed.revision, 'updated_at': renewed.updated_at,
+                                                   'claim_expires_at': renewed.claim_expires_at})
         dsn = _ready_dsn()
         with self._transaction(dsn) as conn:
             if not repo.lock_turn_claim_owner(conn, world_id, conversation_id, turn_id):

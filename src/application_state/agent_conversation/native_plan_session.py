@@ -10,7 +10,6 @@ from __future__ import annotations
 from contextlib import nullcontext
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import timedelta
 from typing import Callable
 from uuid import UUID
 from enum import Enum
@@ -550,29 +549,13 @@ class NativePlanSession:
                 if expected_revision != turn.revision:
                     raise ApplicationStateConflictError('Session renewal has a stale claim')
                 with self._transaction(_ready_dsn()) as conn:
-                    before = self._guard_locked(conn)
-                    started = repo.database_clock(conn)
-                    renewed = repo.renew_turn_claim(conn, world_id=turn.world_id,
-                        turn_id=turn.turn_id, expected_revision=expected_revision,
+                    checkpoint = self._build_checkpoint or repo.RetrievalCheckpointImage(
+                        self._image, self._checkpoint_base_count)
+                    renewed, checkpoint = repo.renew_retrieval_checkpoint(conn, turn, checkpoint,
                         lease_seconds=lease_seconds)
-                    if renewed is None:
-                        raise ApplicationStateConflictError('Session claim expired during renewal')
-                    image = repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id)
-                    finished = repo.database_clock(conn)
-                    root = dict(image[0])
-                    expected = dict(before[0]) | {'revision': expected_revision + 1,
-                        'updated_at': renewed.updated_at, 'claim_expires_at': renewed.claim_expires_at}
-                    if (root != expected or image[1:] != before[1:]
-                            or not started <= renewed.updated_at <= finished
-                            or not started + timedelta(seconds=lease_seconds)
-                                <= renewed.claim_expires_at <= finished + timedelta(seconds=lease_seconds)):
-                        raise ApplicationStateIntegrityError('Session renewal changed its locked storage image')
-                    if self.build_ballot:
-                        base_count = self._build_checkpoint.base_count
-                        marker = repo._verify_plan_checkpoint(conn, renewed, base_count)
-                self._committed, self._image = renewed, image
+                self._committed, self._image = renewed, checkpoint.storage
                 if self.build_ballot:
-                    self._build_checkpoint = repo.RetrievalCheckpointImage(image, base_count, marker)
+                    self._build_checkpoint = checkpoint
                     self._build_view = self._build_view.model_copy(update={
                         'revision': renewed.revision, 'updated_at': renewed.updated_at,
                         'claim_expires_at': renewed.claim_expires_at,
