@@ -401,3 +401,15 @@ question. The expanded instruction also failed to produce a valid result
 for one of twelve evidence handoffs. Neither change is qualified. Retain the
 choice-scope, closure, and evidence checks when tuning both the opening and
 the reasoner. Use fresh labeled conversations for the next qualification.
+
+A follow-up instruction about already-completed requests restored all six
+closure routes on the opened panel. Independent per-choice grading found
+eleven faithful outputs and one source substitution. The two excerpt
+choices now required the correct published source and a verbatim quote,
+but both choices in another case substituted a recording for the specified
+transcript. A blinded review of the 25 direct-reply, closure, and search
+outputs gave the serving prompt 25 passes and the revised prompt 23 passes
+and two ambiguous handoffs. The affected handoffs retained the requested
+source and fact but left supporting evidence implicit. A further source
+fidelity variant retained all six closure routes and returned an invalid
+result on one evidence case. None of these variants qualifies for release.
