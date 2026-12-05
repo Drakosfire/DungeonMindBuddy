@@ -46,6 +46,7 @@ PROFILE = register_extraction_profile(replace(
     enable_session_relationship_sweep=False,
     enable_automatic_identity_consolidation=False,
     enable_edge_evidence_inheritance=False,
+    defer_unsupported_edges=True,
 ))
 
 

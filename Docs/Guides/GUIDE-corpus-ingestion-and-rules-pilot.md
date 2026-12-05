@@ -45,6 +45,8 @@ An adapter can also provide `review_bundles` on each page entry. Each bundle has
 
 Preflight validates each referenced artifact and reopens each span against its physical line before starting workers. Valid bundles appear under `source_review` in the mechanics receipt, even when no model rule cites them. Bundle metadata and context citations stay out of the model payload. The spans establish what a reviewer can inspect. Ownership and mechanics still require semantic review. A changed bundle changes the manifest identity for resume.
 
+The rulebook preview saves uncited relationship proposals as deferred review items. Cited nodes and edges remain eligible for review. Each relationship needs its own source evidence before admission.
+
 To review selected mechanics receipts, run `python -m evals.rules_pilot_review prepare` with `--packets`, `--physical-citations`, one `--receipt` per selected page, and `--output queue.json`. A decision file contains the queue file's SHA-256 as `queue_sha256` and an array of `decisions`. Each decision names its `task_id`, an `outcome` of `preserve`, `reject`, or `needs_context`, and a `reason`. Preserving a rule also requires a reviewer-written `claim`.
 
 Run the same command with `apply`, `--queue queue.json`, `--decisions`, and a separate output file. It reconstructs the queue from the original source and exact receipt bytes, records reviewed claims alongside their citations, and keeps skipped tasks or explicit `needs_context` decisions unresolved. A malformed decision aborts validation. The output records human-reviewed source evidence for a later ingestion replay. It does not compile or activate a rule.

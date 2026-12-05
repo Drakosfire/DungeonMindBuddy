@@ -1305,9 +1305,11 @@ def sanitize_parts(
     allowed_span_refs: set[str],
     *,
     drop_empty_evidence_edges: bool = True,
+    defer_unsupported_edges: bool = False,
 ) -> tuple[dict[str, Any], dict[str, Any]]:
     dropped: dict[str, list[str]] = {}
     rejected_refs: list[dict[str, Any]] = []
+    deferred_edges: list[dict[str, Any]] = []
     out: dict[str, Any] = {}
 
     def filter_refs(refs: Any) -> list[dict[str, str]]:
@@ -1332,6 +1334,17 @@ def sanitize_parts(
                             "nominated_ref": deepcopy(ref),
                         })
             refs = filter_refs(obj.get("evidence_refs"))
+            if key == "edges" and defer_unsupported_edges and not refs:
+                edge_id = obj["edge_id"]
+                dropped_ids.append(edge_id)
+                deferred_edges.append({
+                    "item_id": f"unsupported-edge:{edge_id}",
+                    "label": obj.get("label") or edge_id,
+                    "reason": "The proposed relationship has no valid source evidence.",
+                    "evidence_refs": [],
+                    "suggested_next_step": "Review the source before adding the relationship.",
+                })
+                continue
             is_context_anchor = bool(obj.get("context_anchor"))
             has_resolved_corpus = (
                 isinstance(obj.get("corpus_ref"), Mapping)
@@ -1376,6 +1389,7 @@ def sanitize_parts(
         out[key] = kept
         if dropped_ids:
             dropped[key] = dropped_ids
+    out["deferred_items"].extend(deferred_edges)
     return out, {
         "dropped_no_valid_evidence": dropped,
         "rejected_node_evidence_refs": rejected_refs,
@@ -2178,6 +2192,7 @@ def _run_category_pipeline_impl(
         consolidated,
         allowed_span_refs,
         drop_empty_evidence_edges=inherit_edge_evidence,
+        defer_unsupported_edges=active_profile.defer_unsupported_edges,
     )
     deferred_planning = list({item["item_id"]: item for item in deferred_planning}.values())
     for beat in sanitized.get("beats") or []:
