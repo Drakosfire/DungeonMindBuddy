@@ -123,7 +123,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(lane,
         return client.post("/api/live/agent/turn", json=body)
 
     monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", unexpected_preparation)
-    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", True, False, False,
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
         message="Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
     assert case.response.status_code == 200, case.response.text
