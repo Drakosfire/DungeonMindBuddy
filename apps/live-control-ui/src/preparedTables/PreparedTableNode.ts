@@ -11,10 +11,11 @@ export const PreparedTableNode=Node.create<{readOnly:boolean}>({
   renderHTML({node}):DOMOutputSpec {
     const table=parseTableFence(String(node.attrs.source));
     const title=`${table.title} · d${table.die_sides}`;
-    const rows:DOMOutputSpec=['table',{'aria-label':table.title},['tbody',{},...table.rows.map(row=>['tr',{},
+    const rows:DOMOutputSpec=['table',{'aria-label':table.title},['tbody',{},...table.rows.map(row=>['tr',{'data-prepared-roll-row':row.row_id},
       ['th',{scope:'row'},row.min===row.max?String(row.min):`${row.min}–${row.max}`],['td',{},row.outcome]] as DOMOutputSpec)]];
     const attrs={'data-prepared-table':table.table_id};
-    if(this.options.readOnly) return ['details',attrs,['summary',{},title],rows];
+    if(this.options.readOnly) return ['details',attrs,['summary',{},title],
+      ['div',{'data-prepared-roll-source':String(node.attrs.source)}],rows];
     return ['section',attrs,['h4',{},title],rows,['small',{},'Prepared table · edit in Markdown']];
   },
 });

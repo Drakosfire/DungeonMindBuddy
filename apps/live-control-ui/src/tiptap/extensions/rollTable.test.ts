@@ -29,3 +29,9 @@ it('rejects the biased tail of the random domain', () => {
   expect(rollFace(20, () => values.shift()!)).toBe(20);
   expect(values).toEqual([]);
 });
+
+it('rolls the complete safe integer range without including a biased tail', () => {
+  const draws = [0xffffffff, 0xffffffff, 1, 0];
+  expect(rollFace(Number.MAX_SAFE_INTEGER, () => draws.shift()!)).toBe(2 ** 32 + 1);
+  expect(draws).toEqual([]);
+});

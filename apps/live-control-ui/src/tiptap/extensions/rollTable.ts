@@ -27,9 +27,11 @@ export function readRollTable(node: Node) {
 }
 
 export function rollFace(sides: number, draw = () => crypto.getRandomValues(new Uint32Array(1))[0]!) {
-  if (!Number.isInteger(sides) || sides < 1 || sides > 1000) throw new Error('Invalid die');
-  const limit = 0x100000000 - (0x100000000 % sides);
+  if (!Number.isSafeInteger(sides) || sides < 1) throw new Error('Invalid die');
+  const wide = sides > 2 ** 32;
+  const domain = wide ? 2 ** 53 : 2 ** 32;
+  const limit = domain - (domain % sides);
   let value: number;
-  do { value = draw(); } while (value >= limit);
+  do { value = wide ? (draw() & 0x1fffff) * 2 ** 32 + draw() : draw(); } while (value >= limit);
   return (value % sides) + 1;
 }
