@@ -253,6 +253,8 @@ def _admit_progress_payload(
         and canonical["resolved_beat_ids"] == []
         and canonical["selections"] == {}
         and canonical["notes_by_element_id"] == {}
+        and not progress.get("group_scene_ids")
+        and progress.get("active_group") is None
         and not progress.get("session_forks")
         and progress.get("active_fork_id") is None
     )

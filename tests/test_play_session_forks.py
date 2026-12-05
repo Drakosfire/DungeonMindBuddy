@@ -86,3 +86,24 @@ def test_session_fork_can_choose_rejoin_after_entering():
     assert rejoined["session_forks"][0]["rejoin_scene_id"] == "scene:room"
     with pytest.raises(ApplicationStateValidationError, match="unset rejoin Scene"):
         admit(rejoined | {"session_forks": [pending | {"rejoin_scene_id": "scene:gate"}]}, rejoined)
+
+
+def test_group_checkpoints_round_trip_with_current_run_position():
+    groups = {"Exchange": "scene:gate", "Bath House": "scene:room"}
+    started = admit(BASE | {"group_scene_ids": groups, "active_group": "Exchange"})
+    switched = admit(started | {
+        "active_group": "Bath House",
+        "current_beat_id": "beat:second",
+        "current_scene_id": "scene:room",
+    }, started)
+    assert switched["group_scene_ids"] == groups
+    assert switched["active_group"] == "Bath House"
+
+
+@pytest.mark.parametrize(("groups", "active", "field"), [
+    ({"Exchange": "scene:foreign"}, "Exchange", "group_scene_ids"),
+    ({"Exchange": "scene:gate"}, "Bath House", "active_group"),
+])
+def test_group_checkpoints_reject_unknown_targets(groups, active, field):
+    with pytest.raises(ApplicationStateConflictError, match=field):
+        admit(BASE | {"group_scene_ids": groups, "active_group": active})

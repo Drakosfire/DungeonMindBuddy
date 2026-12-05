@@ -759,6 +759,35 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("resumes both groups at their saved scenes after reopening Play", async () => {
+    const user = userEvent.setup();
+    const initialRun = worldRunRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) });
+    let saved = initialRun;
+    vi.mocked(liveApi.putWorldPlayRunProgress).mockImplementation(async (_id, _world, request) => {
+      expect(request.expected_run_revision).toBe(saved.run_revision);
+      saved = { ...saved, run_revision: saved.run_revision + 1, progress: request.progress };
+      return saved;
+    });
+    const view = render(<WorldHarness initialRun={initialRun} />);
+    await user.click(screen.getByText("Party groups", { exact: true }));
+    const name = screen.getByRole("textbox", { name: "Group name" });
+    await user.type(name, "Tunnel team");
+    await user.click(screen.getByRole("button", { name: "Start group at Tunnel Breach" }));
+    await waitFor(() => expect(saved.progress.active_group).toBe("Tunnel team"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:courtyard");
+    await user.clear(name);
+    await user.type(name, "Courtyard team");
+    await user.click(screen.getByRole("button", { name: "Start group at Courtyard" }));
+    await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
+    view.unmount();
+    render(<WorldHarness initialRun={saved} />);
+    await user.click(screen.getByText("Party groups · Courtyard team", { exact: true }));
+    await user.click(screen.getByRole("button", { name: "Resume Tunnel team" }));
+    await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:tunnel"));
+    await user.click(screen.getByRole("button", { name: "Resume Courtyard team" }));
+    await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
+  });
+
   it("saves a session fork for later, enters it, reopens it, and rejoins the prepared scene", async () => {
     const user = userEvent.setup();
     const initialRun = worldRunRecord({progress:progress({current_scene_id:"scene:tunnel"})});

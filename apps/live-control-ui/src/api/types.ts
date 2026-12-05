@@ -2938,6 +2938,8 @@ export interface PlayRunProgress {
   resolved_beat_ids: string[];
   selections: Record<string, string>;
   notes_by_element_id: Record<string, string>;
+  group_scene_ids?: Record<string, string>;
+  active_group?: string;
   session_forks?: PlaySessionFork[];
   active_fork_id?: string;
 }

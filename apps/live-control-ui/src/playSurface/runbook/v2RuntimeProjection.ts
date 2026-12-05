@@ -18,6 +18,8 @@ export function playRunProgressIsEmpty(progress: PlayRunProgress): boolean {
     && progress.resolved_beat_ids.length === 0
     && Object.keys(progress.selections).length === 0
     && Object.keys(progress.notes_by_element_id).length === 0
+    && !Object.keys(progress.group_scene_ids ?? {}).length
+    && progress.active_group == null
     && !progress.session_forks?.length
     && progress.active_fork_id == null
   );
