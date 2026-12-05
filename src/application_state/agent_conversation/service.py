@@ -3403,19 +3403,22 @@ class AgentConversationService:
             producer=authorize_request_source_search_locked, event_id=event_id)
 
     def authorize_native_body_search(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, authorize_current_access=None):
+            expected_revision, expected_attempt, event_id, authorize_current_access=None,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_reads import authorize_body_search_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
+            runtime_view=runtime_view,
             producer=authorize_body_search_locked, event_id=event_id)
 
     def observe_native_body_search(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, authorization_event_id, capture, authorize_current_access=None):
+            expected_revision, expected_attempt, event_id, authorization_event_id, capture,
+            authorize_current_access=None, checkpoint_handoff=None):
         from .native_reads import observe_body_search_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             producer=observe_body_search_locked, event_id=event_id,
             authorization_event_id=authorization_event_id, capture=capture)
 
@@ -4118,7 +4121,7 @@ class AgentConversationService:
         from .build_app_access import PendingBuildWorldAccess
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
-        from .native_corpus import NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1
+        from .native_corpus import NativeBodyReadAuthorizedV1, NativeBodySearchAuthorizedV1, NativeDirectSourceAuthorizedV1
         from .native_execution import SurfaceNativeExecutionV1
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
@@ -4145,6 +4148,7 @@ class AgentConversationService:
             grant_type = {
                 observe_direct_sources_locked: NativeDirectSourceAuthorizedV1,
                 observe_body_reads_locked: NativeBodyReadAuthorizedV1,
+                observe_body_search_locked: NativeBodySearchAuthorizedV1,
             }.get(producer)
             if closed_access and grant_type is not None:
                 guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
@@ -4201,7 +4205,7 @@ class AgentConversationService:
                 return turn, False
             grant_view = None
             if (owns_handoff and closed_access and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                    and producer in (authorize_direct_sources_locked, authorize_body_reads_locked)
+                    and producer in (authorize_direct_sources_locked, authorize_body_reads_locked, authorize_body_search_locked)
                     and type(runtime_view) is Turn and runtime_view is not turn):
                 with storage_phase("native_source_handoff_view_check"):
                     if runtime_view == turn:

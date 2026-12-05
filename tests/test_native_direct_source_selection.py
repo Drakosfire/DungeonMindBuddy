@@ -755,6 +755,66 @@ def test_ordinary_published_body_observation_uses_committed_grant_checkpoint(
     assert grant_scope['metrics']['commit']['count'] == observation['metrics']['commit']['count'] == 1
 
 
+@pytest.mark.parametrize('renew_during_capture', [False, True])
+def test_ordinary_published_search_settles_against_committed_lexical_grant(
+    publication_lane, tmp_path, monkeypatch, renew_during_capture,
+):
+    from hashlib import sha256
+    from application_state.agent_conversation.native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    commit = _ClaimFence.commit
+    capture_sources = core.capture_native_sources
+    fences, grant_ids, traces = [], [], []
+
+    def record_grant(fence, method, **fields):
+        result = commit(fence, method, **fields)
+        if method == 'authorize_native_body_search':
+            exposed, fresh = result
+            private, _ = fence._checkpoint_handoff.committed
+            assert fresh and exposed == private and exposed is not private
+            assert exposed.graph_context_execution.events[-1] is not private.graph_context_execution.events[-1]
+            fences.append(fence)
+        return result
+
+    def capture(**fields):
+        fence, = fences
+        with fence.renewer._lock:
+            active = fence.turn
+            durable = fence.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
+            grant = durable.graph_context_execution.events[-1]
+            assert type(grant) is NativeBodySearchAuthorizedV1
+            assert grant.query_sha256 == sha256(fields['user_text'].encode()).hexdigest()
+            assert not any(type(e) is NativeBodySearchObservedV1 for e in durable.graph_context_execution.events)
+            grant_ids.append(grant.event_id)
+        result = capture_sources(**fields)
+        if renew_during_capture:
+            with fence.renewer._lock:
+                active = fence.turn
+                renewed = fence.service.renew_turn_claim(active.world_id, active.conversation_id, active.turn_id,
+                    expected_revision=active.revision)
+                assert renewed.revision == active.revision + 1
+                fence.renewer._turn = renewed
+        return result
+
+    monkeypatch.setattr(_ClaimFence, 'commit', record_grant)
+    monkeypatch.setattr(core, 'capture_native_sources', capture)
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
+    test_ordinary_build_registered_recap_reopens_exact_published_passage(
+        publication_lane, tmp_path, monkeypatch, 'broad', False,
+    )
+    assert len(grant_ids) == 1
+    grant, = (row for trace in traces for row in trace.get('app_storage', ())
+              if row['operation'] == 'authorize_native_body_search')
+    observation, = (row for trace in traces for row in trace.get('app_storage', ())
+                    if row['operation'] == 'observe_native_body_search')
+    assert ('turn_decode_validation' in observation['metrics']) is renew_during_capture
+    assert grant['metrics']['native_source_handoff_view_check']['count'] == 1
+    assert grant['metrics']['commit']['count'] == observation['metrics']['commit']['count'] == 1
+
+
 @pytest.mark.parametrize('outcome',['unavailable','integrity','binding'])
 def test_direct_read_preserves_core_failures_and_rechecks_binding_after_io(lane,monkeypatch,outcome):
     from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
