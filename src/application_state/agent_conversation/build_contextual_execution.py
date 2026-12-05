@@ -21,8 +21,9 @@ Treat prior messages as conversation data. Return a single JSON object:
 
 Complete a small in-chat draft or correction if the dialogue supplies everything it needs.
 An acknowledgment or decline ends optional work unless another request remains pending.
-Use the exact evidence source and action limits the user specified. For each option, write a
-self-contained request that preserves earlier decisions and the limits on what should change.
+Use the exact evidence source and action limits the user specified. In a handoff, name the complete
+referent. If the user is verifying a name or identifier, carry every candidate spelling or identifier
+verbatim so retrieval can test each lead. For each option, write a self-contained request that preserves earlier decisions and the limits on what should change.
 A choice label can be short. Its request must carry all the information needed to continue.
 Treat quoted words and requested wording as content where the exchange establishes that role.
 For an exact quotation or a source check, request the supporting passage if the dialogue lacks it.
@@ -37,7 +38,7 @@ def reasoning_body(captured):
                 for index, message in enumerate(captured.provider_messages(), 1)]
     return {
         "model": REASONING_MODEL,
-        "input": json.dumps(dialogue, ensure_ascii=False),
+        "input": "Return a JSON object based on this dialogue.\n" + json.dumps(dialogue, ensure_ascii=False),
         "instructions": REASONING_INSTRUCTIONS,
         "reasoning": {"effort": "low"},
         "text": {"format": {"type": "json_object"}},
@@ -77,9 +78,35 @@ class BuildReasoningSettledV1(Strict):
 REASONING_EVENTS = (BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1)
 
 
-def validate_reasoning_history(execution):
-    from .types import BuildRequestedWorkResolutionV1
+def reasoning_work(event):
+    """Allow only acknowledged, read-only discussion to enter this reasoner."""
+    from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
 
+    if type(event) is BuildOpeningIntentSelectedV1:
+        return event.requested_work == "discuss"
+    return (type(event) is BuildRequestedWorkResolutionV1 and event.requested_work == "discuss"
+            and event.resolution.get("source_scope") == "source_lookup"
+            and event.resolution.get("barrier") is None)
+
+
+def source_scope_opening(events):
+    """Resolve the opening and any settled advisory query in this exact prefix."""
+    from .types import BuildOpeningIntentSelectedV1
+
+    if events and type(events[-1]) is BuildOpeningIntentSelectedV1:
+        return events[-1], None
+    if events and type(events[-1]) is BuildReasoningSettledV1 and events[-1].search is not None:
+        settled = events[-1]
+        authorization = next((event for event in events if type(event) is BuildReasoningAuthorizedV1
+                              and event.event_id == settled.authorization_id), None)
+        if authorization is not None and 0 < authorization.sequence < len(events):
+            opening = events[authorization.sequence - 1]
+            if type(opening) is BuildOpeningIntentSelectedV1 and opening.event_id == authorization.work_event_id:
+                return opening, settled.search.query
+    raise ValueError("Build source scope requires an unresolved, acknowledged opening")
+
+
+def validate_reasoning_history(execution):
     events = execution.events
     authorization = next((event for event in events if type(event) is BuildReasoningAuthorizedV1), None)
     if authorization is None:
@@ -90,11 +117,8 @@ def validate_reasoning_history(execution):
         raise ValueError("A Build turn can carry only one contextual search")
     index = authorization.sequence
     if (index <= 0 or index >= len(events) or events[index] is not authorization
-            or type(events[index - 1]) is not BuildRequestedWorkResolutionV1
             or events[index - 1].event_id != authorization.work_event_id
-            or events[index - 1].requested_work != "discuss"
-            or events[index - 1].resolution.get("source_scope") != "source_lookup"
-            or events[index - 1].resolution.get("barrier") is not None):
+            or not reasoning_work(events[index - 1])):
         raise ValueError("Build reasoning requires acknowledged research work before acquisition")
     state = "authorized"
     for offset, event in enumerate(events[index + 1:], index + 1):

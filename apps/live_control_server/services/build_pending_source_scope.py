@@ -3,8 +3,9 @@ import json
 from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as ledger
+from application_state.agent_conversation.build_contextual_execution import source_scope_opening
 from application_state.agent_conversation.build_intentional_response import (
-    UnresolvedDiscussionSource, build_source_followup_wire, has_explicit_build_graph_reference, verify_build_source_followup,
+    ContextualQueryUnclear, UnresolvedDiscussionSource, build_source_followup_wire, has_explicit_build_graph_reference, verify_build_source_followup,
 )
 from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
 
@@ -23,9 +24,7 @@ class PendingBuildSourceScopeDriver:
         self.opening_response = opening_response
         self.image_move = image_move
         self.opening_wire = json.loads(opening_request)
-        self.intent = self.before.events[-1]
-        if type(self.intent) is not ledger.BuildOpeningIntentSelectedV1:
-            raise ValueError("Build source scope needs its saved opening intent")
+        self.intent, self.contextual_query = source_scope_opening(self.before.events)
         self.menu = self.before.policy.action.requested_work_menu_sha256
         self.graph_reference = has_explicit_build_graph_reference(getattr(self.before.policy.action.intent, "authored_references", None))
         self.discovered_pages = None
@@ -39,7 +38,7 @@ class PendingBuildSourceScopeDriver:
         self.wire = build_source_followup_wire(
             self.opening_wire["state"], self.intent.requested_work, menu_digest=self.menu,
             write_capability=self.before.policy.action.write_capability, graph_reference=self.graph_reference,
-            related_pages=self.related_pages, image_move=self.image_move,
+            related_pages=self.related_pages, image_move=self.image_move, contextual_query=self.contextual_query,
         )
         self.step = DecisionIntent(
             request_id="build-source-scope:" + digest(self.wire), phase="source_scope",
@@ -104,13 +103,14 @@ class PendingBuildSourceScopeDriver:
                 wire=json.loads(self.prepared.body), response=actual_response.model_dump(mode="json"),
                 policy=self.before.policy,
                 write_capability=self.before.policy.action.write_capability, graph_reference=self.graph_reference,
-            related_pages=self.related_pages, image_move=self.image_move,
+            related_pages=self.related_pages, image_move=self.image_move, contextual_query=self.contextual_query,
             )
         except UnresolvedDiscussionSource as exc:
             from .agent_turn_service import AgentTurnServiceError
 
             raise AgentTurnServiceError(
-                str(exc), code="build_discussion_source_uncertain", status_code=409,
+                str(exc), code=("build_contextual_query_uncertain" if isinstance(exc, ContextualQueryUnclear)
+                                else "build_discussion_source_uncertain"), status_code=409,
             ) from exc
         self.result = scope
         self.response = canonical(actual_response.model_dump(mode="json"))

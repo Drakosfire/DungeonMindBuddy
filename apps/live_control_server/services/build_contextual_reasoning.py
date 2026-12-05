@@ -47,7 +47,7 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
 
     from application_state.agent_conversation.build_contextual_execution import (
         BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
-        effective_contextual_search,
+        effective_contextual_search, reasoning_work,
     )
     from application_state.agent_conversation.build_source_free import build_observations
     from application_state.agent_conversation.contextual_followup import (
@@ -55,23 +55,25 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
     )
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     from application_state.agent_conversation.rules_authority_types import canonical_sha256
-    from application_state.agent_conversation.types import BuildRequestedWorkResolutionV1
     from .agent_turn_service import _require_fresh_execution_append
 
     execution = adapter._broker_execution()
     message = adapter.request.message
     history = adapter.build_frozen_history
     principal = getattr(adapter, "native_principal", None)
-    if (not uses_build_source_observation(execution) or not history
+    request = adapter.request
+    write = getattr(request, "build_write_capability", None)
+    current_context = any(getattr(request, field, None) is not None for field in (
+        "build_authored_references", "selected_knowledge", "graph_selection", "build_image_move_capture",
+    )) or (write is not None and write.basis.selection is not None)
+    if (not uses_build_source_observation(execution) or not history or current_context
             or len(message.split()) > 3 or len(message) > 80
             or getattr(principal, "role", None) != "gm" or adapter.request.retry_of is not None
             or getattr(adapter.request, "clarification_choice", None) is not None
             or effective_contextual_search(execution) is not None):
         return
     work = execution.events[-1] if execution.events else None
-    if (type(work) is not BuildRequestedWorkResolutionV1 or work.requested_work != "discuss"
-            or work.resolution.get("source_scope") != "source_lookup"
-            or work.resolution.get("barrier") is not None):
+    if not reasoning_work(work):
         return
     turn = adapter.fence.turn
     _, pointer = build_observations(turn.graph_context_receipt)

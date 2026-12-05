@@ -3908,7 +3908,9 @@ export function WorldPlanAgentConversation({
         const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn);
         if (!active || generation !== historyGenerationRef.current) return;
         if (pendingPlayTurn && readOnlyConfirmed) {
-          const cleared=await clearSavedPlayTurn(pendingPlayTurn,true,readOnlyConfirmed.lifecycle_status !== 'completed');
+          const clarifyQuery = needsContextualQueryClarification(readOnlyConfirmed);
+          const cleared = await clearSavedPlayTurn(pendingPlayTurn, true,
+            readOnlyConfirmed.lifecycle_status !== 'completed' && !clarifyQuery, clarifyQuery);
           if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
           if(cleared){
             if (buildReplyAwaitingHistory.current === pendingPlayTurn.request.turn_id) buildReplyAwaitingHistory.current = null;
@@ -3919,7 +3921,14 @@ export function WorldPlanAgentConversation({
         }
         const settled = new Set<(typeof worldReadOnlyRecoveries)[number]>();
         for (const item of worldReadOnlyRecoveries) {
-          if (await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
+          const terminal = await confirmedReadOnlyTurn(page, item.stored);
+          if (!active || generation !== historyGenerationRef.current) return;
+          if (!terminal) continue;
+          if (needsContextualQueryClarification(terminal)) {
+            const cleared = await clearSavedPlayTurn(item.stored, true, false, true);
+            if (!cleared) continue;
+          }
+          settled.add(item);
         }
         if (!active || generation !== historyGenerationRef.current) return;
         if (settled.size) {
@@ -4923,7 +4932,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): boolean {
+  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): boolean {
     try {
       const current = window.localStorage.getItem(stored.storageKey);
       const terminal = confirmedTerminal || sharedConversation?.history?.turns.some((turn) => turn.turn_id === stored.request.turn_id
@@ -4946,8 +4955,8 @@ export function WorldPlanAgentConversation({
         refreshKeptTurns(stored.request.owner_scope.world_id);
       }
       if (stored.storageKey === keptTurnKey(stored)) {
-        if (current !== stored.serialized) throw new Error("The retained request changed. Its recovery copy needs inspection.");
-        // A kept envelope is immutable. Ending its local review never removes it.
+        if (current !== stored.serialized && !(current === null && confirmedTerminal && retireClarificationCopy))
+          throw new Error("The retained request changed. Its recovery copy needs inspection.");
       } else {
         const world = stored.request.owner_scope.world_id;
         if (stored.storageKey !== legacyPendingKey(world) && stored.storageKey !== canonicalPendingKey(world, stored.request.turn_id))
@@ -4986,12 +4995,27 @@ export function WorldPlanAgentConversation({
   }
 
 
-  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): Promise<boolean> {
+  function needsContextualQueryClarification(turn: WorldAgentConversationHistoryTurn) {
+    return turn.retry_context?.author_interaction === 'clarify_query'
+      || messagePageRef.current?.messages.some(message =>
+        message.turn_id === turn.turn_id && message.author_interaction === 'clarify_query');
+  }
+
+  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): Promise<boolean> {
     try {
       return await withPendingTurnSlot(stored.request.owner_scope.world_id, () => {
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)
           throw new Error('The World changed. The saved request was retained.');
-        return clearSavedPlayTurnUnlocked(stored,confirmedTerminal,retainTerminalFailure);
+        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure, retireClarificationCopy);
+        if (cleared && retireClarificationCopy) {
+          // A disconnect can park the local envelope before its saved clarification arrives.
+          const key = keptTurnKey(stored);
+          if (localStorage.getItem(key) === stored.serialized) {
+            localStorage.removeItem(key);
+            refreshKeptTurns(stored.request.owner_scope.world_id);
+          }
+        }
+        return cleared;
       });
     } catch(reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)
@@ -5359,15 +5383,19 @@ export function WorldPlanAgentConversation({
       const buildTargetUnavailable = request.surface.surface_id === "build"
         && reason instanceof LiveApiError
         && (reason.code === "build_compose_target_unavailable" || reason.code === "build_contextual_placement_unresolved");
+      const contextualQueryUnclear = request.surface.surface_id === "build"
+        && reason instanceof LiveApiError && reason.code === "build_contextual_query_uncertain";
       if (terminalMatches && sharedConversation) {
-        if (buildTargetUnavailable) setError(reason.message);
-        const cleared=await clearSavedPlayTurn(stored,true,terminalMatches.lifecycle_status !== 'completed');
+        if (buildTargetUnavailable || contextualQueryUnclear) setError(reason.message);
+        const clarifyQuery = contextualQueryUnclear || needsContextualQueryClarification(terminalMatches);
+        const cleared = await clearSavedPlayTurn(stored, true,
+          terminalMatches.lifecycle_status !== 'completed' && !clarifyQuery, clarifyQuery);
         if(!requestOwner.owns(token)||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
         return;
       }
-      if (reason instanceof LiveApiError && reason.code === "build_choice_unavailable") {
+      if (reason instanceof LiveApiError && (reason.code === "build_choice_unavailable" || contextualQueryUnclear)) {
         const cleared = await clearSavedPlayTurn(stored, true);
         if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
         if (cleared) sharedConversation?.setPendingTurn(current => current?.turnId === request.turn_id ? null : current);
@@ -7793,6 +7821,8 @@ export function WorldPlanAgentConversation({
     </div>);
     const turnReferences=turn.authored_references??(turn.retry_context?.schema==='dmb_turn_retry_context_row_v2'?turn.retry_context.authored_references:null)??savedMessage?.authored_references;
     const selectPassage = isBuild && (turn.retry_context?.author_interaction ?? savedMessage?.author_interaction)==='select_passage';
+    const clarifyContextualQuery = (turn.retry_context?.author_interaction ?? savedMessage?.author_interaction)==='clarify_query';
+    const contextualQueryPrompt = <p>Which source should Buddy check, and what should it verify? No sources were searched.</p>;
     const onOriginalPage = buildMode?.savedSource?.documentId===turn.provenance.primary_work.object_id && !!buildMode?.composeBridge;
     const passagePrompt = (onContinue:()=>Promise<void>) => <div className="world-plan-agent-conversation__turn-status">
       <p>{onOriginalPage ? 'Select the passage on this page that you want Buddy to revise.' : 'Open the original page to select the passage you want Buddy to revise.'}</p>
@@ -7838,13 +7868,13 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {clarifyContextualQuery ? contextualQueryPrompt : choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
           {choiceWorkbook}
-          {!historicalAttempt && (isBuild || !isReadOnly) && !turn.assistant_text
+          {!historicalAttempt && !clarifyContextualQuery && (isBuild || !isReadOnly) && !turn.assistant_text
             && ['failed','interrupted'].includes(turn.lifecycle_status)
             && (isBuild ? turn.provenance.surface_id === 'build'
               : turn.provenance.surface_id === 'plan' && turn.provenance.primary_work.object_id === documentId)
@@ -8047,7 +8077,8 @@ export function WorldPlanAgentConversation({
           </div>
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status" ref={node => observeSavedReply(node, turn)}>
-          {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
+          {clarifyContextualQuery ? contextualQueryPrompt
+            : !historicalAttempt && isBuild && turn.provenance.surface_id==='build'
             ? retryAvailability === "unavailable" || (!turn.retry_context?.eligible && turn.retry_context?.reason !== "send_again")
               ? retryUnavailableNotice : <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>

@@ -251,9 +251,14 @@ _EXPLICIT_SOURCE_NEED_GUIDANCE = _DISCUSSION_SOURCE_NEED_GUIDANCE + (
 )
 
 
-def source_need_question():
-    return {"type": "choice", "instructions": SOURCE_NEED_GUIDANCE,
-            "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
+def source_need_question(*, contextual=False):
+    guidance = SOURCE_NEED_GUIDANCE
+    if contextual:
+        guidance += (" user_question is the proposed interpretation of original_followup. Use it only "
+                     "where the exact original follow-up and retained dialogue support it. Honor the user's "
+                     "explicit limits, including any ongoing no-new-search restriction. If the supported "
+                     "interpretation asks for evidence beyond the draft, choose source_lookup.")
+    return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
 def _retained_source_need_question(guidance):
@@ -268,11 +273,18 @@ class UnresolvedDiscussionSource(ValueError):
         super().__init__("Should I answer from this Page alone, or look for other sources?")
 
 
+class ContextualQueryUnclear(UnresolvedDiscussionSource):
+    """The source ballot declined the exact proposed query."""
+
+    def __init__(self):
+        ValueError.__init__(self, "Which source should Buddy check, and what should it verify? No sources were searched.")
+
+
 def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False):
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question == source_need_question():
+    if question == source_need_question(contextual="original_followup" in request.get("state", {})):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
         _EXPLICIT_SOURCE_NEED_GUIDANCE, _DISCUSSION_SOURCE_NEED_GUIDANCE,
@@ -293,7 +305,7 @@ def has_explicit_build_graph_reference(references):
     return references is not None and any(isinstance(ref, AuthoredGraphReferenceV1) for ref in references.references)
 
 
-def build_source_followup_wire(state, requested_work, *, menu_digest, write_capability=None, graph_reference=False, related_pages=None, image_move=None):
+def build_source_followup_wire(state, requested_work, *, menu_digest, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None):
     """Offer source scope for an already selected action, without offering reads."""
     from .jev_retrieval_contract import MODEL
 
@@ -307,7 +319,22 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
     from application_state.build_proposal.prose_decision import OPENING_STATE_KEY, build_boundary_opening
 
     followup_state = deepcopy(state) | {"selected_work": requested_work}
-    questions = {"source_need": source_need_question()}
+    if contextual_query is not None:
+        if requested_work != "discuss":
+            raise ValueError("A contextual query can advise only the Build discussion ballot")
+        followup_state["original_followup"] = state["user_question"]
+        followup_state["user_question"] = contextual_query
+    questions = {"source_need": source_need_question(contextual=contextual_query is not None)}
+    if contextual_query is not None:
+        questions["contextual_query_fit"] = {
+            "type": "choice",
+            "instructions": (
+                "Does user_question preserve the request, entities, and source limits implied by "
+                "original_followup and the retained dialogue? Choose needs_clarification if it widens "
+                "an explicit source restriction, introduces a new task, or guesses an unresolved choice."
+            ),
+            "criteria": dict.fromkeys(("preserves_request", "needs_clarification")),
+        }
     catalog = catalog_for_build_capability(write_capability)
     if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
         placement_state, placement = build_boundary_opening(
@@ -373,13 +400,13 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     return selected(opening_response, menu=menu_digest)
 
 
-def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None):
+def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None):
     from generationengine.types import DecisionResult
     from .jev_retrieval_contract import validated_choice_answers
 
     requested_work = verify_build_intent_opening(opening_wire, opening_response, menu_digest=menu_digest)
     expected = build_source_followup_wire(opening_wire["state"], requested_work, menu_digest=menu_digest,
-        write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move)
+        write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move, contextual_query=contextual_query)
     # An already authorized ballot can finish with its captured guidance. New
     # authorizations still compare the exact current wire at their App boundary.
     offered_question = wire.get("questions", {}).get("source_need")
@@ -395,6 +422,11 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
         raise ValueError("Build source-scope request differs from the verified intent context")
     result = DecisionResult.model_validate(response)
     validated_choice_answers(result, set(expected["questions"]))
+    if contextual_query is not None:
+        fit = _selected_choice(response["answers"]["contextual_query_fit"],
+            ("preserves_request", "needs_clarification"), tie_fallback="needs_clarification")
+        if fit != "preserves_request":
+            raise ContextualQueryUnclear()
     if requested_work == PLACE_GENERATED_IMAGE:
         return "anchored"
     if image_move is not None and requested_work == "write_current_page":
@@ -1062,8 +1094,10 @@ def validate_native_action_events(execution):
             selection=event
         elif isinstance(event,t.ProviderAttemptAuthorizedEventV1):
             if type(event) is BuildSourceScopeAuthorizedV1:
+                from .build_contextual_execution import source_scope_opening
+                owned_opening, _ = source_scope_opening(execution.events[:event.sequence])
                 if (opening_intent is None or selection is not None
-                        or opening_intent.sequence + 1 != event.sequence
+                        or owned_opening != opening_intent
                         or event.opening_intent_event_id != opening_intent.event_id
                         or opening_intent.requested_work in {"clarify_request", "clarify_creation"}
                         or (event.provider, event.model, event.api_mode)
@@ -1136,12 +1170,15 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
                 and row.provider_attempt_id == event.controller_attempt_id]
             if len(source_auth) != 1 or source_auth[0].opening_intent_event_id != split.event_id:
                 raise ValueError("Build resolution requires its authorized source ballot")
+            from .build_contextual_execution import source_scope_opening
+            _, contextual_query = source_scope_opening(execution.events[:source_auth[0].sequence])
             source_scope = verify_build_source_followup(request, raw_response, menu_digest=menu,
                 wire=produced_request, response=produced_response, policy=policy,
                 write_capability=policy.action.write_capability,
                 graph_reference=has_explicit_build_graph_reference(getattr(policy.action.intent, "authored_references", None)),
                 related_pages=(source_auth[0].discovered_pages if source_auth[0].discovered_pages is not None
-                               else policy.action.related_page_catalog), image_move=image_move)
+                               else policy.action.related_page_catalog), image_move=image_move,
+                contextual_query=contextual_query)
         elif label in {"clarify_request", "clarify_creation"}:
             source_scope = "anchored"
         else:
