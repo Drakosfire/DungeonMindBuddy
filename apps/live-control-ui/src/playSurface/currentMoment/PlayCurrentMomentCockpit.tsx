@@ -796,7 +796,7 @@ export function PlayCurrentMomentCockpit({
 
   const groupCheckpoints = Object.entries(run.progress.group_scene_ids ?? {});
   const switchGroup = (name: string, scene: NativeRunbookSceneV2) => {
-    if (!mutationsOpen || activeFork) return;
+    if (!mutationsOpen || mutationStatus === "saving" || activeFork) return;
     const saved = { ...run.progress.group_scene_ids };
     if (run.progress.active_group && currentScene) saved[run.progress.active_group] = currentScene.id;
     void replaceProgress({
@@ -1016,20 +1016,26 @@ export function PlayCurrentMomentCockpit({
           <summary>Party groups{run.progress.active_group ? ` · ${run.progress.active_group}` : ""}</summary>
           {groupCheckpoints.map(([name, sceneId]) => {
             const scene = sceneInAnyBeat(deck, sceneId);
-            return scene && <SurfaceContextAction key={name} disabled={!mutationsOpen || Boolean(activeFork) || name === run.progress.active_group}
+            return scene && <SurfaceContextAction key={name} disabled={!mutationsOpen || saving || Boolean(activeFork) || name === run.progress.active_group}
               onClick={() => switchGroup(name, scene)}>Resume {name}</SurfaceContextAction>;
           })}
           {(inspectedScene ?? currentScene) && groupCheckpoints.length < 12 && (
             <form onSubmit={event => {
               event.preventDefault();
               const form = event.currentTarget;
-              const name = String(new FormData(form).get("partyGroup") ?? "").trim();
+              const input = form.elements.namedItem("partyGroup");
               const scene = inspectedScene ?? currentScene;
-              if (!name || !scene || groupCheckpoints.some(([existing]) => existing === name)) return;
+              if (!(input instanceof HTMLInputElement) || !scene) return;
+              const name = input.value.trim();
+              if (!name || groupCheckpoints.some(([existing]) => existing === name)) {
+                input.setCustomValidity(name ? "A group already uses that name." : "Enter a group name.");
+                input.reportValidity();
+                return;
+              }
               switchGroup(name, scene);
             }}>
-              <label>Group name <input name="partyGroup" maxLength={60} required /></label>
-              <SurfaceContextAction type="submit" disabled={!mutationsOpen || Boolean(activeFork)}>
+              <label>Group name <input name="partyGroup" maxLength={60} required onInput={event => event.currentTarget.setCustomValidity("")} /></label>
+              <SurfaceContextAction type="submit" disabled={!mutationsOpen || saving || Boolean(activeFork)}>
                 Start group at {(inspectedScene ?? currentScene)?.title}
               </SurfaceContextAction>
             </form>

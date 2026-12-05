@@ -774,6 +774,9 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.type(name, "Tunnel team");
     await user.click(screen.getByRole("button", { name: "Start group at Tunnel Breach" }));
     await waitFor(() => expect(saved.progress.active_group).toBe("Tunnel team"));
+    await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:north-gate");
+    await user.click(screen.getByRole("button", { name: "Make North Gate current" }));
+    await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:north-gate"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:courtyard");
     await user.clear(name);
     await user.type(name, "Courtyard team");
@@ -783,7 +786,7 @@ describe("PlayCurrentMomentCockpit", () => {
     render(<WorldHarness initialRun={saved} />);
     await user.click(screen.getByText("Party groups · Courtyard team", { exact: true }));
     await user.click(screen.getByRole("button", { name: "Resume Tunnel team" }));
-    await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:tunnel"));
+    await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:north-gate"));
     await user.click(screen.getByRole("button", { name: "Resume Courtyard team" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
   });
