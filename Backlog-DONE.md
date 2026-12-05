@@ -16,6 +16,33 @@ For current work, consult [the product backlog](Backlog.md), the
 and the owning issues and PRs. Repository operating policy lives in
 [AGENTS.md](AGENTS.md).
 
+## [DONE] Remove the shared Edit and Tools drawers — 2026-12-05
+
+Buddy removed the two edge tabs, drawer UI, keyboard handlers, compatibility
+registrations, Edit command validation and dispatch, and the Tools peek claim.
+Build and Plan expose authoring controls in their workspaces. Play exposes
+scene encounters, prepared tables, and Rules Lookup. Ingest exposes Diagnostics
+in the Graph Review Workbench header. Local World keeps inline title, save and
+export, and local Live Control exposes Inspector in its header.
+
+On hosted Buddy at `7558249ab61c9132e7f5bd2336f4b7702b882b22`, verified the
+drawer-free saved and blank Build and Plan canvases and signed-in navigation
+to Home, Graph, Play, Ingest and Combat Tracker in Buddy Cloud Pilot. Opened
+Build object search, Rules Lookup and Statblocks, Plan and Play scene
+encounters, Play Rules Lookup, and Diagnostics on the exact Sealed Tower
+Ingest run. Escape returned focus to the Build object search and Plan
+encounter launchers. Keyboard Save and cold reopen preserved the synthetic
+Build and Plan titles and content. The synthetic Play session opened its
+saved Lantern check d2 table directly and recorded roll 2 as “A flickering
+glow.” Local World save, rename and export and Live Control Inspector passed
+targeted integration tests at the deployed revision.
+
+[Design and inventory](Docs/Design/DESIGN-retire-edit-tools-drawers.md)
+· [Edit removal #6081](https://github.com/Drakosfire/DungeonMindBuddy/pull/6081)
+· [Tools removal #6084](https://github.com/Drakosfire/DungeonMindBuddy/pull/6084)
+· [Final contract cleanup #6087](https://github.com/Drakosfire/DungeonMindBuddy/pull/6087)
+· [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47538450801).
+
 ## [DONE] Distinct Build document title — 2026-11-28
 
 Build displays the saved document title and Rename control in a compact interface
