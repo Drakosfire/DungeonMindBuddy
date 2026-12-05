@@ -272,3 +272,9 @@ This is an exploratory product workflow, not an instruction to launch a database
 ## Maintaining this roadmap
 
 Record delivered slices and their evidence only after they land. Product owners update the design and teaching materials when behavior, labels or source/review boundaries change. Keep temporary audit notes out of this document's dependencies; retain reproducible evidence in durable project records when available. Scope changes and new claims require current evidence and an identified owning lane.
+
+### December 5 scene ruling without a selected passage
+
+On the deployed Sheep tower card, **Ask for a ruling** identified the sword-bearing apes’ adventure-specific replacement attack (10 [2d6 + 3] slashing damage) and flee trigger (below half HP) with no passage selected in the composer. The response quoted the relevant publisher text. Both citations opened the full document. The same question with the exact publisher passage selected opened the cited excerpt. Closing the source kept the tower card current. [Retained Sheep Play run](https://buddy.dungeonmind.net/play?world=world-34f907f8b83f4b27a8f26c35cbe413e9&run=2c1bc579-7572-4fc6-ad31-03165298ce41)
+
+**Verified gap:** A GM can have an exact source link on the card and still get a full-document citation when asking about it. Play submits explicit source references from the composer. Saved card links use a separate reference format. Exact citations should use the existing same-World resolution boundary, with a labeled full-document fallback when a passage cannot be resolved. The labeled test conversation was archived and verified absent from the active library. The UI exposed no provider usage or cost.
