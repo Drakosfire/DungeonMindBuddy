@@ -273,6 +273,7 @@ def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None):
     if (actual is None or actual[:4] != expected
             or (marker_version is not None and (actual[4:6] != marker_version or actual[6] is not True))):
         raise ApplicationStateIntegrityError("Plan session differs from current event checkpoint")
+    return actual[4:6]
 
 
 @dataclass(frozen=True)

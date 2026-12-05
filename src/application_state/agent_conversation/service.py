@@ -4202,15 +4202,7 @@ class AgentConversationService:
 
     def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False):
         """Advance the shared checkpoint from a locked, verified Build prefix."""
-        from .native_execution import _append_owned_pending_read_events
-
-        try:
-            with storage_phase("execution_validation"):
-                execution = _append_owned_pending_read_events(turn, events)
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise ApplicationStateValidationError(str(exc)) from exc
-        if turn.claim_expires_at <= repo.database_clock(conn):
-            raise ApplicationStateConflictError('Pending retrieval claim expired before append')
+        execution = self._validate_pending_retrieval_suffix(conn, turn, events)
         if guarded_image is None and not retain_checkpoint:
             updated = repo.append_retrieval_checkpoint(conn, turn, execution, start_checkpoint=True)
             checkpoint = None
@@ -4225,6 +4217,19 @@ class AgentConversationService:
                 raise ApplicationStateIntegrityError('Pending append has no committed checkpoint image')
             return updated, True, (updated.model_copy(deep=True), checkpoint)
         return updated, True
+
+    @staticmethod
+    def _validate_pending_retrieval_suffix(conn, turn, events):
+        from .native_execution import _append_owned_pending_read_events
+
+        try:
+            with storage_phase("execution_validation"):
+                execution = _append_owned_pending_read_events(turn, events)
+        except (ValueError, TypeError, KeyError, AttributeError) as exc:
+            raise ApplicationStateValidationError(str(exc)) from exc
+        if turn.claim_expires_at <= repo.database_clock(conn):
+            raise ApplicationStateConflictError('Pending retrieval claim expired before append')
+        return execution
 
     def authorize_pending_native_read(self, world_id, conversation_id, turn_id, *,
                                       expected_revision, expected_attempt, event_id,
