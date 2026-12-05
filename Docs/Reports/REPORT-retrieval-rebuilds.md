@@ -3283,6 +3283,78 @@ Hold accepted coverage constant when measuring local work removal. The
 ordinary live Build, Plan and Play checks, anchored skip, productive
 second hop and recovery gates still apply.
 
+###### The shorter matching direct passage recovered Q12
+
+Ordinary writer-off Build at `9fa16557c64` kept the three previously
+covered items and recovered the fourth. The selected direct read
+substituted the published 834-byte passage for the 938-byte incumbent.
+Both match the same literal term. The new passage adjoins an exact
+captured section that the same ballot separately selected. Removing the
+new proof from the candidate's final packet removes the recovered item.
+The held comparison of 155 reproduced direct choices changed Q12 alone.
+The remaining 45 outcomes were outside that exact held comparison.
+
+Use the existing direct grant and one open in the successful path. An
+equally matched alternative must be shorter and adjoin a current captured
+section pending on that same ballot. It must add disjoint text and fit the
+shared cap. Independent review identified a potential loss if that
+alternative could no longer open. The corrected path tries the original
+pin once in that case if it still fits. It keeps any charged bytes and
+propagates integrity and authority errors. Focused checks cover a
+successful fallback, an exhausted budget, a stale selected section,
+different terms and overlapping ranges.
+
+| Q12 dispatch measurement | Retained `fd92d0edae7c` | Integrated `9fa16557c64` |
+| --- | ---: | ---: |
+| Required evidence / exact citation reopens | 3/4 / 9 | 4/4 / 9 |
+| First Jev transport entry | 0.229 s | 0.316 s |
+| Jev calls / source grant groups | 4 / 3 | 4 / 3 |
+| Physical recap ranges / bytes | 30 / 31,917 | 30 / 31,813 |
+| Writer packet bytes | 40,198 | 40,081 |
+| App SELECT / mutation / commit tags | 740 / 67 / 72 | 740 / 67 / 72 |
+| Verified writer-ready | 6.375 s | 6.695 s |
+| Local writer transport | 6.551 s | 6.863 s |
+
+Both runs had zero whole-recap transfers and zero cap violations. They
+used the same question, corpus digests, frozen Graph and Jev model with
+the writer disabled. The candidate includes an updated main and fresh
+Jev responses. The exact proof substitution accounts for 104 fewer
+physical bytes and identifies the evidence that recovered the item. The
+elapsed difference has several possible causes. The registered full
+cohort latency and live gates remain open.
+
+The first targeted preflight lacked the frozen publication receipt
+required by the geometry verifier. It stopped before provider dispatch
+and cleaned up Core. The corrected run verified the receipt digest,
+removed both fixtures and confirmed HTTP 404 for its test conversation.
+The integrated executable head was independently reviewed against main
+`80e2ba18cff1` and passed 49 focused checks.
+[Focused qualification and exact proof ablation](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
+
+For Q15, the published 1,623-byte section tail covers the two adjacent
+760-byte and 863-byte ranges exactly. The held secondary-term replay
+already returns it. Its match terms are already represented, so the
+current one-for-one substitution keeps both narrower proofs. Replacing
+the pair with their existing tail in the held shortlist leaves 29
+opens instead of 30, with the same byte charge. The other 14 ordered
+shortlists stay the same. If the merged offer retains the selection
+earned by the 863-byte passage, the projected packet covers 9/9. An
+ordinary Q15 decision and exact tail reopening remain necessary.
+
+Q13's last writer-selection call also had a concrete blocker. The first
+ballot chose an 808-byte whole article alongside search. Search then
+catalogued five proper sections from that revision before the direct
+grant. The existing deferral rule could only consider offers on the
+already accepted ballot, so the whole read stood. The article contributed
+no final proof or required evidence. The whole read made the existing
+passage-only forwarding path ineligible, and the final writer vote
+omitted the direct recap passage. Across five cases that chose a whole
+article alongside search, removing only the whole-article proofs from
+the fixed final packets changed none of the registered witness counts.
+One of those whole articles did contribute a citation. A future change
+to early whole-source offers must qualify that path and preserve explicit
+whole-source requests. Q13 still needs the missing 360-byte proof.
+
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
 The retained App rows include SDK entry and controller outcome settlement
