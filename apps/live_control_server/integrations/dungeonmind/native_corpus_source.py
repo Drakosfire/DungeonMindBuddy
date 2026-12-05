@@ -770,7 +770,9 @@ def _recap_search_sources(prepared, pairs, user_text):
 
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
-    from itertools import islice, zip_longest
+    from collections import Counter
+    from itertools import zip_longest
+    from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
         MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_MATCHES,
         MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
@@ -810,15 +812,23 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     eligible = [ref for ref, pin in pins.items() if allows_pin is None or allows_pin(pin)]
     limit = MAX_NATIVE_SPAN_SEARCH_MATCHES
     priority = chronology
-    if len(eligible) > limit and chronology and not explicit_route:
-        window = (ref for ref in eligible if ref in chronology)
-        interleaved = dict.fromkeys(ref for row in zip_longest(window, eligible)
-                                   for ref in row if ref is not None)
-        selected_refs = set(islice(interleaved, limit))
-        # Mix admission only. Preserve the transfer order for the admitted ranges.
-        eligible = [ref for ref in eligible if ref in selected_refs]
-    elif len(eligible) > limit and not chronology:
-        priority = rare_named_section_handles(user_text, hits)
+    if len(eligible) > limit:
+        if chronology and not explicit_route:
+            # An inferred episode breaks ties without reserving slots ahead of
+            # stronger literal evidence elsewhere in the admitted corpus.
+            eligible.sort(key=lambda ref: (-len(hits[ref]), ref not in chronology))
+            priority = ()
+        elif not chronology:
+            if not explicit_route:
+                # Publication can split a recap into more ranges. Count each
+                # matched term once per exact revision when ranking its rarity.
+                source_terms = {}
+                for ref, matched in hits.items():
+                    source_terms.setdefault(addresses[ref], set()).update(matched)
+                frequency = Counter(term for matched in source_terms.values() for term in matched)
+                weights = {term: 1 / count for term, count in frequency.items()}
+                eligible.sort(key=lambda ref: -fsum(weights[term] for term in hits[ref]))
+            priority = rare_named_section_handles(user_text, hits)
     if priority:
         eligible.sort(key=lambda ref: ref not in priority)
     selected = tuple(eligible[:limit])

@@ -592,8 +592,6 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     )
 
     ordered = refs[-name_matches:] + refs[:-name_matches] if promoted else refs
-    if chronological:
-        ordered = refs[-1:] + refs[:-1]
     assert passages == tuple(ref for ref in ordered if ref not in blocked)[:32]
     assert incomplete is (total > 32)
     assert operations == ['nominate', 'open']
@@ -602,7 +600,7 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
 @pytest.mark.parametrize('explicit_route, transfer_complete',
     [(False, True), (False, False), (True, True)],
     ids=['episode-membership', 'episode-transfer-refused', 'route-endpoint-retained'])
-def test_published_recap_search_mixes_only_truncated_episode_membership(
+def test_published_recap_search_uses_inferred_window_to_break_literal_ties(
     monkeypatch, explicit_route, transfer_complete,
 ):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
@@ -613,8 +611,8 @@ def test_published_recap_search_mixes_only_truncated_episode_membership(
     refs = tuple(f'passage-{index}' for index in range(40))
     matches = tuple(SimpleNamespace(
         pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=pair[0], source_revision_id=pair[1]),
-        matched_terms=('watch', 'tower'),
-    ) for ref in refs)
+        matched_terms=('watch', 'tower', 'signal') if index < 16 else ('watch', 'tower'),
+    ) for index, ref in enumerate(refs))
     window = set(refs[20:])
     transfer_calls = []
 
@@ -632,10 +630,46 @@ def test_published_recap_search_mixes_only_truncated_episode_membership(
         'What happened at the watch tower?',
     )
 
-    expected = refs[20:] + refs[:12] if explicit_route else refs[20:36] + refs[:16]
+    expected = refs[20:] + refs[:12] if explicit_route else refs[:16] + refs[20:36]
     assert transfer_calls == [expected]
     assert opened == (expected if transfer_complete else expected[1:])
     assert incomplete
+
+
+@pytest.mark.parametrize('count', [31, 32, 33])
+@pytest.mark.parametrize('core_complete', [True, False], ids=['complete-index', 'partial-index'])
+def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(monkeypatch, count, core_complete):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    sources = {}
+    common = []
+    rare = []
+    for index in range(count):
+        revision = f'revision-{index % 4}'
+        pair = ('artifact', revision)
+        _, refs, _ = sources.setdefault(pair, (
+            SimpleNamespace(source_revision=SimpleNamespace(content_sha256=revision)), [], True,
+        ))
+        ref = f'passage-{index}'
+        refs.append(ref)
+        has_rare_term = index in (20, 24, 28)
+        match = SimpleNamespace(
+            pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=pair[0], source_revision_id=pair[1]),
+            matched_terms=('signal',) if has_rare_term else ('watch', 'tower'),
+        )
+        (rare if has_rare_term else common).append(match)
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *_args, **_kwargs:
+        SimpleNamespace(matches=tuple(common + rare), complete=core_complete))
+    monkeypatch.setattr(core, '_open_recap_passages', lambda _prepared, _access, _sources, order, **_kwargs:
+        (order, True))
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), sources, 'What signal reached the watch tower?',
+    )
+
+    matches = rare + common if count > 32 else common + rare
+    assert opened == tuple(match.pin.evidence_ref_id for match in matches[:32])
+    assert incomplete is (count > 32 or not core_complete)
 
 
 @pytest.mark.parametrize('route_priority, transfer_order, expected_opened', [
