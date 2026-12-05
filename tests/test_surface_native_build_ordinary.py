@@ -3189,6 +3189,7 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
     active = ContextVar('build_ballot_command', default=None)
     decodes = []
     commands = []
+    dispatched = []
     execute = NativePlanSession.execute
     decode = repository._turn_from_row
     transaction = service.unit_of_work
@@ -3214,11 +3215,15 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
         if lost_ack is not None and current is not None and current[1] == lost_ack:
             raise ApplicationStateConflictError('Synthetic loss of Build ballot commit acknowledgment')
 
+    def before_provider(adapter, provider):
+        if provider == 'typesafe':
+            dispatched.append(adapter.last_provider_attempt_id)
+
     monkeypatch.setattr(NativePlanSession, 'execute', track_execute)
     monkeypatch.setattr(repository, '_turn_from_row', track_decode)
     monkeypatch.setattr(service, 'unit_of_work', lose_commit_ack)
     case = _fresh_case(lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
-                       message='Describe A and B.', capture_pending=True)
+                       message='Describe A and B.', capture_pending=True, before_provider=before_provider)
     first = [PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_ENTRY]
     if lost_ack != 'sdk_entered':
         first.append(PlanSessionCommand.BUILD_OUTCOME)
@@ -3231,9 +3236,9 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
 
     assert case.response.status_code >= 400 and not case.writer.calls
     assert commands == first
-    assert len(case.decisions.calls) == (2 if lost_ack == 'sdk_entered' else 3)
     events = case.turn.graph_context_execution.events
     ballot, = [event for event in events if type(event) is t.NativeRetrievalAuthorizedV1]
+    assert dispatched.count(ballot.provider_attempt_id) == int(lost_ack == 'response_received')
     observed = [event.outcome for event in events if type(event) is t.ProviderOutcomeEventV1
                 and event.provider_attempt_id == ballot.provider_attempt_id]
     assert observed == (['sdk_entered'] if lost_ack == 'sdk_entered' else ['sdk_entered', 'response_received'])
