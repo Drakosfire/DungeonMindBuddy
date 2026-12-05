@@ -3,6 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import type { ReactNode, Ref } from "react";
 
 import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
+import { SavedCitationWorld } from "../markdownReader/SavedPdfCitation";
 import "./sceneCard.css";
 
 export type SceneCardIdentity = {
@@ -223,8 +224,10 @@ export function SceneCard({ identity, scene, choices, variant, kicker, titlePref
             identity.documentId, identity.sceneId, rollRunId ?? "plan"]) : undefined}
           className={plan ? "shared-scene-card__body world-plan-card__content" : "shared-scene-card__body play-body play-scene-board-body"}
           onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
-        <SceneCardChoices choices={choices} variant={plan ? "plan" : "play"} actions={choiceActions}
-          onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
+        <SavedCitationWorld.Provider value={identity.worldId}>
+          <SceneCardChoices choices={choices} variant={plan ? "plan" : "play"} actions={choiceActions}
+            onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
+        </SavedCitationWorld.Provider>
         {footer}
       </div>
     </SurfaceCardLayout>

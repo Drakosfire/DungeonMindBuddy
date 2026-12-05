@@ -5,7 +5,7 @@ import {PreparedTableNode} from "../preparedTables/PreparedTableNode";
 import {parseTableFence} from "../preparedTables/tableGrammar";
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { SavedPdfCitation, SavedPdfCitationWorld } from "./SavedPdfCitation";
+import { SavedPdfCitation, SavedCitationWorld } from "./SavedPdfCitation";
 import { SavedTextCitation } from './SavedTextCitation';
 import { parseAssertionPdfCitationId, parseSavedTextCitationId } from "../tiptap/references/runbookReferences";
 import { SavedMediaImage } from "../media/SavedMediaImage";
@@ -56,14 +56,16 @@ const READ_ONLY_RUNBOOK_REFERENCE = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     const attrs = normalizeRunbookReferenceAttrs(node.attrs, { labelSource: "semantic" });
     const valid = (node.attrs.kind === "ref" || node.attrs.kind === "action") && isSupportedRunbookReference(attrs);
+    const citation = valid && attrs.kind === "ref" && attrs.refType === "citation";
     return ["span", mergeAttributes(HTMLAttributes, {
       class: valid ? runbookReferenceClasses(attrs) : "md-ref-invalid",
       "data-md-ref-kind": valid ? attrs.kind : "invalid",
       "data-md-ref-type": attrs.refType,
       "data-md-ref-id": attrs.refId,
+      "data-md-ref-label": citation ? attrs.label : undefined,
       contenteditable: "false",
       title: valid ? undefined : "Invalid runbook reference",
-    }), attrs.label];
+    }), citation ? ["span", {class: "saved-citation-fallback"}, attrs.label] : attrs.label];
   },
 });
 
@@ -230,7 +232,7 @@ export function ReadOnlyBodyContent({
   /** Opt-in only; callers without a World-scoped handler retain inert reference spans. */
   onActivateGraphNode?: (nodeId: string, trigger?: HTMLElement) => void;
 }) {
-  const citationContextWorld = useContext(SavedPdfCitationWorld);
+  const citationContextWorld = useContext(SavedCitationWorld);
   const citationWorld = sceneWorldId ?? citationContextWorld;
   const activatable = typeof onActivateGraphNode === "function";
   const contentKey = useMemo(() => JSON.stringify(content), [content]);
@@ -310,7 +312,7 @@ export function ReadOnlyBodyContent({
         const Citation = parseAssertionPdfCitationId(refId) ? SavedPdfCitation
           : parseSavedTextCitationId(refId) ? SavedTextCitation : null;
         return Citation ? createPortal(<Citation worldId={citationWorld} refId={refId}
-          label={element.textContent ?? "Supporting passage"} />, element, `${citationWorld}:${refId}:${index}`) : null;
+          label={element.dataset.mdRefLabel || "Supporting passage"} />, element, `${citationWorld}:${refId}:${index}`) : null;
       }
       const presentation = imagePresentation(element.dataset.mediaPresentation);
       return createPortal(<SavedMediaImage assetId={element.dataset.mediaAssetId ?? ""}

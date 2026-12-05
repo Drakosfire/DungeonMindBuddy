@@ -9,6 +9,7 @@ import {savedCitationPreviewFixture} from '../../test/savedCitationPreviewFixtur
 import * as api from '../../api/liveApi';
 import {ReadOnlyBodyContent} from '../../markdownReader/ReadOnlyBodyContent';
 import {markdownToTiptapDoc} from '../../tiptap/markdown/markdownToTiptap';
+import {SceneCard} from '../../shared/SceneCard';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
 
 it('copies a verified text citation and reopens the exact saved excerpt from a World card',async()=>{
@@ -27,8 +28,13 @@ it('copies a verified text citation and reopens the exact saved excerpt from a W
     expect(writeText).toHaveBeenCalledWith(`[Read supporting passage](#dmb-ref:citation:excerpt_${turnId}_0)`);
     conversation.unmount();
     const content=markdownToTiptapDoc(writeText.mock.calls[0]![0]).doc.content;
-    const card=render(<ReadOnlyBodyContent content={content} sceneWorldId="world"/>);
-    fireEvent.click(await screen.findByRole('button',{name:'Read supporting passage'}));
+    const card=render(<SceneCard identity={{worldId:'world',documentId:'run',sceneId:'scene:crossing',revision:1,
+      contentSha256:null,sourceState:'run-pin'}} variant="play-current" kicker="Current scene"
+      scene={{id:'scene:crossing',title:'Crossing',bodyText:'A narrow bridge.'}}
+      choices={[{id:'choice:route',title:'Which route?',bodyText:'',selectedOptionId:'option:bridge',
+        options:[{id:'option:bridge',title:'Cross the bridge',bodyText:'',bodyContent:content}]}]}/>);
+    const consequence=await screen.findByTestId('play-decision-consequence');
+    fireEvent.click(consequence.querySelector('button')!);
     await screen.findByText(body);
     card.unmount();
     render(<ReadOnlyBodyContent content={content} sceneWorldId="other-world"/>);
