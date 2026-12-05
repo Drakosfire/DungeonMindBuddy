@@ -2203,6 +2203,33 @@ unfulfilled and requires it to settle on its existing grant and captured
 proof path. A fixed check needs to demonstrate that settlement and the
 writer reopening both choices. [Covered body selections](../../src/application_state/agent_conversation/native_corpus.py#L1110)
 
+The frozen direct term scan reproduced the two actual incumbents. The
+703-byte proof passed the per-source scan and ranked first among eligible
+uncaptured passages. For the 584-byte proof, all three fitting alternatives
+were already covered except for one byte each. Simply using the next fitting
+passage would add negligible evidence. The retained exact source contains a
+208-byte punctuation-bounded interval that covers the second item and fits
+even after every recorded transfer. It matches one question term. That
+interval establishes suitable geometry. Publication, exact reopening as its
+own proof, and selection still need qualification.
+
+Both items also had exact Graph evidence in earlier captures. All seven
+historical assertion owners were discovered in the current query and
+offered through the same object. The object was third in the catalog, its
+label shared no literal question term, and the first ballot skipped it.
+None of the seven owners reached a grant. On the retained evaluator, adding
+the omitted object with the original grant produced eight of eight in a
+held coverage projection while expanding the grant from 482 to 808
+assertions. Selecting it alone retained seven of eight and displaced one
+previously covered item. The smallest qualifying two-object combination in
+the bounded replay still requested 680 assertions. This comparison used
+evaluator knowledge to identify the object and held the nine later source
+passages fixed. It does not qualify a new ranking rule, the later byte
+ledger, or the ordinary packet. Prefer exact narrow passage recovery over
+expanding complete object closure. Earlier per-assertion ballots also hit
+the provider context limit. [Direct and Graph fixed checks](evidence/shared-recap-source-prevalence-79738a904ba.json)
+· [Original object navigation decision](../Plans/HANDOFF-REFERENCE-native-object-retrieval.md)
+
 Q06 transferred 42 ranges wholly contained in an earlier range of the same
 source revision, totaling 19,574 bytes. There were no exact duplicate range
 identities. Retained earlier bytes independently verified the slice digest

@@ -1157,5 +1157,179 @@
     "readback_reconstruction": "Capture removes span text. Two initial comparison attempts failed on direct DTO comparison and on typed validation of the redacted text. The final comparison restored prose from exact citation reopens and verified each digest locally before comparing typed packets.",
     "focused_tests_passed": 7,
     "fixture_cleanup": "Passed and removed the one owned disposable App clone and its container. The materialization replay used the existing read-only Core evaluator."
+  },
+  "held_q06_direct_and_graph_coverage": {
+    "frozen_direct_term_and_byte_scan": [
+      {
+        "ordinal": 1,
+        "direct_term_count": 12,
+        "tagged_pins": 12,
+        "scan_admitted": 11,
+        "positive_matches": 4,
+        "reproduced_incumbent_width": 834,
+        "fitting_uncaptured_widths_in_rank_order": [
+          703,
+          671,
+          41
+        ],
+        "covering_ranges": [
+          {
+            "width": 703,
+            "candidate_ordinal": 10,
+            "passes_direct_scan": true,
+            "terms_matched_after_scan": 1,
+            "fits_after_all_recorded_ranges": true,
+            "rank_among_fitting_uncaptured": 1,
+            "punctuation_window_width": 236,
+            "punctuation_window_fits_after_all_recorded_ranges": true,
+            "punctuation_window_terms": 1
+          }
+        ],
+        "exact_local_body_proof_verified": true
+      },
+      {
+        "ordinal": 3,
+        "direct_term_count": 12,
+        "tagged_pins": 12,
+        "scan_admitted": 12,
+        "positive_matches": 7,
+        "reproduced_incumbent_width": 360,
+        "fitting_uncaptured_widths_in_rank_order": [
+          691,
+          610,
+          502
+        ],
+        "covering_ranges": [
+          {
+            "width": 584,
+            "candidate_ordinal": 11,
+            "passes_direct_scan": true,
+            "terms_matched_after_scan": 1,
+            "fits_after_all_recorded_ranges": false,
+            "rank_among_fitting_uncaptured": null,
+            "punctuation_window_width": 208,
+            "punctuation_window_fits_after_all_recorded_ranges": true,
+            "punctuation_window_terms": 1
+          }
+        ],
+        "exact_local_body_proof_verified": true,
+        "uncaptured_widths_new_bytes_each": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "retained_citation_geometry_and_current_object_offers": {
+      "local_citation_files_searched": 22,
+      "results": [
+        {
+          "ordinal": 1,
+          "local_citation_files_with_covering_proof": 8,
+          "distinct_verified_covering_ranges": 5,
+          "object_offer_positions_by_catalog": [
+            3
+          ],
+          "covering_object_label_literal_matches": [
+            0
+          ],
+          "current_object_offers_with_a_proven_earlier_assertion": 1,
+          "extra_assertions_for_one_prior_owner_by_object_offer": [
+            326
+          ],
+          "prior_assertion_owners_found_in_captured_graph_outcomes": 3,
+          "prior_owners_in_current_discovered_assertions": 3,
+          "prior_owners_in_current_grant": 0
+        },
+        {
+          "ordinal": 3,
+          "local_citation_files_with_covering_proof": 5,
+          "distinct_verified_covering_ranges": 4,
+          "object_offer_positions_by_catalog": [
+            3
+          ],
+          "covering_object_label_literal_matches": [
+            0
+          ],
+          "current_object_offers_with_a_proven_earlier_assertion": 1,
+          "extra_assertions_for_one_prior_owner_by_object_offer": [
+            326
+          ],
+          "prior_assertion_owners_found_in_captured_graph_outcomes": 4,
+          "prior_owners_in_current_discovered_assertions": 4,
+          "prior_owners_in_current_grant": 0
+        }
+      ],
+      "separately_selected_exact_lexical_incumbents": {
+        "Q06_current": 20,
+        "Q10_current": 8,
+        "Q07_prior": 2
+      }
+    },
+    "object_combination_projection": {
+      "result": [
+        {
+          "choice": "one_existing_object_only",
+          "assertions_granted": 326,
+          "assertion_reads": 259,
+          "assertions_unavailable": 67,
+          "baseline_required_items": 6,
+          "required_items_after_held_source_and_graph_projection": 7,
+          "new_items": 2,
+          "lost_items": 1
+        },
+        {
+          "choice": "add_existing_object_in_normal_catalog_order",
+          "assertions_granted": 808,
+          "assertion_reads": 582,
+          "assertions_unavailable": 226,
+          "baseline_required_items": 6,
+          "required_items_after_held_source_and_graph_projection": 8,
+          "new_items": 2,
+          "lost_items": 0
+        }
+      ],
+      "full_coverage_pairs": 1,
+      "original_granted": 482,
+      "original_reads": 402,
+      "method": "Reuse the same exact 32 lexical transfer reservations. Hold the captured nine writer source-passages in the local coverage score. Read actual ordered assertions on the older verified evaluator. The extra object was chosen with evaluator knowledge only. Later direct selections, physical transfers, App settlement, and Jev/writer packets are not replayed.",
+      "read_only_materialization_samples": true,
+      "prior_selections_paired_with_the_skipped_object": 6,
+      "pairs_without_full_coverage": [
+        {
+          "assertions_granted": 331,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 334,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 339,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 355,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 401,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        }
+      ],
+      "full_coverage_pair": {
+        "assertions_granted": 680,
+        "assertion_reads": 510,
+        "assertions_unavailable": 170,
+        "required_items": 8,
+        "lost_baseline_items": 0
+      }
+    },
+    "limits": "The held direct term scan reconstructed publisher pins and both incumbents from exact source bytes. The ordinary direct Core requests and results were not retained. The short punctuation interval is a local geometry check; it has no published proof. The object projection does not qualify a provider choice or writer packet."
   }
 }
