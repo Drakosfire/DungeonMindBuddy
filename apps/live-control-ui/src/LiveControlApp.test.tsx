@@ -15,9 +15,12 @@ vi.mock("./chrome/AppChrome", () => ({
   AppChrome: ({ children }: { children: React.ReactNode }) => children,
 }));
 vi.mock("./surface/InspectorPane", () => ({
-  InspectorPane: ({ onCommandAccepted }: {
+  InspectorPane: ({ state, onCommandAccepted }: {
+    state: { status: string };
     onCommandAccepted: (result: ProjectionWriteResult) => Promise<void>;
-  }) => <button onClick={() => void onCommandAccepted({} as ProjectionWriteResult)}>Accept command</button>,
+  }) => state.status === "open"
+    ? <button onClick={() => void onCommandAccepted({} as ProjectionWriteResult)}>Accept command</button>
+    : null,
 }));
 beforeEach(() => vi.resetAllMocks());
 vi.mock("./surface/SurfaceShell", () => ({
@@ -74,6 +77,11 @@ it.each(["Complete Chat", "Accept command"])("refreshes all session views after 
     } as unknown as SessionViews);
 
   render(<LiveControlApp />);
+  if (action === "Accept command") {
+    const inspector = await screen.findByRole("button", { name: "Inspector" });
+    expect(screen.queryByRole("button", { name: "Accept command" })).not.toBeInTheDocument();
+    fireEvent.click(inspector);
+  }
   fireEvent.click(await screen.findByRole("button", { name: action }));
 
   expect(await screen.findByText("new event, updated job, updated plan")).toBeVisible();
