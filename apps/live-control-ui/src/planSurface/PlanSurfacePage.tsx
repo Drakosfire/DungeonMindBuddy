@@ -532,6 +532,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const planVerificationRequestRef = useRef(0);
   const tourPlanVerificationAttemptRef = useRef<string | null>(null);
   const [tourVerifiedPlan,setTourVerifiedPlan]=useState<{documentId:string;worldId:string;objectRevision:number;pin:{revisionN:number;workRevisionId:string;contentSha256:string};assetIds:string[]}|null>(null);
+  const [prepareSceneTarget,setPrepareSceneTarget] = useState<{ identity: string; sceneId: string } | null>(null);
   const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};sceneId:string|null}|null>(null);
   const [message, setMessage] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -2210,6 +2211,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     if (!cardsViewActive && sceneId) setDocumentSceneJump({ identity: editorIdentity, sceneId });
   };
   useEffect(() => {
+    if (!prepareSceneTarget) return;
+    if (prepareSceneTarget.identity === navigationIdentity && prepareSceneTarget.sceneId === navigationSceneId) {
+      void openSceneEncounterTool("combat");
+    }
+    setPrepareSceneTarget(null);
+  }, [prepareSceneTarget, navigationIdentity, navigationSceneId, openSceneEncounterTool]);
+  useEffect(() => {
     if (sceneNavigation?.identity !== navigationIdentity || !sceneNavigation.sceneId
       || currentCardProjection.status !== "ready"
       || navigationScenes.some(scene => scene.id === sceneNavigation.sceneId)) return;
@@ -2497,7 +2505,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             aria-describedby={status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
             title={canStartPlayFromSavedPlan ? "Start Play from this saved Plan" : "Save and reopen a clean, committed Plan before starting Play."}
             disabled={!canStartPlayFromSavedPlan} onClick={() => { void startPlayFromSavedPlan(); }} />}>
-            {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} initialSceneId={sessionStart.sceneId} onStarted={runId=>{
+            {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} initialSceneId={sessionStart.sceneId} onPrepareScene={activePublication ? sceneId => {
+              if (sessionStart.worldId !== worldId || sessionStart.documentId !== documentId
+                  || !isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return;
+              navigatePlanScene(sceneId);
+              setSessionStart(null);
+              setPrepareSceneTarget({ identity: navigationIdentity, sceneId });
+            } : undefined} onStarted={runId=>{
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
           </SurfaceContextPopover>
