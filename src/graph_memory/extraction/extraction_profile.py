@@ -48,8 +48,11 @@ class ExtractionProfile:
     enable_automatic_identity_consolidation: bool = True
     # When True (recap default), empty edge evidence_refs may be repaired by
     # copying an endpoint node's citation. Profiles that require relationship-
-    # native evidence set False so empty edge evidence reaches validation.
+    # native evidence set False. By default, an uncited edge then fails validation.
     enable_edge_evidence_inheritance: bool = True
+    # Keep uncited relationships as explicit review items instead of failing
+    # the entire preview. The deferred entries carry no admitted relationship.
+    defer_unsupported_edges: bool = False
     allow_null_session: bool = False
     schema_ids: Mapping[str, str] = field(default_factory=dict)
     vocabulary_policy: Mapping[str, Any] = field(default_factory=dict)

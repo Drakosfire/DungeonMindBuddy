@@ -4,7 +4,7 @@
     "endpoint": "relace/fp4",
     "reasoning": "low"
   },
-  "graph_profile": "rulebook_pilot@0.4",
+  "graph_profile": "rulebook_pilot@0.7",
   "staging_pages": [
     39,
     80,
@@ -40,7 +40,7 @@
   },
   "staging_commit": "c06d77b926b",
   "entry_points": {
-    "evals/rules_pilot_graph.py": "e5a8aec824b2321599a6ee2da18de50a6b03acf6f72bc3cf47f2b2bcf4e3d8dc",
+    "evals/rules_pilot_graph.py": "4f70b2ff9eb3b25a68b6976cd0d82e72a8e4fce072210cc2e9d4932bbb938471",
     "evals/rules_pilot_mechanics.py": "ba604e548a049e37fdc2cebaff0294f2c5a41fdf0d6cb964de4495d6de75504a",
     "evals/rules_pilot_review.py": "a27f9c01d816d9a1b2919aea1c9e672c3270473d39760d4da75d6e112c0ef071",
     "evals/rules_pilot_spend.py": "0c7a2e1ba360e51a70dc6efbdbba65fca5a38516981cc09c93ba02c8fd71d559",
