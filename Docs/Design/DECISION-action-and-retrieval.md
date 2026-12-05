@@ -320,6 +320,15 @@ priority tier, exact proof, substantive cap, and physical limit still apply.
 The term counts already come from nomination. They guide what to open.
 The acquired prose determines evidence coverage.
 
+For a standalone session cutoff with one verified campaign window, the
+shortlist may replace a repeated term signature with a proper passage
+from that exact revision and priority tier. Prefer a term absent from the
+admitted shortlist and supported by fewer nominated source revisions.
+Keep another passage with the repeated signature. Use that slot only
+when the new passage would exceed the remaining byte allowance as an
+addition and fits as a replacement. This uses existing nominations and
+does not create another read, slot, or source grant.
+
 After a Graph assertion grant, the shared reader opens its admitted text
 support in one Core snapshot. Core plans up to four physical transfers from
 one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The

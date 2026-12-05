@@ -51,6 +51,8 @@ The [whole-source ballot check](../tests/test_native_direct_source_selection.py)
 
 The [recap refill check](../tests/test_native_corpus_source_access.py) replaces only a refused slot with an eligible adjacent proof from the same revision and priority tier. With a session cutoff, prefer the less-represented matched term before breaking a tie by span width. Verify the exact transfer order and recap byte limits.
 
+The [recap window balance check](../tests/test_native_corpus_source_access.py) keeps one representative of an identical term signature. When a new term cannot fit alongside the admitted spans, verify that its same-revision replacement actually fits, stays in its priority tier, and leaves projection uncharged.
+
 The [mixed Graph and corpus check](../tests/test_native_direct_source_selection.py) settles an acknowledged corpus search before the first fresh Graph grant on the cap candidate. Both acquisitions bind the same producing ballot and preserve exact citations. A pending search refuses a new offer and a settled search disappears from the remaining work. The [unresolved Graph control](../tests/test_surface_native_build_ordinary.py) confirms that a pending Graph grant starts neither another Core read nor an early search.
 
 The [ordinary Plan ballot check](../tests/test_agent_native_corpus_sources.py) keeps a bounded published passage alongside stronger legacy lexical matches. It exercises selection through the actual opening Jev request, one authorized passage read, and exact citation reopening.

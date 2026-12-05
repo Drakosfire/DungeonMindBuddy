@@ -5608,5 +5608,51 @@
         "fits_after_admitted_spans": false
       }
     }
+  },
+  "standalone_cutoff_shortlist_balance": {
+    "scope": "Exact in-memory owner with retained Core term results, current shortlist and byte limits. Q15 and Q16 baseline orders independently match ordinary captures. Coverage witnesses score the result locally and are not inputs to the rank.",
+    "baseline_runtime": "2924e58cf60a5d0117c956c99b04e869791fd20b",
+    "candidate_term_source_counts": [
+      16,
+      14
+    ],
+    "first_novel_candidate_control": {
+      "incoming_bytes": 760,
+      "outgoing_bytes": 901,
+      "coverable_gains": 0
+    },
+    "scoped_cases": 15,
+    "identical_open_order_cases": [
+      "Q01",
+      "Q02",
+      "Q03",
+      "Q04",
+      "Q05",
+      "Q06",
+      "Q07",
+      "Q08",
+      "Q09",
+      "Q10",
+      "Q12",
+      "Q13",
+      "Q14",
+      "Q15"
+    ],
+    "only_changed_case": {
+      "case": "Q16",
+      "order_unchanged": false,
+      "changes": 1,
+      "changed_in_bytes": [
+        863
+      ],
+      "changed_out_bytes": [
+        901
+      ],
+      "opened_bytes_delta": -38,
+      "coverable_gains": 1,
+      "coverable_losses": 0,
+      "new_items_coverable_beyond_existing_packet": 1
+    },
+    "focused_tests_passed": 45
   }
 }

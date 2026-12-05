@@ -964,6 +964,50 @@ def test_recap_refills_keep_the_projected_shortlist_term_counts():
     assert not budget._charged
 
 
+@pytest.mark.parametrize(
+    'mode, expected',
+    [('rarity', 'rare'), ('tie', 'common'), ('tier', None),
+     ('fits', None), ('replacement-too-large', None)],
+)
+def test_recap_window_balance_respects_real_budget_and_priority(mode, expected):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id='revision',
+            content_sha256='digest', start_byte=start, end_byte=end)
+
+    budget = NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', 1000, 0)}
+    first, duplicate = pin('first', 0, 350), pin('duplicate', 350, 700)
+    common = pin('common', 700, 710 if mode == 'fits' else 850)
+    rare = pin('rare', 700, 710 if mode == 'fits' else 850)
+    if mode == 'replacement-too-large':
+        common, rare = pin('common', 0, 900), pin('rare', 0, 900)
+    ordered = (first, duplicate)
+    alternatives = (common, rare)
+    terms = {'first': {'tower'}, 'duplicate': {'tower'}, 'common': {'bridge'}, 'rare': {'ferry'}}
+    frequencies = {'tower': 3, 'bridge': 2, 'ferry': 2 if mode == 'tie' else 1}
+    priority = ('first', 'duplicate') if mode == 'tier' else ()
+    key = ('recap', 'revision', 'digest')
+    assert budget._reservation(key, tuple((p.start_byte, p.end_byte) for p in ordered)) is not None
+    for alternative in alternatives:
+        assert (budget._reservation(key, tuple((p.start_byte, p.end_byte) for p in (*ordered, alternative)))
+                is not None) == (mode == 'fits')
+
+    result = budget.balance_window_shortlist(ordered, alternatives, matched_terms=terms,
+        source_frequencies=frequencies, priority=priority)
+
+    if expected is None:
+        assert result == ordered
+    else:
+        assert len(result) == 2
+        assert sum(p.evidence_ref_id in {'first', 'duplicate'} for p in result) == 1
+        assert expected in {p.evidence_ref_id for p in result}
+        assert budget._reservation(key, tuple((p.start_byte, p.end_byte) for p in result)) is not None
+    assert not budget._charged
+    assert not budget._covered
+
+
 def test_maximum_recap_shortlist_fits_one_core_transfer_wave():
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_MATCHES, MAX_NATIVE_TEXT_BYTES
     from dungeonmind.infrastructure.postgres.vnext_sources import _PostgresNativeTextSourceView

@@ -2802,6 +2802,29 @@ Its 863-byte proof was held literal rank 49 and fell outside the shortlist.
 It fits alone and would exceed the allowance after the four admitted
 same-revision spans. The earlier rank 33 observation came from a different
 recorded ordering. Neither current gap is another final-ballot omission.
+
+###### Recover a distinct cutoff match within the existing recap budget
+
+In Q16, two admitted passages from the affected revision had identical
+matched term sets. Two later window candidates each added one different
+term and fit when substituted for the later duplicate. Taking the first
+in literal order swapped in 760 bytes and recovered no measured item.
+Counting the newly represented term once per exact source revision ranked
+the 863-byte alternative first. Its new term matched 14 revisions versus
+16 for the other candidate. The actual owner replay replaced only the
+901-byte duplicate, used 38 fewer bytes, and made the remaining Q16 item
+coverable by the existing packet plus that span. The other 14 cases kept
+their exact open order. Both the shortlist size and the source allowance
+stayed fixed. A term signature is a ranking hint. Distinct passages can
+share a signature, so the held coverage check and ordinary qualification
+remain necessary.
+
+Q15 already presents the exact missing proof. Its navigation label and
+matched terms do not expose the source text to Jev. The existing preview
+wire accepts a verified excerpt under the request budget. Its ordinary
+Plan control proved authorization, selection, and citation reopening.
+It established no coverage gain for this case, and no preview change was
+made here. [Existing preview wire and boundary](../Plans/HANDOFF-RETRIEVAL-native-section-preview-wire.md)
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The archived term index confirms that the existing adjacent publication

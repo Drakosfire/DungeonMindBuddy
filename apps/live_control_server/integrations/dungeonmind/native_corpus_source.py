@@ -1,7 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
-from collections import Counter
+from collections import Counter, defaultdict
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -727,6 +727,54 @@ class NativeRecapTransferBudget:
             return ordered
         return tuple(pin for pin in ordered if pin.evidence_ref_id not in replaced) + tuple(replacements)
 
+    def balance_window_shortlist(self, ordered, alternatives, *, matched_terms, source_frequencies, priority=()):
+        """Use an existing slot for a new match when the same revision is at its byte limit."""
+        def source_key(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        def bounds(pin):
+            return pin.start_byte, pin.end_byte
+
+        groups, candidates = defaultdict(list), defaultdict(list)
+        for index, pin in enumerate(ordered):
+            groups[source_key(pin)].append((index, pin))
+        for pin in alternatives:
+            candidates[source_key(pin)].append(pin)
+
+        updated = list(ordered)
+        with self._lock:
+            for key, group in groups.items():
+                if not candidates[key] or len(group) < 2:
+                    continue
+                signatures = [(pin.evidence_ref_id in priority, frozenset(matched_terms[pin.evidence_ref_id]))
+                              for _, pin in group]
+                counts = Counter(signatures)
+                ranges = tuple(bounds(pin) for _, pin in group)
+                if max(counts.values()) == 1 or self._reservation(key, ranges) is None:
+                    continue
+                represented = set().union(*(terms for _, terms in signatures))
+                ranked = []
+                for candidate in candidates[key]:
+                    new_terms = matched_terms[candidate.evidence_ref_id] - represented
+                    if new_terms:
+                        ranked.append((min(source_frequencies[term] for term in new_terms), candidate))
+
+                for _, candidate in sorted(ranked, key=lambda entry: entry[0]):
+                    if self._reservation(key, (*ranges, bounds(candidate))) is not None:
+                        continue
+                    tier = candidate.evidence_ref_id in priority
+                    for (slot, _), signature in reversed(tuple(zip(group, signatures, strict=True))):
+                        if signature[0] != tier or counts[signature] < 2:
+                            continue
+                        replacement = tuple(bounds(candidate if index == slot else pin) for index, pin in group)
+                        if self._reservation(key, replacement) is not None:
+                            updated[slot] = candidate
+                            break
+                    else:
+                        continue
+                    break
+        return tuple(updated)
+
     def covers_pin(self, pin):
         """Prove that replaying captured bytes adds no new coverage."""
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
@@ -809,6 +857,13 @@ def _recap_search_sources(prepared, pairs, user_text):
     return recaps, {pair: sources[pair] for pair in sorted(named)}, published
 
 
+def _source_match_counts(hits, addresses):
+    source_terms = defaultdict(set)
+    for ref, matched in hits.items():
+        source_terms[addresses[ref]].update(matched)
+    return Counter(term for matched in source_terms.values() for term in matched)
+
+
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                              source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
@@ -820,7 +875,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
     )
     from application_state.agent_conversation.corpus_source_search import terms
     from ...services.native_source_candidate_scope import (
-        chronological_passage_handles, rare_named_section_handles,
+        as_of_passage_handles, chronological_passage_handles, has_source_scope_besides_cutoff,
+        rare_named_section_handles,
     )
 
     query = terms(user_text)
@@ -830,11 +886,11 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
     for pair, (source, refs, complete) in sources.items():
         presentation = prepared.source_presentation.get((*pair, source.source_revision.content_sha256))
         if presentation is not None:
-            _, session, campaign = presentation
+            name, session, campaign = presentation
             if isinstance(session, int) and campaign:
                 positions[pair] = (campaign, session)
                 displays[pair] = dict(kind='recap', status='available', origin_matches_current_metadata=True,
-                                      campaign_id=campaign, session_id=f'session-{session}')
+                                      campaign_id=campaign, session_id=f'session-{session}', label=name)
         by_ref.update((ref, source) for ref in refs)
         incomplete |= not complete or not refs
     if not tokens or not by_ref:
@@ -864,10 +920,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
             if not explicit_route and recap_session_cutoff is None:
                 # Publication can split a recap into more ranges. Count each
                 # matched term once per exact revision when ranking its rarity.
-                source_terms = {}
-                for ref, matched in hits.items():
-                    source_terms.setdefault(addresses[ref], set()).update(matched)
-                frequency = Counter(term for matched in source_terms.values() for term in matched)
+                frequency = _source_match_counts(hits, addresses)
                 weights = {term: 1 / count for term, count in frequency.items()}
                 eligible.sort(key=lambda ref: -fsum(weights[term] for term in hits[ref]))
             # An explicit cutoff already scopes corpus breadth. Preserve the
@@ -892,6 +945,14 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                 matched_terms=hits if recap_session_cutoff is not None else None)
             incomplete |= refilled != prioritized
             prioritized = refilled
+            if (recap_session_cutoff is not None and not explicit_route and not any(
+                    has_source_scope_besides_cutoff(text, displays) for text in {user_text, scope_text})):
+                window = as_of_passage_handles(scope_text, hits, addresses, displays)
+                chosen = {pin.evidence_ref_id for pin in prioritized}
+                alternatives = tuple(pins[ref] for ref in eligible if ref in window and ref not in chosen)
+                if alternatives:
+                    prioritized = reserve_transfer.balance_window_shortlist(prioritized, alternatives,
+                        matched_terms=hits, source_frequencies=_source_match_counts(hits, addresses), priority=priority)
         selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
         prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
