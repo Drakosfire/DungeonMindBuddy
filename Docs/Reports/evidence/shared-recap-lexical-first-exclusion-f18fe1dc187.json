@@ -1,0 +1,169 @@
+{
+  "cohort_revision": "24b2fa9136fb2a44cbb8d3cdc8f4dc10da2d9973",
+  "graph_revision": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "source_authority_epoch": 299,
+  "verified_original_and_split_publisher_plan_sha256": [
+    "f08391ce5a6b1f9d91cedec649848cc2cca30b4d3dbf6b8f141ac1c5c434921f",
+    "06f68d82bd46713550f0f5e504ee895e0c550c250a66f907917ca5a662e3c020"
+  ],
+  "published_passage_pins": 464,
+  "app_source_metadata": "Exact retained fixture database OID and system identifier, read-only.",
+  "scope": "One recorded lexical search per case. Only case-level counts. The prior allowance is rebuilt from exact ordered physical range receipts before the recorded lexical read. The comparison models the lexical branch with an empty prefix. It does not model later Graph shortfalls, model choices, writer admission or end-to-end latency.",
+  "provider_calls": 0,
+  "new_app_database": false,
+  "new_conversations": 0,
+  "owned_core_removed": true,
+  "private_receipts_sha256": {
+    "indexed_replay": "303172ab0e732c59a89f3f76ae90d34e96db3c1be266f723d181d869917e3d24",
+    "local_aggregate": "210c5da1a85573e8e73fe7082826a73095d256ac86302ef3528694c70845290e",
+    "local_executor": "70dc2551a6c9d1e55c1db81f0ad6739c23f50c65daaf6865510a549e83b1bf96",
+    "local_witness_join": "08695c03c7d7c50ddeb6036a944c0efc5085997c86559dc688a17859d60439aa",
+    "local_allowance_attribution": "62dd5e1dff01296eb8fa3ba92e194462701bffea518570be66afa5e910bd8296",
+    "local_fixed_reverse_order": "9707f67415db9da4b485ff781004c286f99aa7737fccb0eeb4702da8cbc77e3f",
+    "local_publication_gap_probe": "5f56e7db61cd10a825f50ef46743763afb60cd0649a45153480494dfdb68921d",
+    "local_publication_gap_aggregate": "b93e17b35e14e78438505ce87fcd0eee47f0c55f93f538bc8941cbf00b902a67"
+  },
+  "cases": {
+    "Q03": {
+      "missing_intervals": 5,
+      "first_exclusion": {
+        "no_bounded_published_geometry": 2,
+        "prior_allowance": 3
+      },
+      "prior_ranges": 179,
+      "prior_distinct_sources": 47,
+      "prior_physical_bytes": 125333,
+      "prior_graph_assertions_granted": 329,
+      "prior_graph_assertions_observed": 281,
+      "index_requested": 464,
+      "index_records_scanned": 454,
+      "nominations": 199,
+      "shortlisted": 32,
+      "lexical_passages_opened": 32,
+      "exact_original_lexical_order_and_incomplete_flag_match": true,
+      "missing_intervals_covered_by_index_nomination": 3,
+      "missing_intervals_with_additional_exact_isolated_term_matches": 0,
+      "missing_intervals_recovered_with_empty_prefix": 3,
+      "lexical_first_fixed_prefix_counterfactual": {
+        "seeded_lexical_pins": 31,
+        "later_fixed_prior_range_requests_rejected": 10,
+        "original_graph_assertions_with_an_exact_support_rejected": 26
+      },
+      "prior_allowance_reuse_diagnostic": {
+        "missing_intervals_already_covered_by_prior_prefix": 0,
+        "complete_candidate_pins_already_covered_by_prior_prefix": 0,
+        "missing_intervals_potentially_allowed_without_repeat_physical_charge": 0
+      }
+    },
+    "Q06": {
+      "missing_intervals": 4,
+      "first_exclusion": {
+        "no_bounded_published_geometry": 1,
+        "prior_allowance": 1,
+        "shortlist": 2
+      },
+      "prior_ranges": 184,
+      "prior_distinct_sources": 46,
+      "prior_physical_bytes": 122930,
+      "prior_graph_assertions_granted": 482,
+      "prior_graph_assertions_observed": 407,
+      "index_requested": 464,
+      "index_records_scanned": 454,
+      "nominations": 146,
+      "shortlisted": 32,
+      "lexical_passages_opened": 29,
+      "exact_original_lexical_order_and_incomplete_flag_match": true,
+      "missing_intervals_covered_by_index_nomination": 3,
+      "missing_intervals_with_additional_exact_isolated_term_matches": 0,
+      "missing_intervals_recovered_with_empty_prefix": 1,
+      "lexical_first_fixed_prefix_counterfactual": {
+        "seeded_lexical_pins": 31,
+        "later_fixed_prior_range_requests_rejected": 12,
+        "original_graph_assertions_with_an_exact_support_rejected": 30
+      },
+      "prior_allowance_reuse_diagnostic": {
+        "missing_intervals_already_covered_by_prior_prefix": 0,
+        "complete_candidate_pins_already_covered_by_prior_prefix": 0,
+        "missing_intervals_potentially_allowed_without_repeat_physical_charge": 1
+      }
+    },
+    "Q07": {
+      "missing_intervals": 3,
+      "first_exclusion": {
+        "shortlist": 3
+      },
+      "prior_ranges": 0,
+      "prior_distinct_sources": 0,
+      "prior_physical_bytes": 0,
+      "prior_graph_assertions_granted": 0,
+      "prior_graph_assertions_observed": 0,
+      "index_requested": 464,
+      "index_records_scanned": 454,
+      "nominations": 195,
+      "shortlisted": 32,
+      "lexical_passages_opened": 31,
+      "exact_original_lexical_order_and_incomplete_flag_match": true,
+      "missing_intervals_covered_by_index_nomination": 3,
+      "missing_intervals_with_additional_exact_isolated_term_matches": 0,
+      "missing_intervals_recovered_with_empty_prefix": 0
+    },
+    "Q08": {
+      "missing_intervals": 1,
+      "first_exclusion": {
+        "prior_allowance": 1
+      },
+      "prior_ranges": 203,
+      "prior_distinct_sources": 46,
+      "prior_physical_bytes": 129879,
+      "prior_graph_assertions_granted": 578,
+      "prior_graph_assertions_observed": 483,
+      "index_requested": 464,
+      "index_records_scanned": 454,
+      "nominations": 150,
+      "shortlisted": 32,
+      "lexical_passages_opened": 29,
+      "exact_original_lexical_order_and_incomplete_flag_match": true,
+      "missing_intervals_covered_by_index_nomination": 1,
+      "missing_intervals_with_additional_exact_isolated_term_matches": 0,
+      "missing_intervals_recovered_with_empty_prefix": 1,
+      "lexical_first_fixed_prefix_counterfactual": {
+        "seeded_lexical_pins": 31,
+        "later_fixed_prior_range_requests_rejected": 11,
+        "original_graph_assertions_with_an_exact_support_rejected": 18
+      },
+      "prior_allowance_reuse_diagnostic": {
+        "missing_intervals_already_covered_by_prior_prefix": 0,
+        "complete_candidate_pins_already_covered_by_prior_prefix": 0,
+        "missing_intervals_potentially_allowed_without_repeat_physical_charge": 0
+      }
+    }
+  },
+  "first_exclusion_totals": {
+    "no_bounded_published_geometry": 3,
+    "prior_allowance": 5,
+    "shortlist": 5
+  },
+  "publication_gap_read_only_attribution": {
+    "basis": "Original evaluator publication authority and exact immutable source bodies. Baseline proof intervals compared by start, end and content-slice digest to current capped and untruncated publisher output and the restored final searchable geometry.",
+    "baseline_graph_revision": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "existing_untagged_equal_intervals": 3,
+    "intended_ranges_capped_out_by_publisher_count": 0,
+    "gaps_in_current_generated_geometry": 0,
+    "cases": {
+      "Q03": {
+        "existing_untagged_equal": 2,
+        "original_untagged_equal_covers": 2,
+        "truncated_generated_covers": 2,
+        "untruncated_generated_covers": 2,
+        "witnesses": 2
+      },
+      "Q06": {
+        "existing_untagged_equal": 1,
+        "original_untagged_equal_covers": 1,
+        "truncated_generated_covers": 1,
+        "untruncated_generated_covers": 1,
+        "witnesses": 1
+      }
+    }
+  }
+}

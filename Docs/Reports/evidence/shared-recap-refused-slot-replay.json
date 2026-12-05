@@ -1,0 +1,164 @@
+{
+  "schema": "buddy_refused_recap_slot_evidence_v1",
+  "core_revision": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "scope": "Provider-free held lexical component; writer-ready and downstream changes remain unqualified.",
+  "private_script_digests": {
+    "metadata-replace-parent-shortlist-local.py": "e52a3d512a0675aa9a3d8509c2881a26ad8e660a9107caf7e9b6020fc6809f46",
+    "runtime-refill-replay-local.py": "b01c94a5185f09c8d3015b236983fa21aed851b4d4198e5a36a26b67b2984d80"
+  },
+  "metadata_arm_order": [
+    "baseline",
+    "additive",
+    "early",
+    "current_metadata_independent",
+    "replace_parent_existing_metadata",
+    "replace_parent_independent_metadata"
+  ],
+  "metadata_case_coverage": {
+    "Q04": [
+      0,
+      0,
+      0,
+      0,
+      0,
+      0
+    ],
+    "Q06": [
+      4,
+      3,
+      3,
+      4,
+      3,
+      2
+    ],
+    "Q07": [
+      3,
+      1,
+      1,
+      1,
+      3,
+      1
+    ],
+    "Q08": [
+      3,
+      0,
+      0,
+      3,
+      3,
+      0
+    ],
+    "Q09": [
+      6,
+      6,
+      6,
+      6,
+      6,
+      6
+    ],
+    "Q10": [
+      5,
+      0,
+      0,
+      5,
+      5,
+      0
+    ]
+  },
+  "metadata_prior_stage_sequences_reproduced": 18,
+  "q10_all_rows_shortlist_widths": [
+    1804,
+    3829
+  ],
+  "q10_all_rows_opened_widths": [
+    1804
+  ],
+  "edited_buddy_owner": {
+    "cases": {
+      "Q04": {
+        "bytes_after": 29117,
+        "bytes_before": 29117,
+        "coverage_after": 0,
+        "coverage_before": 0,
+        "lost": 0,
+        "opened_after": 30,
+        "opened_before": 30,
+        "required": 4,
+        "same_open_order": true,
+        "shortlisted_after": 32,
+        "shortlisted_before": 32
+      },
+      "Q06": {
+        "bytes_after": 37395,
+        "bytes_before": 37395,
+        "coverage_after": 4,
+        "coverage_before": 4,
+        "lost": 0,
+        "opened_after": 31,
+        "opened_before": 31,
+        "required": 8,
+        "same_open_order": true,
+        "shortlisted_after": 32,
+        "shortlisted_before": 32
+      },
+      "Q07": {
+        "bytes_after": 35812,
+        "bytes_before": 35812,
+        "coverage_after": 3,
+        "coverage_before": 3,
+        "lost": 0,
+        "opened_after": 32,
+        "opened_before": 32,
+        "required": 4,
+        "same_open_order": true,
+        "shortlisted_after": 32,
+        "shortlisted_before": 32
+      },
+      "Q08": {
+        "bytes_after": 34578,
+        "bytes_before": 34578,
+        "coverage_after": 3,
+        "coverage_before": 3,
+        "lost": 0,
+        "opened_after": 31,
+        "opened_before": 31,
+        "required": 5,
+        "same_open_order": true,
+        "shortlisted_after": 32,
+        "shortlisted_before": 32
+      },
+      "Q09": {
+        "bytes_after": 31468,
+        "bytes_before": 31468,
+        "coverage_after": 6,
+        "coverage_before": 6,
+        "lost": 0,
+        "opened_after": 28,
+        "opened_before": 28,
+        "required": 8,
+        "same_open_order": true,
+        "shortlisted_after": 32,
+        "shortlisted_before": 32
+      },
+      "Q10": {
+        "bytes_after": 36065,
+        "bytes_before": 35430,
+        "coverage_after": 6,
+        "coverage_before": 5,
+        "lost": 0,
+        "opened_after": 32,
+        "opened_before": 31,
+        "required": 6,
+        "same_open_order": false,
+        "shortlisted_after": 32,
+        "shortlisted_before": 32
+      }
+    },
+    "old_exact_stage_orders_reproduced": 6,
+    "proof_slice_digests_verified": 473,
+    "provider_calls": 0,
+    "q10_original_nominee_count": 215,
+    "q10_refill_component_warm_ms": 0.0414,
+    "schema": "buddy_refill_shortlist_production_owner_replay_v1",
+    "scope": "Exact held candidate, term and range parity with the real Buddy owner; physical reads projected."
+  }
+}

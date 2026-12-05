@@ -41,7 +41,7 @@ def object_candidates(catalog, *, statement_attempts, assertion_attempts, examin
         candidates.append(RetrievalCandidate(handle=unit.handle, label=unit.label, kind=kind))
     return tuple(candidates)
 
-def read_selected_objects(adapter, query, selected_handles, *, catalog=None):
+def read_selected_objects(adapter, query, selected_handles, *, catalog=None, before_first_grant=None):
     """Acquire missing support, optionally reusing this pass's exact query projection."""
     from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
 
@@ -62,6 +62,9 @@ def read_selected_objects(adapter, query, selected_handles, *, catalog=None):
         with measure("native_graph_read_record_ids"):
             ids = catalog.record_ids(selected_handles, assertion=family == 'assertion', attempted=attempted)
         if ids:
+            if before_first_grant is not None:
+                before_first_grant()
+                before_first_grant = None
             grant = authorize_graph_read(adapter, family, ids)
             results.append((family, ids, observe_graph_read(adapter, query, family, grant)))
     return tuple(results)

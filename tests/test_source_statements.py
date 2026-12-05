@@ -85,6 +85,11 @@ def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
         if multiple:
             spans.append({"client_ref": "second", "evidence_role": "support", "start_byte": size,
                           "end_byte": len(BODY.encode()), "expected_slice_sha256": hashlib.sha256(BODY.encode()[size:]).hexdigest()})
+        if source_classification == "dungeonbuddy.source:session_recap":
+            from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
+            raw = BODY.encode()
+            spans.append(_recap_source_spans(BODY, raw, hashlib.sha256(raw).hexdigest())[0])
         root = publish_native_text_source_evidence(
             repository=repo, domain_contract=domain, semantic_profile=profile,
             request=NativeTextSourceAdmissionV1(

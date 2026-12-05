@@ -2,6 +2,7 @@
 import json
 import re
 from contextlib import nullcontext
+from functools import partial
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
@@ -207,7 +208,7 @@ class PlanJevDriver:
         result.extend(self._saved_build_sections())
         result.extend(self._related_saved_page_candidates())
         result.extend(self._saved_statblock_candidates())
-        result.extend(self.native_sources.offered(view=source_view) if source_view is not None
+        result.extend(self.native_sources.ballot_offers(view=source_view) if source_view is not None
                       else self.native_sources.offered())
         return tuple(result)
 
@@ -333,7 +334,6 @@ class PlanJevDriver:
         if selected.operation == "finish_retrieval":
             self.finished = True
             return
-        from application_state.errors import ApplicationStateValidationError
         operations = set()
         if selected.operation == "discover_more":
             from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
@@ -351,7 +351,9 @@ class PlanJevDriver:
             if not set(selected.selected_handles) <= offered:
                 raise ValueError("Plan selection changed its offered catalog")
             from .corpus_source_navigation import NativeBodyNavigation
-            from .native_retrieval_runtime import CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches
+            from .native_retrieval_runtime import (
+                CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches, selected_search_before_graph,
+            )
 
             if type(self.native_sources) is NativeBodyNavigation:
                 # The committed ballot owns routing. The read owner checks live offers before grants.
@@ -367,7 +369,12 @@ class PlanJevDriver:
                     from .native_object_navigation import read_selected_objects
 
                     attempts = {"statement": self.native_statement_attempts, "assertion": self.native_assertion_attempts}
-                    for family, ids, unavailable in read_selected_objects(self.adapter, query, selected.selected_handles):
+                    before_graph = (selected_search_before_graph(selected.selected_handles, native_handles,
+                        partial(self._select_corpus_batch, before_graph=True))
+                        if type(self.native_sources) is NativeBodyNavigation else None)
+                    for family, ids, unavailable in read_selected_objects(
+                        self.adapter, query, selected.selected_handles, before_first_grant=before_graph,
+                    ):
                         attempts[family].update(ids)
                         if unavailable:
                             self.gaps.append(f"native_{family}_support_unavailable")
@@ -431,10 +438,7 @@ class PlanJevDriver:
                     # still owns this metadata-only action and all mixed reads.
                     self.native_sources.expand_selected(handle, parent=dispatch.parent)
                 elif handle in source_batches:
-                    try:
-                        self.native_sources.select(source_batches[handle])
-                    except (ValueError, ApplicationStateValidationError):
-                        self.native_sources.unavailable('source_navigation_unavailable')
+                    self._select_corpus_batch(source_batches[handle])
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
@@ -442,6 +446,18 @@ class PlanJevDriver:
                 self.finished = True
             return
         self._read_new_sources(operations)
+
+    def _select_corpus_batch(self, handles, *, before_graph=False):
+        from application_state.errors import ApplicationStateValidationError
+
+        try:
+            self.native_sources.select(handles)
+        except (ValueError, ApplicationStateValidationError):
+            self.native_sources.unavailable('source_navigation_unavailable')
+            if before_graph:
+                grant, observed, _, _ = self.native_sources._events()
+                if grant is not None and observed is None:
+                    raise
 
     def _prior_bound_statblock(self):
         from application_state.agent_conversation.authored_graph_references import native_references, object_selections
@@ -855,7 +871,10 @@ class PlanJevDriver:
         from application_state.agent_conversation.build_source_free import shared_build_page_catalog
         from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
-        from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
+        from application_state.agent_conversation.native_plan_assertions import (
+            NativeGraphQueryV4, NativePlanAssertionReadAuthorizedV1, object_record_catalog,
+        )
+        from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
             NativeRetrievalSelectedV2, _current_selection_from_execution, retrieval_ballot_scope, source_expansion_handle,
@@ -863,7 +882,9 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
-        from .native_retrieval_runtime import CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches
+        from .native_retrieval_runtime import (
+            CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches, selected_search_before_graph,
+        )
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
@@ -901,8 +922,11 @@ class PlanJevDriver:
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
+            select_sources = sources.select
             if previous is None:
-                native_offers = {row.handle for row in sources.offered()}
+                retained_passages = frozenset(selected.selected_handles)
+                native_offers = {row.handle for row in sources.offered(retain_selected_passages=retained_passages)}
+                select_sources = partial(select_sources, retain_selected_passages=retained_passages)
             else:
                 if (previous.selection_event != selected or previous.parent.request_id != selected.decision_request_id
                         or previous.parent.digest != selected.parent_request_sha256):
@@ -924,12 +948,18 @@ class PlanJevDriver:
                         document_id=pages[handle].document_id, materialize_page=materialize,
                         authorize_current_access=adapter.pending_build_access)
                     read_pages.add(handle)
-            read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
             eligible_reads = native_offers - settled - metadata
+            graph_started = previous is None and any(isinstance(
+                event, (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
+            ) for event in execution.events[selected.sequence + 1:])
+            before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, select_sources)
+                            if not graph_started else None)
+            read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
+                before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                sources.select(batch)
+                select_sources(batch)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')

@@ -1,0 +1,1717 @@
+{
+  "cleanup": {
+    "owned_app_removed": true,
+    "owned_conversations_deleted_and_absent": 2,
+    "owned_core_removed": true
+  },
+  "contained_range_transfers": {
+    "Q06": {
+      "contained_bytes_checksum_verified_from_retained_earlier_bytes": 15733,
+      "contained_graph_bytes_prior_lexical_capture": 0,
+      "contained_graph_ranges_prior_lexical_capture": 0,
+      "contained_ranges_checksum_verified_from_retained_earlier_bytes": 21,
+      "exact_duplicate_range_transfers": 0,
+      "positive_width_ranges": 218,
+      "ranges_wholly_inside_an_earlier_range": 42,
+      "same_revision_contained_retransfer_bytes": 19574
+    },
+    "Q10": {
+      "contained_bytes_checksum_verified_from_retained_earlier_bytes": 0,
+      "contained_graph_bytes_prior_lexical_capture": 0,
+      "contained_graph_ranges_prior_lexical_capture": 0,
+      "contained_ranges_checksum_verified_from_retained_earlier_bytes": 0,
+      "exact_duplicate_range_transfers": 0,
+      "positive_width_ranges": 39,
+      "ranges_wholly_inside_an_earlier_range": 0,
+      "same_revision_contained_retransfer_bytes": 0
+    }
+  },
+  "first_attempt_failure": {
+    "owned_core_removed": true,
+    "provider_calls": 0,
+    "root_cause": "JSON lists compared against nested publisher tuples",
+    "stage": "cached publisher extent comparison before App clone and provider"
+  },
+  "fixture_geometry": {
+    "after": "rev:467984a36c45ef95d64b732ed70b458a",
+    "before": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "committed_receipts_sha256": "86eb38089ee33940ea6113d9ac97272ea58526978ac9ed6e5a4eec63e603732b",
+    "epoch": 333,
+    "exact_new_range_reopens": 546,
+    "old_evidence_retained": 841,
+    "ordinary_core_read_only": true,
+    "registered_recaps": 48,
+    "same_entities_assertions_and_aliases": true,
+    "same_source_revision_digests": true
+  },
+  "focused_tests_passed": 37,
+  "held_shortlist": {
+    "cases": {
+      "Q01": {
+        "held_controls": true,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 30,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 32,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 0.953,
+              "earlier": 0.686
+            },
+            "held_prior_transfers": 4,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 12,
+            "physical_bytes_including_prior_candidate": 32521,
+            "physical_bytes_including_prior_earlier": 42325,
+            "required_lexical_candidate": 1,
+            "required_lexical_earlier": 1
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 32,
+            "held_prior_transfers": 4,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 14,
+            "physical_bytes_including_prior_candidate": 34278,
+            "physical_bytes_including_prior_earlier": 41995,
+            "required_lexical_candidate": 1,
+            "required_lexical_earlier": 1
+          }
+        },
+        "retained_published_passage_events": 23
+      },
+      "Q02": {
+        "held_controls": true,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 30,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 30,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 1.004,
+              "earlier": 0.915
+            },
+            "held_prior_transfers": 176,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 18,
+            "physical_bytes_including_prior_candidate": 146476,
+            "physical_bytes_including_prior_earlier": 153959,
+            "required_lexical_candidate": 2,
+            "required_lexical_earlier": 2
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 32,
+            "held_prior_transfers": 176,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 19,
+            "physical_bytes_including_prior_candidate": 147979,
+            "physical_bytes_including_prior_earlier": 156914,
+            "required_lexical_candidate": 2,
+            "required_lexical_earlier": 2
+          }
+        },
+        "retained_published_passage_events": 2
+      },
+      "Q03": {
+        "held_controls": false,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 30,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 31,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 0.788,
+              "earlier": 0.688
+            },
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 18,
+            "physical_bytes_including_prior_candidate": 24644,
+            "physical_bytes_including_prior_earlier": 29147,
+            "required_lexical_candidate": 2,
+            "required_lexical_earlier": 2
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 31,
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 18,
+            "physical_bytes_including_prior_candidate": 24419,
+            "physical_bytes_including_prior_earlier": 29618,
+            "required_lexical_candidate": 0,
+            "required_lexical_earlier": 0
+          }
+        },
+        "retained_published_passage_events": 18
+      },
+      "Q04": {
+        "held_controls": true,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 30,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 1.128,
+              "earlier": 1.053
+            },
+            "held_prior_transfers": 220,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 15,
+            "physical_bytes_including_prior_candidate": 164915,
+            "physical_bytes_including_prior_earlier": 170325,
+            "required_lexical_candidate": 0,
+            "required_lexical_earlier": 0
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 30,
+            "held_prior_transfers": 220,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 15,
+            "physical_bytes_including_prior_candidate": 164915,
+            "physical_bytes_including_prior_earlier": 170442,
+            "required_lexical_candidate": 0,
+            "required_lexical_earlier": 0
+          }
+        },
+        "retained_published_passage_events": 37
+      },
+      "Q05": {
+        "held_controls": true,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 31,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 1.056,
+              "earlier": 0.915
+            },
+            "held_prior_transfers": 184,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 19,
+            "physical_bytes_including_prior_candidate": 150352,
+            "physical_bytes_including_prior_earlier": 157766,
+            "required_lexical_candidate": 4,
+            "required_lexical_earlier": 4
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 31,
+            "held_prior_transfers": 184,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 17,
+            "physical_bytes_including_prior_candidate": 149100,
+            "physical_bytes_including_prior_earlier": 156835,
+            "required_lexical_candidate": 4,
+            "required_lexical_earlier": 4
+          }
+        },
+        "retained_published_passage_events": 21
+      },
+      "Q06": {
+        "held_controls": false,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 3,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 31,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 0.775,
+              "earlier": 0.731
+            },
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 24,
+            "physical_bytes_including_prior_candidate": 36496,
+            "physical_bytes_including_prior_earlier": 40161,
+            "required_lexical_candidate": 5,
+            "required_lexical_earlier": 2
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 31,
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 26,
+            "physical_bytes_including_prior_candidate": 33420,
+            "physical_bytes_including_prior_earlier": 37395,
+            "required_lexical_candidate": 4,
+            "required_lexical_earlier": 4
+          }
+        },
+        "retained_published_passage_events": 8
+      },
+      "Q07": {
+        "held_controls": false,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 32,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 0.651,
+              "earlier": 0.582
+            },
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 23,
+            "physical_bytes_including_prior_candidate": 30151,
+            "physical_bytes_including_prior_earlier": 35545,
+            "required_lexical_candidate": 3,
+            "required_lexical_earlier": 3
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 32,
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 25,
+            "physical_bytes_including_prior_candidate": 30827,
+            "physical_bytes_including_prior_earlier": 35812,
+            "required_lexical_candidate": 3,
+            "required_lexical_earlier": 3
+          }
+        },
+        "retained_published_passage_events": 30
+      },
+      "Q08": {
+        "held_controls": true,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 3,
+            "candidate_opens": 31,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 30,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 0.687,
+              "earlier": 0.632
+            },
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 21,
+            "physical_bytes_including_prior_candidate": 33798,
+            "physical_bytes_including_prior_earlier": 36385,
+            "required_lexical_candidate": 4,
+            "required_lexical_earlier": 1
+          },
+          "before": {
+            "candidate_newly_available": 1,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 31,
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 24,
+            "physical_bytes_including_prior_candidate": 33651,
+            "physical_bytes_including_prior_earlier": 34578,
+            "required_lexical_candidate": 4,
+            "required_lexical_earlier": 3
+          }
+        },
+        "retained_published_passage_events": 12
+      },
+      "Q09": {
+        "held_controls": true,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 28,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 28,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 1.578,
+              "earlier": 1.581
+            },
+            "held_prior_transfers": 34,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 28,
+            "physical_bytes_including_prior_candidate": 62325,
+            "physical_bytes_including_prior_earlier": 62325,
+            "required_lexical_candidate": 6,
+            "required_lexical_earlier": 6
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 28,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": false,
+            "earlier_opens": 28,
+            "held_prior_transfers": 34,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 28,
+            "physical_bytes_including_prior_candidate": 62809,
+            "physical_bytes_including_prior_earlier": 62809,
+            "required_lexical_candidate": 6,
+            "required_lexical_earlier": 6
+          }
+        },
+        "retained_published_passage_events": 29
+      },
+      "Q10": {
+        "held_controls": false,
+        "lexical_projection": {
+          "after": {
+            "candidate_newly_available": 3,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 32,
+            "fixed_owner_cpu_ms_without_io": {
+              "candidate": 0.729,
+              "earlier": 0.609
+            },
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 19,
+            "physical_bytes_including_prior_candidate": 30343,
+            "physical_bytes_including_prior_earlier": 41008,
+            "required_lexical_candidate": 6,
+            "required_lexical_earlier": 3
+          },
+          "before": {
+            "candidate_newly_available": 0,
+            "candidate_opens": 32,
+            "earlier_items_lost": 0,
+            "earlier_lexical_catalog_matches_ordinary_recorded": true,
+            "earlier_opens": 32,
+            "held_prior_transfers": 0,
+            "old_464_items_lost": 0,
+            "old_open_pins_still_opened": 22,
+            "physical_bytes_including_prior_candidate": 30343,
+            "physical_bytes_including_prior_earlier": 36065,
+            "required_lexical_candidate": 6,
+            "required_lexical_earlier": 6
+          }
+        },
+        "retained_published_passage_events": 7
+      }
+    },
+    "pre_change_revision": "d2ec7c538ae47b45bbaa79a45057005125bf4f8a",
+    "provider_calls": 0,
+    "runtime_candidate": "79738a904ba99f916cdfd9e2009794c5e157992a",
+    "scope": "fixed model-free lexical opens with exact captured or reconstructed Core term rows and held prior transfers"
+  },
+  "inferred_transfer_counterfactual": {
+    "Q03": {},
+    "Q04": {},
+    "Q06": {
+      "after": {
+        "additions": 0,
+        "membership_only_coverage": 5,
+        "membership_only_items_lost": 0,
+        "membership_only_physical_bytes": 36496,
+        "same_exact_pin_order": true,
+        "through_reservation_coverage": 5,
+        "through_reservation_physical_bytes": 36496
+      },
+      "before": {
+        "additions": 0,
+        "membership_only_coverage": 4,
+        "membership_only_items_lost": 0,
+        "membership_only_physical_bytes": 33420,
+        "same_exact_pin_order": true,
+        "through_reservation_coverage": 4,
+        "through_reservation_physical_bytes": 33420
+      }
+    },
+    "Q07": {},
+    "Q08": {},
+    "Q09": {},
+    "Q10": {}
+  },
+  "main_rebase": {
+    "focused_contextual_checks_passed": 34,
+    "focused_shortlist_checks_passed": 37,
+    "ordinary_rerun_on_rebased_head": false,
+    "retained_packet_integrity": {
+      "Q06": {
+        "authenticated_writer_request_revalidated": true,
+        "exact_granted_query_preserved": true,
+        "original_session_cutoff_preserved": true
+      },
+      "Q10": {
+        "authenticated_writer_request_revalidated": true,
+        "exact_granted_query_preserved": true,
+        "original_session_cutoff_preserved": true
+      }
+    },
+    "review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7431095392",
+    "reviewed_runtime": "2c534cf975488bfddcae80e1bbc087dd94264281",
+    "target_main": "3b207897c16f8c1b6f19d7140c4cc09190e0974f"
+  },
+  "main_when_runtime_reviewed": "85de8d64dda1c770b1abcbda3590ecb628af72fa",
+  "ordinary_comparisons": {
+    "Q06": {
+      "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+      "candidate_revision": "79738a904ba99f916cdfd9e2009794c5e157992a",
+      "cases": {
+        "Q06": {
+          "baseline": {
+            "app_rows_original": 113,
+            "app_rows_retained": 96,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 131,
+              "connection": 178,
+              "execution_validation": 71,
+              "sql_mutation": 123,
+              "sql_select": 1418,
+              "turn_decode_validation": 55
+            },
+            "covered": 5,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 5067.86,
+              "app_storage_outside_above": 8515.89,
+              "controller_prep_outside_above": 2075.29,
+              "dispatch_to_first_jev": 347.8,
+              "jev_dispatch_to_headers": 4289.9,
+              "jev_headers_to_sdk_result": 1528.6,
+              "unassigned": 3182.45,
+              "writer_prep_outside_above": 24.41
+            },
+            "dispatch_to_first_jev_ms": 348.88,
+            "dispatch_to_local_writer_transport_ms": 25370.54,
+            "dispatch_to_verified_ready_ms": 25033.28,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 409,
+            "jev_calls": 9,
+            "jev_input_tokens": 100803,
+            "jev_metered_calls": 9,
+            "jev_output_tokens": 19237,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 160094,
+            "recap_range_transfers": 214,
+            "required": 8,
+            "retained_jev_transport_attempts": 9,
+            "same_ballot_order": {
+              "same_receipted_controller": true,
+              "search_first": true
+            },
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 4,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 3
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 206642
+          },
+          "candidate": {
+            "app_rows_original": 89,
+            "app_rows_retained": 89,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 116,
+              "connection": 159,
+              "execution_validation": 56,
+              "sql_mutation": 108,
+              "sql_select": 1229,
+              "turn_decode_validation": 48
+            },
+            "covered": 6,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 4008.88,
+              "app_storage_outside_above": 7649.69,
+              "controller_prep_outside_above": 1556.52,
+              "dispatch_to_first_jev": 349.2,
+              "jev_dispatch_to_headers": 3340.2,
+              "jev_headers_to_sdk_result": 858.3,
+              "unassigned": 1276.88,
+              "writer_prep_outside_above": 11.53
+            },
+            "dispatch_to_first_jev_ms": 350.11,
+            "dispatch_to_local_writer_transport_ms": 19712.27,
+            "dispatch_to_verified_ready_ms": 19052.11,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 411,
+            "jev_calls": 7,
+            "jev_input_tokens": 79187,
+            "jev_metered_calls": 7,
+            "jev_output_tokens": 14921,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 161337,
+            "recap_range_transfers": 218,
+            "required": 8,
+            "retained_jev_transport_attempts": 7,
+            "same_ballot_order": {
+              "same_receipted_controller": true,
+              "search_first": true
+            },
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 2,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 2
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 208545
+          },
+          "candidate_failure_present": false,
+          "new_items_in_verified_packet": 1,
+          "previous_items_lost": 0
+        }
+      },
+      "comparison_basis": "recap-direct-q06-q07.zskh6rft",
+      "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+      "observation_scope": "same source bytes and question, 464-to-498 publication change, new shortlist code and fresh Jev choices; observational timing only",
+      "publication": {
+        "baseline": {
+          "epoch": 299,
+          "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+          "migration": "0025_native_span_terms",
+          "passages": 464,
+          "sources_with_exact_nomination": 48
+        },
+        "candidate": {
+          "epoch": 333,
+          "graph": "rev:467984a36c45ef95d64b732ed70b458a",
+          "migration": "0025_native_span_terms",
+          "passages": 498,
+          "sources_with_exact_nomination": 48
+        }
+      },
+      "retained_revision": "1169053dac509339ba1cecefbca81af86fc34fe8",
+      "schema": "repaired_recap_shortlist_ordinary_writer_off_v1",
+      "writer_provider_calls": 0
+    },
+    "Q10": {
+      "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+      "candidate_revision": "79738a904ba99f916cdfd9e2009794c5e157992a",
+      "cases": {
+        "Q10": {
+          "baseline": {
+            "app_rows_original": 69,
+            "app_rows_retained": 69,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 88,
+              "connection": 123,
+              "execution_validation": 41,
+              "sql_mutation": 82,
+              "sql_select": 922,
+              "turn_decode_validation": 37
+            },
+            "covered": 6,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 1399.74,
+              "app_storage_outside_above": 3820.09,
+              "controller_prep_outside_above": 494.57,
+              "dispatch_to_first_jev": 330.6,
+              "jev_dispatch_to_headers": 2083.9,
+              "jev_headers_to_sdk_result": 900.4,
+              "unassigned": 521.31,
+              "writer_prep_outside_above": 2.19
+            },
+            "dispatch_to_first_jev_ms": 331.68,
+            "dispatch_to_local_writer_transport_ms": 9772.14,
+            "dispatch_to_verified_ready_ms": 9553.88,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 7,
+            "jev_calls": 5,
+            "jev_input_tokens": 47506,
+            "jev_metered_calls": 5,
+            "jev_output_tokens": 10424,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 40447,
+            "recap_range_transfers": 35,
+            "required": 6,
+            "retained_jev_transport_attempts": 5,
+            "same_ballot_order": null,
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 1,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 2
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 32242
+          },
+          "candidate": {
+            "app_rows_original": 69,
+            "app_rows_retained": 69,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 88,
+              "connection": 123,
+              "execution_validation": 41,
+              "sql_mutation": 82,
+              "sql_select": 922,
+              "turn_decode_validation": 37
+            },
+            "covered": 6,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 1672.68,
+              "app_storage_outside_above": 3325.86,
+              "controller_prep_outside_above": 515.04,
+              "dispatch_to_first_jev": 263.8,
+              "jev_dispatch_to_headers": 2184.7,
+              "jev_headers_to_sdk_result": 719.9,
+              "unassigned": 501.35,
+              "writer_prep_outside_above": 2.27
+            },
+            "dispatch_to_first_jev_ms": 264.63,
+            "dispatch_to_local_writer_transport_ms": 9421.09,
+            "dispatch_to_verified_ready_ms": 9186.43,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 8,
+            "jev_calls": 5,
+            "jev_input_tokens": 49312,
+            "jev_metered_calls": 5,
+            "jev_output_tokens": 10530,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 38408,
+            "recap_range_transfers": 39,
+            "required": 6,
+            "retained_jev_transport_attempts": 5,
+            "same_ballot_order": null,
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 1,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 2
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 34261
+          },
+          "candidate_failure_present": false,
+          "new_items_in_verified_packet": 0,
+          "previous_items_lost": 0
+        }
+      },
+      "comparison_basis": "recap-refill-q10.xuvqi9br",
+      "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+      "observation_scope": "same source bytes and question, 464-to-498 publication change, new shortlist code and fresh Jev choices; observational timing only",
+      "publication": {
+        "baseline": {
+          "epoch": 299,
+          "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+          "migration": "0025_native_span_terms",
+          "passages": 464,
+          "sources_with_exact_nomination": 48
+        },
+        "candidate": {
+          "epoch": 333,
+          "graph": "rev:467984a36c45ef95d64b732ed70b458a",
+          "migration": "0025_native_span_terms",
+          "passages": 498,
+          "sources_with_exact_nomination": 48
+        }
+      },
+      "retained_revision": "c41386fc115d012ed06338fea4fcb9ed1a4d0328",
+      "schema": "repaired_recap_shortlist_ordinary_writer_off_v1",
+      "writer_provider_calls": 0
+    }
+  },
+  "ordinary_q06_repaired_proof": {
+    "covering_grants": [
+      {
+        "included_by_writer": true,
+        "kind": "native_direct_source_authorized_v1",
+        "observation_sequence": 70,
+        "sequence": 41
+      }
+    ],
+    "covering_lexical_offers": 1,
+    "covering_widths": [
+      591
+    ],
+    "exact_covering_reopens": 1
+  },
+  "ordinary_summary": {
+    "cost": "not reported",
+    "covered": 12,
+    "exact_citations": 419,
+    "fresh_questions": 2,
+    "fully_supported": 1,
+    "jev_calls": 12,
+    "jev_input_tokens": 128499,
+    "jev_metered_calls": 12,
+    "jev_output_tokens": 25451,
+    "median_ready_ms": 14119.272682,
+    "median_writer_text_tokens_est": 23287.0,
+    "model_ranking_precomputed": false,
+    "ordinary_retained_full_cohort_median_ms": 7393.49191,
+    "questions": 2,
+    "required": 14,
+    "slowest": "Q06",
+    "writer_provider_calls": 0,
+    "writer_ready": 2
+  },
+  "remaining_q06_complete_line_diagnostic": {
+    "already_published_as_shorter_proof": false,
+    "available_union_bytes": 513,
+    "complete_line_options": [
+      {
+        "bytes": 0,
+        "end_behavior": "prefix",
+        "fit": true,
+        "full_witness_local": false
+      },
+      {
+        "bytes": 1,
+        "end_behavior": "suffix",
+        "fit": true,
+        "full_witness_local": false
+      },
+      {
+        "bytes": 583,
+        "end_behavior": "enclosing_lines",
+        "fit": false,
+        "full_witness_local": true
+      }
+    ],
+    "source_proof_already_exactly_reopened": true
+  },
+  "remaining_q06_exact_source_join": [
+    {
+      "candidate_covering_widths": [
+        703,
+        5163
+      ],
+      "cap_and_covered_retransfer_projection_before_grant": [
+        {
+          "addition_union_bytes": 360,
+          "already_covered_physical_bytes_by_one_prior_range": 1414,
+          "already_covered_physical_bytes_by_prior_union": 1414,
+          "fits": true,
+          "fits_geometry": true,
+          "fits_physical": true,
+          "fits_union": true,
+          "prior_physical_bytes": 3206,
+          "prior_union_bytes": 1792,
+          "source_body_bytes": 5502,
+          "union_limit": 4096,
+          "width": 703,
+          "would_fit_physical_removing_single_range_retransfers": true,
+          "would_fit_physical_removing_union_retransfers": true
+        },
+        {
+          "addition_union_bytes": 3371,
+          "already_covered_physical_bytes_by_one_prior_range": 1414,
+          "already_covered_physical_bytes_by_prior_union": 1414,
+          "fits": false,
+          "fits_geometry": false,
+          "fits_physical": false,
+          "fits_union": false,
+          "prior_physical_bytes": 3206,
+          "prior_union_bytes": 1792,
+          "source_body_bytes": 5502,
+          "union_limit": 4096,
+          "width": 5163,
+          "would_fit_physical_removing_single_range_retransfers": false,
+          "would_fit_physical_removing_union_retransfers": false
+        }
+      ],
+      "direct_cached_catalog": true,
+      "direct_grant_sequence": 51,
+      "direct_observation_sequence": 80,
+      "direct_width": 834,
+      "earlier_missing_ordinal": 1,
+      "exact_graph_support_ranges_before_grant_joined_to_ledger": 9,
+      "exact_graph_support_ranges_before_grant_without_a_unique_ledger_match": 0,
+      "fit_at_bounds": [
+        {
+          "fits_after_all_recorded_ranges": true,
+          "fits_after_proven_prior_lower_bound": true,
+          "fits_zero_prefix": true,
+          "width": 703
+        },
+        {
+          "fits_after_all_recorded_ranges": false,
+          "fits_after_proven_prior_lower_bound": false,
+          "fits_zero_prefix": false,
+          "width": 5163
+        }
+      ],
+      "held_final_writer_graph_support_projection": {
+        "covering_passage_budget_when_only_those_intervals_are_omitted": [
+          {
+            "addition_union_bytes": 360,
+            "fits": true,
+            "fits_geometry": true,
+            "fits_physical": true,
+            "fits_union": true,
+            "prior_physical_bytes": 3206,
+            "prior_union_bytes": 1792,
+            "source_body_bytes": 5502,
+            "union_limit": 4096,
+            "width": 703
+          },
+          {
+            "addition_union_bytes": 3371,
+            "fits": false,
+            "fits_geometry": false,
+            "fits_physical": false,
+            "fits_union": false,
+            "prior_physical_bytes": 3206,
+            "prior_union_bytes": 1792,
+            "source_body_bytes": 5502,
+            "union_limit": 4096,
+            "width": 5163
+          }
+        ],
+        "prior_graph_intervals_absent_from_final_writer": 0,
+        "prior_graph_intervals_exactly_in_final_writer": 9
+      },
+      "physical_same_revision_ranges": 10,
+      "prior_exact_graph_spans_touching_covering_range": [
+        {
+          "overlaps": 4,
+          "touches": 1,
+          "width": 703
+        },
+        {
+          "overlaps": 9,
+          "touches": 0,
+          "width": 5163
+        }
+      ],
+      "same_ballot_exact_body_choice": true,
+      "same_revision_transfers_proven_before_grant_lower_bound": 10,
+      "same_source_direct_offer_used": true
+    },
+    {
+      "candidate_covering_widths": [
+        584
+      ],
+      "cap_and_covered_retransfer_projection_before_grant": [
+        {
+          "addition_union_bytes": 584,
+          "already_covered_physical_bytes_by_one_prior_range": 740,
+          "already_covered_physical_bytes_by_prior_union": 740,
+          "fits": false,
+          "fits_geometry": true,
+          "fits_physical": true,
+          "fits_union": false,
+          "prior_physical_bytes": 5083,
+          "prior_union_bytes": 3583,
+          "source_body_bytes": 6172,
+          "union_limit": 4096,
+          "width": 584,
+          "would_fit_physical_removing_single_range_retransfers": true,
+          "would_fit_physical_removing_union_retransfers": true
+        }
+      ],
+      "direct_cached_catalog": true,
+      "direct_grant_sequence": 40,
+      "direct_observation_sequence": 69,
+      "direct_width": 360,
+      "earlier_missing_ordinal": 3,
+      "exact_graph_support_ranges_before_grant_joined_to_ledger": 12,
+      "exact_graph_support_ranges_before_grant_without_a_unique_ledger_match": 0,
+      "fit_at_bounds": [
+        {
+          "fits_after_all_recorded_ranges": false,
+          "fits_after_proven_prior_lower_bound": false,
+          "fits_zero_prefix": true,
+          "width": 584
+        }
+      ],
+      "held_final_writer_graph_support_projection": {
+        "covering_passage_budget_when_only_those_intervals_are_omitted": [
+          {
+            "addition_union_bytes": 584,
+            "fits": false,
+            "fits_geometry": true,
+            "fits_physical": true,
+            "fits_union": false,
+            "prior_physical_bytes": 5083,
+            "prior_union_bytes": 3583,
+            "source_body_bytes": 6172,
+            "union_limit": 4096,
+            "width": 584
+          }
+        ],
+        "prior_graph_intervals_absent_from_final_writer": 0,
+        "prior_graph_intervals_exactly_in_final_writer": 12
+      },
+      "physical_same_revision_ranges": 14,
+      "prior_exact_graph_spans_touching_covering_range": [
+        {
+          "overlaps": 0,
+          "touches": 2,
+          "width": 584
+        }
+      ],
+      "same_ballot_exact_body_choice": true,
+      "same_revision_transfers_proven_before_grant_lower_bound": 14,
+      "same_source_direct_offer_used": true
+    }
+  ],
+  "runtime_review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7430585764",
+  "runtime_reviewed": "79738a904ba99f916cdfd9e2009794c5e157992a",
+  "schema": "shared_recap_source_prevalence_writer_off_qualification_v1",
+  "held_q06_graph_coverage_trade": {
+    "method": "Held final citation packet and exact pre-grant storage prefix. Remove one or two unique prior Graph span identities and insert one published direct proof; no flow rerun. Output aggregate only.",
+    "graph_objects_selected": 6,
+    "assertion_ids_in_single_graph_grant": 482,
+    "assertions_returned": 402,
+    "assertions_unavailable": 80,
+    "exact_prior_graph_support_ranges_on_affected_recap": 12,
+    "single_support_removals_that_make_room": 5,
+    "single_support_removals_that_make_room_and_preserve_all_six": 4,
+    "whole_assertion_projection": {
+      "exact_writer_assertion_rows_using_the_prior_support": 21,
+      "fit_at_unchanged_cap": 2,
+      "one_assertion_skip_fits_preserves_six_adds_one": 2,
+      "two_assertion_skips_fit_preserve_six_add_one": 39,
+      "one_assertion_skips": [
+        {
+          "assertions_dropped": 1,
+          "prior_support_shapes_released": 2,
+          "union_bytes_freed": 169,
+          "all_six_prior_preserved": true,
+          "new_witness_covered": true
+        },
+        {
+          "assertions_dropped": 1,
+          "prior_support_shapes_released": 1,
+          "union_bytes_freed": 71,
+          "all_six_prior_preserved": true,
+          "new_witness_covered": true
+        }
+      ]
+    },
+    "limitations": "Offline scope and coverage projection; an actual skip must prevent physical acquisition and preserve whole-assertion closure. No runtime rule, Gold-based selection, later provider responses, or timing are qualified.",
+    "graph_process_timing": {
+      "trace_sha256": "4b49aac34e237562eb5b1a9f8231b94a3e3c4ed47e7d1859fdf1d2092479801d",
+      "clock": "host monotonic nanoseconds",
+      "children_overlap": false,
+      "includes_app_grant_and_observation": false,
+      "intervals": [
+        {
+          "name": "native_selected_graph_materialization",
+          "count": 1,
+          "ms": 780.665
+        },
+        {
+          "name": "native_graph_assertion_lookup",
+          "count": 1,
+          "ms": 52.206
+        },
+        {
+          "name": "native_graph_source_batch",
+          "count": 1,
+          "ms": 45.549
+        },
+        {
+          "name": "native_graph_source_open",
+          "count": 80,
+          "ms": 654.052
+        }
+      ]
+    }
+  },
+  "held_q06_body_fulfillment": [
+    {
+      "width": 360,
+      "exact_body_grants": 0,
+      "covered_before_direct_observation": false,
+      "covered_by_exact_direct_observation": true,
+      "would_still_skip_if_direct_observation_replaced_with_distinct_passage": false
+    },
+    {
+      "width": 834,
+      "exact_body_grants": 0,
+      "covered_before_direct_observation": false,
+      "covered_by_exact_direct_observation": true,
+      "would_still_skip_if_direct_observation_replaced_with_distinct_passage": false
+    }
+  ],
+  "held_absolute_cumulative_ceiling_comparison": {
+    "extent_snapshot_sha256": "110ec2181dbb4a2b7e1d3b6037283c926ddc48c07bdf493883f9f45dcdb3a385",
+    "cases": {
+      "Q04": {
+        "ordered_ledger_sha256": "08a3bb916f65b49ba61115c5e95bf4124905fac13f2e497aea30a0aa7d7c8a1d",
+        "ranges_in_ledger": 301,
+        "current": {
+          "ranges": 252,
+          "bytes": 148802,
+          "max_substantive_ratio": 0.741968
+        },
+        "relative_cumulative_only": {
+          "ranges": 288,
+          "bytes": 190640,
+          "max_substantive_ratio": 0.782628
+        },
+        "newly_admitted": 37,
+        "displaced": 1
+      },
+      "Q09": {
+        "ordered_ledger_sha256": "992d90eb58c55535e86f0307ae4d490c21594353149b8f077ce046e1dfd3bf31",
+        "ranges_in_ledger": 232,
+        "current": {
+          "ranges": 176,
+          "bytes": 129852,
+          "max_substantive_ratio": 0.792453
+        },
+        "relative_cumulative_only": {
+          "ranges": 212,
+          "bytes": 166065,
+          "max_substantive_ratio": 0.799031
+        },
+        "newly_admitted": 37,
+        "displaced": 1
+      }
+    },
+    "fixed_conditions": "Old ordered requests and their original geometry, verified extent and body size per revision, same per-span limit and same strict physical limit. No provider or App calls.",
+    "q06_exact_prior_prefix": {
+      "substantive_body_bytes": 5929,
+      "union_with_target_bytes": 4167,
+      "draft_limit_bytes": 4096,
+      "relative_only_limit_bytes": 4743
+    }
+  },
+  "held_recap_refusal_fallback_reuse": {
+    "selected_ids": 482,
+    "ordered_reads_match_original": 402,
+    "ordered_unavailable_match_original": 80,
+    "frozen_lexical_transfers": 32,
+    "retained_graph": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "retained_source_epoch": 194,
+    "ordinary_graph": "rev:467984a36c45ef95d64b732ed70b458a",
+    "ordinary_source_epoch": 333,
+    "source_capture_sha256": "03fa3dba1ac9fc1438b9330ec6da55165a686d9b44e897050d3289b3869ad286",
+    "modes": {
+      "before": [
+        {
+          "ms": 528.402,
+          "connection_execute_calls": 489,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 80,
+          "whole_source_calls": 0
+        },
+        {
+          "ms": 645.933,
+          "connection_execute_calls": 489,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 80,
+          "whole_source_calls": 0
+        }
+      ],
+      "after": [
+        {
+          "ms": 117.211,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 0,
+          "whole_source_calls": 0
+        },
+        {
+          "ms": 108.444,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 34,
+          "fallback_metadata_catalog_calls": 0,
+          "whole_source_calls": 0
+        }
+      ]
+    },
+    "component_medians_ms": {
+      "before": 587.1675,
+      "after": 112.8275
+    },
+    "exact_core_pin": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+    "boundary": "Graph assertion materialization only. Same observed proof text and digest, canonical assertion DTOs and unavailable IDs. No provider, writer or App settlement.",
+    "readback_reconstruction": "Capture removes span text. Two initial comparison attempts failed on direct DTO comparison and on typed validation of the redacted text. The final comparison restored prose from exact citation reopens and verified each digest locally before comparing typed packets.",
+    "focused_tests_passed": 7,
+    "fixture_cleanup": "Passed and removed the one owned disposable App clone and its container. The materialization replay used the existing read-only Core evaluator."
+  },
+  "held_q06_direct_and_graph_coverage": {
+    "frozen_direct_term_and_byte_scan": [
+      {
+        "ordinal": 1,
+        "direct_term_count": 12,
+        "tagged_pins": 12,
+        "scan_admitted": 11,
+        "positive_matches": 4,
+        "reproduced_incumbent_width": 834,
+        "fitting_uncaptured_widths_in_rank_order": [
+          703,
+          671,
+          41
+        ],
+        "covering_ranges": [
+          {
+            "width": 703,
+            "candidate_ordinal": 10,
+            "passes_direct_scan": true,
+            "terms_matched_after_scan": 1,
+            "fits_after_all_recorded_ranges": true,
+            "rank_among_fitting_uncaptured": 1,
+            "punctuation_window_width": 236,
+            "punctuation_window_fits_after_all_recorded_ranges": true,
+            "punctuation_window_terms": 1
+          }
+        ],
+        "exact_local_body_proof_verified": true
+      },
+      {
+        "ordinal": 3,
+        "direct_term_count": 12,
+        "tagged_pins": 12,
+        "scan_admitted": 12,
+        "positive_matches": 7,
+        "reproduced_incumbent_width": 360,
+        "fitting_uncaptured_widths_in_rank_order": [
+          691,
+          610,
+          502
+        ],
+        "covering_ranges": [
+          {
+            "width": 584,
+            "candidate_ordinal": 11,
+            "passes_direct_scan": true,
+            "terms_matched_after_scan": 1,
+            "fits_after_all_recorded_ranges": false,
+            "rank_among_fitting_uncaptured": null,
+            "punctuation_window_width": 208,
+            "punctuation_window_fits_after_all_recorded_ranges": true,
+            "punctuation_window_terms": 1
+          }
+        ],
+        "exact_local_body_proof_verified": true,
+        "uncaptured_widths_new_bytes_each": [
+          1,
+          1,
+          1
+        ]
+      }
+    ],
+    "retained_citation_geometry_and_current_object_offers": {
+      "local_citation_files_searched": 22,
+      "results": [
+        {
+          "ordinal": 1,
+          "local_citation_files_with_covering_proof": 8,
+          "distinct_verified_covering_ranges": 5,
+          "object_offer_positions_by_catalog": [
+            3
+          ],
+          "covering_object_label_literal_matches": [
+            0
+          ],
+          "current_object_offers_with_a_proven_earlier_assertion": 1,
+          "extra_assertions_for_one_prior_owner_by_object_offer": [
+            326
+          ],
+          "prior_assertion_owners_found_in_captured_graph_outcomes": 3,
+          "prior_owners_in_current_discovered_assertions": 3,
+          "prior_owners_in_current_grant": 0
+        },
+        {
+          "ordinal": 3,
+          "local_citation_files_with_covering_proof": 5,
+          "distinct_verified_covering_ranges": 4,
+          "object_offer_positions_by_catalog": [
+            3
+          ],
+          "covering_object_label_literal_matches": [
+            0
+          ],
+          "current_object_offers_with_a_proven_earlier_assertion": 1,
+          "extra_assertions_for_one_prior_owner_by_object_offer": [
+            326
+          ],
+          "prior_assertion_owners_found_in_captured_graph_outcomes": 4,
+          "prior_owners_in_current_discovered_assertions": 4,
+          "prior_owners_in_current_grant": 0
+        }
+      ],
+      "separately_selected_exact_lexical_incumbents": {
+        "Q06_current": 20,
+        "Q10_current": 8,
+        "Q07_prior": 2
+      }
+    },
+    "object_combination_projection": {
+      "result": [
+        {
+          "choice": "one_existing_object_only",
+          "assertions_granted": 326,
+          "assertion_reads": 259,
+          "assertions_unavailable": 67,
+          "baseline_required_items": 6,
+          "required_items_after_held_source_and_graph_projection": 7,
+          "new_items": 2,
+          "lost_items": 1
+        },
+        {
+          "choice": "add_existing_object_in_normal_catalog_order",
+          "assertions_granted": 808,
+          "assertion_reads": 582,
+          "assertions_unavailable": 226,
+          "baseline_required_items": 6,
+          "required_items_after_held_source_and_graph_projection": 8,
+          "new_items": 2,
+          "lost_items": 0
+        }
+      ],
+      "full_coverage_pairs": 1,
+      "original_granted": 482,
+      "original_reads": 402,
+      "method": "Reuse the same exact 32 lexical transfer reservations. Hold the captured nine writer source-passages in the local coverage score. Read actual ordered assertions on the older verified evaluator. The extra object was chosen with evaluator knowledge only. Later direct selections, physical transfers, App settlement, and Jev/writer packets are not replayed.",
+      "read_only_materialization_samples": true,
+      "prior_selections_paired_with_the_skipped_object": 6,
+      "pairs_without_full_coverage": [
+        {
+          "assertions_granted": 331,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 334,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 339,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 355,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        },
+        {
+          "assertions_granted": 401,
+          "required_items": 7,
+          "lost_baseline_items": 1
+        }
+      ],
+      "full_coverage_pair": {
+        "assertions_granted": 680,
+        "assertion_reads": 510,
+        "assertions_unavailable": 170,
+        "required_items": 8,
+        "lost_baseline_items": 0
+      }
+    },
+    "limits": "The held direct term scan reconstructed publisher pins and both incumbents from exact source bytes. The ordinary direct Core requests and results were not retained. The short punctuation interval is a local geometry check; it has no published proof. The object projection does not qualify a provider choice or writer packet."
+  },
+  "held_pending_direct_earlier_context": {
+    "Q06": {
+      "pending": {
+        "exact_same_ballot_incumbent": 20,
+        "held_incumbent_reproduced": 20
+      },
+      "baseline_items": 6,
+      "required": 8,
+      "candidate_policies": {
+        "any_unreused": {
+          "different_direct_reads": 14,
+          "additional_bytes": 12600,
+          "projected_items": 7
+        },
+        "mostly_uncovered": {
+          "different_direct_reads": 10,
+          "additional_bytes": 7466,
+          "projected_items": 7
+        },
+        "overlapping_and_mostly_uncovered": {
+          "different_direct_reads": 8,
+          "additional_bytes": 6694,
+          "projected_items": 7
+        },
+        "mostly_missing_prefix": {
+          "different_direct_reads": 3,
+          "additional_bytes": 2581,
+          "projected_items": 7
+        }
+      }
+    },
+    "Q10": {
+      "pending": {
+        "exact_same_ballot_incumbent": 8,
+        "held_incumbent_reproduced": 8
+      },
+      "baseline_items": 6,
+      "required": 6,
+      "candidate_policies": {
+        "any_unreused": {
+          "different_direct_reads": 8,
+          "additional_bytes": 7621,
+          "projected_items": 6
+        },
+        "mostly_uncovered": {
+          "different_direct_reads": 8,
+          "additional_bytes": 7621,
+          "projected_items": 6
+        }
+      }
+    },
+    "qualification": {
+      "method": "Digest-verified exact body bytes, frozen published pin sets, and the lower and upper bounds of the captured physical ledger. Hold existing source packets and score newly eligible prefixes locally.",
+      "bounded_rule": "Keep earlier adjacent and novel-term logic. A new same-source proof can fill mostly unreserved earlier context when the cached incumbent has a separate exact pending body handle.",
+      "ordinary_build_fixture": "Two simulated-provider HTTP checks passed. The changed path reopened all three saved citations. Both already captured lexical passages settled without retransfer.",
+      "focused_in_memory_cases_passed": 21,
+      "limitations": "The original direct Core term request and response are not retained. The held packet assumes previously selected evidence remains included and does not qualify ordinary provider selection, end-to-end latency or all-surface serving readiness.",
+      "same_claim_recovery": {
+        "injection": "Drop the volatile dispatch value after the direct observation commits and before any selected body read grant; keep the App claim, retained events, and native navigator.",
+        "before": {
+          "http_status": 503,
+          "failure": "Pending native selection differs from its actual acquisition catalogue"
+        },
+        "after": {
+          "http_status": 200,
+          "direct_grants": 1,
+          "direct_observations": 1,
+          "cached_body_observations": 2,
+          "source_transfer_batch_sizes": [
+            2,
+            1
+          ],
+          "saved_citations_reopened_exactly": 3
+        },
+        "fixture_checks_passed": 5,
+        "process_loss_boundary": "App fences an expired authorized Build execution as interrupted. A user Retry submits a fresh turn. This fixture verifies recovery within the existing claim."
+      }
+    }
+  },
+  "held_q06_unpublished_lead_in": {
+    "width": 538,
+    "matches": 1,
+    "new_terms": 0,
+    "unique_bytes_added": 487,
+    "overlapping_graph": 2,
+    "intersected_acquired_blocks": 1,
+    "new_prefix_bytes": 487,
+    "new_suffix_bytes": 0,
+    "touching_graph": 0,
+    "nearest_graph_gap": 0,
+    "fits_prior_cap": true,
+    "fits_after_all_transfers": true,
+    "end_within_next_covered_block": true,
+    "publisher_sections_crossed": 2,
+    "planned_and_played_mixed": false
+  },
+  "held_graph_fallback_on_main_physical_limit": {
+    "selected_assertions": 482,
+    "sources_seeded": 32,
+    "preserved_ordered_assertions": 476,
+    "preserved_unavailable": 6,
+    "main": "9e6349944f8",
+    "read_only_fixture": "benchmark_shared_core retained Graph epoch 194",
+    "samples": {
+      "before": [
+        {
+          "ms": 145.958,
+          "connection_execute_calls": 193,
+          "recap_transfer_refusals": 5,
+          "fallback_metadata_catalog_calls": 6
+        },
+        {
+          "ms": 148.984,
+          "connection_execute_calls": 193,
+          "recap_transfer_refusals": 5,
+          "fallback_metadata_catalog_calls": 6
+        }
+      ],
+      "after": [
+        {
+          "ms": 114.259,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 5
+        },
+        {
+          "ms": 113.321,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 5
+        }
+      ]
+    },
+    "medians_ms": {
+      "before": 147.471,
+      "after": 113.78999999999999
+    }
+  },
+  "held_bounded_adjacent_passage_fallback": {
+    "held_direct_fallback": {
+      "Q06": {
+        "counts": {
+          "exact_pending_incumbents": 20,
+          "sources_with_extra_term_query": 1,
+          "candidates_in_extra_term_queries": 2,
+          "new_exact_selected_ranges": 1
+        },
+        "new_opens": [
+          {
+            "requests": 2,
+            "opened_width": 538,
+            "covers_a_remaining_q06_item": true
+          }
+        ]
+      },
+      "Q10": {
+        "counts": {
+          "exact_pending_incumbents": 8
+        },
+        "new_opens": []
+      }
+    },
+    "corpus_counts": {
+      "exact_sources": 48,
+      "existing_primary_spans": 498,
+      "candidate_natural_companions": 160,
+      "sources_with_companions": 46,
+      "companion_candidates_left_after_unchanged_primary_scan": 8,
+      "sources_with_admitted_companion": 7
+    },
+    "companion_width_range": [
+      73,
+      1834
+    ],
+    "q06_geometry": [
+      {
+        "remaining_item_ordinal": 1,
+        "source_companions": 3,
+        "source_companions_admitted": 0,
+        "covering_companions": [],
+        "eligible_prefix_companions": [
+          {
+            "width": 785,
+            "covering_required_interval": false,
+            "scan_admitted_after_primary": false,
+            "matched_direct_terms": 0
+          }
+        ]
+      },
+      {
+        "remaining_item_ordinal": 3,
+        "source_companions": 5,
+        "source_companions_admitted": 1,
+        "covering_companions": [
+          {
+            "width": 538,
+            "scan_admitted_after_primary": false
+          }
+        ],
+        "eligible_prefix_companions": [
+          {
+            "width": 297,
+            "covering_required_interval": false,
+            "scan_admitted_after_primary": true,
+            "matched_direct_terms": 0
+          },
+          {
+            "width": 538,
+            "covering_required_interval": true,
+            "scan_admitted_after_primary": false,
+            "matched_direct_terms": 1
+          },
+          {
+            "width": 583,
+            "covering_required_interval": false,
+            "scan_admitted_after_primary": false,
+            "matched_direct_terms": 1
+          }
+        ]
+      }
+    ],
+    "method": "Use verified captured source bytes and adjacent publisher ranges of the same classification. For a shorter combined interval, skip the first punctuation-ended sentence in the earlier range and extend through the first sentence of the next range. Primary scan order stays fixed and companions are scanned afterward. Local evaluation uses Gold only to score the resulting intervals. No publication.",
+    "held_packet_projection": {
+      "Q06": {
+        "required": 8,
+        "baseline": 6,
+        "projected_after_both_direct_changes": 8,
+        "physical_bytes_added": 3119,
+        "additional_term_requests": 1
+      },
+      "Q10": {
+        "required": 6,
+        "baseline": 6,
+        "projected": 6,
+        "additional_term_requests": 0
+      }
+    },
+    "fixture": {
+      "ordinary_build_with_local_provider_fixtures": 2,
+      "exact_reopened_citations_in_changed_route": 3,
+      "publication_plan_fixture_checks": 11,
+      "local_producer_and_direct_checks": 32
+    },
+    "limits": "Reconstructed term nomination and transfer eligibility at both measured bounds; preserved prior evidence in local coverage projection. Verified existing source registrations in the read-only fixture. No published or live packet measured."
+  },
+  "retained_ordinary_adjacent_qualification": {
+    "scope": "same exact source bytes, question and 498 primary pins; additional exact adjacent publication, changed code and fresh Jev choices; observational timing only",
+    "publication": {
+      "retained_primary_proofs": 498,
+      "new_adjacent_proofs": 160,
+      "prepared_adjacent_terms": 160,
+      "adjacent_affected_sources": 46,
+      "same_primary_pin_identities": true,
+      "second_plan_empty": true,
+      "exact_reopen_bytes": 538,
+      "positive_terms": 1,
+      "publication_plan_seconds": 1.591,
+      "apply_and_readback_seconds": 229.674,
+      "term_index_seconds": 0.6,
+      "baseline_passages": 498,
+      "candidate_passages": 658,
+      "sources_with_exact_nomination": 48
+    },
+    "cases": {
+      "Q06": {
+        "baseline": {
+          "covered": 6,
+          "required": 8,
+          "dispatch_to_verified_ready_ms": 19052.11,
+          "exact_citation_reopens": 411,
+          "jev_calls": 7,
+          "jev_metered_calls": 7,
+          "jev_input_tokens": 79187,
+          "jev_output_tokens": 14921,
+          "recap_range_bytes": 161337,
+          "recap_range_transfers": 218,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 208545
+        },
+        "candidate": {
+          "covered": 8,
+          "required": 8,
+          "dispatch_to_verified_ready_ms": 17338.45,
+          "exact_citation_reopens": 412,
+          "jev_calls": 7,
+          "jev_metered_calls": 7,
+          "jev_input_tokens": 81807,
+          "jev_output_tokens": 15275,
+          "recap_range_bytes": 165275,
+          "recap_range_transfers": 223,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 201098
+        },
+        "candidate_failure_present": false,
+        "new_items_in_verified_packet": 2,
+        "previous_items_lost": 0,
+        "target_adjacent_proof_citations": {
+          "passage": 1
+        }
+      },
+      "Q10": {
+        "baseline": {
+          "covered": 6,
+          "required": 6,
+          "dispatch_to_verified_ready_ms": 9186.43,
+          "exact_citation_reopens": 8,
+          "jev_calls": 5,
+          "jev_metered_calls": 5,
+          "jev_input_tokens": 49312,
+          "jev_output_tokens": 10530,
+          "recap_range_bytes": 38408,
+          "recap_range_transfers": 39,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 34261
+        },
+        "candidate": {
+          "covered": 6,
+          "required": 6,
+          "dispatch_to_verified_ready_ms": 8563.62,
+          "exact_citation_reopens": 7,
+          "jev_calls": 5,
+          "jev_metered_calls": 5,
+          "jev_input_tokens": 47370,
+          "jev_output_tokens": 10498,
+          "recap_range_bytes": 39636,
+          "recap_range_transfers": 40,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 32624
+        },
+        "candidate_failure_present": false,
+        "new_items_in_verified_packet": 0,
+        "previous_items_lost": 0,
+        "target_adjacent_proof_citations": {}
+      }
+    },
+    "qualification_summary": {
+      "writer_ready": 2,
+      "questions": 2,
+      "covered": 14,
+      "required": 14,
+      "fully_supported": 2,
+      "exact_citations": 419,
+      "median_ready_ms": 12951.038287,
+      "ordinary_retained_full_cohort_median_ms": 7393.49191,
+      "slowest": "Q06",
+      "jev_calls": 12,
+      "jev_metered_calls": 12,
+      "jev_input_tokens": 129177,
+      "jev_output_tokens": 25773,
+      "writer_provider_calls": 0,
+      "cost": "not reported",
+      "median_writer_text_tokens_est": 22209.0,
+      "fresh_questions": 2,
+      "model_ranking_precomputed": false
+    },
+    "q06_new_reopened_evidence": [
+      [
+        {
+          "source_of_citation": "passage",
+          "observation_kind": "native_direct_source_observed_v1",
+          "exact_bytes": 703,
+          "published_adjacent_target": false
+        }
+      ],
+      [
+        {
+          "source_of_citation": "passage",
+          "observation_kind": "native_direct_source_observed_v1",
+          "exact_bytes": 538,
+          "published_adjacent_target": true
+        }
+      ]
+    ],
+    "cleanup": {
+      "test_conversations_returning_404": 2,
+      "owned_core_cleanup_complete": true,
+      "owned_app_cleanup_complete": true
+    },
+    "limits": "Single retained ordinary Build comparison with fresh model choices; timing is observational. Writer was disabled; cost was not reported."
+  }
+}

@@ -2,6 +2,16 @@
 
 The [retrieval rebuild and regression audit](../Reports/REPORT-retrieval-rebuilds.md) traces the measured Plan baseline, shared surface migration and production release lineage.
 
+The [reviewed recap candidate](../Reports/REPORT-retrieval-rebuilds.md#the-reviewed-recap-reader-reached-69-of-72-evidence-items) passed the byte bounds on 15 ordinary writer-off Build turns with 69/72 required evidence items and an 8.903 s median. The coverage, time and live surface gates remain open.
+
+The [Q12 follow-up](../Reports/REPORT-retrieval-rebuilds.md#the-shorter-matching-direct-passage-recovered-q12) recovered 4/4 through one shorter exact direct passage under the existing grant and cap. Keep its selection tied to an already selected companion on the same ballot and its fallback within the charged byte budget.
+
+The [Q15 follow-up](../Reports/REPORT-retrieval-rebuilds.md#one-published-proof-replaced-two-q15-ranges) recovered 9/9 through one published proof that covers two adjacent shortlist ranges. Reuse the existing nomination and retain the exact range, terms, priority and byte allowance. Recover unavailable compound reads through the original exact ranges within the same reservation.
+
+The [Q13 follow-up](../Reports/REPORT-retrieval-rebuilds.md#q13-recovered-the-historical-proof-and-missed-its-early-finish) recovered 3/3 with the exact historical proof and no additional read at that direct choice. Its requested early finish failed after Jev chose an unrelated recap on an identical second request. Preserve exact read settlement. Compare request-owned lexical discovery with the separate search ballot on the ordinary scoped route before adding more selection work.
+
+For a retrieval review after a settled batch, identify the next decision and the new information in the actual Jev request. An examined label can prevent a repeated offer. Judging whether a passage answered the question requires its evidence. In the slow Build captures, later reviews sent labels and sometimes keywords while all measured required evidence was already in the final packet from the first two retrieval ballots. Keep the existing prospective finish and exact settlement check. Test removal of surplus review as its own slice, with a productive follow-up and a partial batch as controls. [Exact request and acquisition timing](../Reports/REPORT-retrieval-rebuilds.md#the-reviewed-recap-reader-reached-69-of-72-evidence-items)
+
 **Design authority for Build, Plan and Play.** This decision governs when a turn may acquire evidence, how acquisition finishes, and which work can be deleted. It describes the target architecture. The [action catalog](../../evals/plan-authoring-benchmark.md#action-catalog) owns action availability and fulfillment evidence. The [context compilation decision](DECISION-agent-context-compilation.md) owns model-facing context. A change to a decision below belongs in this document and its affected benchmark contrast before a handoff relies on it.
 
 ## The ordinary path
@@ -47,6 +57,18 @@ Resolve the requested action before requiring an edit destination or paragraph p
 
 The surface owns intent, target and access policy, including Build's page-only scope and saved-page coverage decision. When admitted evidence is sufficient, exit before Core source resolution or Graph preparation. When lookup is authorized, pass the admitted World, scope, requested revision and evidence need to one shared preparation owner. That owner resolves and verifies the source and Graph bindings, prepares or reopens the query, and binds it to the turn. Reuse the recorded decision and verified immutable bindings wherever their identity and scope are proven. Enforce current access and claim checks at the acquisition and commit boundaries.
 
+Recover the existing selective Core preparation for eligible source-required
+turns under that owner, after intent. PR #4362 qualified one scoped source
+and Graph read with exact ordered output and a 374 ms paired median
+preparation saving. Intent-first routing in #4987 bypassed that helper for
+deferred Plan. Restore it only on a qualified exact Graph activation. Keep
+the same-revision ordinary reader on activation miss, the distinct source-only
+and recovery boundaries, and the no-preparation exit for anchored turns.
+The current Core fixture reproduced both retained Build queries with about
+80 ms less repeat preparation on each. Verify selected evidence and timing
+inside the same ordinary route before enabling the serving path.
+[Selective preparation lineage](../Reports/REPORT-retrieval-rebuilds.md#intent-first-routing-bypassed-the-proven-selective-preparation-path)
+
 An ordinary Build scope ballot offers `anchored` or `source_lookup`. A factual
 discussion can require new evidence even when the question names no source.
 An explicit Page-only instruction restricts the answer to that material even
@@ -54,6 +76,23 @@ when a fact is missing. Resolve an unclear task through the opening
 clarification action. A tied discussion scope stops before preparation and
 asks which evidence the user wants considered. Require the acknowledged scope
 decision before opening a source. [Ordinary decision controls](../../evals/right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire)
+
+A settled Build `source_lookup` authorizes source preparation and can lead
+to direct or Graph-only reads. The exact selected lexical handle is the
+first existing Build decision that requests a corpus search. Plan's separate
+request-owned search requires its own admitted opening. Keep those grants
+and the anchored exit. Earlier Build discovery requires an explicit lexical
+choice in an already necessary decision, with no extra Jev round. Once
+admitted, use the existing grant and observation owner. Reuse a settled
+observation and refuse to resend an unobserved grant after interruption.
+Verify zero searches on anchored, direct-only and Graph-only controls, and
+show how the changed first ballot retains the later evidence it replaces.
+[Discovery comparison](../Reports/REPORT-retrieval-rebuilds.md#early-build-discovery-changes-the-first-ballot)
+
+A no-match result without a publication completeness proof keeps the batch
+open. The Q13 fixture lacked that proof. Keep its existing prospective finish
+rule until the active corpus can establish the difference between an empty
+search and an incomplete read. [Q13 closure comparison](../Reports/REPORT-retrieval-rebuilds.md#separate-complete-recap-searches-from-failed-reads)
 
 ### Retrieve passages, never whole recaps
 
@@ -64,8 +103,11 @@ Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages fr
 The shared cap must also prevent near-whole coverage. Measure the union of
 acquired ranges against the substantive recap body under the exact source
 revision. Source passage and Graph support paths share that allowance before
-they acquire text. Frontmatter cannot increase the allowance. Keep a separate
-physical transfer count so repeated bytes remain visible. [Priority and
+they acquire text. Cap both individual spans and cumulative unique coverage
+at the lesser of 4 KiB and 80% of the authenticated substantive body. Refuse
+frontmatter and ranges without an authenticated extent. Keep cumulative
+physical transfers, including repeated bytes, below the stored body size.
+[Priority and
 acceptance cases](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
 
 When a ballot selects both lexical search and Graph reads, qualify any order
@@ -73,7 +115,10 @@ change against the exact required evidence already present in the packet. A
 net coverage gain can conceal the loss of previously covered items. The
 three-case Build replay gained five items and lost two. The losses first
 appeared in lexical discovery and in a committed Graph selection. The cap
-draft remains held while those boundaries are isolated. [Ordinary comparison](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
+draft remains held. A truncated inferred episode window can mix chronology
+and literal nominations in the same shortlist while preserving the transfer
+order. Keep explicit route landmarks on their existing priority path.
+[Ordinary comparison](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads) · [Held shortlist correction](../Reports/REPORT-retrieval-rebuilds.md#keep-literal-nominations-available-beside-an-inferred-episode-window)
 
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
 
@@ -82,14 +127,64 @@ published span once. Bind them to the artifact, source revision, body digest,
 byte interval, and slice digest. Reuse that data while the span proof is current.
 At Send, enforce Core's current access and admission limits and nominate from
 the terms without scanning candidate prose. Open only the selected exact
-ranges. When the ordinary published shortlist would exceed 32 ranges, use
-the existing rare-name priority on the matched terms before opening text.
-Preserve any established chronological ordering and keep the same read limit.
+ranges. When more than 32 ranges are eligible, the cap candidate ranks
+general matches by the prevalence of their terms across exact source
+revisions. Multiple passages from one revision count once for prevalence.
+The existing rare-name priority still applies. An inferred episode window
+breaks ties between equal literal counts at admission. An explicit route
+keeps priority through transfer. The shared byte allowance and the
+smaller-first rule for other contended same-revision ranges still apply.
 [Held shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#use-named-evidence-before-the-published-passage-cutoff)
+[Fixed and ordinary shortlist verification](../Reports/REPORT-retrieval-rebuilds.md#shortlist-source-prevalence-recovered-the-repaired-catalogue-losses)
+
+Treat a passage acquired for lexical navigation, one shown in a decision,
+and one selected as writer evidence as separate boundaries. Keep metadata
+offers as the ordinary default. A bounded preview must reuse an exact,
+currently scoped capture, preserve every eligible choice and still require
+the selected-read grant. Prove that its prompt cost buys evidence or avoids
+work before using it on ordinary turns. The parked comparative producer
+grew the search record and hid choices. In a matched Q15 decision pair,
+short prefixes exposed the missing text, added 746 metered Jev input
+tokens, and still left the containing passage unselected. Keep the
+metadata wire on the ordinary path.
+[Preview evidence and costs](../Reports/REPORT-retrieval-rebuilds.md#bound-the-q15-preview-idea-before-adding-prompt-work)
+
+Qualify shortlist admission after a publication change even when source
+digests and existing term matches remain identical. The #5939 repair
+exposed useful new evidence and displaced earlier passages at the 32-slot
+shortlist. Keep the verified ranges and preserve earlier required
+evidence through nomination, grant and the writer packet. Pin the publisher
+and the indexed passage inventory with the Graph and source epoch.
+[Fixed 464-to-498 comparison](../Reports/REPORT-retrieval-rebuilds.md#the-repaired-catalogue-exposed-a-shortlist-regression)
+
+On the held recap-cap candidate, when an acknowledged ballot selects both a
+fresh corpus search and fresh native Graph records, settle that search before
+issuing the first Graph grant. Both reads keep their own grant and observation.
+Previously settled choices and request-owned opening discovery retain their
+existing owners. A retained mixed selection keeps search-first ordering until
+it has a durable Graph grant. An unresolved grant still prevents reopening.
+Retain partial results and verify both kinds of evidence in
+the final packet. [Held mixed-ballot allocation](../Reports/REPORT-retrieval-rebuilds.md#account-for-what-the-pre-search-reads-contribute)
 Count acquired recap bytes across all source and Graph reads in the
 turn. Qualify evidence survival and exact reopening as well as the removed
 reads. Moving the same scan into PostgreSQL increased fixed-input nomination
 time. [Matched timings and retained term parity](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)
+
+For an explicit route question, rank the verified campaign and session window
+before opening its passages. Multiple exact passages may hold the landmarks
+at one endpoint. A single-character interior match keeps its ordinary lexical
+rank. Tied windows keep the ordinary order. This changes which pins can reach
+the existing search cutoff and leaves the same source authority, grants, and
+shared recap allowance in force. [Fixed shortlist replay](../Reports/REPORT-retrieval-rebuilds.md#the-cumulative-recap-cap-held-and-q09-lost-evidence)
+
+On the recap-cap candidate, a direct source grant can use its slot for an
+adjacent passage with a new matching term when the same contiguous source
+batch also includes a later selection of the cached winner's exact section.
+The later body grant uses the existing exact passage reader and rechecks
+current authority. Both reads share the turn's recap allowance. A captured
+search offer alone does not establish that its text will reach the writer.
+[Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
+
 The prepared reader is live for the already published ranges. The ordinary
 checks separate component savings from the full-turn timing and retain the
 interrupted Build attempt. [Serving trace and remaining gates](../Reports/REPORT-retrieval-rebuilds.md#ordinary-turns-after-the-term-cutover)
@@ -119,10 +214,21 @@ question has separate content terms. For equal matches prefer the broader
 bounded passage. Evaluate up to four Core term batches of words up to 64
 characters. A query beyond these limits leaves the direct read unavailable
 and keeps later bounded discovery available. Core rechecks the same pin,
-range, digest and source length. This leaves the recap transfer budget available for later
-lexical or Graph reads. Recaps
-without tagged geometry can still resolve their older proper spans under the
-shared limit. An empty or unmatched request produces an unavailable read.
+range, digest and source length. The selected range spends from the same
+allowance as later lexical and Graph reads. An older proper span can still
+qualify if its source has a verified substantive extent. An empty or
+unmatched request produces an unavailable read.
+
+Use the same-attempt lexical capture when fresh Core nomination returns its
+exact pin under the same authority and source epoch. Rebuild the direct
+observation with current source presentation. Verify that the exact range is
+already covered by the shared allowance. The direct grant adds neither new
+coverage nor physical transfer bytes. Charging this reuse as a transfer
+can make already admitted evidence unavailable and defeat the existing
+prospective finish proof. Changed authority or an unmatched pin requires the
+ordinary fresh path. Saved citation reopening still checks current access and
+bytes.
+
 Limits can leave other evidence unexplored. App keeps the same grant and
 settlement boundaries and stores the chosen passage identity with the exact
 text. The saved citation viewer reopens that range under current access.
@@ -140,6 +246,18 @@ choices use the same recap classification and require a proper passage.
 An optional Event match needs a verified containing passage before it can
 nominate that span. Historical citation reopens keep their original evidence.
 [Preparation and rollout gate](../Reports/REPORT-retrieval-rebuilds.md#whole-body-lexical-fallback-retirement)
+
+After lexical discovery, the shared new ballot prefers an offered proper
+section over an automatic whole nonrecap read of the same exact revision
+and digest. If a larger read is needed, the existing metadata expansion
+restores the whole option. Keep named and user-adopted sources in view.
+Keep the whole-source fallback when scope or earlier reads leave no
+proper section on the ballot. Apply deferral after current scope filters
+and never on the already acknowledged selection's execution path. App
+still validates the selected handle and current source authority before
+issuing a grant. This lets mixed batches settle in the same order and
+preserves the existing recovery path.
+[Authenticated offers and controls](../Reports/REPORT-retrieval-rebuilds.md#distinguish-whole-article-offer-timing-from-writer-selection)
 
 Jev selects a passage by its ordinary section handle. The current grant names
 its exact catalog and section. One ordered Core batch reopens each consecutive
@@ -235,6 +353,33 @@ uses the same cutoff after expansion. An explicitly adopted source reference
 keeps its independent grant. The same discovery grant and observation own the
 filtered capture. [Fixed cutoff comparisons](../Reports/REPORT-retrieval-rebuilds.md#skip-post-cutoff-recap-bodies-before-lexical-capture)
 
+In the shared offer projection, supplement the keyword view for a standalone
+cutoff when one campaign has a topical match through all three eligible
+sessions ending at that cutoff.
+Keep both the window's eligible matches and the existing keyword-qualified
+alternatives. An endpoint-only view can hide relevant earlier passages.
+Replacing the keyword view with the window can hide relevant alternatives.
+Honor separate source or campaign hints and the existing expansion. An
+excluded recap cannot establish continuity for an offer window.
+[Q15 offer projection](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q15-recovered-the-passage-and-lost-coverage-at-selection)
+
+For a session cutoff, if the recap budget refuses a shortlist slot, prefer
+an eligible adjacent match with a less-represented term in that same
+revision's admitted shortlist spans. Sort once against the projected
+shortlist before any refill. Use the narrower span on a tie. The existing
+priority tier, exact proof, substantive cap, and physical limit still apply.
+The term counts already come from nomination. They guide what to open.
+The acquired prose determines evidence coverage.
+
+For a standalone session cutoff with one verified campaign window, the
+shortlist may replace a repeated term signature with a proper passage
+from that exact revision and priority tier. Prefer a term absent from the
+admitted shortlist and supported by fewer nominated source revisions.
+Keep another passage with the repeated signature. Use that slot only
+when the new passage would exceed the remaining byte allowance as an
+addition and fits as a replacement. This uses existing nominations and
+does not create another read, slot, or source grant.
+
 After a Graph assertion grant, the shared reader opens its admitted text
 support in one Core snapshot. Core plans up to four physical transfers from
 one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The
@@ -248,13 +393,104 @@ under current access. That explicit viewer path is outside retrieval and
 writer inputs.
 [Matched assertion acquisition](../Reports/REPORT-retrieval-rebuilds.md#exact-graph-assertion-batches)
 
-Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
+Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. Explicit recap attachments still need separate bounded selection. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
+
+The capped lexical search keeps the existing term-ranked shortlist and
+exact section catalog. When several shortlisted ranges from one revision
+would exceed its remaining substantive or physical allowance, that revision
+tries its smaller ranges first within the same chronology or rare-name
+priority tier. Other revisions keep their slots. The shared reservation
+owner authorizes each transfer. The ordering check performs no reads and
+does not consume the allowance. The fixed Q10 replay kept the 951-byte
+covering range and reduced the transferred union from 3,568 to 2,715 bytes
+for that revision. The ordinary retest recovered both lost items with the
+same five Jev calls. Q10 still lacks one required item.
+[Retained Q10 evidence](../Reports/REPORT-retrieval-rebuilds.md#smaller-contended-ranges-restored-q10-coverage)
+
+The last Q10 witness fits within a 635-byte published passage and the
+existing shared allowance. Its lexical rank was 188, before the 32-slot
+shortlist. The later direct grant reused a different exact passage from the
+same source. Keep the bounded transfer and reuse rules. Qualify selection
+changes by the evidence their slots make available under the unchanged cap.
+[Exact shortlist replay](../Reports/REPORT-retrieval-rebuilds.md#q10s-last-item-fell-outside-the-lexical-shortlist)
+
+The old Q10 section retained more term signal than any of its five
+published children. A complete-line prefix of 3,829 bytes retains that
+signal and all six required ranges under the cap. Require an exact new
+proof, cap eligibility and ordinary writer evidence before retaining a
+broader bounded publication range. Its priority must account for the
+physical and substantive budget it shares with the child ranges.
+[Historical section geometry](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
+
+The isolated publication preserved all original pins and verified the nine
+bounded prefixes exactly. Publishing them alone took useful candidates out
+of Q09 and Q10. Scanning prefixes first recovered Q07 and Q10 lexical
+coverage and still lost two Q09 items. Core's term scan uses the cumulative
+same-source range-width limit before reading indexed terms. Keep that limit
+on text transfer. Qualify an independent metadata work bound and verify
+shortlist coverage before changing it in the term reader.
+[Exact Core and Buddy replay](../Reports/REPORT-retrieval-rebuilds.md#published-prefixes-expose-a-core-term-scheduling-regression)
+
+Keep the existing term schedule and the 32-slot limit. All-row metadata
+replay changed the shortlist and lost previously available evidence on
+Q07, Q08 and Q10. The held cap candidate can refill a slot predicted to
+fail the actual attempt budget with an adjacent, disjoint term match from
+the same exact source revision. Preserve the successful original order
+and the existing priority tier. Core still verifies and charges each
+transfer. The wider evidence set stays partial and can reduce allowance
+for later reads. An ordinary Build Q10 check delivered all six required
+items with the same five Jev calls and four source groups. Gate activation
+on the remaining ordinary cases, surfaces and serving cohort.
+[Refused-slot replay](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
+
+Keep optional section tails out of the ordinary term schedule. A confirmed
+standalone cutoff can use one term-only batch for section tails from
+already corroborated revisions when the ordinary window swap has no
+eligible replacement. A tail cannot establish the window. It can replace
+one slot only within the same exact revision and priority tier, while
+preserving the existing matched terms and fitting both byte allowances.
+Retain the original shortlist when no swap qualifies. The held controls
+preserved Q16's ordinary swap without a secondary lookup and recovered a
+newly coverable Q14 item. Measure the added lookup and writer-ready result
+in an ordinary turn before activation.
+[Section-tail qualification](../Reports/REPORT-retrieval-rebuilds.md#keep-q14-publication-separate-from-term-scheduling)
+[Ordinary Q10 qualification](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
+
+The opening source offers in 19 retained Build ballots contained labels and
+matched terms and carried zero prose preview bytes. The lexical owner still
+opens the ranges to build exact selectors and derive App's matching and
+distinctiveness rank. Of 214 ranges opened during seven Build searches, 181
+later had an exact body or same-pin direct observation. A deferred offer
+should use the proof pin until selection. Verify mixed legacy membership,
+Plan's line label and matched terms against the existing offer, then bind
+the same exact selected citation and retain reuse between selected reads.
+[Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 
 ### What every successor must preserve
 
 After intent and access are settled, the coordinator owns offer construction, selection, acquisition, progress and the handoff to the writer. A surface supplies its authorized scope and constraints. Given the same question, scope, source revisions and prior evidence, all three surfaces must produce equivalent eligible passages and apply the same progress and finish rules. A difference required by page access, scene visibility or requested source scope belongs at that boundary. Verify the first ordinary ballot and the final writer packet on each affected surface. Calling the same loop did not ensure either property in the previous migration.
 
 Count progress in newly usable evidence. Once the writer has an exact passage, remove it from subsequent offers, including lexical matches. A newly eligible passage from a previously searched recap can still add support. Keep discovery and writer admission distinct. Demonstrate how the bounded writer packet preserves the required evidence. Exact reopening of everything selected proves integrity. Coverage also depends on what the system offered and what Jev chose.
+
+Treat execution order within a mixed Graph and source ballot as part of the
+shared recap cap. Three captured turns opened Graph support before lexical
+discovery and excluded five otherwise eligible lexical witness intervals.
+Reopening those five under an empty allowance does not establish that Graph
+support survives the opposite order. Qualify both proof sets and final packet
+coverage on held committed selections. Preserve grant-before-read and recovery
+at each owner. Keep publication gaps, nomination and shortlist exclusions
+separate from this allowance decision.
+[Exact replay and review](../Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
+
+Recheck the value of a final relevance vote on mixed settled evidence. In the
+registered Build Q09 run, one automatic non-recap full-document read forced a
+vote over 39 acquired reads. The vote dropped a necessary verified excerpt.
+An offline bounded passage projection recovered the missing item with the same
+Graph support and more than doubled the evidence frame. Qualify a bounded
+admission rule on the actual writer input. Keep explicit attachments and any
+required saved-page context under their authorized owners, and verify packet
+size, evidence coverage, exact reopening and recovery before removing the vote.
+[Observed failure and offline projection](../Reports/REPORT-retrieval-rebuilds.md#registered-build-run-failed-coverage-and-latency-qualification)
 
 ### How a change earns adoption
 
@@ -369,7 +605,9 @@ grant and evidence. [Shared Graph reader](../../apps/live_control_server/service
 | Retrieval Jev decisions in `PlanJevDispatch.authorize` and `acknowledge`. [Shared controller](../../apps/live_control_server/services/plan_jev_dispatch.py) | The first acquisition ballot consumes the authorized scope and eligible offers. A follow-up consumes newly admitted evidence or a reported gap and chooses the next acquisition or closure. In the deployed Build witness, five Jev transport windows totaled 4.583 s from dispatch to SDK result. This includes overlap with App callback work. Plan's three dispatches on the earlier traced source route began at 2.051, 4.430 and 16.027 s on the POST clock. The middle call retained its body and lacked an SDK result mark. [Build receipts](../Reports/evidence/live-build-ballot-schema-0fa349969ba.json) · [Plan dispatch](../Reports/REPORT-send-to-saved-reply-observability.md#current-plan-source-turn) | **Require every continuation to change the next action.** The batch choice controls which exact handles can be read. The next ballot earns its wait by consuming a new fact or pursuing a specific gap with an eligible new read. Repeating a failed choice or a finish already earned adds no evidence. Verify a productive second hop by tracing its new extent to a used writer citation. The live materialization counts alone cannot prove that. |
 | Ballot validation and acknowledgement in App. Pending Build uses `authorize_pending_native_retrieval` and `record_pending_native_selection`. Plan and Play use `authorize_plan_jev_provider` and `record_plan_jev_retrieval_selection`. [Boundary decisions](#jev-retrieval-ballot-admission-and-recording) | App binds the actual request and the later protected response to the current claim, World and scope. Four Build operations took 1.892 s on `0fa349969ba`, with twelve connection opens and four commits. #5792 removes the second full Turn codec and #5795 removes the separate schema connection in each ordinary Build admission. The ordinary locked decode and exact input and result proofs still run. [Production evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-moving-the-schema-guard-onto-the-write-connection) | **Keep one durable authorization before entry and one chosen outcome before acquisition.** An uncertain send must be distinguishable from an unsent request. A foreign response or stale scope must refuse selection. App can compare the new request or result against the already verified locked state. A fresh transaction or open callback requires fresh proof of equality. Check the live schema on the guarded write connection before acquiring locks. Retain current access and claim checks around proof. |
 | Protected prompt capture and SDK-entry acknowledgement in the shared collector and App lifecycle. [Collector](../../apps/live_control_server/services/agent_context_trace_collector.py) · [Dispatch proof](#app-proof-of-captured-dispatch-bytes) | The verifier consumes the exact captured bytes and the admitted provider identity. On the cross-surface recap check there were five/four/four prompt captures totaling 1,324.8/529.7/849.1 ms on Build/Plan/Play. Each capture logged two connections, six SELECT tags and three commits. An entry acknowledgement belongs to the actual transport transition. [Cross-surface captures](../Reports/REPORT-send-to-saved-reply-observability.md#batched-prompt-reference-and-authorization-activity) | **Preserve capture and one-shot entry while deleting unrelated trace work.** Compare the one matching observation and its digest, combine its reference with existing authorization activity, and keep the entry and outcome evidence on their proper side of the network call. A stale attempt or altered dispatch bytes must refuse. Check narrow result transfer and exact request bytes before changing storage queries. |
+| Ordinary context snapshot in `TurnContextTraceStore.append`. [App trace owner](../../src/application_state/agent_conversation/context_trace_store.py) | The trace consumes the saved snapshot. The generic append also reconstructs execution. Reusing #5284's predicate removed one SQL statement, with identical observations and a 0.281 ms median paired component saving in a local split-checkpoint fixture. [Paired evidence](../Reports/REPORT-retrieval-rebuilds.md#count-trace-snapshots-whose-execution-result-has-no-consumer) | **Remove reconstruction when the append has no execution consumer.** Keep the live claim, trace identity and earlier-turn lookup. A same-turn retry can use its earlier passage only with the current execution's matching inclusion. Execution readers still reject a corrupt checkpoint. Qualify the same-turn retry route before restoring this removal. |
 | Grant, physical read and observation in `NativeBodyNavigation` and `read_selected_objects`. The shared loop groups corpus handles in `selected_corpus_batches`. [Corpus reader](../../apps/live_control_server/services/corpus_source_navigation.py) · [Graph reader](../../apps/live_control_server/services/native_object_navigation.py) · [Batch coordinator](../../apps/live_control_server/services/native_retrieval_runtime.py) | One earlier Graph grant-to-observation handoff respectively took 1,337.1/702.1/895.9 ms on Build/Plan/Play. Those windows include materialization and current-access work, and exclude the preceding grant and following App observation. #5491's matched 12-pin direct-body comparison reduced median materialization from 851 to 288 ms with identical ordered digests. The ordinary follow-up decisions still determine how many groups are opened. [Graph handoff](../Reports/REPORT-send-to-saved-reply-observability.md#selected-graph-grant-to-observation) · [Fixed body batch](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins) | **Batch exact reads under one granted scope and settle one ordered outcome for that batch.** Grant must be durable before I/O. After I/O the access and claim fence can change. Persist the individually verified successes and failures so a crash cannot silently rerun a partially observed batch. Release App locks during reads and reuse exact authorized spans. Reuse admitted extents after checking current access and claim. Honor explicit source or current-revision requests through their read owner. Preserve exact reopening and varied batch sizes. |
+| An empty bounded Graph support result in `_bounded_assertion_passages` and `_read_assertion_text_span`. [Shared Graph reader](../../apps/live_control_server/services/native_graph_reads.py) | The fallback distinguishes an eligible whole non-recap proof from an unavailable exact span. A fixed Q06 replay removed 80 fallback catalog calls and 320 SQL execute calls with the same ordered 402 observations and 80 unavailable assertions. Median reader time was 587.2 → 112.8 ms on the read-only fixture. | **Reuse Core’s classification for a recap refused by the current batch’s transfer reservation.** This proof lasts only for that pinned batch. A fresh batch checks authority and classifies its own exact support. Keep the fallback for unknown misses, where a whole non-recap proof can still be eligible. Verify exact evidence and the same refusal after a failed or capped read. [Matched replay](../Reports/REPORT-retrieval-rebuilds.md#shortlist-source-prevalence-recovered-the-repaired-catalogue-losses) |
 | Source activity and progress capture in `observe_native_retrieval`, the trace collector and browser activity feed. [Progress owner](../../apps/live_control_server/services/native_retrieval_activity.py) | These records let activity and diagnostic readers identify the read stage and outcome. Two progress appends on one Build recap took 379.351 and 43.786 ms, each with four SELECTs and one commit. The shortest useful comparison holds the exact selected-source grants and outcomes fixed. [Progress partition](../Reports/REPORT-send-to-saved-reply-observability.md#live-source-progress-capture) | **Co-locate or defer progress when the grant or outcome already proves it.** Keep the durable grant, observation and recovery reference. Before removing a progress write, check the signed-in activity view on running, successful and interrupted turns. A distinct visible state can earn a mark without requiring another blocking database transaction. |
 | Shared batch finish and recovery in `conclude_final_batch`, the App closure producer and checkpoint append. [Closure decision](#locked-selected-source-batch-closure) · [Append owner](#keep-durable-append-work-proportional-to-the-new-events) | A successful prospective finish consumes the settled grant outcomes and closes without a finish ballot. A retained Build close took 1,409.1 ms, including 871.3 ms in disjoint decode, validation and binding. #5753 removed the second binding. A signed-in Plan close took 245.5 ms in its own run. Checkpoint appends store the suffix rather than rewriting the prefix, and recovery reconstructs the committed sequence. [Build closure](../Reports/evidence/live-build-locked-batch-closure-0e273269450.json) · [Plan closure](../Reports/REPORT-send-to-saved-reply-observability.md#current-plan-source-turn) | **Keep one durable closure outcome after a qualified batch.** It may share an observation or writer-authorization commit if the same transaction proves the outcome and preserves interruption recovery. A missing or revoked selected read cannot witness a successful finish. Current App must verify the committed grant and observation set and distinguish a partial batch. Reuse the admitted prefix and exact success rows. A changed event sequence, pointer, revision, attempt or expired claim invalidates reuse. Recovery must resume after the last committed observation without appending the same closure twice. |
 | Claim renewal in `renew_turn_claim` and the active Plan session. [Lease decision](#lease-renewal-during-a-live-turn) | A long-lived attempt can renew in the background while foreground writer work needs the claim lock. One Build writer-prompt capture waited 1,016.6 ms for that holder. #5767's fixed pair reduced two decodes to one and seven SELECT tags to five, keeping one commit. Two later live holds did not overlap a retained foreground wait. [Renewal proof and coverage](../Reports/REPORT-send-to-saved-reply-observability.md#after-deleting-the-extra-renewal-turn-reconstruction) | **Retain the fenced renewal and move only unnecessary work out of the hold.** Check real expiry after the root lock and move the checkpoint revision atomically with the claim. Otherwise a late worker could renew an expired claim or pass an outdated fence to recovery. Charge renewal to foreground only when a matched wait intersects it. Compare a different schedule with identical packet and recovery, including a late provider. |
@@ -397,6 +635,7 @@ Compact selected Graph assertion support in its typed form whenever the observat
 - **Check for the previously removed locked loads at checkpoint append.** #5812 restored one admitted proof for the direct-source grant and eliminated the three full JSON owner passes in the fixed Build replay. Follow the ordinary checkpoint append callers and compare #5285's verified load removal. Establish which calls still take the full-load path before selecting a change. [Deployed grant evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-direct-source-grant-once) · [Work queue](https://github.com/Drakosfire/DungeonMindBuddy/issues/5778)
 - **Account for intervals by their owning clock.** Split POST into disjoint intervals before assigning changes to App or Jev. Subtract overlaps by interval union. Report work outside those spans as other measured work and unassigned time where the trace supports that split. The largest per-case sum of uncovered POST intervals in the earlier six-turn matrix was 2.089 s for Plan source, and full retention still leaves work inside App envelopes unallocated. Probe only a named unknown that changes the next keep or remove decision. [Production interval union](../Reports/REPORT-send-to-saved-reply-observability.md#ordered-production-turn-ledger) · [Trace coverage limits](../Reports/REPORT-send-to-saved-reply-observability.md#cross-surface-coverage-and-remaining-verification)
 - **Keep the cohort gate open.** Historical ordinary Plan #5214 reached 72/72 and 5.85 s. Historical ordinary Build #5376 reached 15/15 packets, 70/72 required items, 3,139 exact citation reopens and 7.871 s median. The later Event-off Build Q04 and Q09 checks covered their 12 required items with 714 exact citation reopens, taking 25.219 and 36.987 s dispatch to verified writer-ready. These runs establish different properties. The serving candidate still needs all 15 packets, all 72 required items, every exact reopen, median ≤6.54 s, the slowest case and work counts, and a genuine second hop whose new evidence the writer uses. [Historical and current evidence](../Reports/REPORT-retrieval-rebuilds.md#measurements-and-evidence-inventory) · [Two-case check](../Reports/REPORT-retrieval-rebuilds.md#current-q04-and-q09-on-the-ordinary-build-route)
+- **Hold the substantive recap cap draft.** The integrated ordinary Build candidate at `70eefc4da326` recorded 15/15 packets, 72/72 required items, 3,570 exact reopens and every measured automatic cap invariant. Its 9.795 s median exceeded the 6.54 s gate. Signed-in all-surface and bounded explicit recap attachment coverage remain open. [Integrated cohort](../Reports/REPORT-retrieval-rebuilds.md#the-integrated-recap-candidate-recovered-all-evidence-and-missed-the-speed-gate)
 
 ### Move required work off the critical path
 
@@ -645,10 +884,18 @@ validated in that transaction. The live named recap trace spent **4.112 s**
 in the grant and **3.076 s** in the observation. Both producers previously
 resolved the same pending owner again. Each continues to check the selected
 handles and ordered grants. Observation receives detached Core material and
-checks the new suffix under the current lock. Reuse ends at each transaction.
+checks the new suffix under the current lock. This deployed binding reuse
+ends at each transaction.
 Keep the detached guard for an access callback and the surface's existing
 owner on the shared Plan and Play routes.
 [Live host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn) · [Deployed change and measured limits](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner) · [Pending App owner](../../src/application_state/agent_conversation/service.py)
+
+The recap draft carries the committed body grant into observation through
+the existing one-use checkpoint. The current root image, claim, World, ordered
+grant and access checks precede settlement. A renewed claim uses the durable
+load. Ordinary fixture verification removed two SELECT tags and one full Turn
+decode from observation while both commits and exact reads survived.
+[Matched operation counts and recovery check](../Reports/REPORT-retrieval-rebuilds.md#carry-the-committed-selected-body-grant-into-observation)
 
 ### Use the shared checkpoint from ordinary Build's opening authorization
 

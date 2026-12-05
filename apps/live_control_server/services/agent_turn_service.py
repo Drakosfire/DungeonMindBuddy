@@ -1943,6 +1943,7 @@ class _ClaimFence:
                             "record_pending_app_controller_outcome", "record_pending_native_selection",
                             "record_pending_build_writer_selection", "authorize_pending_build_writer",
                             "authorize_native_direct_sources", "observe_native_direct_sources",
+                            "authorize_native_body_reads", "observe_native_body_reads",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:
@@ -2032,7 +2033,14 @@ class _PolicyExecutionAdapter:
     def reserve_recap_transfer(self):
         from ..integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
 
-        return NativeRecapTransferBudget().reserve
+        def access_for_recaps():
+            if self.native_corpus_context is not None:
+                return self.native_corpus_context.access
+            if self.native_query_context is not None:
+                return self.native_query_context.pinned[1]
+            return None
+
+        return NativeRecapTransferBudget(access_for_recaps)
 
     def _broker_receipt(self) -> Any:
         """Frozen authority exposed to the shared Graph/source broker."""

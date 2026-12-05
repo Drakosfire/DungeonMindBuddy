@@ -249,6 +249,16 @@ class _NativeSourceView:
     scope_sha256: str | None = None
 
     @cached_property
+    def expansion_scope(self):
+        from application_state.agent_conversation.native_retrieval import scope_digest
+        return self.scope_sha256 or scope_digest(self.turn)
+
+    @cached_property
+    def expanded(self):
+        from application_state.agent_conversation.native_retrieval import source_expansion_selected
+        return source_expansion_selected(self.turn, scope_sha256=self.expansion_scope)
+
+    @cached_property
     def events(self):
         from application_state.agent_conversation.native_corpus import (
             NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1,
@@ -413,11 +423,15 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_retrieval import source_expansion_handle
         if view is None:
             return source_expansion_handle(self.adapter.fence.turn)
-        return source_expansion_handle(view.turn, scope_sha256=view.scope_sha256)
+        return source_expansion_handle(view.turn, scope_sha256=view.expansion_scope)
+
+    def _expansion_offer(self, view):
+        return RetrievalCandidate(handle=self.expansion_handle(view),
+            label='Expand source search if the currently offered passages cannot establish the requested details',
+            kind='Expand to all other admitted native sources and matching sections; no source text is read by this choice')
 
     def _expanded(self, view):
-        from application_state.agent_conversation.native_retrieval import source_expansion_selected
-        return source_expansion_selected(view.turn, scope_sha256=view.scope_sha256)
+        return view.expanded
 
     def _scoped_offers(self, rows, search, *, view, event_nominations=frozenset()):
         turn = view.turn
@@ -479,18 +493,9 @@ class NativeBodyNavigation:
             addresses[row.handle] not in known or addresses[row.handle] in pairs]
         if search is not None:
             from application_state.agent_conversation.native_corpus import native_body_handle
-            from .native_source_candidate_scope import as_of_passage_handles
+            from .native_source_candidate_scope import as_of_passage_handles, has_source_scope_besides_cutoff
             hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
                 for hit in search.matches}
-            if not keywords:
-                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display)
-                if as_of:
-                    as_of_pairs = {addresses[handle] for handle in as_of}
-                    preferred = {row.handle for row in narrowed}
-                    narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses
-                        or (row.handle in event_nominations and addresses[row.handle] in as_of_pairs
-                            and row.handle in preferred)]
-                    rank_opening = False
             # A positive hit can prioritize known sections. Unknown metadata and
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
@@ -499,6 +504,23 @@ class NativeBodyNavigation:
                     if opening_session_end(scope_text) is not None else set())
                 narrowed = [row for row in narrowed if row.handle not in hits
                     or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
+            as_of = set()
+            if cutoff is not None and (not keywords or not any(
+                    has_source_scope_besides_cutoff(text, self._source_display)
+                    for text in {turn.user_text, scope_text})):
+                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display,
+                                              excluded_pairs=excluded)
+            if as_of:
+                # A confirmed window can restore earlier matches hidden by the
+                # keyword view. Keep that view's other eligible alternatives.
+                preferred = {row.handle for row in narrowed}
+                if not keywords:
+                    as_of_pairs = {addresses[handle] for handle in as_of}
+                    preferred = {handle for handle in preferred & event_nominations
+                                 if addresses.get(handle) in as_of_pairs}
+                narrowed = [row for row in rows if row.handle in as_of or row.handle in preferred
+                            or row.handle not in addresses]
+                rank_opening = False
         if rank_opening:
             sections = [row for row in narrowed if row.kind == 'Exact source section'
                         and row.handle not in event_nominations]
@@ -537,7 +559,7 @@ class NativeBodyNavigation:
                 from .native_source_candidate_scope import (
                     chronological_passage_handles, preceding_recap_passage_handles, rare_named_section_handles,
                 )
-                chronology = chronological_passage_handles(
+                chronology, _ = chronological_passage_handles(
                     scope_text, {row.handle: hits[row.handle] for row in sections},
                     addresses, self._source_display)
                 if chronology:
@@ -575,9 +597,7 @@ class NativeBodyNavigation:
             narrowed = [row for row in rows if row.handle in retained_handles or addresses.get(row.handle) in explicit]
         if (sum(row.handle not in event_nominations for row in narrowed)
                 != sum(row.handle not in event_nominations for row in rows)):
-            narrowed.append(RetrievalCandidate(handle=self.expansion_handle(view),
-                label='Expand source search if the currently offered passages cannot establish the requested details',
-                kind='Expand to all other admitted native sources and matching sections; no source text is read by this choice'))
+            narrowed.append(self._expansion_offer(view))
         return tuple(narrowed)
 
     def _require_metadata_selection(self, handle, *, parent):
@@ -644,6 +664,7 @@ class NativeBodyNavigation:
         turn = self.adapter.fence.turn
         contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
         query = contextual.lexical_query if contextual is not None else turn.user_text
+        scope_text = contextual.query if contextual is not None else query
         if sha256(query.encode()).hexdigest() != grant.query_sha256:
             raise ValueError("Native source capture query differs from its grant")
         cutoff = None
@@ -651,19 +672,28 @@ class NativeBodyNavigation:
             cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
         trace = getattr(self.adapter, "trace", None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+            cutoff_balance_request = None
+            if cutoff is not None:
+                # Search already has a committed grant on this Turn. A bound in
+                # either admitted query slot vetoes this optional ranking hint.
+                # Inspect the prefix without resolving or validating it again.
+                query_owners = (turn.graph_context_receipt, *turn.graph_context_execution.events)
+                named_bound = any(getattr(getattr(owner, field, None), 'named_recap_bound', None) is not None
+                    for owner in query_owners for field in ('native_query', 'query'))
+                if not named_bound:
+                    cutoff_balance_request = turn.user_text
             capture = capture_native_sources(managed_world_id=world_id,
                 principal=context.principal, prepared=context, user_text=query,
-                source_scope_text=contextual.query if contextual is not None else query,
-                recap_session_cutoff=cutoff,
+                source_scope_text=scope_text, recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
                 reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         self._captured_recap_passages = {
-            catalog.catalog_sha256: (catalog, excerpt.text)
+            catalog.source.evidence_ref_id: (catalog, excerpt.text)
             for catalog, excerpt in capture.published_recaps
         }
 
-    def offered(self, *, view=None):
+    def offered(self, *, view=None, retain_selected_passages=(), for_ballot=False):
         from application_state.agent_conversation.native_corpus import (
             NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
             native_body_handle, native_full_document_handle,
@@ -757,6 +787,10 @@ class NativeBodyNavigation:
                 event_labels.setdefault((support.catalog_sha256, support.section_id), support.label)
         event_nominations = set()
         direct_pairs = {pair for pair, _, _ in direct.values()}
+        section_sources = {} if for_ballot and type(turn.graph_context_receipt) in (
+            t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1,
+        ) else None
+        whole_catalogue_sources = {}
         from ..integrations.dungeonmind.native_corpus_source import is_recap_artifact
         for catalog in search.catalogs:
             if (not isinstance(catalog, NativePublishedRecapCatalogV1)
@@ -775,7 +809,12 @@ class NativeBodyNavigation:
                 if section.byte_start == 0 and section.byte_end == catalog.body_bytes:
                     continue
                 handle = native_body_handle(catalog.catalog_sha256, section.section_id)
-                if handle not in attempted and not opened(excerpts, section.byte_start, section.byte_end, section_vote=True):
+                # On resume the acknowledged vote still owns its exact proof.
+                # A containing read can hide a new offer but cannot settle that vote.
+                retained = (isinstance(catalog, NativePublishedRecapCatalogV1)
+                            and handle in retain_selected_passages)
+                if handle not in attempted and (retained
+                        or not opened(excerpts, section.byte_start, section.byte_end, section_vote=True)):
                     label = section.label
                     if plan:
                         label += f" · lines {section.line_start}–{section.line_end}"
@@ -788,6 +827,8 @@ class NativeBodyNavigation:
                     rows.append(RetrievalCandidate(handle=handle,
                         label=name + " · " + label,
                         kind="Exact source section"))
+                    if section_sources is not None:
+                        section_sources[handle] = identity
             handle = native_full_document_handle(catalog.catalog_sha256)
             if (not isinstance(catalog, NativePublishedRecapCatalogV1) and identity[:2] not in direct_pairs
                     and matched and handle not in attempted and not opened(excerpts, 0, catalog.body_bytes)):
@@ -796,7 +837,12 @@ class NativeBodyNavigation:
                 rows.append(RetrievalCandidate(handle=handle,
                     label="Read full document: " + name + " · matched terms: " + ", ".join(terms),
                     kind="Explicit full-document read"))
-        return self._scoped_offers(rows, search, view=view, event_nominations=event_nominations)
+                if section_sources is not None:
+                    whole_catalogue_sources[handle] = identity
+        scoped = self._scoped_offers(rows, search, view=view, event_nominations=event_nominations)
+        if not section_sources:
+            return scoped
+        return self._defer_whole_offers(scoped, view, section_sources, whole_catalogue_sources)
 
     def examined(self, *, view=None):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1, native_corpus_search_handle
@@ -850,7 +896,52 @@ class NativeBodyNavigation:
 
     def ballot_rows(self):
         view = self.projection_view()
-        return self.offered(view=view), self.examined(view=view)
+        return self.ballot_offers(view=view), self.examined(view=view)
+
+    def ballot_offers(self, *, view):
+        return self.offered(view=view, for_ballot=True)
+
+    def _defer_whole_offers(self, rows, view, section_sources, whole_catalogue_sources):
+        bounded = {section_sources[row.handle] for row in rows if row.handle in section_sources}
+        if not bounded:
+            return rows
+
+        from application_state.agent_conversation.native_corpus import (
+            NativeAuthoredSourceReadV1, contextual_source_request,
+        )
+        from .native_source_candidate_scope import explicit_source_pairs
+
+        alternatives = {}
+        for row in rows:
+            if row.kind == 'Explicit admitted full-source read; metadata choice, not evidence':
+                pair, digest, _ = self._direct_sources[row.handle]
+                key = (*pair, digest)
+            else:
+                key = whole_catalogue_sources.get(row.handle)
+            if key in bounded:
+                alternatives[row.handle] = key
+        if not alternatives:
+            return rows
+
+        turn = view.turn
+        contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
+        named = explicit_source_pairs(turn.user_text, self._source_display)
+        if contextual is not None and contextual.query != turn.user_text:
+            named |= explicit_source_pairs(contextual.query, self._source_display)
+        adopted = set()
+        for read in turn.graph_context_execution.events:
+            if isinstance(read, NativeAuthoredSourceReadV1):
+                revision = read.catalog.source.revision
+                adopted.add((revision.source_artifact_id, revision.source_revision_id, revision.content_sha256))
+        deferred = {handle for handle, key in alternatives.items() if key[:2] not in named and key not in adopted}
+        if not deferred or self._expanded(view):
+            return rows
+
+        kept = tuple(row for row in rows if row.handle not in deferred)
+        expansion = self._expansion_offer(view)
+        if any(row.handle == expansion.handle for row in kept):
+            return kept
+        return (*kept, expansion)
 
     def projection_view(self):
         return _navigation_view(self.adapter.fence.turn) if self.adapter.fence is not None else None
@@ -908,7 +999,7 @@ class NativeBodyNavigation:
             current_selection_only=current_selection_only,
         ))
 
-    def select(self, handles):
+    def select(self, handles, *, retain_selected_passages=()):
         # Reuse transports across selected work. Each source operation retains
         # its own durable grant and outcome boundaries.
         from application_state.agent_conversation.service import reuse_source_append_connection
@@ -916,9 +1007,9 @@ class NativeBodyNavigation:
         measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
         with (measure("native_source_selection"), reuse_source_append_connection(),
               closing(ExitStack()) as source_session):
-            return self._select_with_read_session(handles, source_session)
+            return self._select_with_read_session(handles, source_session, retain_selected_passages)
 
-    def _select_with_read_session(self, handles, source_session):
+    def _select_with_read_session(self, handles, source_session, retain_selected_passages):
         from application_state.agent_conversation.native_corpus import (
             NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
         )
@@ -937,7 +1028,7 @@ class NativeBodyNavigation:
             if not _navigation_source_context_matches(view.turn, context, view.authority):
                 raise ValueError("Native navigation requires its original trusted source context")
             reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
-            offered = {row.handle for row in self.offered(view=view)}
+            offered = {row.handle for row in self.offered(view=view, retain_selected_passages=retain_selected_passages)}
             if (not handles or len(set(handles)) != len(handles)
                     or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
                 raise ValueError("Native source selection differs from its offered current catalog")
@@ -1049,6 +1140,11 @@ class NativeBodyNavigation:
                         batch = DirectNativeSourceBatch(
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                            captured_passages=self._captured_recap_passages,
+                            pending_section_handles=frozenset(
+                                h for h in handles[index + len(direct_group):]
+                                if h.startswith('native-body:') and h in offered and h not in completed_handles
+                            ),
                         )
                         for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
                             with measure('native_source_materialization'):

@@ -1,6 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
+from collections import Counter, defaultdict
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -13,6 +14,7 @@ from collections.abc import Callable, Mapping
 from typing import Any
 
 from dungeonmind.application.vnext import (
+    NativeTextPassage,
     list_admitted_native_text_sources,
     open_admitted_native_evidence_spans,
     open_admitted_native_span,
@@ -37,10 +39,11 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusMemberV1,
     verify_native_source_body,
 )
+from application_state.agent_conversation.native_source_catalog import recap_coverage_limit
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
-from .native_recap_source_admission import SUBSTANTIVE_EXTENT
+from .native_recap_source_admission import ADJACENT_RECAP_PASSAGE, SECTION_TAIL_RECAP_PASSAGE, SUBSTANTIVE_EXTENT
 
 
 # One exact immutable proof and parsed revision per worker. The source view is request-owned.
@@ -336,7 +339,8 @@ def _capture_event_passages(prepared, sources, source_order=()):
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
-                           source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
+                           source_scope_text=None, recap_session_cutoff=None, cutoff_balance_request=None,
+                           reserve_transfer=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -369,14 +373,14 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         published_recaps = ()
         published_recaps_incomplete = False
         unavailable = 0
+        selection_text = source_scope_text if source_scope_text is not None else user_text
         if pairs and recap_session_cutoff is not None:
             # The existing capture metadata establishes a session only for an
             # exact App recap origin with the admitted revision and digest.
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        selection_text = source_scope_text if source_scope_text is not None else user_text
-        recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, selection_text)
+        recaps, named_recaps, published_sources, section_tails = _recap_search_sources(prepared, pairs, selection_text)
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
             del pairs[pair]
@@ -391,9 +395,19 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     )
                     published_recaps_incomplete |= incomplete
                 if published_sources:
+                    balance_recap_window = False
+                    if recap_session_cutoff is not None and cutoff_balance_request is not None:
+                        from ...services.native_source_candidate_scope import has_source_scope_besides_cutoff
+
+                        displays = {pin: {'label': name, 'campaign_id': campaign}
+                            for pin, (name, _, campaign) in prepared.source_presentation.items()}
+                        balance_recap_window = not any(has_source_scope_besides_cutoff(text, displays)
+                            for text in {cutoff_balance_request, selection_text, user_text} if text is not None)
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
-                        source_scope_text=selection_text, reserve_transfer=reserve_transfer,
+                        source_scope_text=selection_text, recap_session_cutoff=recap_session_cutoff,
+                        balance_recap_window=balance_recap_window,
+                        reserve_transfer=reserve_transfer, section_tails=section_tails,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
@@ -560,24 +574,302 @@ def is_recap_artifact(artifact):
     return artifact.source_classification == 'dungeonbuddy.source:session_recap'
 
 
-class NativeRecapTransferBudget:
-    """Charge physical recap reads to one ordinary attempt."""
+def _adjoins_covered_range(start, end, covered):
+    return (any(start == high or end == low for low, high in covered)
+            and not any(low < end and start < high for low, high in covered))
 
-    def __init__(self):
+
+class NativeRecapTransferBudget:
+    """Reserve substantive coverage and physical bytes for one ordinary attempt."""
+
+    def __init__(self, access_for_recaps):
+        self._access_for_recaps = access_for_recaps
         self._charged = {}
+        self._covered = {}
         self._lock = Lock()
+
+    @cached_property
+    def _extents(self):
+        access = self._access_for_recaps()
+        if access is None:
+            return {}
+        extents = {}
+        for evidence in access.parsed.evidence_by_id.values():
+            for entry in evidence.domain_metadata:
+                tag = entry.payload
+                if (entry.schema_term != 'dungeonbuddy.domain_metadata:world_context_v1'
+                        or not isinstance(tag, Mapping) or tag.get('context_type') != SUBSTANTIVE_EXTENT):
+                    continue
+                pair = evidence.source_artifact_id, evidence.source_revision_id
+                digest, size, start = (tag.get(name) for name in (
+                    'body_sha256', 'body_bytes', 'substantive_start_byte',
+                ))
+                extent = None
+                if (isinstance(digest, str) and type(size) is int and type(start) is int
+                        and 0 <= start < size):
+                    extent = digest, size, start
+                if pair in extents and extents[pair] != extent:
+                    extent = None
+                extents[pair] = extent
+        return extents
+
+    def _reservation(self, key, ranges, body_size=None, *, prior=None):
+        extent = self._extents.get(key[:2])
+        if extent is None or extent[0] != key[2]:
+            return None
+        _, size, substantive_start = extent
+        limit = recap_coverage_limit(size - substantive_start)
+        if ((body_size is not None and body_size != size)
+                or any(not substantive_start <= start < end <= size or end - start > limit
+                       for start, end in ranges)):
+            return None
+        if prior is None:
+            prior = self._charged.get(key, 0), self._covered.get(key, ())
+        charged, covered = prior
+        total = charged + sum(end - start for start, end in ranges)
+        if total >= size:
+            return None
+        merged = []
+        for low, high in sorted((*covered, *ranges)):
+            if merged and low <= merged[-1][1]:
+                merged[-1] = merged[-1][0], max(high, merged[-1][1])
+            else:
+                merged.append((low, high))
+        if sum(high - low for low, high in merged) > limit:
+            return None
+        return total, merged
+
+    def allows_pin(self, pin):
+        """Check a shortlisted recap pin before ranking it for a text read."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return self._reservation(key, ((pin.start_byte, pin.end_byte),)) is not None
+
+    def prioritize_shortlist(self, pins, *, priority=(), matched_terms=None):
+        """Order competing ranges before committing their shared allowance."""
+        ordered = list(pins)
+        groups = {}
+        for index, pin in enumerate(ordered):
+            key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+            groups.setdefault(key, []).append(index)
+        with self._lock:
+            for key, indices in groups.items():
+                if len(indices) < 2:
+                    continue
+                siblings = [ordered[index] for index in indices]
+                extents = tuple((pin.start_byte, pin.end_byte) for pin in siblings)
+                if self._reservation(key, extents) is None:
+                    siblings.sort(key=lambda pin: (
+                        pin.evidence_ref_id not in priority, pin.end_byte - pin.start_byte,
+                    ))
+                    if matched_terms and len(siblings) == 2:
+                        leading, later = siblings
+                        same_tier = (leading.evidence_ref_id in priority) == (later.evidence_ref_id in priority)
+                        if (same_tier and leading.end_byte <= later.start_byte
+                                and matched_terms[leading.evidence_ref_id] < matched_terms[later.evidence_ref_id]):
+                            # The leading range adds no literal match. Keep the
+                            # stronger following match when this pair cannot fit.
+                            siblings.reverse()
+                    for index, pin in zip(indices, siblings, strict=True):
+                        ordered[index] = pin
+        return tuple(ordered)
+
+    def refill_shortlist(self, ordered, alternatives, *, priority=(), matched_terms=None):
+        """Use slots that the attempt budget would refuse for adjacent same-revision matches."""
+        def source_key(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        projected = {}
+        refused = []
+        with self._lock:
+            for pin in ordered:
+                key = source_key(pin)
+                reservation = self._reservation(key, ((pin.start_byte, pin.end_byte),),
+                                                prior=projected.get(key))
+                if reservation is None:
+                    refused.append(pin)
+                else:
+                    projected[key] = reservation
+            if not refused:
+                return ordered
+
+            refused_keys = {source_key(pin) for pin in refused}
+            by_source = {key: [] for key in refused_keys}
+            for pin in alternatives:
+                matches = by_source.get(source_key(pin))
+                if matches is not None:
+                    matches.append(pin)
+            admitted_terms = {key: Counter() for key in refused_keys} if matched_terms is not None else {}
+            if admitted_terms:
+                refused_refs = {pin.evidence_ref_id for pin in refused}
+                for pin in ordered:
+                    terms = admitted_terms.get(source_key(pin))
+                    if terms is not None and pin.evidence_ref_id not in refused_refs:
+                        terms.update(matched_terms[pin.evidence_ref_id])
+            for key, matches in by_source.items():
+                if matched_terms is None:
+                    matches.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+                    continue
+                counts = admitted_terms[key]
+                # Use the refused slot to extend a less-covered part of the query.
+                matches.sort(key=lambda pin: (min(counts[term] for term in matched_terms[pin.evidence_ref_id]),
+                                              pin.end_byte - pin.start_byte))
+
+            replaced, replacements = set(), []
+            for pin in refused:
+                key = source_key(pin)
+                prior = projected.get(key)
+                covered = prior[1] if prior is not None else self._covered.get(key, ())
+                priority_slot = pin.evidence_ref_id in priority
+                for candidate in by_source[key]:
+                    if (candidate.evidence_ref_id in priority) != priority_slot:
+                        continue
+                    start, end = candidate.start_byte, candidate.end_byte
+                    if not _adjoins_covered_range(start, end, covered):
+                        continue
+                    reservation = self._reservation(key, ((start, end),), prior=prior)
+                    if reservation is not None:
+                        projected[key] = reservation
+                        replaced.add(pin.evidence_ref_id)
+                        replacements.append(candidate)
+                        break
+        if not replacements:
+            return ordered
+        return tuple(pin for pin in ordered if pin.evidence_ref_id not in replaced) + tuple(replacements)
+
+    def balance_window_shortlist(self, ordered, alternatives, *, matched_terms, source_frequencies, priority=()):
+        """Use an existing slot for a new match when the same revision is at its byte limit."""
+        def source_key(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        def bounds(pin):
+            return pin.start_byte, pin.end_byte
+
+        groups, candidates = defaultdict(list), defaultdict(list)
+        for index, pin in enumerate(ordered):
+            groups[source_key(pin)].append((index, pin))
+        for pin in alternatives:
+            candidates[source_key(pin)].append(pin)
+
+        updated = list(ordered)
+        with self._lock:
+            for key, group in groups.items():
+                if not candidates[key] or len(group) < 2:
+                    continue
+                signatures = [(pin.evidence_ref_id in priority, frozenset(matched_terms[pin.evidence_ref_id]))
+                              for _, pin in group]
+                tier_counts = defaultdict(Counter)
+                for tier, terms in signatures:
+                    tier_counts[tier].update(terms)
+                # Keep every already-matched term in its original priority tier.
+                replaceable = [(slot, tier) for (slot, _), (tier, terms) in zip(group, signatures, strict=True)
+                    if all(tier_counts[tier][term] > 1 for term in terms)]
+                ranges = tuple(bounds(pin) for _, pin in group)
+                if not replaceable or self._reservation(key, ranges) is None:
+                    continue
+                represented = set().union(*(terms for _, terms in signatures))
+                ranked = []
+                for candidate in candidates[key]:
+                    new_terms = matched_terms[candidate.evidence_ref_id] - represented
+                    if new_terms:
+                        ranked.append((min(source_frequencies[term] for term in new_terms), candidate))
+
+                for _, candidate in sorted(ranked, key=lambda entry: entry[0]):
+                    if self._reservation(key, (*ranges, bounds(candidate))) is not None:
+                        continue
+                    tier = candidate.evidence_ref_id in priority
+                    for slot, slot_tier in reversed(replaceable):
+                        if slot_tier != tier:
+                            continue
+                        replacement = tuple(bounds(candidate if index == slot else pin) for index, pin in group)
+                        if self._reservation(key, replacement) is not None:
+                            updated[slot] = candidate
+                            break
+                    else:
+                        continue
+                    break
+        return tuple(updated)
+
+    def coalesce_section_tails(self, ordered, tails, *, matched_terms, priority=()):
+        """Replace two shortlisted adjacent ranges with their one published proof."""
+        groups = defaultdict(list)
+        for index, pin in enumerate(ordered):
+            groups[pin.source_artifact_id, pin.source_revision_id, pin.content_sha256].append((index, pin))
+        updated, replacements = {}, {}
+        with self._lock:
+            for tail in tails:
+                key = tail.source_artifact_id, tail.source_revision_id, tail.content_sha256
+                group = groups.get(key, ())
+                tier = tail.evidence_ref_id in priority
+                sides = [(index, pin) for index, pin in group if index not in updated
+                         and (pin.evidence_ref_id in priority) == tier
+                         and tail.start_byte <= pin.start_byte < pin.end_byte <= tail.end_byte
+                         and (pin.start_byte == tail.start_byte or pin.end_byte == tail.end_byte)]
+                if len(sides) != 2:
+                    continue
+                (left_index, left), (right_index, right) = sorted(sides, key=lambda entry: entry[1].start_byte)
+                if ((left.start_byte, left.end_byte, right.end_byte)
+                        != (tail.start_byte, right.start_byte, tail.end_byte)
+                        or not (matched_terms[left.evidence_ref_id] | matched_terms[right.evidence_ref_id])
+                        <= matched_terms[tail.evidence_ref_id]):
+                    continue
+                ranges = [(tail.start_byte, tail.end_byte)]
+                ranges.extend((pin.start_byte, pin.end_byte) for index, pin in group
+                              if index not in (left_index, right_index))
+                if self._reservation(key, ranges) is None:
+                    continue
+                first, second = sorted((left_index, right_index))
+                updated[first], updated[second] = tail, None
+                replacements[left.evidence_ref_id] = replacements[right.evidence_ref_id] = tail.evidence_ref_id
+        result = (updated.get(index, pin) for index, pin in enumerate(ordered))
+        return tuple(pin for pin in result if pin is not None), replacements
+
+    def covers_pin(self, pin):
+        """Prove that replaying captured bytes adds no new coverage."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return any(lo <= pin.start_byte < pin.end_byte <= hi for lo, hi in self._covered.get(key, ()))
+
+    def overlaps_covered_pin(self, pin):
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return any(lo < pin.end_byte and pin.start_byte < hi for lo, hi in self._covered.get(key, ()))
+
+    def adjoins_covered_pin(self, pin):
+        """Test adjacency to the attempt's existing coverage of this exact revision."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return _adjoins_covered_range(pin.start_byte, pin.end_byte, self._covered.get(key, ()))
+
+    def mostly_uncovered_prefix(self, pin):
+        """Prefer a missing lead-in when at least half of the read precedes coverage."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return self._mostly_uncovered_prefix(key, pin.start_byte, pin.end_byte)
+
+    def _mostly_uncovered_prefix(self, key, start, end):
+        for low, high in self._covered.get(key, ()):
+            if high > start:
+                return low < end and 2 * (low - start) >= end - start
+        return False
+
+    def allows_adjacent_passage(self, key, start, end):
+        with self._lock:
+            return (self._mostly_uncovered_prefix(key, start, end)
+                    and self._reservation(key, ((start, end),)) is not None)
 
     def reserve(self, artifact, revision, proof, body_size):
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
-        width = proof.end_byte - proof.start_byte
         with self._lock:
-            total = self._charged.get(key, 0) + width
-            if total >= body_size:
+            reservation = self._reservation(key, ((proof.start_byte, proof.end_byte),), body_size)
+            if reservation is None:
                 return False
-            self._charged[key] = total
+            self._charged[key], self._covered[key] = reservation
             return True
+
+    __call__ = reserve
 
 
 def is_registered_recap(item):
@@ -589,8 +881,8 @@ def _recap_search_sources(prepared, pairs, user_text):
     from ...services.native_source_candidate_scope import explicit_source_pairs
 
     if not pairs:
-        return {}, {}, {}
-    recaps, sources, displays, published = {}, {}, {}, {}
+        return {}, {}, {}, {}
+    recaps, sources, displays, published, section_tails = {}, {}, {}, {}, defaultdict(list)
     for item in prepared.admitted_source_metadata:
         revision = item.source_revision
         pair = (item.source_artifact.source_artifact_id, revision.source_revision_id)
@@ -604,6 +896,8 @@ def _recap_search_sources(prepared, pairs, user_text):
             for metadata in _recap_annotations(prepared.access, ref):
                 if metadata.get('context_type') == 'recap_passage':
                     passage_refs.append(ref)
+                elif metadata.get('context_type') == SECTION_TAIL_RECAP_PASSAGE:
+                    section_tails[pair].append(ref)
                 elif metadata.get('context_type') == 'recap_passage_coverage':
                     publication_complete = metadata.get('complete') is True
         if publication_complete is not None or passage_refs:
@@ -616,19 +910,29 @@ def _recap_search_sources(prepared, pairs, user_text):
             sources[pair] = item
             displays[pair] = {'label': name}
     named = explicit_source_pairs(user_text, displays) if user_text else ()
-    return recaps, {pair: sources[pair] for pair in sorted(named)}, published
+    return recaps, {pair: sources[pair] for pair in sorted(named)}, published, section_tails
 
 
-def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None, reserve_transfer=None):
+def _source_match_counts(hits, addresses):
+    source_terms = defaultdict(set)
+    for ref, matched in hits.items():
+        source_terms[addresses[ref]].update(matched)
+    return Counter(term for matched in source_terms.values() for term in matched)
+
+
+def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
+                             source_scope_text=None, recap_session_cutoff=None, balance_recap_window=False,
+                             reserve_transfer=None, section_tails=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from itertools import zip_longest
+    from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
         MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_MATCHES,
         MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
     )
     from application_state.agent_conversation.corpus_source_search import terms
     from ...services.native_source_candidate_scope import (
-        chronological_passage_handles, rare_named_section_handles,
+        as_of_passage_handles, chronological_passage_handles, rare_named_section_handles,
     )
 
     query = terms(user_text)
@@ -654,22 +958,111 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     result = search_admitted_native_spans(scoped_access, candidates, tokens, transfer_waves=waves,
         max_matches=MAX_NATIVE_SPAN_SEARCH_CANDIDATES * waves)
     hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
-    addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
-                 for match in result.matches}
-    priority = chronological_passage_handles(source_scope_text or user_text, hits, addresses, displays)
-    if not priority and len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
-        priority = rare_named_section_handles(user_text, hits)
-    prioritized = result.matches
+    pins = {match.pin.evidence_ref_id: match.pin for match in result.matches}
+    addresses = {ref: (pin.source_artifact_id, pin.source_revision_id) for ref, pin in pins.items()}
+    scope_text = source_scope_text if source_scope_text is not None else user_text
+    chronology, explicit_route = chronological_passage_handles(scope_text, hits, addresses, displays)
+    allows_pin = getattr(reserve_transfer, 'allows_pin', None)
+    eligible = [ref for ref, pin in pins.items() if allows_pin is None or allows_pin(pin)]
+    limit = MAX_NATIVE_SPAN_SEARCH_MATCHES
+    priority = chronology
+    if len(eligible) > limit:
+        if chronology and not explicit_route:
+            # Inferred chronology breaks admission ties. It doesn't protect a
+            # wider range when sibling passages compete for transfer bytes.
+            eligible.sort(key=lambda ref: (-len(hits[ref]), ref not in chronology))
+            priority = ()
+        elif not chronology:
+            if not explicit_route and recap_session_cutoff is None:
+                # Publication can split a recap into more ranges. Count each
+                # matched term once per exact revision when ranking its rarity.
+                frequency = _source_match_counts(hits, addresses)
+                weights = {term: 1 / count for term, count in frequency.items()}
+                eligible.sort(key=lambda ref: -fsum(weights[term] for term in hits[ref]))
+            # An explicit cutoff already scopes corpus breadth. Preserve the
+            # Core match order within that scope unless a named hint applies.
+            priority = rare_named_section_handles(user_text, hits)
     if priority:
-        prioritized = sorted(prioritized, key=lambda match: match.pin.evidence_ref_id not in priority)
-    selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
+        eligible.sort(key=lambda ref: ref not in priority)
+    selected = tuple(eligible[:limit])
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
+    fallback = {}
+    if isinstance(reserve_transfer, NativeRecapTransferBudget):
+        prioritized = reserve_transfer.prioritize_shortlist(
+            (pins[ref] for ref in selected), priority=priority, matched_terms=hits,
+        )
+        if len(eligible) > len(selected):
+            # One Core wave can hold all 32 budget-qualified spans, at most 4 KiB each.
+            # The attempt budget also subsumes Core's same-source byte bound.
+            selected_refs = set(selected)
+            refilled = reserve_transfer.refill_shortlist(prioritized,
+                (pins[ref] for ref in eligible if ref not in selected_refs), priority=priority,
+                matched_terms=hits if recap_session_cutoff is not None else None)
+            incomplete |= refilled != prioritized
+            prioritized = refilled
+            if balance_recap_window and recap_session_cutoff is not None and not explicit_route:
+                window = as_of_passage_handles(scope_text, hits, addresses, displays)
+                chosen = {pin.evidence_ref_id for pin in prioritized}
+                alternatives = tuple(pins[ref] for ref in eligible if ref in window and ref not in chosen)
+                balanced = prioritized
+                if alternatives:
+                    balanced = reserve_transfer.balance_window_shortlist(prioritized, alternatives,
+                        matched_terms=hits, source_frequencies=_source_match_counts(hits, addresses), priority=priority)
+                if balanced == prioritized and section_tails and window:
+                    same_source = Counter(addresses[pin.evidence_ref_id] for pin in prioritized)
+                    pairs = {addresses[ref] for ref in window if same_source[addresses[ref]] > 1}
+                    offered_tails = {ref: pair for pair in sorted(pairs & section_tails.keys())
+                        for ref in section_tails[pair]}
+                    if offered_tails:
+                        tail_matches, tail_complete = _search_window_section_tails(scoped_access, tokens, offered_tails,
+                            scope_text=scope_text, hits=hits, addresses=addresses, displays=displays)
+                        incomplete |= not tail_complete
+                        if tail_matches:
+                            for match in tail_matches:
+                                ref = match.pin.evidence_ref_id
+                                pair = offered_tails[ref]
+                                by_ref[ref] = sources[pair][0]
+                                hits[ref] = set(match.matched_terms)
+                                addresses[ref] = pair
+                            tail_pins = tuple(match.pin for match in tail_matches)
+                            balanced = reserve_transfer.balance_window_shortlist(prioritized,
+                                tail_pins, matched_terms=hits,
+                                source_frequencies=_source_match_counts(hits, addresses), priority=priority)
+                            if balanced == prioritized:
+                                balanced, replacements = reserve_transfer.coalesce_section_tails(prioritized, tail_pins,
+                                    matched_terms=hits, priority=priority)
+                                if replacements:
+                                    fallback['section_tail_fallback'] = (tuple(pin.evidence_ref_id for pin in prioritized),
+                                                                         replacements)
+                prioritized = balanced
+        selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
-        prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
+        prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer, **fallback,
     )
     return passages, incomplete or not complete
+
+
+def _search_window_section_tails(access, tokens, offered_tails, *, scope_text, hits, addresses, displays):
+    """Check up to one term wave against the window the primary search proved."""
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES
+    from ...services.native_source_candidate_scope import as_of_passage_handles
+
+    requested = tuple(offered_tails)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    try:
+        result = search_admitted_native_spans(access, requested, tokens, max_matches=len(requested))
+    except PersistenceUnavailableError:
+        return (), False
+    extra = {}
+    for match in result.matches:
+        pin = match.pin
+        if offered_tails.get(pin.evidence_ref_id) != (pin.source_artifact_id, pin.source_revision_id):
+            raise ValueError('Section tail nomination differs from its published source')
+        extra[pin.evidence_ref_id] = set(match.matched_terms)
+    confirmed = as_of_passage_handles(scope_text, hits, addresses | offered_tails, displays, additional_hits=extra)
+    return (tuple(match for match in result.matches if match.pin.evidence_ref_id in confirmed),
+            result.complete and len(requested) == len(offered_tails))
 
 
 def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_transfer=None):
@@ -677,7 +1070,7 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_t
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS
 
     groups = [sorted(ref for ref in source.evidence_ref_ids
-                     if SUBSTANTIVE_EXTENT not in _recap_context_types(scoped_access, ref))
+                     if not _recap_context_types(scoped_access, ref) & {SUBSTANTIVE_EXTENT, SECTION_TAIL_RECAP_PASSAGE})
               for source in sources.values()]
     by_ref = {ref: source for source, refs in zip(sources.values(), groups, strict=True) for ref in refs}
     interleaved = zip_longest(*groups)
@@ -689,10 +1082,24 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_t
     return passages, not complete or len(order) != len(by_ref) or not passages
 
 
-def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None):
+def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,
+                         section_tail_fallback=None):
     batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer)
+    opened = batch.passages
+    if section_tail_fallback and any(passage is None for passage in opened):
+        # Recover only the donors of an unavailable compound. Keep the original
+        # offer order and let Core charge the same reservation on the retry.
+        original_order, replacements = section_tail_fallback
+        by_id = dict(zip(order, opened, strict=True))
+        retry = tuple(ref for ref in original_order if ref in replacements and by_id[replacements[ref]] is None)
+        if retry:
+            recovered = open_admitted_native_evidence_spans(scoped_access, retry, reserve_transfer=reserve_transfer)
+            by_id.update(zip(retry, recovered.passages, strict=True))
+            available = {ref: tail for ref, tail in replacements.items() if by_id[tail] is not None}
+            effective_order = dict.fromkeys(available.get(ref, ref) for ref in original_order)
+            opened = tuple(by_id.get(ref) for ref in effective_order)
     passages, extents = [], set()
-    for passage in batch.passages:
+    for passage in opened:
         if passage is None or not passage.text.strip():
             continue
         pin = passage.pin
@@ -775,36 +1182,73 @@ def _recap_context_types(access, evidence_ref_id):
 
 def _recap_passage_planning(access, pin):
     for metadata in _recap_annotations(access, pin.evidence_ref_id):
-        if metadata.get('context_type') == 'recap_passage' and isinstance(metadata.get('planned'), bool):
+        if (metadata.get('context_type') in ('recap_passage', ADJACENT_RECAP_PASSAGE, SECTION_TAIL_RECAP_PASSAGE)
+                and isinstance(metadata.get('planned'), bool)):
             return 'planned' if metadata['planned'] else 'outside_planning_section'
     return 'unknown'
 
 
-def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
+def _nominate_adjacent_passage(access, refs, source_key, refused, token_batches, reserve_transfer):
+    """Search shorter proofs only for term matches refused by the current budget."""
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES
+
+    candidates = {}
+    for ref in refs:
+        for tag in _recap_annotations(access, ref):
+            if tag.get('context_type') != ADJACENT_RECAP_PASSAGE:
+                continue
+            parent = tag.get('parent_start_byte'), tag.get('parent_end_byte')
+            start, end = tag.get('start_byte'), tag.get('end_byte')
+            if (all(type(value) is int for value in (*parent, start, end)) and parent in refused
+                    and reserve_transfer.allows_adjacent_passage(source_key, start, end)):
+                candidates[ref] = start, end
+                break
+
+    requested = tuple(candidates)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    if not requested:
+        return None
+    best = None
+    for tokens in token_batches:
+        result = search_admitted_native_spans(access, requested, tokens, max_matches=len(requested))
+        for match in result.matches:
+            pin = match.pin
+            if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
+                    or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
+                raise ValueError('Adjacent recap nomination differs from its published geometry')
+            order = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
+            if match.matched_terms and (best is None or order < best[0]):
+                best = order, pin
+    return best[1] if best is not None else None
+
+
+def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
+                       pending_section_handles=()):
     from collections import Counter
     from itertools import batched
     import re
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
     from application_state.agent_conversation.corpus_source_search import terms
+    from application_state.agent_conversation.native_corpus import native_body_handle
     from application_state.agent_conversation.native_reads import score_source_match
 
     query = set(terms(user_text))
     if not query:
         return None
-    published, legacy = [], []
+    published, legacy, adjacent = [], [], []
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
-        if SUBSTANTIVE_EXTENT in kinds:
+        if SUBSTANTIVE_EXTENT in kinds or SECTION_TAIL_RECAP_PASSAGE in kinds:
+            continue
+        if ADJACENT_RECAP_PASSAGE in kinds:
+            adjacent.append(ref)
             continue
         if 'recap_passage' in kinds:
             published.append(ref)
         legacy.append(ref)
     if published:
         revision = source.source_revision
-        _, session, _ = fresh.source_presentation.get(
-            (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
-            ('', 'unestablished', None),
-        )
+        source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+        _, session, _ = fresh.source_presentation.get(source_key, ('', 'unestablished', None))
         locator_terms = {'session', 'recap'}
         if isinstance(session, int):
             locator_terms.add(str(session))
@@ -814,26 +1258,115 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
             return None
         candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
         pins = {}
-        scores = Counter()
-        for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
+        matched_terms = {}
+        token_batches = tuple(batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS))
+        for token_batch in token_batches:
             for match in search_admitted_native_spans(
                 fresh.access, candidates, token_batch, max_matches=len(candidates),
             ).matches:
                 key = match.pin.evidence_ref_id
                 if pins.setdefault(key, match.pin) != match.pin:
                     raise ValueError('Direct recap nomination changed between term batches')
-                scores[key] += len(match.matched_terms)
-        if not scores:
+                matched_terms.setdefault(key, set()).update(match.matched_terms)
+        if not matched_terms:
             return None
-        pin = pins[max(scores, key=lambda key: (
-            scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
-        ))]
-        passage, = open_admitted_native_evidence_spans(
-            fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
-        ).passages
+        allows_pin = getattr(reserve_transfer, 'allows_pin', None)
+        covers_pin = getattr(reserve_transfer, 'covers_pin', None)
+        reusable, eligible = {}, []
+        for key in matched_terms:
+            pin = pins[key]
+            captured = captured_passages.get(key) if captured_passages else None
+            if (covers_pin is not None and captured is not None
+                    and captured[0].authority == fresh.authority and captured[0].span_pin == pin
+                    and covers_pin(pin)):
+                reusable[key] = captured
+                eligible.append(key)
+            elif allows_pin is None or allows_pin(pin):
+                eligible.append(key)
+        def rank(key):
+            pin = pins[key]
+            return len(matched_terms[key]), pin.end_byte - pin.start_byte, -pin.start_byte
+
+        winner = max(eligible, key=rank, default=None)
+        if winner is None:
+            return None
+        cached_winner = winner if winner in reusable else None
+        direct_fallback = None
+        if cached_winner is not None and isinstance(reserve_transfer, NativeRecapTransferBudget):
+            catalog, _ = reusable[cached_winner]
+            section, = catalog.sections
+            if native_body_handle(catalog.catalog_sha256, section.section_id) in pending_section_handles:
+                # The same ballot separately selected the cached winner's exact
+                # section. Its pending body grant can use the captured bytes.
+                cached_terms = set().union(*(matched_terms[key] for key in reusable))
+                alternatives = []
+                for key in eligible:
+                    pin = pins[key]
+                    new_terms = len(matched_terms[key] - cached_terms)
+                    if new_terms and reserve_transfer.adjoins_covered_pin(pin):
+                        alternatives.append((new_terms, len(matched_terms[key]),
+                                             pin.start_byte - pin.end_byte, -pin.start_byte, key))
+                if alternatives:
+                    winner = max(alternatives)[-1]
+                else:
+                    # Complete earlier context while the exact incumbent still
+                    # has its own selected body handle. Avoid mostly repeated reads.
+                    winner = max((key for key in eligible if key not in reusable
+                                  and reserve_transfer.mostly_uncovered_prefix(pins[key])),
+                                 key=rank, default=cached_winner)
+                if winner == cached_winner and adjacent:
+                    refused = {(pin.start_byte, pin.end_byte) for key, pin in pins.items() if key not in eligible}
+                    next_pin = _nominate_adjacent_passage(
+                        fresh.access, adjacent, source_key, refused, token_batches, reserve_transfer,
+                    ) if refused else None
+                    if next_pin is not None:
+                        winner = next_pin.evidence_ref_id
+                        pins[winner] = next_pin
+        elif isinstance(reserve_transfer, NativeRecapTransferBudget):
+            incumbent = winner
+            match_count, incumbent_width, _ = rank(incumbent)
+            if pending_section_handles and reusable:
+                # Prefer an equally matched, shorter extension of a captured
+                # section that the same ballot already selected.
+                edges = {edge for catalog, _ in reusable.values()
+                         if native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id)
+                         in pending_section_handles
+                         for edge in (catalog.span_pin.start_byte, catalog.span_pin.end_byte)}
+                companions = (key for key in eligible if key not in reusable
+                              and matched_terms[key] == matched_terms[incumbent]
+                              and rank(key)[1] < incumbent_width
+                              and (pins[key].start_byte in edges or pins[key].end_byte in edges)
+                              and reserve_transfer.adjoins_covered_pin(pins[key]))
+                winner = min(companions, key=lambda key: (rank(key)[1], pins[key].start_byte), default=incumbent)
+            if winner == incumbent and reserve_transfer.overlaps_covered_pin(pins[incumbent]):
+                # Keep the match count and avoid paying for overlapping text.
+                disjoint = (key for key in eligible if key not in reusable
+                            and len(matched_terms[key]) == match_count and rank(key)[1] <= incumbent_width
+                            and not reserve_transfer.overlaps_covered_pin(pins[key]))
+                winner = min(disjoint, key=lambda key: (rank(key)[1], pins[key].start_byte), default=incumbent)
+            if winner != incumbent:
+                direct_fallback = incumbent
+
+        passage = None
+        if winner not in reusable:
+            passage, = open_admitted_native_evidence_spans(
+                fresh.access, (pins[winner].evidence_ref_id,), reserve_transfer=reserve_transfer,
+            ).passages
+            if passage is None and direct_fallback is not None and reserve_transfer.allows_pin(pins[direct_fallback]):
+                # A failed open may have reserved bytes. The original
+                # nomination can still serve if it fits the remaining budget.
+                winner = direct_fallback
+                passage, = open_admitted_native_evidence_spans(
+                    fresh.access, (pins[winner].evidence_ref_id,), reserve_transfer=reserve_transfer,
+                ).passages
+            if passage is None:
+                winner = cached_winner
+        if winner in reusable:
+            catalog, text = reusable[winner]
+            passage = NativeTextPassage(pins[winner], text, catalog.source.proof_epoch, catalog.body_bytes)
         if passage is None:
             return None
-        if passage.pin != pin:
+        if passage.pin != pins[winner]:
             raise ValueError('Direct recap passage differs from its exact nomination')
         return _registered_recap_passage(fresh, source, passage)
 
@@ -879,10 +1412,13 @@ def _registered_recap_passage(prepared, source, passage):
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants using one original and one fresh catalog."""
 
-    def __init__(self, prepared, authority, scope, *, reserve_transfer=None):
+    def __init__(self, prepared, authority, scope, *, reserve_transfer=None, captured_passages=None,
+                 pending_section_handles=()):
         self.prepared = prepared
         self.authority = authority
         self.reserve_transfer = reserve_transfer
+        self.captured_passages = captured_passages
+        self.pending_section_handles = pending_section_handles
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -912,7 +1448,9 @@ class DirectNativeSourceBatch:
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         if is_recap_artifact(eligible.source_artifact):
-            result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer)
+            result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
+                                        captured_passages=self.captured_passages,
+                                        pending_section_handles=self.pending_section_handles)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
@@ -964,7 +1502,7 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
         texts = [None] * len(catalogs)
         misses = []
         for index, catalog in enumerate(catalogs):
-            captured = (captured_passages or {}).get(catalog.catalog_sha256)
+            captured = (captured_passages or {}).get(catalog.source.evidence_ref_id)
             if captured is not None and captured[0] == catalog and catalog.authority == fresh.authority:
                 texts[index] = captured[1]
             else:

@@ -113,13 +113,54 @@ replacement after trimming terminal line breaks. Check the planned catalogue
 size against the ordinary search work limits before applying a plan.
 [Diagnosed publication omissions](https://github.com/Drakosfire/DungeonMindBuddy/blob/8ffd553d179352b84ae4bde151971a702a6d5c87/Docs/Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
 
-The read-only compatibility check over the 48 retained sources planned 34
-distinct replacements, taking the reconstructed catalogue from 464 to 498
-passages. Each replacement preserved the parent's indexed terms. All three
-known publication gaps had an exact planned passage matching the original
-question's terms. Two other collisions remained unresolved. This check
-qualifies the ranges for publication. Read back the actual index and run the
-ordinary retrieval checks before claiming serving coverage.
+Production publication added 34 exact ranges across the 48 recap sources,
+raising the searchable catalogue from 464 to 498. Each new range and its
+original citation reopened, and a second plan found zero publishable additions
+with two collisions still unresolved. The earlier compatibility check found
+literal matches for all three known publication gaps. Verify ordinary passage
+and writer admission under the cap separately. [Production readback](https://github.com/Drakosfire/DungeonMindBuddy/pull/5939#issuecomment-7424171103)
+
+The rare-name shortlist change is live. Keep chronological priority first and
+use the name rule if the passages eligible under the current reservation still
+exceed the 32-range shortlist. The held Q07 comparison recovered two of three
+missing intervals. The normal-writer production check exercised the shortlist
+and reopened its published citations. The full writer-off cohort and the
+remaining broad-source ranking and coverage checks remain open. [Serving evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5945#issuecomment-7424953437)
+
+The candidate automatic reader limits each range and the union of admitted ranges to
+the lesser of 4 KiB and 80% of the authenticated substantive byte extent. It
+refuses frontmatter and keeps the separate rule that sum of transferred bytes
+must stay below the exact stored body length. It checks the loaded metadata
+before reserving transfer. Nomination can prefer the next highest-ranked pin
+that fits without making another text read. Current source selection and Graph
+support share that reservation within the attempt, including authored Graph
+references. The ordinary Plan reclaim exception ends at the acknowledged
+pre-opening prefix, before any source or Graph support grant.
+
+Explicit recap attachments still need bounded admission. Build and Plan's
+authored source reader opens the full stored body to derive the original
+section selector. Play has a separate pre-claim reader that also opens the
+body during recovery. These explicit source reads bypass the automatic
+allowance. The stored section ID binds the original global line geometry.
+An exact published passage has a different selector and can split that
+section. Require an authenticated match or fresh exact selection before
+reserving and opening the bounded range. Test pre-transfer refusal for an
+unsupported recap selector, exact recovery and non-recap behavior. Saved
+citation opening remains its own viewer route. [Build and Plan owner](../../apps/live_control_server/services/native_authored_references.py#L18) · [Play owner](../../apps/live_control_server/services/native_play_graph_owner.py#L37) · [Selector derivation](../../src/application_state/agent_conversation/native_source_catalog.py#L62)
+
+The integrated ordinary Build run at `70eefc4da326` passed the automatic
+cap and verified **72/72 required items** with **3,570 exact reopens**.
+Its **9.795 s** median missed the **6.54 s** gate. Keep the evidence wins
+while resolving the latency shortfall and qualifying the signed-in routes.
+[Integrated comparison](../Reports/REPORT-retrieval-rebuilds.md#the-integrated-recap-candidate-recovered-all-evidence-and-missed-the-speed-gate)
+
+Replay of the old ordered acquisition ledgers admitted 252 of 301 ranges in
+Q04 and 176 of 232 in Q09. Transferred bytes would have fallen from 207,520 to
+148,802 and 214,896 to 129,852. Q09's aggregate counter recorded 233 range
+events and the replay had 232 ordered records. The replay held the old
+geometry and choices fixed. It measures the rule's effect on those requests.
+It cannot establish the narrower proofs' selection, evidence coverage, or
+ordinary latency. [Retained acquisition capture](../Reports/REPORT-retrieval-rebuilds.md#compute-literal-passage-terms-at-publication)
 
 Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
 source-and-Graph case where either path alone fits and their union exceeds the
@@ -127,12 +168,168 @@ limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,
 and the writer-ready packet on ordinary Build, Plan, and Play. Anchored controls
 still skip fresh acquisition. Keep the full writer-off cohort gate.
 
+The first capped writer-off candidate passed the range invariant and reopened
+594 citations. Q04 stayed at 4/4 and Q09 fell from 8/8 to 6/8. Both misses
+were absent before the writer received the packet. The revised route window
+restored 12/12 with 636 exact reopens on the same pinned evaluator. Q09 spent
+20.123 s to writer-ready in that run. The retained pass established that an
+already-covered range should stay eligible after the physical allowance is
+exhausted. The corrected head kept 12/12 with 575 exact reopens and used the
+existing successful-batch finish on both cases. Q04 reached verified
+writer-ready in 11.572 s and Q09 in 8.015 s. Qualify the changed admission
+against the registered cohort and verify the ordinary signed-in surfaces.
+[Ordinary Build qualification and timing](../Reports/REPORT-retrieval-rebuilds.md#reused-bytes-must-remain-available-when-new-transfer-is-exhausted)
+
+The registered Build run of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
+failed qualification. Nine packets were ready, with 27 of their 41 required
+items and 2,651 exact reopens. The median of those nine was 11.585 s. Q10
+failed source selection before acquisition and the harness left five cases
+unrun. Keep the shared cap and exact capture reuse in the draft. The exact
+lexical replay found five exclusions from prior transfers, five from the
+32-passage shortlist, and three from existing exact proofs that the publisher
+skipped without making them searchable. Correct the publication omission in
+one prerequisite slice. The held reverse-order check recovered lexical
+intervals while rejecting some exact Graph supports. Qualify both proof sets
+before changing allocation. Q09 lost
+verified support at Build's final relevance vote after a
+non-passage read triggered that vote. Use the retained frame and packet-size
+comparison to qualify the narrowest safe alternative.
+[Failed run and remaining checks](../Reports/REPORT-retrieval-rebuilds.md#registered-build-run-failed-coverage-and-latency-qualification)
+[Exact lexical replay](../Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
+
 The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
 exercised the new path in three ordinary Build turns. It gained five required
-items and lost two. Keep the draft held. Isolate the Q06 discovery loss under
-the same selection and the Q08 Graph choice before repeating the cohort.
-Verify retention of prior required items alongside new evidence.
+items and lost two. The inferred episode shortlist correction recovered the
+lost Q06 item and preserved all previously covered Q06 required items, with
+407 exact reopens and 19.870 s to writer-ready. Q08's first acquisition ballot
+was byte-identical across both runs. Its differing Graph choices excluded
+the three covering assertions before the cap ran. The Build scope fix on
+`main` reached Q10 writer-ready with 5/6 required items. The rebased cap
+recovered Q08 at 5/5 and fell to 3/6 on Q10. Q10's first three lexical
+transfers left too little of that recap's allowance for one passage carrying
+two required items. A bounded subset of the retained ranges fits with the
+missing passage. Keep the cap draft held and test the order and timing of
+lexical transfers before changing the limit. The remaining Q06 evidence
+and full serving cohort still have to qualify.
+[Contended shortlist retest](../Reports/REPORT-retrieval-rebuilds.md#smaller-contended-ranges-restored-q10-coverage)
+
+The shorter-first retest preserved existing chronology and rare-name
+priority. It restored Q10 to 5/6 and held Q08 at 5/5. The fixed Q10 replay
+found a covering 635-byte proof at rank 188 of 215 before the 32-slot
+shortlist. It fits alongside the exact recorded reads under the current
+cap. The later direct read reused a different slice from the same source.
+Use fixed ranks and exact witness coverage to compare slot allocation
+before trialing a new ranker. Moving App's existing score earlier left Q10
+outside the shortlist and gained no Q07 witness beyond the existing
+rare-name rule. The retained Build ballots used zero unopened prose
+previews, while 181 of 214 captures later had same-pin source observations.
+Evaluate delayed transfer and App re-scoring as separate optimizations once
+the cap case is resolved.
+[Q10 shortlist parity](../Reports/REPORT-retrieval-rebuilds.md#q10s-last-item-fell-outside-the-lexical-shortlist)
+
+The retained #5376 Q10 packet reached 6/6 from an exact 4,110-byte section.
+The current publisher splits it into five matches and the shared cap
+refuses the parent. A 3,829-byte complete-line prefix preserves the six
+term matches and all six required ranges within the existing cap. Qualify
+that publication and nomination path before replacing the shortlist ranker.
+The earlier ordinary Q07 draft reached 3/4. Its historical 4/4 packet had
+bounded prefixes covering all four required ranges. The same-ballot
+verification below records which exact ranges reached the new packet.
+[Historical section and bounded prefix](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
+[Ordinary Q07 comparison](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q07-retained-the-two-additional-ranges)
+
+The provider-free Core replay published and verified nine bounded prefixes.
+Priority restores lexical availability on Q07 and Q10 and still drops two
+Q09 items before the shortlist. Trace the metadata workload separately from
+prose transfer. Qualify the Q09 control with its original presearch reads
+and keep the existing caps on actual reads. Accept a successor only after
+same-corpus coverage and cost checks across the retained controls.
+[Published prefix result](../Reports/REPORT-retrieval-rebuilds.md#published-prefixes-expose-a-core-term-scheduling-regression)
+
+The independent metadata bound restored old Q09 scans and lexical
+coverage, and the resulting shortlist lost evidence on other controls.
+Keep the existing index. In the cap draft, use a slot that would be
+refused at transfer for an adjacent same-revision match. The edited owner
+preserved all original opens in six held cases and recovered the last Q10
+range in the same batch. Ordinary Q10 verified the range in a 6/6 writer
+packet and reopened all seven citations. Its five Jev calls and four source
+groups matched the earlier turn. Q07 reached 4/4 on the new draft by opening
+the adjacent 834-byte passage through the direct grant and admitting the
+cached 938-byte section through Jev's exact body choice in the same ballot.
+Both citations reopened. Q06 kept its existing 5/8 and spent 25.033 s to
+writer-ready after nine Jev calls. Both runs used the older 464-passage
+publication. At 498 passages, source-level term prevalence and inferred
+window tie-breaking recover the lost Q06 and Q10 lexical coverage in the
+fixed comparison. An ordinary Build run now carried the repaired exact
+591-byte passage to the writer and improved Q06 to 6/8 in 19.052 s. Q10
+held 6/6 in 9.186 s. All 419 citations reopened. Resolve the last two Q06
+items at the direct-choice and same-revision Graph allocation boundaries.
+One covering passage fits and the other exceeds the remaining substantive
+allowance by 71 bytes. The next isolated publication kept those limits
+and preserved 498 primary pins while adding 160 adjacent proofs.
+Ordinary writer-off Build reached Q06 8/8 and Q10 6/6 with 419 exact
+reopens. The two recovered Q06 items came from 703- and 538-byte direct
+passages. Verified writer-ready took 17.338 s and 8.564 s respectively.
+Fresh Jev choices prevent attributing the timing difference to the fallback.
+[Adjacent publication and ordinary coverage](../Reports/REPORT-retrieval-rebuilds.md#ordinary-build-recovered-both-missing-q06-passages)
+
+The subsequent registered cohort at `efe95ccf32de` failed both acceptance
+targets. It reached 15/15 writer packets and 3,255 exact reopens, with 61/72
+required items and 9.355 s median to writer-ready. Keep #5924 in draft.
+Use the retained Q03 and Q15 reads to distinguish the upstream nomination
+and transfer exclusions. Separately trace the authenticated final writer
+ballot. It excluded a covering direct observation in Q06 and another in Q15.
+Preserve the recap cap and the exact reopen path. Rank overhead by disjoint
+wait. Retained App storage exceeds Jev transport and result handling in
+all 15 cases. The serving and signed-in gates remain open.
+[Registered coverage and latency](../Reports/REPORT-retrieval-rebuilds.md#the-registered-cap-candidate-missed-coverage-and-latency)
+
+Whole worldbuilding observations explain all eight extra final Build ballots
+in the registered run. Holding Graph and the rest of the packet fixed, a
+bounded-body projection fit all eight and recovered both observed-but-omitted
+items. Compare bounded automatic acquisition at the shared source owner
+while preserving explicit source decisions. The measured final-ballot
+intervals leave a separate broad latency gap. Find the repeated locked
+loads and codecs in SDK entry and outcome settlement using the same
+acknowledged prefix, access and expiry probes.
+[Whole-article and writer boundary](../Reports/REPORT-retrieval-rebuilds.md#whole-non-recap-reads-triggered-the-extra-writer-ballots)
+
+Start whole-source offer qualification after lexical settlement. Five of
+six registered post-search whole reads had proper same-revision sections
+on the authenticated ballot. Four were later discarded. Use Q15 as the
+redundant-read case and Q16 as the wider-support control. Keep the
+explicit and fallback full-source paths and qualify recovery from an
+acknowledged mixed batch. The five earlier whole reads need their own
+pre-search comparison. [Exact offers and phase cost](../Reports/REPORT-retrieval-rebuilds.md#distinguish-whole-article-offer-timing-from-writer-selection)
+
+The focused Q03 correction reached ordinary Build writer-ready with 5/5
+required items and 290 exact reopens in 9.552 s. The 3,360-byte passage
+accounts for all three recovered items. Exact reconstruction of the
+registered catalogs locates five other upstream items outside the shortlist
+and Q14 at the term nomination boundary. Keep the cap and the focused
+correction. The remaining cases and latency gate still hold the draft.
+[Q03 mechanism and ordinary receipt](../Reports/REPORT-retrieval-rebuilds.md#a-shorter-leading-range-blocked-all-three-q03-items)
+
+The explicit-session cutoff correction put the exact 616-byte Q15 passage
+back into the ordinary writer packet. Overall Q15 coverage still fell from
+6/9 to 5/9. The held offer projection traced the lost item's catalogued
+match to a keyword override of the explicit session-window hint. Use
+the offer and omission receipts before changing nomination again.
+The observed 4.203 s difference came with different Jev decisions and App
+work. [Q15 ordinary receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q15-recovered-the-passage-and-lost-coverage-at-selection)
+
+[Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
+[Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
+[Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
+[Q06 publication basis and extra decision](../Reports/REPORT-retrieval-rebuilds.md#q06-qualification-reused-the-catalogue-before-the-production-repair)
+[Repaired catalogue shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#the-repaired-catalogue-exposed-a-shortlist-regression)
+[Ordinary Q06 and Q10 shortlist result](../Reports/REPORT-retrieval-rebuilds.md#shortlist-source-prevalence-recovered-the-repaired-catalogue-losses)
+[Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
+[Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
+[Q08 exact ballot and projected grant](../Reports/REPORT-retrieval-rebuilds.md#q08-changed-selection-on-the-same-first-ballot)
+[Q10 source routing](../Reports/REPORT-retrieval-rebuilds.md#q10-passed-source-routing-on-main)
+[Rebased Q08 and Q10](../Reports/REPORT-retrieval-rebuilds.md#the-rebased-cap-passed-q08-and-lost-two-q10-items)
 
 Passage-only acquisition and the current raw-byte cap are live. The isolated
 Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens
@@ -171,6 +368,13 @@ Delete unearned work. Reuse still-valid proofs and relevant evidence. Batch or o
 ### High priority after redundant work removal — keep live retrieval state in memory
 
 **Next design priority after the restoration sequence.** Carry the typed, admitted state through the shared retrieval path while the active attempt can prove that it is current. Remove duplicate passes before carrying their outputs forward. Use [#5778](https://github.com/Drakosfire/DungeonMindBuddy/issues/5778) for measured handoffs across Build, Plan and Play until the design's reconstruction criteria are met. [State ownership and recovery](../Design/DECISION-action-and-retrieval.md#keep-the-admitted-prefix-in-memory-between-steps)
+
+Pending Build still reconstructs its Turn a second time between ballot
+construction and dispatch authorization. The replay of Q06's six held
+prefixes reduced CPU time by about 257 ms. Keep locked App authorization and
+prove the unchanged request and refusal boundaries before editing this
+shared dispatch owner. Check Plan and Play for the same duplicate first.
+[Q06 dispatch evidence](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-scope-already-checked-at-ballot-construction)
 
 **Restore proven removals first.** Start from the retained performance wins and follow the ordinary serving callers. Prioritize any returned JSON round trip, full-prefix reload, or duplicate proof, catalog construction, or storage operation that a previous slice already removed. Confirm the present caller and the earlier ownership proof, then delete the duplicate at the shared owner. Carry typed state within the active claim when that same proof still holds. Record which prior change supplied the proof and how the current regression check reaches the route. [Retained work removals](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
 

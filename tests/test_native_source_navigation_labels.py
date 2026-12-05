@@ -72,15 +72,22 @@ def test_capture_and_navigation_share_only_pinned_core_metadata(inspection, monk
     assert len(catalog_reads) == reads_after_capture + 1
 
 
-@pytest.mark.parametrize('question, keep_later', [
-    ('By the end of Session 9, what happened?', False),
-    ('What happened in Session 9?', True),
+@pytest.mark.parametrize('question, rewritten, named_bound_owner, keep_later, balance', [
+    ('By the end of Session 9, what happened?', False, None, False, True),
+    ('What happened in Session 9?', False, None, True, False),
+    ('By the end of Session 9, what happened in Campaign 1?', True, None, False, False),
+    ('By the end of Session 9, discuss the first two sessions.', True, None, False, False),
+    ('By the end of Session 9, what did The Harbor Ledger establish?', True, None, False, False),
+    ('By the end of Session 9, what happened?', True, 'receipt', False, False),
+    ('By the end of Session 9, what happened?', True, 'settlement', False, False),
 ])
-def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane, monkeypatch, question, keep_later):
+def test_capture_applies_explicit_session_cutoff_before_nominating_passages(
+    lane, monkeypatch, question, rewritten, named_bound_owner, keep_later, balance,
+):
     from hashlib import sha256
     from uuid import UUID, uuid4
 
-    from application_state.agent_conversation.types import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation import native_corpus, types as t
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from tests.test_native_corpus_source_access import BODY, admit
@@ -100,13 +107,28 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     monkeypatch.setattr(sources, 'get_source_revision_metadata', lambda **_: app_metadata)
     context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
-    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None),
-        graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
+    monkeypatch.setitem(vars(context), 'source_presentation', {
+        **context.source_presentation, ('ledger', 'revision', 'digest'): ('The Harbor Ledger', 'unestablished', None),
+    })
+    scope_text = 'By the end of Session 9, what happened?' if rewritten else question
+    lexical_query = 'what happened at the harbor?' if rewritten else question
+    if rewritten:
+        monkeypatch.setattr(native_corpus, 'contextual_source_request',
+            lambda *_: SimpleNamespace(query=scope_text, lexical_query=lexical_query))
+    bound_query = SimpleNamespace(named_recap_bound=object())
+    receipt_query = bound_query if named_bound_owner == 'receipt' else None
+    events = [SimpleNamespace(native_query=bound_query)] if named_bound_owner == 'settlement' else []
+    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None, events=events),
+        graph_context_receipt=t.SurfaceNativeContextReceiptV1.model_construct(native_query=receipt_query))
     navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
     navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
     opened = []
     observed = []
-    def nominate(_context, _access, recap_sources, _text, *, reserve_transfer=None):
+    def nominate(_context, _access, recap_sources, text, *, source_scope_text,
+                 recap_session_cutoff, balance_recap_window, reserve_transfer=None, section_tails=None):
+        assert text == lexical_query and source_scope_text == scope_text
+        assert recap_session_cutoff == (None if keep_later else 9)
+        assert balance_recap_window is balance
         opened.extend(recap_sources)
         return (), True
 
@@ -118,7 +140,7 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     monkeypatch.setattr(owner, 'open_admitted_native_text_batch',
         lambda *_: pytest.fail('Recap cutoff used full source reads'))
     monkeypatch.setattr(navigation, '_commit', commit)
-    grant = SimpleNamespace(event_id=uuid4(), query_sha256=sha256(question.encode()).hexdigest())
+    grant = SimpleNamespace(event_id=uuid4(), query_sha256=sha256(lexical_query.encode()).hexdigest())
     navigation._capture_search(grant, 'managed', context)
     expected = {'earlier', 'stale'} | ({'later'} if keep_later else set())
     expected_pairs = {(sources_by_name[name].source_artifact_id, sources_by_name[name].source_revision_id)
@@ -126,6 +148,34 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     assert len(opened) == len(expected_pairs) and set(opened) == expected_pairs
     settled, = observed
     assert not settled.members and settled.published_recaps_incomplete
+
+
+def test_cutoff_search_refuses_revoked_guest_before_loading_source_presentation(monkeypatch):
+    from hashlib import sha256
+
+    from application_state.agent_conversation.types import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    class ColdContext:
+        principal = GM
+
+        @property
+        def source_presentation(self):
+            pytest.fail('Revoked guest must not load source metadata')
+
+    def refuse_guest(principal, world):
+        assert principal is GM and world == 'managed'
+        raise PermissionError('guest access revoked')
+
+    question = 'By the end of Session 9, what happened?'
+    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None, events=[]),
+        graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=None))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    monkeypatch.setattr(owner, '_guest_access', refuse_guest)
+    with pytest.raises(PermissionError, match='guest access revoked'):
+        nav._capture_search(SimpleNamespace(query_sha256=sha256(question.encode()).hexdigest()),
+            'managed', ColdContext())
 
 
 @pytest.mark.parametrize('changes', [

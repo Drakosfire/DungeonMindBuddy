@@ -1,11 +1,49 @@
 """Scope navigation is reversible and independent of source/fact authority."""
 import pytest
-from apps.live_control_server.services.native_source_candidate_scope import post_cutoff_source_pairs, preferred_source_pairs
+from apps.live_control_server.services.native_source_candidate_scope import (
+    chronological_passage_handles, post_cutoff_source_pairs, preferred_source_pairs,
+)
 
 
 def display(campaign='longmont-c1', session='session-8', **changes):
     return dict(kind='recap', status='available', origin_matches_current_metadata=True,
         campaign_id=campaign, session_id=session, label=f'{campaign} {session}', **changes)
+
+
+def test_route_window_preserves_split_endpoint_passages_and_substantive_interior():
+    hits = {
+        'opening': {'observatory', 'courtyard'}, 'other_departure': {'observatory', 'courtyard'},
+        'journey': {'crossing'}, 'possessive_only': {'s'}, 'closing': {'ferry', 'dock'},
+        'arrival': {'ferry'}, 'same_session_noise': {'crossing'}, 'later': {'ferry'},
+    }
+    addresses = dict(zip(hits, (4, 4, 5, 5, 6, 6, 6, 7), strict=True))
+    displays = {session: display('coast-c1', f'session-{session}') for session in range(4, 8)}
+    question = "Trace the route from the observatory courtyard to the ferry dock."
+    handles, explicit_route = chronological_passage_handles(question, hits, addresses, displays)
+    assert handles == {'opening', 'other_departure', 'journey', 'closing', 'arrival'}
+    assert explicit_route
+
+
+def test_equal_route_windows_in_distinct_campaigns_leave_lexical_order_alone():
+    hits = {'first_a': {'orchard'}, 'last_a': {'watch', 'tower'},
+            'first_b': {'orchard'}, 'last_b': {'watch', 'tower'}}
+    addresses = {name: name for name in hits}
+    displays = {'first_a': display('coast-c1', 'session-4'), 'last_a': display('coast-c1', 'session-5'),
+                'first_b': display('coast-c2', 'session-4'), 'last_b': display('coast-c2', 'session-5')}
+    assert chronological_passage_handles(
+        'Trace the path from the orchard to the watch tower.', hits, addresses, displays,
+    ) == (set(), True)
+
+
+def test_inferred_episode_window_is_distinct_from_an_explicit_route():
+    hits = {'first': {'mara', 'orchard'}, 'middle': {'crossing'}, 'last': {'mara', 'watch', 'tower'}}
+    addresses = {'first': 4, 'middle': 5, 'last': 6}
+    displays = {session: display('coast-c1', f'session-{session}') for session in range(4, 7)}
+
+    assert chronological_passage_handles(
+        'What happened to Mara from the orchard to the watch tower, including stops along the way?',
+        hits, addresses, displays,
+    ) == (set(hits), False)
 
 
 @pytest.mark.parametrize('question,expected', [
@@ -253,6 +291,62 @@ def test_episode_navigation_stays_focused_until_existing_expansion(monkeypatch):
     assert nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None)) == tuple(candidates)
 
 
+@pytest.mark.parametrize('confirmed_window, additional_scope, named_bound, contextual_rewrite, expected_indexes', [
+    (True, '', False, False, (0, 1, 2, 4)),
+    (False, '', False, False, (2, 4)),
+    (True, ' in Campaign 2', False, False, (2, 4)),
+    (True, ' in Campaign 2', False, True, (2, 4)),
+    (True, ' in Session 5', False, False, (2, 4)),
+    (True, ' in the first two sessions', False, False, (2, 4)),
+    (True, '', True, False, (4,)),
+])
+def test_explicit_session_window_supplements_keyword_choices(
+    confirmed_window, additional_scope, named_bound, contextual_rewrite, expected_indexes, monkeypatch,
+):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
+
+    bound = Row(source_artifact_id='artifact-1', source_revision_id='revision-1') if named_bound else None
+    receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(named_recap_bound=bound))
+    turn = Row(graph_context_receipt=receipt,
+        user_text=f'As of session 5, what did the keeper learn about the bridge{additional_scope}?',
+        graph_context_execution=Row(events=()))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav._source_display = {}
+    nav._direct_sources = {}
+    nav._source_choices = lambda: {}
+    nav.expansion_handle = lambda _view: 'expand'
+    nav._expanded = lambda _view: False
+    nav._selected_keywords = lambda _view: {'keeper'}
+    monkeypatch.setattr(native_corpus, 'request_source_discovery_enabled', lambda *_: True)
+    if contextual_rewrite:
+        query = 'As of session 5, what did the keeper learn about the bridge?'
+        monkeypatch.setattr(native_corpus, 'contextual_source_request',
+                            lambda *_: Row(query=query, lexical_query=query))
+
+    catalogs, matches, candidates = [], [], []
+    coverage = [('campaign-c1', 3, ('bridge',) if confirmed_window else ('gate',)),
+                ('campaign-c1', 4, ('bridge',)), ('campaign-c1', 5, ('bridge', 'keeper')),
+                ('campaign-c1', 6, ('bridge', 'keeper')), ('campaign-c2', 5, ('keeper',))]
+    for index, (campaign, session, matched_terms) in enumerate(coverage):
+        source, revision, digest = f'artifact-{index}', f'revision-{index}', str(index) * 64
+        section = 'a' * 64
+        nav._source_display[(source, revision)] = display(campaign, f'session-{session}')
+        catalogs.append(Row(catalog_sha256=digest, sections=(Row(section_id=section),),
+            source=Row(artifact=Row(source_artifact_id=source), revision=Row(source_revision_id=revision))))
+        matches.append(Row(catalog_sha256=digest, section_id=section, matched_terms=matched_terms))
+        candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest, section),
+            label=f'Session {session} passage', kind='Exact source section'))
+    search = Row(catalogs=catalogs, matches=matches)
+    offered = nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))
+    assert tuple(row.handle for row in offered if row.handle != 'expand') == tuple(
+        candidates[index].handle for index in expected_indexes
+    )
+
+
 def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
     from types import SimpleNamespace as Row
     from apps.live_control_server.services import corpus_source_navigation as source
@@ -268,7 +362,8 @@ def test_source_ballot_keeps_one_turn_and_refreshes_on_next_call(monkeypatch):
         bindings.append(turn)
         return source._NativeSourceView(turn, None)
 
-    def offered(*, view):
+    def offered(*, view, for_ballot):
+        assert for_ballot
         fence.turn = next_turn
         return (view.turn.revision,)
 

@@ -1,0 +1,454 @@
+{
+  "examined_buddy_revision": "24b2fa9136fb2a44cbb8d3cdc8f4dc10da2d9973",
+  "qualification": "failed_partial_run",
+  "run_boundary": "Isolated ordinary Build POST dispatch to verified writer-ready and a separate guarded local writer transport. No browser Send or actual writer provider call.",
+  "clock_accounting": "Host monotonic clock. Assign overlap once in listed bucket order. App operation envelopes are additional to opening and Jev transport spans. Missing App rows can leave work in other buckets; retention counts are per case. Commits include read-only transactions.",
+  "source_basis": {
+    "graph_revision": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+    "epoch": 299,
+    "recap_extent_proofs": 48,
+    "additional_bounded_passages": 56,
+    "unchanged_during_capture": true
+  },
+  "model_requested_for_ready_turns": {
+    "jev-1.14.0": 55
+  },
+  "attempted": 10,
+  "registered": 15,
+  "writer_ready": 9,
+  "covered_items": 27,
+  "required_items_in_ready_cases": 41,
+  "registered_required_items": 72,
+  "exact_reopens": 2651,
+  "median_verified_ready_ms_of_nine_ready_cases": 11585.153,
+  "cohort_latency_gate_ms": 6540,
+  "slowest_ready_case": "Q08",
+  "jev_calls_for_ready_cases": 55,
+  "jev_calls_for_failed_q10": 2,
+  "jev_input_tokens_for_ready_cases": 582429,
+  "jev_output_tokens_for_ready_cases": 126645,
+  "failure": {
+    "case": "Q10",
+    "phase": "controller_validation",
+    "cause": "UnresolvedDiscussionSource",
+    "code": "build_discussion_source_uncertain",
+    "diagnostic_id": "08c5162a-370b-4c95-b70c-6feae3564b49",
+    "transport_reached": false,
+    "runner_stopped_before": [
+      "Q12",
+      "Q13",
+      "Q14",
+      "Q15",
+      "Q16"
+    ]
+  },
+  "cleanup": {
+    "labelled_and_deleted_with_404": 10,
+    "app_clone_removed": true,
+    "core_fixture_removed": true
+  },
+  "private_evidence_sha256": {
+    "source_tree": "bc911c78578304ab1d196b18887f29508cd91d45255e6498e1f851e308a37ead",
+    "qualification": "359157673414ec0d3e36c0ada435e8ce04e995158de3ccd5bf64ab56d07ee95e",
+    "readback": "5205c44620588e2535d6db63e6d4d5c35ee5726f6dbcc53a9b3bbfdf32ff64b9",
+    "disjoint_timing": "ec754c644cef423a5a7c099d8d3af242f7969ad2c91599be299fd437f82d3193",
+    "test_conversation_cleanup": "6cff2fd7472894a380ce3685cab5ece1de954dd5d26b395fb598e460aa0da004",
+    "q10_diagnostic": "8fc7dc3b8cd5423f26838374669744036fb2dccaf3b1a9bc153ce5b3b001b77f",
+    "local_witness_stage_join": "682137748a061bcf20e463df9ee88d5c5d3f2448e9cb0ba2b338e2e4bc75f221",
+    "local_q09_projection": "b6b3d616130dec93413134d99f6160466c7745305d14eded6f469599f5d79cd1",
+    "local_original_publication_geometry_join": "f8d7a49419daad1a2162d7353797e3f1279f3765d5278b922875acc3d3bdcb97"
+  },
+  "cases": {
+    "Q01": {
+      "required_items": 1,
+      "outcome": "writer_ready",
+      "covered_items": 1,
+      "exact_reopens": 28,
+      "dispatch_to_first_jev_ms": 336.6,
+      "dispatch_to_verified_ready_ms": 8432.442,
+      "dispatch_to_local_writer_transport_ms": 8630.063,
+      "jev_calls": 4,
+      "source_groups": 7,
+      "writer_request_bytes": 45215,
+      "recap_ranges": 37,
+      "recap_transfer_bytes": 43174,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 754,
+        "sql_mutation": 69,
+        "commit": 73
+      },
+      "app_operations_retained": 60,
+      "app_operations_original": 60,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 336.6,
+        "jev_dispatch_to_headers": 2154.0,
+        "jev_headers_to_sdk_result": 513.6,
+        "app_storage_outside_above": 3511.02,
+        "acquisition_outside_above": 998.15,
+        "controller_prep_outside_above": 478.03,
+        "writer_prep_outside_above": 0.59,
+        "unassigned": 439.61
+      }
+    },
+    "Q02": {
+      "required_items": 2,
+      "outcome": "writer_ready",
+      "covered_items": 2,
+      "exact_reopens": 313,
+      "dispatch_to_first_jev_ms": 237.1,
+      "dispatch_to_verified_ready_ms": 11529.598,
+      "dispatch_to_local_writer_transport_ms": 12125.992,
+      "jev_calls": 5,
+      "source_groups": 4,
+      "writer_request_bytes": 153802,
+      "recap_ranges": 209,
+      "recap_transfer_bytes": 157331,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 1008,
+        "sql_mutation": 88,
+        "commit": 95
+      },
+      "app_operations_retained": 74,
+      "app_operations_original": 74,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 237.1,
+        "jev_dispatch_to_headers": 2209.4,
+        "jev_headers_to_sdk_result": 443.1,
+        "app_storage_outside_above": 5598.11,
+        "acquisition_outside_above": 1672.23,
+        "controller_prep_outside_above": 524.57,
+        "writer_prep_outside_above": 7.33,
+        "unassigned": 837.16
+      }
+    },
+    "Q03": {
+      "required_items": 5,
+      "outcome": "writer_ready",
+      "covered_items": 0,
+      "exact_reopens": 337,
+      "dispatch_to_first_jev_ms": 239.2,
+      "dispatch_to_verified_ready_ms": 17953.979,
+      "dispatch_to_local_writer_transport_ms": 18546.662,
+      "jev_calls": 7,
+      "source_groups": 8,
+      "writer_request_bytes": 174616,
+      "recap_ranges": 221,
+      "recap_transfer_bytes": 162640,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 1351,
+        "sql_mutation": 120,
+        "commit": 126
+      },
+      "app_operations_retained": 96,
+      "app_operations_original": 102,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 239.2,
+        "jev_dispatch_to_headers": 3228.9,
+        "jev_headers_to_sdk_result": 1102.3,
+        "app_storage_outside_above": 7273.51,
+        "acquisition_outside_above": 3433.51,
+        "controller_prep_outside_above": 1849.02,
+        "writer_prep_outside_above": 2.06,
+        "unassigned": 824.61
+      }
+    },
+    "Q04": {
+      "required_items": 4,
+      "outcome": "writer_ready",
+      "covered_items": 4,
+      "exact_reopens": 497,
+      "dispatch_to_first_jev_ms": 230.0,
+      "dispatch_to_verified_ready_ms": 11585.153,
+      "dispatch_to_local_writer_transport_ms": 12260.525,
+      "jev_calls": 4,
+      "source_groups": 4,
+      "writer_request_bytes": 235255,
+      "recap_ranges": 253,
+      "recap_transfer_bytes": 172847,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 874,
+        "sql_mutation": 77,
+        "commit": 83
+      },
+      "app_operations_retained": 66,
+      "app_operations_original": 66,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 230.0,
+        "jev_dispatch_to_headers": 1887.6,
+        "jev_headers_to_sdk_result": 670.1,
+        "app_storage_outside_above": 4755.9,
+        "acquisition_outside_above": 2748.68,
+        "controller_prep_outside_above": 539.56,
+        "writer_prep_outside_above": 2.8,
+        "unassigned": 749.85
+      }
+    },
+    "Q05": {
+      "required_items": 4,
+      "outcome": "writer_ready",
+      "covered_items": 4,
+      "exact_reopens": 419,
+      "dispatch_to_first_jev_ms": 235.7,
+      "dispatch_to_verified_ready_ms": 10796.73,
+      "dispatch_to_local_writer_transport_ms": 11093.846,
+      "jev_calls": 4,
+      "source_groups": 15,
+      "writer_request_bytes": 176762,
+      "recap_ranges": 217,
+      "recap_transfer_bytes": 158606,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 754,
+        "sql_mutation": 69,
+        "commit": 73
+      },
+      "app_operations_retained": 60,
+      "app_operations_original": 60,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 235.7,
+        "jev_dispatch_to_headers": 1953.5,
+        "jev_headers_to_sdk_result": 284.4,
+        "app_storage_outside_above": 3502.39,
+        "acquisition_outside_above": 3588.38,
+        "controller_prep_outside_above": 519.73,
+        "writer_prep_outside_above": 2.58,
+        "unassigned": 709.33
+      }
+    },
+    "Q06": {
+      "required_items": 8,
+      "outcome": "writer_ready",
+      "covered_items": 4,
+      "exact_reopens": 418,
+      "dispatch_to_first_jev_ms": 266.1,
+      "dispatch_to_verified_ready_ms": 23498.797,
+      "dispatch_to_local_writer_transport_ms": 24193.684,
+      "jev_calls": 9,
+      "source_groups": 8,
+      "writer_request_bytes": 199486,
+      "recap_ranges": 214,
+      "recap_transfer_bytes": 154281,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 1402,
+        "sql_mutation": 123,
+        "commit": 129
+      },
+      "app_operations_retained": 96,
+      "app_operations_original": 112,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 266.1,
+        "jev_dispatch_to_headers": 4158.4,
+        "jev_headers_to_sdk_result": 2305.7,
+        "app_storage_outside_above": 8889.54,
+        "acquisition_outside_above": 3796.76,
+        "controller_prep_outside_above": 1342.8,
+        "writer_prep_outside_above": 22.8,
+        "unassigned": 2716.0
+      }
+    },
+    "Q07": {
+      "required_items": 4,
+      "outcome": "writer_ready",
+      "covered_items": 1,
+      "exact_reopens": 4,
+      "dispatch_to_first_jev_ms": 226.7,
+      "dispatch_to_verified_ready_ms": 8329.681,
+      "dispatch_to_local_writer_transport_ms": 8522.179,
+      "jev_calls": 5,
+      "source_groups": 11,
+      "writer_request_bytes": 48981,
+      "recap_ranges": 31,
+      "recap_transfer_bytes": 35109,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 874,
+        "sql_mutation": 78,
+        "commit": 84
+      },
+      "app_operations_retained": 65,
+      "app_operations_original": 65,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 226.7,
+        "jev_dispatch_to_headers": 2303.0,
+        "jev_headers_to_sdk_result": 353.3,
+        "app_storage_outside_above": 3299.88,
+        "acquisition_outside_above": 932.2,
+        "controller_prep_outside_above": 865.1,
+        "writer_prep_outside_above": 2.74,
+        "unassigned": 346.07
+      }
+    },
+    "Q08": {
+      "required_items": 5,
+      "outcome": "writer_ready",
+      "covered_items": 4,
+      "exact_reopens": 539,
+      "dispatch_to_first_jev_ms": 244.0,
+      "dispatch_to_verified_ready_ms": 26097.863,
+      "dispatch_to_local_writer_transport_ms": 26808.465,
+      "jev_calls": 9,
+      "source_groups": 15,
+      "writer_request_bytes": 257978,
+      "recap_ranges": 249,
+      "recap_transfer_bytes": 173319,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 1380,
+        "sql_mutation": 120,
+        "commit": 126
+      },
+      "app_operations_retained": 96,
+      "app_operations_original": 120,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 244.0,
+        "jev_dispatch_to_headers": 4193.2,
+        "jev_headers_to_sdk_result": 1605.8,
+        "app_storage_outside_above": 9408.32,
+        "acquisition_outside_above": 4888.57,
+        "controller_prep_outside_above": 2846.15,
+        "writer_prep_outside_above": 25.23,
+        "unassigned": 2885.64
+      }
+    },
+    "Q09": {
+      "required_items": 8,
+      "outcome": "writer_ready",
+      "covered_items": 7,
+      "exact_reopens": 96,
+      "dispatch_to_first_jev_ms": 236.7,
+      "dispatch_to_verified_ready_ms": 16541.035,
+      "dispatch_to_local_writer_transport_ms": 16772.772,
+      "jev_calls": 8,
+      "source_groups": 10,
+      "writer_request_bytes": 61862,
+      "recap_ranges": 92,
+      "recap_transfer_bytes": 92951,
+      "cap_violations": 0,
+      "retained_app_pre_ready_counts": {
+        "sql_select": 1368,
+        "sql_mutation": 121,
+        "commit": 126
+      },
+      "app_operations_retained": 96,
+      "app_operations_original": 109,
+      "disjoint_host_ms": {
+        "dispatch_to_first_jev": 236.7,
+        "jev_dispatch_to_headers": 3481.1,
+        "jev_headers_to_sdk_result": 1191.4,
+        "app_storage_outside_above": 5885.01,
+        "acquisition_outside_above": 2807.74,
+        "controller_prep_outside_above": 1338.34,
+        "writer_prep_outside_above": 15.59,
+        "unassigned": 1584.42
+      }
+    },
+    "Q10": {
+      "required_items": 6,
+      "outcome": "controller_validation_refused",
+      "failure_code": "build_discussion_source_uncertain",
+      "jev_calls": 2,
+      "source_groups": 0,
+      "writer_ready": false
+    },
+    "Q12": {
+      "required_items": 4,
+      "outcome": "not_run"
+    },
+    "Q13": {
+      "required_items": 3,
+      "outcome": "not_run"
+    },
+    "Q14": {
+      "required_items": 4,
+      "outcome": "not_run"
+    },
+    "Q15": {
+      "required_items": 9,
+      "outcome": "not_run"
+    },
+    "Q16": {
+      "required_items": 5,
+      "outcome": "not_run"
+    }
+  },
+  "first_exclusion": {
+    "before_verified_acquisition": {
+      "cases": {
+        "Q03": {
+          "missing_items": 5,
+          "source_in_host_catalog_and_direct_grant": 3
+        },
+        "Q06": {
+          "missing_items": 4,
+          "source_in_host_catalog_and_direct_grant": 2
+        },
+        "Q07": {
+          "missing_items": 3,
+          "source_in_host_catalog_and_direct_grant": 3
+        },
+        "Q08": {
+          "missing_items": 1,
+          "source_in_host_catalog_and_direct_grant": 1
+        }
+      },
+      "all_missing_items_in_this_group_have_one_witness_interval": true,
+      "full_missing_intervals_in_host_catalog_or_literal_match_or_selected_section_union": 0,
+      "full_missing_intervals_in_successful_source_or_graph_assertion_observation": 0,
+      "cap_cause_proven": false
+    },
+    "q09": {
+      "missing_items": 1,
+      "required_fragments_for_missing_item": 2,
+      "fragments_selected_and_observed": 2,
+      "fragments_excluded_as_irrelevant": 1,
+      "unqualified_offline_variant_covered_items": 8,
+      "unqualified_offline_variant_body_only_covered_items": 5,
+      "unchanged_graph_readback_records": 90,
+      "original_compact_evidence_frame_bytes": 37648,
+      "variant_compact_evidence_frame_bytes": 80345,
+      "final_relevance_dispatch_to_sdk_ms": 674,
+      "full_document_reads_blocking_existing_forwarding": 1
+    },
+    "available_original_geometry": {
+      "scope": "Independent per-interval union starting with empty allowance. Exact original publication plans and receipt extents only.",
+      "matching_source_and_passage_receipts": 48,
+      "within_allowance": 6,
+      "above_allowance": 4,
+      "absent_from_original_receipt_ranges": 3,
+      "cases": {
+        "Q03": [
+          3,
+          0,
+          2
+        ],
+        "Q06": [
+          2,
+          1,
+          1
+        ],
+        "Q07": [
+          0,
+          3,
+          0
+        ],
+        "Q08": [
+          1,
+          0,
+          0
+        ]
+      },
+      "case_columns": [
+        "within_allowance",
+        "above_allowance",
+        "absent_from_original_receipt_ranges"
+      ],
+      "added_passages_without_retained_coordinates": 56,
+      "pinned_expected_extents_sha256": "110ec2181dbb4a2b7e1d3b6037283c926ddc48c07bdf493883f9f45dcdb3a385"
+    }
+  }
+}

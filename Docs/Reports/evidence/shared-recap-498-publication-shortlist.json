@@ -1,0 +1,497 @@
+{
+  "app_clone_created": false,
+  "exact_component_replays": {
+    "cases": {
+      "Q03": {
+        "charged_bytes_including_prior": [
+          29618,
+          29147
+        ],
+        "held_pre_search_range_transfers": 0,
+        "indexed_rows_requested": [
+          464,
+          498
+        ],
+        "indexed_rows_scanned": [
+          454,
+          488
+        ],
+        "lexical_partial": [
+          true,
+          true
+        ],
+        "literal_matches": [
+          199,
+          221
+        ],
+        "newly_published_pins_in_open_result": 4,
+        "oracle_items_covered_by_lexical_bytes_only": [
+          0,
+          2
+        ],
+        "ordered_open_pins_match_across_publications": false,
+        "original_open_pins_preserved": 27,
+        "range_opens": [
+          31,
+          31
+        ],
+        "raw_source_text_bytes": [
+          29618,
+          29147
+        ],
+        "retained_order_reproduced": false
+      },
+      "Q06": {
+        "absent_prior_publication_item": {
+          "broad_literal_matches": 2,
+          "new_width_bytes": 591,
+          "opened_in_ordinary_lexical_owner": false,
+          "singleton_literal_matches": 2
+        },
+        "charged_bytes_including_prior": [
+          37395,
+          40161
+        ],
+        "held_pre_search_range_transfers": 0,
+        "indexed_rows_requested": [
+          464,
+          498
+        ],
+        "indexed_rows_scanned": [
+          454,
+          488
+        ],
+        "lexical_partial": [
+          true,
+          true
+        ],
+        "literal_matches": [
+          146,
+          158
+        ],
+        "newly_published_pins_in_open_result": 6,
+        "oracle_items_covered_by_lexical_bytes_only": [
+          4,
+          2
+        ],
+        "ordered_open_pins_match_across_publications": false,
+        "original_open_pins_preserved": 25,
+        "range_opens": [
+          31,
+          31
+        ],
+        "raw_source_text_bytes": [
+          37395,
+          40161
+        ],
+        "retained_order_reproduced": true
+      },
+      "Q07": {
+        "charged_bytes_including_prior": [
+          35812,
+          35545
+        ],
+        "held_pre_search_range_transfers": 0,
+        "indexed_rows_requested": [
+          464,
+          498
+        ],
+        "indexed_rows_scanned": [
+          454,
+          488
+        ],
+        "lexical_partial": [
+          true,
+          true
+        ],
+        "literal_matches": [
+          195,
+          212
+        ],
+        "newly_published_pins_in_open_result": 1,
+        "oracle_items_covered_by_lexical_bytes_only": [
+          3,
+          3
+        ],
+        "ordered_open_pins_match_across_publications": false,
+        "original_open_pins_preserved": 29,
+        "range_opens": [
+          32,
+          32
+        ],
+        "raw_source_text_bytes": [
+          35812,
+          35545
+        ],
+        "retained_order_reproduced": true
+      },
+      "Q10": {
+        "charged_bytes_including_prior": [
+          36065,
+          41008
+        ],
+        "held_pre_search_range_transfers": 0,
+        "indexed_rows_requested": [
+          464,
+          498
+        ],
+        "indexed_rows_scanned": [
+          454,
+          488
+        ],
+        "lexical_partial": [
+          true,
+          true
+        ],
+        "literal_matches": [
+          215,
+          234
+        ],
+        "newly_published_pins_in_open_result": 2,
+        "oracle_items_covered_by_lexical_bytes_only": [
+          6,
+          3
+        ],
+        "ordered_open_pins_match_across_publications": false,
+        "original_open_pins_preserved": 29,
+        "range_opens": [
+          32,
+          32
+        ],
+        "raw_source_text_bytes": [
+          36065,
+          41008
+        ],
+        "retained_order_reproduced": true
+      }
+    },
+    "graph": [
+      "rev:9abf59fe7e13cf0db0425c93e02d778b",
+      "rev:467984a36c45ef95d64b732ed70b458a"
+    ],
+    "new_pins": 34,
+    "ordinary_writer_admission_observed": false,
+    "original_pins_retained": 464,
+    "owner": "held shared lexical owner, fixed source authority and prior reservations per arm",
+    "provider_calls": 0
+  },
+  "fixed_match_stage_diagnostic": {
+    "cases": {
+      "Q03": {
+        "current": {
+          "additional_lexical_items": 2,
+          "bytes": 29147,
+          "chronology_candidates": 0,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 2,
+          "restored_proofs_opened": 4
+        },
+        "current_both_adjustments": {
+          "additional_lexical_items": 2,
+          "bytes": 29585,
+          "chronology_candidates": 0,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 2,
+          "restored_proofs_opened": 1
+        },
+        "current_old_scope_preference": {
+          "additional_lexical_items": 2,
+          "bytes": 29147,
+          "chronology_candidates": 0,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 2,
+          "restored_proofs_opened": 4
+        },
+        "current_stable_relative_priority_on_term_ties": {
+          "additional_lexical_items": 2,
+          "bytes": 29585,
+          "chronology_candidates": 0,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 2,
+          "restored_proofs_opened": 1
+        },
+        "current_without_added_matches": {
+          "additional_lexical_items": 0,
+          "bytes": 29618,
+          "chronology_candidates": 0,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 0,
+          "restored_proofs_opened": 0
+        },
+        "earlier_match_order_changed": true,
+        "earlier_match_terms_changed": 0,
+        "earlier_matches_missing": 0,
+        "exact_ordinary_lexical_orders_reproduced": true,
+        "lost_items_before_final_shortlist": 0,
+        "lost_items_still_coverable_by_final_shortlist_with_no_transfer_gate": 0,
+        "lost_items_still_coverable_by_initial_shortlist": 0,
+        "lost_items_still_have_covering_nomination": 0,
+        "previous": {
+          "additional_lexical_items": 0,
+          "bytes": 29618,
+          "chronology_candidates": 0,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 0,
+          "restored_proofs_opened": 0
+        },
+        "prior_lexical_items_lost_in_current": 0
+      },
+      "Q06": {
+        "current": {
+          "additional_lexical_items": 0,
+          "bytes": 40161,
+          "chronology_candidates": 30,
+          "opens": 31,
+          "previous_lexical_items_lost": 2,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 2,
+          "restored_proofs_opened": 6
+        },
+        "current_both_adjustments": {
+          "additional_lexical_items": 0,
+          "bytes": 37395,
+          "chronology_candidates": 26,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 4,
+          "restored_proofs_opened": 0
+        },
+        "current_old_scope_preference": {
+          "additional_lexical_items": 0,
+          "bytes": 40483,
+          "chronology_candidates": 26,
+          "opens": 31,
+          "previous_lexical_items_lost": 2,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 2,
+          "restored_proofs_opened": 3
+        },
+        "current_stable_relative_priority_on_term_ties": {
+          "additional_lexical_items": 0,
+          "bytes": 37729,
+          "chronology_candidates": 30,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 4,
+          "restored_proofs_opened": 2
+        },
+        "current_without_added_matches": {
+          "additional_lexical_items": 0,
+          "bytes": 37395,
+          "chronology_candidates": 26,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 4,
+          "restored_proofs_opened": 0
+        },
+        "earlier_match_order_changed": true,
+        "earlier_match_terms_changed": 0,
+        "earlier_matches_missing": 0,
+        "exact_ordinary_lexical_orders_reproduced": true,
+        "lost_items_before_final_shortlist": 2,
+        "lost_items_still_coverable_by_final_shortlist_with_no_transfer_gate": 0,
+        "lost_items_still_coverable_by_initial_shortlist": 0,
+        "lost_items_still_have_covering_nomination": 2,
+        "new_591_byte_pin_in_inferred_window": false,
+        "new_591_byte_pin_literal_rank": 26,
+        "new_591_byte_pin_shortlisted": false,
+        "previous": {
+          "additional_lexical_items": 0,
+          "bytes": 37395,
+          "chronology_candidates": 26,
+          "opens": 31,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 4,
+          "restored_proofs_opened": 0
+        },
+        "prior_lexical_items_lost_in_current": 2
+      },
+      "Q07": {
+        "current": {
+          "additional_lexical_items": 0,
+          "bytes": 35545,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 2,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 1
+        },
+        "current_both_adjustments": {
+          "additional_lexical_items": 0,
+          "bytes": 35812,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 2,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 0
+        },
+        "current_old_scope_preference": {
+          "additional_lexical_items": 0,
+          "bytes": 35545,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 2,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 1
+        },
+        "current_stable_relative_priority_on_term_ties": {
+          "additional_lexical_items": 0,
+          "bytes": 35812,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 2,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 0
+        },
+        "current_without_added_matches": {
+          "additional_lexical_items": 0,
+          "bytes": 34784,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 2,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 0
+        },
+        "earlier_match_order_changed": true,
+        "earlier_match_terms_changed": 0,
+        "earlier_matches_missing": 0,
+        "exact_ordinary_lexical_orders_reproduced": true,
+        "lost_items_before_final_shortlist": 0,
+        "lost_items_still_coverable_by_final_shortlist_with_no_transfer_gate": 0,
+        "lost_items_still_coverable_by_initial_shortlist": 0,
+        "lost_items_still_have_covering_nomination": 0,
+        "previous": {
+          "additional_lexical_items": 0,
+          "bytes": 35812,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 2,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 0
+        },
+        "prior_lexical_items_lost_in_current": 0
+      },
+      "Q10": {
+        "current": {
+          "additional_lexical_items": 0,
+          "bytes": 41008,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 3,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 2
+        },
+        "current_both_adjustments": {
+          "additional_lexical_items": 0,
+          "bytes": 39454,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 3,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 1
+        },
+        "current_old_scope_preference": {
+          "additional_lexical_items": 0,
+          "bytes": 41008,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 3,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 2
+        },
+        "current_stable_relative_priority_on_term_ties": {
+          "additional_lexical_items": 0,
+          "bytes": 39454,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 3,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 3,
+          "restored_proofs_opened": 1
+        },
+        "current_without_added_matches": {
+          "additional_lexical_items": 0,
+          "bytes": 36065,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 6,
+          "restored_proofs_opened": 0
+        },
+        "earlier_match_order_changed": true,
+        "earlier_match_terms_changed": 0,
+        "earlier_matches_missing": 0,
+        "exact_ordinary_lexical_orders_reproduced": true,
+        "lost_items_before_final_shortlist": 3,
+        "lost_items_still_coverable_by_final_shortlist_with_no_transfer_gate": 0,
+        "lost_items_still_coverable_by_initial_shortlist": 0,
+        "lost_items_still_have_covering_nomination": 3,
+        "previous": {
+          "additional_lexical_items": 0,
+          "bytes": 36065,
+          "chronology_candidates": 0,
+          "opens": 32,
+          "previous_lexical_items_lost": 0,
+          "rare_name_candidates": 0,
+          "required_items_lexical_only": 6,
+          "restored_proofs_opened": 0
+        },
+        "prior_lexical_items_lost_in_current": 3
+      }
+    },
+    "model_calls": 0,
+    "scope": "retained exact term results with runtime ranking and fixed physical reservation",
+    "synthetic_controls_are_diagnostics_only": true
+  },
+  "geometry": {
+    "after": "rev:467984a36c45ef95d64b732ed70b458a",
+    "before": "rev:5293c1b237a0064bd16fffd080bfa6b1",
+    "committed_receipts_sha256": "cf5722de1135670742a319c34c72b121374a22c05c9d1858099d0a12bcbb5b27",
+    "epoch": 333,
+    "exact_new_range_reopens": 546,
+    "old_evidence_retained": 841,
+    "ordinary_core_read_only": true,
+    "registered_recaps": 48,
+    "same_entities_assertions_and_aliases": true,
+    "same_source_revision_digests": true
+  },
+  "new_index": {
+    "epoch": 333,
+    "graph": "rev:467984a36c45ef95d64b732ed70b458a",
+    "migration": "0025_native_span_terms",
+    "passages": 498,
+    "sources_with_exact_nomination": 48
+  },
+  "owned_fixture_cleanup_confirmed": true,
+  "production_readback": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5939#issuecomment-7424171103",
+  "provider_calls": 0,
+  "publisher": "f5c08d3c39ba00e1343ee18ead93d0002be5dfb9",
+  "runtime_revision": "9022e081f668723366eb8ed31cf8d582b2901b0d",
+  "schema": "held_lexical_shortlist_current_recap_publication_v1"
+}

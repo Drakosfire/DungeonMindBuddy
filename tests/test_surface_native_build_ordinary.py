@@ -421,9 +421,13 @@ def test_ordinary_stafl_retrieval_continues_reviewed_placement(lane, tmp_path, m
 @pytest.mark.parametrize("lexical", [False, True], ids=["nomination", "relabel"])
 def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypatch, lexical):
     from contextvars import ContextVar
+    from dungeonmind.application import vnext
     from dungeonmind.application.vnext.event_passage_reads import EventPassage, EventPassageResult
     from dungeonmind.infrastructure.postgres import selective_query
     from application_state.agent_conversation import AgentConversationService, build_pending_native, corpus_source_search
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from apps.live_control_server.services import native_source_display
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
 
     active = ContextVar("lexical_app_operation", default=None)
     owner_calls = {"search_grant": [], "search_observe": [], "body_grant": [], "body_observe": []}
@@ -452,11 +456,41 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
                             record_operation(operation, getattr(AgentConversationService, name)))
 
     monkeypatch.setenv("DMB_EVENT_PASSAGE_OFFERS_ENABLED", "1")
-    if not lexical:
-        monkeypatch.setattr(corpus_source_search, "terms", lambda _: ["no_lexical_match"])
+    monkeypatch.setattr(corpus_source_search, "terms", lambda _: ["stafl"] if lexical else ["no_lexical_match"])
     label = "The party returns to the inn"
     captures = []
-    raw = STAFL_RECAP.encode()
+    recap = STAFL_RECAP.replace("A separate recap section.",
+        "A separate recap section. The guards inspected the bridge and posted the new crossing rules.")
+    raw = recap.encode()
+    recap_digest = sha256(raw).hexdigest()
+    view = lane.repo.open_native_source_view(lane.world.world_id)
+    install_recap_passage_reader(monkeypatch, type(view), [])
+
+    publish = vnext.publish_native_text_source_evidence
+
+    def publish_recap(*args, **kwargs):
+        request = kwargs['request']
+        if request.admission_id == 'human-selected-source':
+            kwargs['request'] = type(request).model_validate(request.model_dump() | {
+                'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
+                           'object_id': 'event-test-recap', 'revision_id': 'event-test-revision'},
+                'spans': _recap_source_spans(recap, raw, recap_digest),
+            })
+        return publish(*args, **kwargs)
+
+    source_displays = native_source_display.source_display_metadata
+
+    def display_recap(items, world_id):
+        rows = source_displays(items, world_id)
+        for item, row in zip(items, rows, strict=True):
+            if item.origin and item.origin.object_id == 'event-test-recap':
+                row.update(label='Longmont Session 3', kind='recap', campaign_id='longmont-c1',
+                    session_id='session-3', status='available', metadata_revision='event-test-revision',
+                    origin_matches_current_metadata=True)
+        return rows
+
+    monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish_recap)
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', display_recap)
     start = raw.index(b"The party heads back")
     end = raw.index(b".", start) + 1
 
@@ -465,7 +499,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
         assert request.revision_id == passage_request.graph_revision_id
         assert passage_request.terms.label_predicate == "dnd5e:name"
         assert scope["source_audience_labels"]
-        pins = [pin for pin in passage_request.sources if pin.content_sha256 == sha256(raw).hexdigest()]
+        pins = [pin for pin in passage_request.sources if pin.content_sha256 == recap_digest]
         assert len(pins) == 1
         pin = pins[0]
         captures.append(passage_request)
@@ -477,7 +511,7 @@ def test_ordinary_event_passage_reaches_jev_and_reopens(lane, tmp_path, monkeypa
 
     monkeypatch.setattr(selective_query, "read_selective_event_passages", event_read)
     replay = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body",
-                                    finish_after_reads=True)
+                                    finish_after_reads=True, target_recap=recap)
     assert owner_calls == {"search_grant": [True], "search_observe": [True],
                            "body_grant": [True], "body_observe": [True]}
     assert len(captures) == 1, (replay.measurements,
@@ -1309,11 +1343,21 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     for row in body["state"].get("examined_subjects", []))
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
-                selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                selected = objects | selected if direct_source == 'mixed' else objects
             if direct_source == 'lexical-sections':
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source in ('lexical-then-direct', 'lexical-then-direct-with-body'):
+                scanned = any(c['kind'].startswith('Navigation scan:')
+                    for c in body['state'].get('examined_subjects', []))
+                kind = ('Bounded recap read; metadata choice, not evidence' if scanned
+                        else 'Source lexical navigation; not evidence or semantic completeness')
+                selected = {i for i, c in enumerate(candidates) if c['kind'] == kind
+                    and (not scanned or c['label'].startswith('Read recap passage: Session 9 recap'))}
+                if scanned and direct_source == 'lexical-then-direct-with-body':
+                    selected.update(i for i, c in enumerate(candidates) if c['kind'] == 'Exact source section')
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
@@ -5146,10 +5190,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traced.append(agent_turn_trace.retained_trace_payload(trace)))
 
-    def read_with_pass_projection(adapter, query, selected_handles, *, catalog):
+    def read_with_pass_projection(adapter, query, selected_handles, *, catalog, before_first_grant=None):
         assert catalog.query_sha256 == query.sha256
         projected_queries.append(catalog.query_sha256)
-        return read_selected_objects(adapter, query, selected_handles, catalog=catalog)
+        return read_selected_objects(adapter, query, selected_handles, catalog=catalog,
+                                     before_first_grant=before_first_grant)
 
     monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
@@ -5166,7 +5211,8 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             resumed.setattr(native_graph_reads, "read_selected",
                 lambda *_args, **_kwargs: pytest.fail("An unresolved grant reopened Core"))
             with pytest.raises(ValueError, match="Graph read has an unresolved result"):
-                read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles)
+                read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles,
+                    before_first_grant=lambda: pytest.fail("An unresolved Graph grant started a source search"))
         opened_grants.append(grant.event_id)
         return read_selected(context, grant, principal, **timing)
 

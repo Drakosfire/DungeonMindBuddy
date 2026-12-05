@@ -1,0 +1,118 @@
+{
+  "cases": {
+    "Q03": {
+      "allowance_blocked_witnesses": 3,
+      "graph_granted": 329,
+      "graph_recap_successful_in_writer": 281,
+      "graph_successful": 281,
+      "graph_successful_in_later_jev": 0,
+      "graph_successful_in_writer": 281,
+      "graph_with_recap_support": 281,
+      "lexical_first_held_projection": {
+        "displaced_prefix_transfers": 10,
+        "earlier_required_items_lost_with_seed": 0,
+        "held_writer_items_lost": 0,
+        "held_writer_items_still_covered": 0,
+        "items_covered_by_held_writer_plus_seed": 3,
+        "lexical_seed_exact_ranges": 31,
+        "new_items_eligible_if_seed_is_carried": 3,
+        "qualified_required_items_before": 0,
+        "writer_handles_with_displaced_exact_support": {
+          "native_assertions": 28
+        }
+      },
+      "prefix_exact_distinct": 179,
+      "prefix_physical_bytes": 125333,
+      "prefix_transfer_bytes_exactly_writer_reopened": 122262,
+      "prefix_transfers": 179,
+      "prefix_transfers_exactly_writer_reopened": 175,
+      "retained_host_clock_before_writer_ready": {
+        "all_source_materialization_union_ms": 1183.901,
+        "graph_support_open_union_ms": 321.352
+      },
+      "unchanged_observation_linked_transfers": 174,
+      "unchanged_observation_unlinked_bytes": 4452,
+      "unchanged_observation_unlinked_transfers": 5,
+      "witnesses_eligible_with_exact_covered_reuse": 0,
+      "witnesses_eligible_without_unlinked_transfers": 0,
+      "writer_exact_reopens": 337
+    },
+    "Q06": {
+      "allowance_blocked_witnesses": 1,
+      "graph_granted": 482,
+      "graph_recap_successful_in_writer": 388,
+      "graph_successful": 407,
+      "graph_successful_in_later_jev": 0,
+      "graph_successful_in_writer": 407,
+      "graph_with_recap_support": 388,
+      "lexical_first_held_projection": {
+        "displaced_prefix_transfers": 12,
+        "earlier_required_items_lost_with_seed": 0,
+        "held_writer_items_lost": 0,
+        "held_writer_items_still_covered": 4,
+        "items_covered_by_held_writer_plus_seed": 5,
+        "lexical_seed_exact_ranges": 31,
+        "new_items_eligible_if_seed_is_carried": 1,
+        "qualified_required_items_before": 4,
+        "writer_handles_with_displaced_exact_support": {
+          "native_assertions": 30
+        }
+      },
+      "prefix_exact_distinct": 184,
+      "prefix_physical_bytes": 122930,
+      "prefix_transfer_bytes_exactly_writer_reopened": 121125,
+      "prefix_transfers": 184,
+      "prefix_transfers_exactly_writer_reopened": 181,
+      "retained_host_clock_before_writer_ready": {
+        "all_source_materialization_union_ms": 1438.412,
+        "graph_support_open_union_ms": 384.275
+      },
+      "unchanged_observation_linked_transfers": 181,
+      "unchanged_observation_unlinked_bytes": 1805,
+      "unchanged_observation_unlinked_transfers": 3,
+      "witnesses_eligible_with_exact_covered_reuse": 0,
+      "witnesses_eligible_without_unlinked_transfers": 0,
+      "writer_exact_reopens": 418
+    },
+    "Q08": {
+      "allowance_blocked_witnesses": 1,
+      "graph_granted": 578,
+      "graph_recap_successful_in_writer": 481,
+      "graph_successful": 483,
+      "graph_successful_in_later_jev": 0,
+      "graph_successful_in_writer": 483,
+      "graph_with_recap_support": 481,
+      "lexical_first_held_projection": {
+        "displaced_prefix_transfers": 11,
+        "earlier_required_items_lost_with_seed": 0,
+        "held_writer_items_lost": 0,
+        "held_writer_items_still_covered": 4,
+        "items_covered_by_held_writer_plus_seed": 5,
+        "lexical_seed_exact_ranges": 31,
+        "new_items_eligible_if_seed_is_carried": 1,
+        "qualified_required_items_before": 4,
+        "writer_handles_with_displaced_exact_support": {
+          "native_assertions": 18
+        }
+      },
+      "prefix_exact_distinct": 203,
+      "prefix_physical_bytes": 129879,
+      "prefix_transfer_bytes_exactly_writer_reopened": 127739,
+      "prefix_transfers": 203,
+      "prefix_transfers_exactly_writer_reopened": 200,
+      "retained_host_clock_before_writer_ready": {
+        "all_source_materialization_union_ms": 1093.122,
+        "graph_support_open_union_ms": 611.382
+      },
+      "unchanged_observation_linked_transfers": 200,
+      "unchanged_observation_unlinked_bytes": 2140,
+      "unchanged_observation_unlinked_transfers": 3,
+      "witnesses_eligible_with_exact_covered_reuse": 0,
+      "witnesses_eligible_without_unlinked_transfers": 0,
+      "writer_exact_reopens": 539
+    }
+  },
+  "epoch": 299,
+  "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "schema": "held_prefix_use_v1"
+}

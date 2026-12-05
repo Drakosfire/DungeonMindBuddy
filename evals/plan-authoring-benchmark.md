@@ -13,6 +13,18 @@ The [bounded recap geometry check](../tests/test_native_corpus_source_access.py)
 
 The [named recap passage checks](../tests/test_native_direct_source_selection.py) exercise a direct registered recap choice and the shared lexical choice. Direct selection contributes one matched published passage. Lexical discovery nominates published spans from the named revision, preserves other eligible sources, and reopens the selected spans after the durable section grant. Verify that missing coverage is explicit and that saved citations reopen the exact UTF-8 bytes without a whole-source read of the named recap.
 
+The [selected-body checkpoint checks](../Docs/Reports/REPORT-retrieval-rebuilds.md#carry-the-committed-selected-body-grant-into-observation) compare guarded and full-load observation after the same selected published passage grants. Verify the ordered readback, one commit per transaction, corrupt checkpoint refusal and exact observation replay.
+
+The [capture reuse checks](../tests/test_native_direct_source_selection.py) keep current nomination and the direct grant after lexical capture while reusing verified bytes for the same exact pin and authority. Compare the catalog, observed excerpt, allowance, and citation. An epoch change requires a fresh open. Revocation returns no passage.
+
+The [direct companion check](../Docs/Reports/REPORT-retrieval-rebuilds.md#the-shorter-matching-direct-passage-recovered-q12) keeps one direct read and prefers a shorter proof with the same literal matches when it extends an exact captured section already selected on that ballot. An unavailable alternative permits one attempt at the original nomination if it still fits the shared budget. Verify the retained section, exact new citation and the exhaustion path.
+
+The [compound shortlist check](../Docs/Reports/REPORT-retrieval-rebuilds.md#one-published-proof-replaced-two-q15-ranges) replaces two adjacent shortlisted ranges with one exact published proof from the existing secondary nomination. It preserves the literal matches, priority and shared byte allowance. Check one open on success, ordered recovery under the same budget on unavailability, and propagation of integrity failures.
+
+The [disjoint direct-read check](../Docs/Reports/REPORT-retrieval-rebuilds.md#q13-recovered-the-historical-proof-and-missed-its-early-finish) uses an equally matched and no-wider proof to avoid overlap with a turn's existing exact-source coverage. Check availability, stale or overlapping candidates, fallback within the charged budget and the exact citation through the writer.
+
+The [route window checks](../tests/test_native_source_candidate_scope.py) keep separate exact passages for the endpoints of one verified route. A single-character interior match keeps its ordinary lexical rank. When two campaign or session windows tie, leave the ordinary priority in place. Qualify used evidence after the existing durable section grants and shared recap cap.
+
 The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
 
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.
@@ -39,7 +51,17 @@ The [selected body batch check](../tests/test_surface_native_build_ordinary.py) 
 
 Published recap geometry uses bounded term nomination in the default ordinary source search. The [unnamed recap check](../tests/test_native_direct_source_selection.py) exercises the existing search and read actions with exact citation reopening and refuses full-body discovery for that recap. Older unnamed recaps need publication coverage before their legacy search path can retire.
 
-The [published recap shortlist check](../tests/test_native_corpus_source_access.py) preserves rare explicit name matches before text acquisition on a truncated search. Chronological and complete shortlists retain their order. Verify one nomination and one bounded open with the same transfer authority and explicit partial coverage.
+The [published recap shortlist check](../tests/test_native_corpus_source_access.py) preserves rare explicit name matches before text acquisition on a truncated search. A truncated inferred episode window mixes literal and window nominations within the same 32 slots, then retains their transfer order. Explicit routes and complete lists retain their existing priority. The [source navigation check](../tests/test_native_source_navigation_labels.py) verifies that an explicit session cutoff scopes sources before nomination. Within that scope, use Core's literal match order before the named-hint priority. Verify one nomination and one bounded open with the same transfer authority and explicit partial coverage.
+
+The [session-window offer check](../tests/test_native_source_candidate_scope.py) keeps the confirmed standalone window and existing keyword-qualified alternatives in the shared ballot. A separate campaign or session hint keeps the existing view. An excluded anchor cannot confirm the window, and post-cutoff recaps stay outside the ballot.
+
+The [whole-source ballot check](../tests/test_native_direct_source_selection.py) defers an automatic whole nonrecap after lexical search only while a proper section from that exact revision remains offered. Verify named and user-adopted sources, expansion, and the no-section fallback. An acknowledged mixed batch still applies its original whole selection with the ordinary read grant.
+
+The [recap refill check](../tests/test_native_corpus_source_access.py) replaces only a refused slot with an eligible adjacent proof from the same revision and priority tier. With a session cutoff, prefer the less-represented matched term before breaking a tie by span width. Verify the exact transfer order and recap byte limits.
+
+The [recap window balance check](../tests/test_native_corpus_source_access.py) keeps one representative of an identical term signature. When a new term cannot fit alongside the admitted spans, verify that its same-revision replacement actually fits, stays in its priority tier, and leaves projection uncharged.
+
+The [mixed Graph and corpus check](../tests/test_native_direct_source_selection.py) settles an acknowledged corpus search before the first fresh Graph grant on the cap candidate. Both acquisitions bind the same producing ballot and preserve exact citations. A pending search refuses a new offer and a settled search disappears from the remaining work. The [unresolved Graph control](../tests/test_surface_native_build_ordinary.py) confirms that a pending Graph grant starts neither another Core read nor an early search.
 
 The [ordinary Plan ballot check](../tests/test_agent_native_corpus_sources.py) keeps a bounded published passage alongside stronger legacy lexical matches. It exercises selection through the actual opening Jev request, one authorized passage read, and exact citation reopening.
 

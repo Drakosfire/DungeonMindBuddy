@@ -1,0 +1,426 @@
+{
+  "cleanup": {
+    "owned_app_removed": true,
+    "owned_conversations_deleted_and_absent": 2,
+    "owned_core_removed": true
+  },
+  "focused_tests_passed": 35,
+  "held_nomination_projection": {
+    "cases": {
+      "Q04": {
+        "baseline_coverage": 4,
+        "changes": [
+          {
+            "incumbent_already_in_fixed_writer": true,
+            "new_width": 879,
+            "old_width": 799
+          }
+        ],
+        "new_items": 0,
+        "observations": {
+          "direct_observations": 23,
+          "exact_cached_winner_pending_in_same_contiguous_ballot": 14,
+          "existing_exact_cached_winner": 14,
+          "same_winner_and_alternate_across_every_cut": 14
+        },
+        "old_items_lost": 0,
+        "projected_coverage": 4,
+        "required": 4
+      },
+      "Q06": {
+        "baseline_coverage": 5,
+        "changes": [
+          {
+            "incumbent_already_in_fixed_writer": true,
+            "new_width": 291,
+            "old_width": 360
+          },
+          {
+            "incumbent_already_in_fixed_writer": false,
+            "new_width": 1349,
+            "old_width": 1642
+          }
+        ],
+        "new_items": 0,
+        "observations": {
+          "direct_observations": 26,
+          "exact_cached_winner_pending_in_same_contiguous_ballot": 23,
+          "existing_exact_cached_winner": 24,
+          "later_budget_changes_novelty_choice": 3,
+          "same_winner_and_alternate_across_every_cut": 20
+        },
+        "old_items_lost": 0,
+        "projected_coverage": 5,
+        "required": 8
+      },
+      "Q07": {
+        "baseline_coverage": 3,
+        "changes": [
+          {
+            "incumbent_already_in_fixed_writer": true,
+            "new_width": 834,
+            "old_width": 938
+          }
+        ],
+        "new_items": 1,
+        "observations": {
+          "direct_observations": 3,
+          "exact_cached_winner_pending_in_same_contiguous_ballot": 3,
+          "existing_exact_cached_winner": 3,
+          "same_winner_and_alternate_across_every_cut": 3
+        },
+        "old_items_lost": 0,
+        "projected_coverage": 4,
+        "required": 4
+      },
+      "Q08": {
+        "baseline_coverage": 5,
+        "changes": [
+          {
+            "incumbent_already_in_fixed_writer": false,
+            "new_width": 742,
+            "old_width": 940
+          }
+        ],
+        "new_items": 0,
+        "observations": {
+          "direct_observations": 16,
+          "exact_cached_winner_pending_in_same_contiguous_ballot": 14,
+          "existing_exact_cached_winner": 14,
+          "later_budget_changes_novelty_choice": 1,
+          "same_winner_and_alternate_across_every_cut": 13
+        },
+        "old_items_lost": 0,
+        "projected_coverage": 5,
+        "required": 5
+      },
+      "Q09": {
+        "baseline_coverage": 8,
+        "changes": [
+          {
+            "incumbent_already_in_fixed_writer": true,
+            "new_width": 1432,
+            "old_width": 1199
+          }
+        ],
+        "new_items": 0,
+        "observations": {
+          "direct_observations": 17,
+          "exact_cached_winner_pending_in_same_contiguous_ballot": 6,
+          "existing_exact_cached_winner": 6,
+          "same_winner_and_alternate_across_every_cut": 6
+        },
+        "old_items_lost": 0,
+        "projected_coverage": 8,
+        "required": 8
+      },
+      "Q10": {
+        "baseline_coverage": 6,
+        "changes": [
+          {
+            "incumbent_already_in_fixed_writer": false,
+            "new_width": 417,
+            "old_width": 944
+          },
+          {
+            "incumbent_already_in_fixed_writer": false,
+            "new_width": 499,
+            "old_width": 718
+          },
+          {
+            "incumbent_already_in_fixed_writer": false,
+            "new_width": 1379,
+            "old_width": 1199
+          },
+          {
+            "incumbent_already_in_fixed_writer": false,
+            "new_width": 912,
+            "old_width": 1011
+          }
+        ],
+        "new_items": 0,
+        "observations": {
+          "direct_observations": 21,
+          "exact_cached_winner_pending_in_same_contiguous_ballot": 17,
+          "existing_exact_cached_winner": 17,
+          "same_winner_and_alternate_across_every_cut": 17
+        },
+        "old_items_lost": 0,
+        "projected_coverage": 6,
+        "required": 6
+      }
+    },
+    "provider_calls": 0,
+    "scope": "Held direct-plus-pending-section projection. Forecast writer intervals with recorded choices and successful authority held fixed. Ordinary settlement and writer inclusion require live proof."
+  },
+  "ordinary": {
+    "Q06": {
+      "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+      "candidate_revision": "1169053dac509339ba1cecefbca81af86fc34fe8",
+      "cases": {
+        "Q06": {
+          "baseline": {
+            "app_rows_original": 106,
+            "app_rows_retained": 96,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 128,
+              "connection": 173,
+              "execution_validation": 70,
+              "sql_mutation": 121,
+              "sql_select": 1384,
+              "turn_decode_validation": 52
+            },
+            "covered": 5,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 4601.31,
+              "app_storage_outside_above": 6475.73,
+              "controller_prep_outside_above": 1090.78,
+              "dispatch_to_first_jev": 306.5,
+              "jev_dispatch_to_headers": 3553.0,
+              "jev_headers_to_sdk_result": 932.8,
+              "unassigned": 2886.11,
+              "writer_prep_outside_above": 22.86
+            },
+            "dispatch_to_first_jev_ms": 307.42,
+            "dispatch_to_local_writer_transport_ms": 20156.07,
+            "dispatch_to_verified_ready_ms": 19870.02,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 407,
+            "jev_calls": 8,
+            "jev_input_tokens": 89044,
+            "jev_metered_calls": 8,
+            "jev_output_tokens": 17077,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 158606,
+            "recap_range_transfers": 212,
+            "required": 8,
+            "retained_jev_transport_attempts": 8,
+            "same_ballot_order": {
+              "same_receipted_controller": true,
+              "search_first": true
+            },
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 3,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 4
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 198861
+          },
+          "candidate": {
+            "app_rows_original": 113,
+            "app_rows_retained": 96,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 131,
+              "connection": 178,
+              "execution_validation": 71,
+              "sql_mutation": 123,
+              "sql_select": 1418,
+              "turn_decode_validation": 55
+            },
+            "covered": 5,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 5067.86,
+              "app_storage_outside_above": 8515.89,
+              "controller_prep_outside_above": 2075.29,
+              "dispatch_to_first_jev": 347.8,
+              "jev_dispatch_to_headers": 4289.9,
+              "jev_headers_to_sdk_result": 1528.6,
+              "unassigned": 3182.45,
+              "writer_prep_outside_above": 24.41
+            },
+            "dispatch_to_first_jev_ms": 348.88,
+            "dispatch_to_local_writer_transport_ms": 25370.54,
+            "dispatch_to_verified_ready_ms": 25033.28,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 409,
+            "jev_calls": 9,
+            "jev_input_tokens": 100803,
+            "jev_metered_calls": 9,
+            "jev_output_tokens": 19237,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 160094,
+            "recap_range_transfers": 214,
+            "required": 8,
+            "retained_jev_transport_attempts": 9,
+            "same_ballot_order": {
+              "same_receipted_controller": true,
+              "search_first": true
+            },
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 4,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 3
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 206642
+          },
+          "candidate_failure_present": false,
+          "new_items_in_verified_packet": 0,
+          "previous_items_lost": 0
+        }
+      },
+      "comparison_basis": "recap-episode-q06.SViptKXr",
+      "epoch": 299,
+      "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+      "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+      "indexed_passages": 464,
+      "observation_scope": "matched_corpus_and_question_with_live_jev",
+      "retained_revision": "7f6744086549ccf9d0ae95745cea70215e0c670c",
+      "schema": "rebased_recap_cap_ordinary_writer_off_v1",
+      "writer_provider_calls": 0
+    },
+    "Q07": {
+      "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+      "candidate_revision": "1169053dac509339ba1cecefbca81af86fc34fe8",
+      "cases": {
+        "Q07": {
+          "baseline": {
+            "app_rows_original": 58,
+            "app_rows_retained": 58,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 75,
+              "connection": 105,
+              "execution_validation": 33,
+              "sql_mutation": 69,
+              "sql_select": 776,
+              "turn_decode_validation": 33
+            },
+            "covered": 3,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 609.21,
+              "app_storage_outside_above": 3348.64,
+              "controller_prep_outside_above": 480.27,
+              "dispatch_to_first_jev": 310.7,
+              "jev_dispatch_to_headers": 2419.8,
+              "jev_headers_to_sdk_result": 227.1,
+              "unassigned": 334.12,
+              "writer_prep_outside_above": 0.76
+            },
+            "dispatch_to_first_jev_ms": 311.5,
+            "dispatch_to_local_writer_transport_ms": 7908.35,
+            "dispatch_to_verified_ready_ms": 7731.4,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 33,
+            "jev_calls": 4,
+            "jev_input_tokens": 33217,
+            "jev_metered_calls": 4,
+            "jev_output_tokens": 8515,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 35812,
+            "recap_range_transfers": 32,
+            "required": 4,
+            "retained_jev_transport_attempts": 4,
+            "same_ballot_order": null,
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 1,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 1
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 89240
+          },
+          "candidate": {
+            "app_rows_original": 58,
+            "app_rows_retained": 58,
+            "app_tags_before_ready_from_retained_rows": {
+              "commit": 75,
+              "connection": 105,
+              "execution_validation": 33,
+              "sql_mutation": 69,
+              "sql_select": 776,
+              "turn_decode_validation": 33
+            },
+            "covered": 4,
+            "disjoint_host_ms": {
+              "acquisition_outside_above": 696.78,
+              "app_storage_outside_above": 2988.55,
+              "controller_prep_outside_above": 511.89,
+              "dispatch_to_first_jev": 265.8,
+              "jev_dispatch_to_headers": 1706.1,
+              "jev_headers_to_sdk_result": 257.5,
+              "unassigned": 288.8,
+              "writer_prep_outside_above": 0.78
+            },
+            "dispatch_to_first_jev_ms": 266.68,
+            "dispatch_to_local_writer_transport_ms": 6925.92,
+            "dispatch_to_verified_ready_ms": 6717.08,
+            "duplicate_exact_recap_transfers": 0,
+            "exact_citation_reopens": 30,
+            "jev_calls": 4,
+            "jev_input_tokens": 33217,
+            "jev_metered_calls": 4,
+            "jev_output_tokens": 8515,
+            "provider_models": [
+              "jev-1.14.0"
+            ],
+            "recap_range_bytes": 36646,
+            "recap_range_transfers": 33,
+            "required": 4,
+            "retained_jev_transport_attempts": 4,
+            "same_ballot_order": null,
+            "source_grant_groups": {
+              "native_body_read_authorized_v1": 1,
+              "native_body_search_authorized_v1": 1,
+              "native_direct_source_authorized_v1": 1
+            },
+            "whole_recap_transfers": 0,
+            "writer_packet_bytes": 85311
+          },
+          "candidate_failure_present": false,
+          "new_items_in_verified_packet": 1,
+          "previous_items_lost": 0
+        }
+      },
+      "comparison_basis": "recap-current-q07.cng_sr5o",
+      "epoch": 299,
+      "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+      "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+      "indexed_passages": 464,
+      "observation_scope": "matched_corpus_and_question_with_live_jev",
+      "retained_revision": "dce1e07c33a2722fd9a2feb666bb1c4f64656e82",
+      "schema": "rebased_recap_cap_ordinary_writer_off_v1",
+      "writer_provider_calls": 0
+    }
+  },
+  "q07_same_source_exact_ownership": {
+    "candidate": [
+      {
+        "direct_citation_reopened": true,
+        "direct_read_captured_by_search": false,
+        "direct_sequence": 26,
+        "direct_width_bytes": 834,
+        "direct_writer_included": true,
+        "incumbent_body_observations_from_same_ballot": [
+          {
+            "citation_reopened": true,
+            "sequence": 77,
+            "writer_included": true
+          }
+        ],
+        "incumbent_chosen_in_same_ballot": true,
+        "same_exact_incumbent_as_direct": false
+      }
+    ],
+    "retained": [
+      {
+        "direct_citation_reopened": true,
+        "direct_read_captured_by_search": true,
+        "direct_sequence": 26,
+        "direct_width_bytes": 938,
+        "direct_writer_included": true,
+        "incumbent_body_observations_from_same_ballot": [],
+        "incumbent_chosen_in_same_ballot": true,
+        "same_exact_incumbent_as_direct": true
+      }
+    ]
+  },
+  "review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7429845915",
+  "schema": "shared_recap_pending_section_ordinary_qualification_v1"
+}

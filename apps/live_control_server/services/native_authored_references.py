@@ -32,4 +32,5 @@ def acquire(adapter):
         grant = adapter.fence.turn.graph_context_execution.events[-1]
         adapter.turn, _ = adapter.fence.append('observe_native_authored_reference', 'event_id', uuid4(),
             authorization_event_id=grant.event_id, materialize=lambda admitted: read_authored_reference(
-                adapter.native_query_context, admitted, adapter.native_query_context.principal))
+                adapter.native_query_context, admitted, adapter.native_query_context.principal,
+                reserve_transfer=getattr(adapter, 'reserve_recap_transfer', None)))
