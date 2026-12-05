@@ -18,15 +18,12 @@ describe("app chrome band", () => {
   });
 
   it("keeps Tools, Edit, Projection, and Author Node drawers inside the chrome band", () => {
-    const styles = readCss("styles.css");
     const tools = readCss("surfaceInteraction/toolHost/ToolHostView.css");
     const projection = readCss("surfaceInteraction/projection/projectionHost.css");
     const plan = readCss("planSurface/planSurface.css");
 
     expect(tools).toMatch(/\.app-tools-toolbox-drawer\s*\{[^}]*top:\s*var\(--app-chrome-top\)/s);
     expect(tools).toMatch(/\.app-tools-toolbox-drawer\s*\{[^}]*bottom:\s*var\(--app-chrome-bottom\)/s);
-    expect(styles).toMatch(/\.app-edit-toolbox-drawer\s*\{[^}]*top:\s*var\(--app-chrome-top\)/s);
-    expect(styles).toMatch(/\.app-edit-toolbox-drawer\s*\{[^}]*bottom:\s*var\(--app-chrome-bottom\)/s);
 
     expect(projection).toMatch(/\.surface-projection-drawer\s*\{[^}]*top:\s*var\(--app-chrome-top\)/s);
     expect(projection).toMatch(/\.surface-projection-drawer\s*\{[^}]*bottom:\s*var\(--app-chrome-bottom\)/s);

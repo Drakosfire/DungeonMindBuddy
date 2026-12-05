@@ -42,7 +42,7 @@ afterEach(() => {
   window.history.replaceState({}, "", "/");
 });
 
-it("routes World Plan title, Save, formatting and insertion through the real docked EditHost at 390×844", async () => {
+it("routes World Plan title, Save, formatting and insertion through the inline toolbar at 390×844", async () => {
   Object.defineProperty(window, "innerWidth", { configurable: true, value: 390 });
   Object.defineProperty(window, "innerHeight", { configurable: true, value: 844 });
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
@@ -137,11 +137,9 @@ it("routes World Plan title, Save, formatting and insertion through the real doc
     loaded_revision: 3,
   });
 
-  const view = renderPlan();
-  const host = await screen.findByTestId("surface-edit-host");
-  fireEvent.click(within(host).getByRole("button", { name: "Edit" }));
+  renderPlan();
+  const host = await screen.findByTestId("markdown-editor-toolbar");
   await waitFor(() => expect(within(host).getByRole("button", { name: "Save Plan" })).toBeEnabled());
-  expect(host).toHaveAttribute("data-layout", "dock");
   const planPage = screen.getByTestId("world-owned-plan");
   expect(within(planPage).getByRole("heading", { level: 1, name: "New Plan" })).toHaveClass("sr-only");
   expect(within(planPage).queryByText("WORLD PLAN")).not.toBeInTheDocument();
@@ -151,18 +149,6 @@ it("routes World Plan title, Save, formatting and insertion through the real doc
   expect(screen.getByTestId("plan-authoring-identity")).toHaveTextContent("Unsaved Plan draft");
   const localId = JSON.parse(localStorage.getItem(draftKey) ?? "null").local_draft_id;
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`plan-local-draft:${localId}`));
-  expect(new Set(currentPublication!.editCommands.map((command) => command.id)).size).toBe(currentPublication!.editCommands.length);
-  expect(currentPublication!.editCommands.every((command) =>
-    command.target.kind === "plan-local-draft" && command.target.id === localId)).toBe(true);
-  const retiredSave = currentPublication!.editCommands.find((command) => command.label === "Save Plan")!.invoke;
-  const retiredBold = currentPublication!.editCommands.find((command) => command.label === "Bold")!.invoke;
-  expect(within(screen.getByTestId("world-owned-plan")).queryByLabelText("Plan title")).toBeNull();
-  expect(within(screen.getByTestId("world-owned-plan")).queryByRole("button", { name: "Save Plan" })).toBeNull();
-  expect(within(screen.getByTestId("world-owned-plan")).queryByRole("button", { name: "Bold" })).toBeNull();
-
-  fireEvent.click(within(host).getByRole("button", { name: "Close Edit" }));
-  expect(within(host).queryByLabelText("Plan title")).toBeNull();
-  fireEvent.click(within(host).getByRole("button", { name: "Edit" }));
   expect(within(host).getByLabelText("Plan title")).toHaveValue("Plan");
   fireEvent.change(within(host).getByLabelText("Plan title"), { target: { value: "Edited title" } });
   expect(JSON.parse(localStorage.getItem(draftKey) ?? "null").title).toBe("Edited title");
@@ -178,13 +164,5 @@ it("routes World Plan title, Save, formatting and insertion through the real doc
   expect(create).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldId, title: "Edited title" }));
   expect(commit).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldId, document_id: savedRecord.document_id }));
   await waitFor(() => expect(screen.getByTestId("edit-target")).toHaveTextContent(`document:${savedRecord.document_id}`));
-  const savedJournal = localStorage.getItem(draftKey);
-  retiredSave();
-  retiredBold();
-  expect(commit).toHaveBeenCalledTimes(1);
-  expect(localStorage.getItem(draftKey)).toBe(savedJournal);
-  const unmountedSave = currentPublication!.editCommands.find((command) => command.label === "Save Plan")!.invoke;
-  view.unmount();
-  unmountedSave();
   expect(commit).toHaveBeenCalledTimes(1);
 });

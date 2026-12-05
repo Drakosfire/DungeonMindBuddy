@@ -5,8 +5,6 @@ import { beforeEach, describe, expect, it } from "vitest";
 import { useConversationPlacement } from "../ui/conversationPlacement";
 beforeEach(() => window.localStorage.setItem("buddy.conversation.placement", "side"));
 function PlacementControls() { const [,set] = useConversationPlacement(); return <><button onClick={()=>set("bottom")}>Bottom</button><button onClick={()=>set("side")}>Side</button><button onClick={()=>set("float")}>Float</button></> }
-import { readFileSync } from "node:fs";
-import { URL as NodeURL } from "node:url";
 
 import { AgentInteractionChrome } from "./AgentInteractionChrome";
 import { AgentInteractionProvider } from "./AgentInteractionProvider";
@@ -209,12 +207,6 @@ describe("AgentInteractionChrome", () => {
     const user = userEvent.setup();
     const originalInnerWidth = window.innerWidth;
     const originalInnerHeight = window.innerHeight;
-    const style = document.createElement("style");
-    const planPanelRule = readFileSync(new NodeURL("../styles.css", import.meta.url), "utf8")
-      .match(/#root:has\(\.plan-agent-shell\.agent-interaction-shell--plan\.open\)\s+\.app-shell--edit-dock\s+\.app-wrap\s+:is\(\.plan-surface-root,\s*\.world-owned-plan\)\s*\{[^}]*\}/s)?.[0];
-    expect(planPanelRule).toBeTruthy();
-    style.textContent = planPanelRule ?? "";
-    document.head.appendChild(style);
     const appRoot = document.createElement("div");
     appRoot.id = "root";
     appRoot.style.setProperty("--agent-plan-panel-width", "512px");
@@ -222,7 +214,7 @@ describe("AgentInteractionChrome", () => {
     const renderPlanChrome = (present = true, surfaceId: "plan" | "build" = "plan") => (
       <AgentInteractionProvider>
         <AskPluginSlotProvider>
-          <div className="app-shell--edit-dock" data-testid="plan-app-shell">
+          <div className="app-shell" data-testid="plan-app-shell">
             <div className="app-wrap">
               <div className="plan-surface-root" data-testid="plan-surface-content" />
               {surfaceId === "plan" ? <PublishPlanContext /> : <PublishBuildContext />}
@@ -239,7 +231,6 @@ describe("AgentInteractionChrome", () => {
     try {
       const appShell = screen.getByTestId("plan-app-shell");
       const chrome = screen.getByTestId("agent-interaction-chrome");
-      const planContent = screen.getByTestId("plan-surface-content");
       const host = screen.getByTestId("agent-interaction-ask-host");
       expect(appShell.parentElement).toBe(appRoot);
       expect(chrome.parentElement).toBe(appRoot);
@@ -249,7 +240,6 @@ describe("AgentInteractionChrome", () => {
       await user.click(screen.getByRole("button", { name: "Open" }));
       expect(host).not.toHaveAttribute("hidden");
       expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("440px");
-      expect(getComputedStyle(planContent).width).toContain("var(--agent-plan-panel-width");
 
       const sheetResizer = screen.getByRole("separator", { name: "Resize Buddy sheet" });
       expect(Number(sheetResizer.getAttribute("aria-valuenow"))).toBe(Math.round(844 * 0.64));
@@ -295,7 +285,6 @@ describe("AgentInteractionChrome", () => {
       expect(appRoot.style.getPropertyValue("--agent-plan-panel-width")).toBe("512px");
     } finally {
       view.unmount();
-      style.remove();
       appRoot.remove();
       Object.defineProperty(window, "innerWidth", { configurable: true, value: originalInnerWidth });
       Object.defineProperty(window, "innerHeight", { configurable: true, value: originalInnerHeight });

@@ -314,13 +314,13 @@ describe("App inspector integration", () => {
     expect(screen.queryByRole("link", { name: /live play/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /retrieval/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /tiptap|developer spike/i })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Graph tools" }));
     expect(within(screen.getByTestId("surface-context-module")).getByRole("button", { name: "Add object" })).toBeInTheDocument();
     await userEvent.setup().type(screen.getByLabelText("Create a World"), "Chrome-owned World");
     await userEvent.setup().click(screen.getByRole("button", { name: "Create World" }));
     expect(await screen.findByRole("heading", { name: "Chrome-owned World" })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Graph tools" }));
     expect(within(screen.getByTestId("surface-context-module")).getByRole("button", { name: "Add object" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Projection" })).not.toBeInTheDocument();
@@ -480,8 +480,8 @@ describe("App inspector integration", () => {
     await waitFor(() => {
       expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument();
     });
-    expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
-    expect(screen.getByTestId("surface-edit-host")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
+    expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
     expect(screen.getByTestId("surface-tool-host")).toBeInTheDocument();
 
     const user = userEvent.setup();
@@ -499,11 +499,11 @@ describe("App inspector integration", () => {
       expect(document.querySelectorAll(".surface-projection-host")).toHaveLength(1);
     });
     expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
-    expect(document.querySelectorAll('[data-testid="surface-edit-host"]')).toHaveLength(1);
+    expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
     } finally { liveApi.setNativeGraphAccessToken(null); fetchSpy.mockRestore(); }
   });
 
-  it("E7: route remount keeps singular ToolHost, EditHost, and Agent chrome", async () => {
+  it("E7: route remount keeps singular ToolHost and Agent chrome", async () => {
     const buildDocId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const buildRecord = fixtureWorkspaceDocumentRecord({
       document_id: buildDocId,
@@ -591,7 +591,7 @@ describe("App inspector integration", () => {
     expect(await screen.findByTestId("build-surface-shell")).toBeInTheDocument();
     await waitFor(() => {
       expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
-      expect(document.querySelectorAll('[data-testid="surface-edit-host"]')).toHaveLength(1);
+      expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
     });
 
@@ -619,7 +619,7 @@ describe("App inspector integration", () => {
       expect(document.querySelectorAll(".plan-conversation-dock")).toHaveLength(1);
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
       expect(screen.getAllByPlaceholderText("Ask Buddy, or tell it what to change…")).toHaveLength(1);
-      expect(document.querySelectorAll('[data-testid="surface-edit-host"]').length).toBeLessThanOrEqual(1);
+      expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
     });
 
     await waitFor(() => expect(committed).toHaveBeenCalledWith(planId));
@@ -632,7 +632,7 @@ describe("App inspector integration", () => {
     expect(await screen.findByTestId("build-surface-shell")).toBeInTheDocument();
     await waitFor(() => {
       expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
-      expect(document.querySelectorAll('[data-testid="surface-edit-host"]')).toHaveLength(1);
+      expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
     });
     expect(screen.getByTestId("build-markdown-editor")).toHaveTextContent("Faction Notes");

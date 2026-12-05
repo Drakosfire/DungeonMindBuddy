@@ -529,28 +529,12 @@
 
 /* The shared Edit drawer is fixed over the left edge. Build alone reserves that
    space so its paper reflows instead of hiding text behind the companion. */
-@media (min-width: 42.001rem) {
-  body:has([data-document-surface="build"])
-    .app-shell--edit-dock:has(.app-edit-toolbox--docked.open)
-    .app-wrap
-    .build-workspace-projection
-    .build-surface-with-graph-context {
-    width: min(76rem, calc(100% - var(--app-edit-host-dock-width) - 2rem));
-    max-width: none;
-    margin-left: calc(var(--app-edit-host-dock-width) + 1rem);
-    margin-right: 1rem;
-  }
-}
 @media (max-width: 42rem) {
   .build-workspace-projection .build-surface-with-graph-context { width: 100%; padding: 0; }
 }
 
 /* Build authoring companions float without intercepting the document. Their
    selectors outrank the shared narrow Edit-dock backdrop rule. */
-body:has([data-document-surface="build"])
-  .app-shell--edit-dock
-  .app-edit-toolbox--docked
-  .app-edit-toolbox-backdrop,
 body:has([data-document-surface="build"])
   .app-tools-toolbox
   .app-tools-toolbox-backdrop {
@@ -645,10 +629,6 @@ body:has([data-document-surface="build"])
   .build-empty-document-prompt__starters button { padding: .34rem .62rem; font-size: .76rem; }
 
   body:has([data-document-surface="build"])
-    .app-shell--edit-dock:has(.app-edit-toolbox--docked.open)
-    .app-edit-toolbox--docked
-    .app-edit-toolbox-drawer,
-  body:has([data-document-surface="build"])
     .app-tools-toolbox
     .app-tools-toolbox-drawer {
     top: auto; bottom: 0; left: 0; right: 0; width: 100%; height: 42dvh; max-height: 42dvh;
@@ -657,14 +637,6 @@ body:has([data-document-surface="build"])
 
   /* Keep the bottom-sheet overlap scrollable: the paper's final lines can be
      brought above Edit instead of remaining trapped beneath it. */
-  body:has([data-document-surface="build"])
-    .app-shell--edit-dock:has(.app-edit-toolbox--docked.open)
-    .app-wrap
-    .build-workspace-projection
-    .conversation-dock__reader {
-    padding-block-end: calc(42dvh + 1rem + env(safe-area-inset-bottom));
-    scroll-padding-block-end: calc(42dvh + 1rem + env(safe-area-inset-bottom));
-  }
 }
 
 /* Keep actions in the workspace frame; paper is reserved for authored content. */
