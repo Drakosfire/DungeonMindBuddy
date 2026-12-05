@@ -4,11 +4,34 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOpeningSceneToSingleBeat, canInsertAfterSceneCue, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, canInsertAfterSceneCue, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
 function insert(kind:'scene'|'beat') {return insertPlanStructure(editor,kind,editor.state);}
+it('round-trips a connected scene choice and rejects a missing destination without mutating the draft', () => {
+  mount([
+    '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->', '## Act one', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->', '### Arrival', '', 'Keep this cue.', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:yard -->', '### Yard', '', 'Keep that cue.',
+  ].join('\n'));
+  const before = editor.getJSON();
+  const outcomes = [{label: 'Take the stairs', sceneId: 'scene:yard'}, {label: 'Wait at the gate', sceneId: 'scene:arrival'}];
+  expect(() => addConnectedSceneChoice(editor, editor.state, 'scene:arrival', 'How do we enter?', [
+    outcomes[0], {...outcomes[1], sceneId: 'scene:missing'},
+  ])).toThrow('existing scene');
+  expect(editor.getJSON()).toEqual(before);
+  addConnectedSceneChoice(editor, editor.state, 'scene:arrival', 'How do we enter?', outcomes);
+  const markdown = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(markdown).toContain('Keep this cue.');
+  expect(markdown).toContain('Keep that cue.');
+  expect(indexPlayableStructureV2(markdownToTiptapDoc(markdown).doc)).toMatchObject({status: 'ready', index: {
+    choices: [{sceneId: 'scene:arrival'}], options: [{activates: ['scene:yard']}, {activates: ['scene:arrival']}],
+  }});
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(before);
+});
+
 it("keeps a played fork as one optional route with its original departure and rejoin",()=>{
  mount([
   '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
