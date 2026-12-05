@@ -9,7 +9,8 @@ import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
 import { planCardRange, planCardScopeKey } from './planCardEditing';
-import { parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
+import type { InspectionPin } from "../api/nativeGraphInspection";
+import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
 import { parseTableJson, TABLE_LANGUAGE } from '../preparedTables/tableGrammar';
 import { admittedSavedStatblockTarget, savedStatblockHref, type SavedStatblockTarget } from '../statblocks/savedStatblockLocation';
@@ -672,6 +673,20 @@ export function insertSavedSceneStatblock(editor: Editor, expected: EditorState,
   const link = schema.marks.link.create({ href });
   const paragraph = schema.nodes.paragraph.create(null, schema.text(title, [link]));
   insertAfterSceneCue(editor, expected, paragraph);
+}
+
+export function insertSceneWorldReference(editor: Editor, expected: EditorState, worldId: string,
+  pin: InspectionPin, nodeId: string, label: string) {
+  const title = label.trim().replace(/\s+/g, " ");
+  if (!title || !isValidGraphNodeId(nodeId) || pin.managed_world_id !== worldId
+    || pin.scope_mode !== "world" || pin.campaign_id !== null) {
+    throw new Error("Choose a reviewed object from this World.");
+  }
+  const { schema } = editor;
+  const reference = schema.nodes.runbookReference.create({
+    kind: "ref", refType: "graph-node", refId: nodeId, label: title,
+  });
+  insertAfterSceneCue(editor, expected, schema.nodes.paragraph.create(null, reference));
 }
 
 /** Place a verified citation at the start of the intended scene body, independent of cursor position. */

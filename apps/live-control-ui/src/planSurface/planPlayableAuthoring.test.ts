@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -466,6 +466,32 @@ it('inserts a same-World statblock revision as a single portable scene reference
  const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
  expect(saved).toContain('A twig cracks.\n\n[Caretaker](/statblock?world=hempholm&draft=draft-a&revision=rev-exact)\n\nKeep this cue.');
  expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
+});
+
+it("inserts a reviewed World reference after the cue and rejects stale or foreign selections", () => {
+  mount([
+    "<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->", "## Act one", "",
+    "<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->", "### Arrival", "",
+    "Read the note.", "", "Keep this cue.",
+  ].join("\n"));
+  let nextCue = 0;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "paragraph") return;
+    if (node.textContent === "Read the note.") editor.commands.setTextSelection(pos + 3);
+    if (node.textContent === "Keep this cue.") nextCue = pos + 3;
+  });
+  const chosen = editor.state;
+  const pin = { managed_world_id: "hempholm", native_world_id: "native", binding_version: 1,
+    revision_id: "head", scope_mode: "world" as const, campaign_id: null };
+  expect(() => insertSceneWorldReference(editor, chosen, "other", pin, "ent:caretaker", "Caretaker")).toThrow("this World");
+  editor.commands.setTextSelection(nextCue);
+  expect(() => insertSceneWorldReference(editor, chosen, "hempholm", pin, "ent:caretaker", "Caretaker")).toThrow("cursor changed");
+  expect(editor.state.doc).toBe(chosen.doc);
+  editor.commands.setTextSelection(chosen.selection.from);
+  insertSceneWorldReference(editor, editor.state, "hempholm", pin, "ent:caretaker", "Caretaker");
+  const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(saved).toContain("Read the note.\n\n[Caretaker](#dmb-ref:graph-node:ent:caretaker)\n\nKeep this cue.");
+  expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
 });
 
 it("attaches an exact citation only inside the named scene and does not duplicate it", () => {

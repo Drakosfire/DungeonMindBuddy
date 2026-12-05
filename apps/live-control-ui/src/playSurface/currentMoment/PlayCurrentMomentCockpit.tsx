@@ -1,3 +1,7 @@
+import {
+  useWorldPlanGraphReferenceActivation,
+  WorldPlanGraphReferenceActivationProvider,
+} from "../../planSurface/components/WorldPlanGraphReferenceActivation";
 import { InspectedSceneEncounter } from "../../combat/InspectedSceneEncounter";
 import {useTourNavigationOwner} from '../../guidedTour/Navigation';
 import {runPins as guidedRunPins} from '../../guidedTour/ownerPins';
@@ -5,7 +9,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useEffect, useRef, useState, type KeyboardEvent } from "react";
+import { useEffect, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   LiveApiError,
@@ -204,6 +208,21 @@ function narrowPlayViewport(): boolean {
   return typeof window !== "undefined"
     && typeof window.matchMedia === "function"
     && window.matchMedia("(max-width: 60rem)").matches;
+}
+
+function WorldReferenceSceneCard(props: ComponentProps<typeof SceneCard>) {
+  const { activateNode } = useWorldPlanGraphReferenceActivation();
+  return <SceneCard {...props} onActivateGraphNode={activateNode} />;
+}
+
+function PlaySceneCard(props: ComponentProps<typeof SceneCard>) {
+  const { worldId, documentId, sceneId } = props.identity;
+  if (!worldId) return <SceneCard {...props} />;
+  return <WorldPlanGraphReferenceActivationProvider
+    worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
+  >
+    <WorldReferenceSceneCard {...props} />
+  </WorldPlanGraphReferenceActivationProvider>;
 }
 
 function playSceneCardChoices(decisions: readonly NativeRunbookChoiceV2[], selections: Readonly<Record<string, string>>): SceneCardChoice[] {
@@ -1032,7 +1051,7 @@ export function PlayCurrentMomentCockpit({
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
           {workspaceKind === "current" && activeFork ? (
-            <SceneCard identity={sceneCardIdentity(activeFork.fork_id)}
+            <PlaySceneCard identity={sceneCardIdentity(activeFork.fork_id)}
               scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}
               choices={[]} variant="play-current" kicker="Session fork" headingId="play-workspace-heading"
               headingRef={workspaceHeadingRef}
@@ -1053,7 +1072,7 @@ export function PlayCurrentMomentCockpit({
               data-testid="play-workspace-current"
               aria-labelledby="play-workspace-heading"
             >
-              <SceneCard
+              <PlaySceneCard
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 choices={playSceneCardChoices(decisions, run.progress.selections)}
@@ -1133,7 +1152,7 @@ export function PlayCurrentMomentCockpit({
               data-inspecting-current={inspectedScene.id === currentScene?.id ? "true" : "false"}
               aria-labelledby="play-workspace-heading"
             >
-              <SceneCard
+              <PlaySceneCard
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 choices={playSceneCardChoices(inspectedDecisions, run.progress.selections)}
