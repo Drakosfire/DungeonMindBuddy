@@ -1587,6 +1587,57 @@ The cap draft now includes that routing fix and the ordinary Plan ballot
 fix from [#5958](https://github.com/Drakosfire/DungeonMindBuddy/pull/5958#issuecomment-7427534835)
 through its main base. Q10 coverage on the combined cap runtime remains open.
 
+#### The rebased cap passed Q08 and lost two Q10 items
+
+The exact rebased runtime `e78963b09d` ran both registered Build requests
+with the same 464 published passages and live Jev model as their controls.
+Both verified writer packets reached the local transport sink with zero
+external writer calls. All 503 offered citations reopened. The owned App
+clone and Core fixture were removed.
+[Aggregate receipt](evidence/shared-recap-cap-rebased-e78963b09d.json)
+
+| Case | Required coverage | Reopens | Jev calls / source grant groups | Writer packet bytes | Dispatch → first Jev | Dispatch → verified writer-ready | Dispatch → local writer transport |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q08 registered → rebased cap | 4/5 → 5/5 | 539 → 499 | 9 / 8 → 8 / 5 | 257,978 → 202,037 | 0.245 → 0.312 s | 26.098 → 21.434 s | 26.808 → 21.737 s |
+| Q10 binary-scope control → rebased cap | 5/6 → 3/6 | 5 → 4 | 9 / 7 → 5 / 4 | 30,692 → 29,473 | 0.311 → 0.238 s | 15.584 → 8.820 s | 15.783 → 9.041 s |
+
+Q08 again sent the exact 117-offer acquisition ballot. Jev selected three
+Graph objects that expanded to 571 assertions and the writer packet covered
+every required item. Its 233 physical recap ranges transferred 164,493 bytes.
+Q10 physically transferred 34 ranges and 40,889 bytes. In both turns every
+range and per-revision union stayed within the substantive limits, and every
+revision's physical transfer stayed below its body length. Q08's highest
+physical share was 99.98%, including overlapping transfers. Its highest
+substantive union covered 79.25% of the substantive recap text.
+
+Q10's two losses share one previously cited 951-byte passage. Both turns
+authorized the same lexical query. The prior search catalog offered four
+ranges from this revision and the rebased catalog offered three. The same
+three transfers occurred in both arms and used 3,568 of the 4,096 allowed
+bytes. Adding the fourth in that order would use 4,519. An offline replay of
+the current reservation owner accepted the observed prefix and refused the
+fourth range. The same source's later direct grant reused an acquired
+1,804-byte range. Neither turn issued a Graph assertion grant.
+
+The existing cap can carry the five previously covered Q10 items. An
+evaluation-only check kept the exact citations from other sources and used
+just the 901-byte and 951-byte ranges from the affected revision. Their
+combined 1,852 bytes cover the needed evidence from that revision. Use this
+as a feasibility check for changing which ranges consume the budget. Keep
+the cap and check whether term-ranked offers can defer some prose reads
+until selection. Preserve useful preview evidence and include the existing
+holdouts before changing the ordinary owner. The two live model sequences
+differ, so their elapsed times cannot isolate the cap's latency effect.
+[Lexical passage owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py) ·
+[Ordinary search owner](../../apps/live_control_server/services/corpus_source_navigation.py)
+
+The ordinary Build interruption check exited the worker after both a lexical
+observation and a Graph observation were committed. After claim expiry, the
+same request returned 409 `turn_receipt_unverifiable`. The attempt and events
+were retained, and the retry issued zero provider calls or passage batches.
+This establishes refusal at the current route for that frozen attempt.
+[Recovery check](../../tests/test_native_direct_source_selection.py)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.

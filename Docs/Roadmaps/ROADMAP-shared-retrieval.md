@@ -191,12 +191,17 @@ lost Q06 item and preserved all previously covered Q06 required items, with
 was byte-identical across both runs. Its differing Graph choices excluded
 the three covering assertions before the cap ran. The Build scope fix on
 `main` reached Q10 writer-ready with 5/6 required items. The rebased cap
-candidate still needs to qualify Q08, Q10, the remaining Q06 evidence and
-the full serving cohort.
+recovered Q08 at 5/5 and fell to 3/6 on Q10. Q10's first three lexical
+transfers left too little of that recap's allowance for one passage carrying
+two required items. A bounded subset of the retained ranges fits with the
+missing passage. Keep the cap draft held and test the order and timing of
+lexical transfers before changing the limit. The remaining Q06 evidence
+and full serving cohort still have to qualify.
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
 [Q08 exact ballot and projected grant](../Reports/REPORT-retrieval-rebuilds.md#q08-changed-selection-on-the-same-first-ballot)
 [Q10 source routing](../Reports/REPORT-retrieval-rebuilds.md#q10-passed-source-routing-on-main)
+[Rebased Q08 and Q10](../Reports/REPORT-retrieval-rebuilds.md#the-rebased-cap-passed-q08-and-lost-two-q10-items)
 
 Passage-only acquisition and the current raw-byte cap are live. The isolated
 Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens
