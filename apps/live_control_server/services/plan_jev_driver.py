@@ -849,7 +849,7 @@ class PlanJevDriver:
         return dict(candidates=candidates, dialogue=self.dialogue,
             examined_candidates=examined, allowed_operations=operations)
 
-    def _settled_build_arguments(self, previous):
+    def _settled_build_arguments(self, previous, *, source_view=None):
         """Apply a settled Build decision under its existing APP claim and offer the next round."""
         from uuid import uuid4
         from application_state.agent_conversation.build_source_free import shared_build_page_catalog
@@ -858,17 +858,21 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4, object_record_catalog
         from application_state.agent_conversation.native_retrieval import (
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
-            NativeRetrievalSelectedV2, _current_selection_from_execution, retrieval_ballot_scope, source_expansion_handle,
+            NativeRetrievalSelectedV2, _current_selection_from_execution, source_expansion_handle,
         )
         from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
+        from .corpus_source_navigation import _navigation_view
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
         from .native_retrieval_runtime import CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches
         from .native_source_navigation import navigator
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
         turn = adapter.fence.turn
-        execution, scope_sha256, _ = retrieval_ballot_scope(turn)
+        view = source_view if source_view is not None and source_view.turn is turn else _navigation_view(turn)
+        execution, scope_sha256 = view.admitted_execution, view.scope_sha256
+        if execution is None or (source_view is not None and view is not source_view and query != view.query):
+            raise ValueError("Pending retrieval cannot substitute its prepared query")
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
@@ -886,7 +890,7 @@ class PlanJevDriver:
             if previous is None and conclude_final_batch(adapter, selected.event_id):
                 return None
         if self.native_sources is None:
-            self.native_sources = navigator(adapter)
+            self.native_sources = navigator(adapter, view=view)
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
         read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
@@ -897,12 +901,12 @@ class PlanJevDriver:
                 object_catalog = object_record_catalog(query)
         if selected is not None:
             object_handles = {unit.handle for unit in object_catalog.units} if object_catalog is not None else set()
-            grant, search, auths_read, reads = sources._events()
+            grant, search, auths_read, reads = view.events
             settled = {sources._handle(g) for g in auths_read if g.event_id in reads}
             if grant is not None and search is not None:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
             if previous is None:
-                native_offers = {row.handle for row in sources.offered()}
+                native_offers = {row.handle for row in sources.offered(view=view)}
             else:
                 if (previous.selection_event != selected or previous.parent.request_id != selected.decision_request_id
                         or previous.parent.digest != selected.parent_request_sha256):
@@ -943,7 +947,7 @@ class PlanJevDriver:
                           for identity in records}
                 offers = object_candidates(object_catalog, **attempts)
                 examined = object_candidates(object_catalog, examined=True, opened=opened, **attempts)
-            source_offers, source_examined = sources.ballot_rows()
+            source_offers, source_examined = sources.ballot_rows(view=view)
             candidates = [*offers, *source_offers]
             reviewed = [*examined, *source_examined]
             for handle, page in pages.items():
@@ -957,18 +961,19 @@ class PlanJevDriver:
     async def run(self, *, transport=None, api_key=None, observe_round=None):
         trace = getattr(self.adapter, "trace", None)
         measure_host = getattr(trace, "measure_host_work", nullcontext)
+        preflight_view = None
         with measure_host("retrieval_run_preflight"):
             from application_state.agent_conversation.plan_contextual_targets import is_question
             fence = getattr(self.adapter, 'fence', None)
             if self.settled_build:
-                from application_state.agent_conversation.build_pending_native import pending_native_owner
+                from .corpus_source_navigation import _navigation_view
 
                 with measure_host("retrieval_pending_owner_snapshot"):
                     turn = fence.turn
                 with measure_host("retrieval_pending_owner_validation"):
-                    _, _, settlement = pending_native_owner(turn)
-                del turn  # Release the snapshot before advancing the claim.
-                if self.adapter.native_query != settlement.native_query:
+                    preflight_view = _navigation_view(turn)
+                del turn
+                if self.adapter.native_query != preflight_view.query:
                     raise ValueError("Pending retrieval cannot substitute its prepared query")
             elif fence is not None and is_question(fence.turn.graph_context_execution):
                 if self.current is not None:
@@ -982,9 +987,11 @@ class PlanJevDriver:
         measure = getattr(trace, "phase_before_first_jev", nullcontext)
 
         def advance(previous):
+            nonlocal preflight_view
             if self.settled_build:
                 with trace.measure_host_work("settled_retrieval_pass") if trace is not None else nullcontext():
-                    arguments = self._settled_build_arguments(previous)
+                    arguments = self._settled_build_arguments(previous, source_view=preflight_view)
+                preflight_view = None
                 if arguments is None:
                     self.finished = True
                     return None

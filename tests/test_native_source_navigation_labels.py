@@ -28,6 +28,27 @@ def navigation(case):
     return NativeBodyNavigation(adapter), catalog
 
 
+def test_projection_reuses_only_the_same_turn_snapshot(inspection, monkeypatch):
+    from apps.live_control_server.services import corpus_source_navigation
+
+    registered(inspection)
+    nav, _ = navigation(inspection)
+    old = nav.projection_view()
+    project = corpus_source_navigation._navigation_view
+    rebuilt = []
+
+    def record(turn):
+        rebuilt.append(turn)
+        return project(turn)
+
+    monkeypatch.setattr(corpus_source_navigation, '_navigation_view', record)
+    assert nav.projection_view(view=old) is old and not rebuilt
+    current = SimpleNamespace(**vars(old.turn))
+    nav.adapter.fence.turn = current
+    assert nav.projection_view(view=old).turn is current
+    assert rebuilt == [current]
+
+
 def test_capture_and_navigation_share_only_pinned_core_metadata(inspection, monkeypatch):
     registered(inspection)
     view = inspection.lane.repo.open_native_source_view('world:test')
