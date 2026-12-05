@@ -1573,3 +1573,158 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
             read=lambda _: reads.append(True))
     assert not reads
     assert grant_snapshot(case) == corrupted
+
+
+@pytest.mark.parametrize('outcome', ['complete', 'unavailable', 'epoch-changed', 'integrity-error'])
+def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
+    publication_lane, tmp_path, monkeypatch, outcome,
+):
+    """A single ballot acquires two registered recap passages after both grants."""
+    from dataclasses import replace
+    from hashlib import sha256
+    import dungeonmind.application.vnext as vnext
+    from dungeonmind.domain.errors import PersistenceIntegrityError
+    from application_state.agent_conversation.plan_jev_decision import current_selection
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+    from apps.live_control_server.services import native_source_display
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    bodies = (
+        '---\ntitle: First recap\n---\n\nÉphanna repaired the bridge.\n\nUnrelated first detail.\n',
+        '---\ntitle: Second recap\n---\n\nThe guard repaired the bridge.\n\nUnrelated second detail.\n',
+    )
+    second_digest = sha256(bodies[1].encode()).hexdigest()
+    published = {}
+    publish_original = vnext.publish_native_text_source_evidence
+
+    def publish(*args, **kwargs):
+        request = kwargs['request']
+        if request.admission_id in ('human-selected-source', second_digest):
+            index = 0 if request.admission_id == 'human-selected-source' else 1
+            raw = bodies[index].encode()
+            request = type(request).model_validate(request.model_dump() | {
+                'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
+                           'object_id': f'fixture-recap-{index}', 'revision_id': 'fixture-revision'},
+                'spans': _recap_source_spans(bodies[index], raw, sha256(raw).hexdigest()),
+            })
+            kwargs['request'] = request
+            result = publish_original(*args, **kwargs)
+            published[result.source_artifact_id] = result
+            return result
+        return publish_original(*args, **kwargs)
+
+    monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish)
+    display_original = native_source_display.source_display_metadata
+
+    def display(items, world_id):
+        rows = display_original(items, world_id)
+        for item, row in zip(items, rows, strict=True):
+            if item.origin and item.origin.object_id.startswith('fixture-recap-'):
+                index = int(item.origin.object_id[-1])
+                row.update(label=f'Session {index + 9} recap', kind='recap', campaign_id='fixture-c1',
+                           session_id=f'session-{index + 9}', status='available',
+                           metadata_revision='fixture-revision', origin_matches_current_metadata=True)
+        return rows
+
+    monkeypatch.setattr(native_source_display, 'source_display_metadata', display)
+    requested, adapters, passage_batches, retries = [], [], [], []
+    advance_epoch = False
+    repo_type = type(publication_lane.repo)
+    original_view = repo_type.open_native_source_view
+
+    def open_view(repository, *args, **kwargs):
+        nonlocal advance_epoch
+        view = original_view(repository, *args, **kwargs)
+        if advance_epoch:
+            advance_epoch = False
+            return SimpleNamespace(epoch=view.epoch + 1)
+        return view
+
+    monkeypatch.setattr(repo_type, 'open_native_source_view', open_view)
+    view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
+    install_recap_passage_reader(monkeypatch, view_type, requested)
+    original_spans = core.open_admitted_native_evidence_spans
+
+    def open_spans(access, evidence_ids, **kwargs):
+        nonlocal advance_epoch
+        if len(evidence_ids) == 2:
+            adapter = adapters[-1]
+            turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.turn.turn_id)
+            selected = current_selection(turn)
+            grants = [e for e in turn.graph_context_execution.events
+                      if type(e) is NativeDirectSourceAuthorizedV1
+                      and e.provider_attempt_id == selected.controller_attempt_id
+                      and e.source_artifact_id in published]
+            assert len(grants) == 2
+            assert {g.source_artifact_id for g in grants} == set(published)
+            assert not any(type(e) is NativeDirectSourceObservedV1
+                           and e.authorization_event_id in {g.event_id for g in grants}
+                           for e in turn.graph_context_execution.events)
+            passage_batches.append(tuple(evidence_ids))
+            if outcome == 'integrity-error':
+                raise PersistenceIntegrityError('Fixture group integrity error')
+        elif passage_batches and evidence_ids[0] in passage_batches[0]:
+            retries.append(evidence_ids[0])
+            if outcome == 'integrity-error' and evidence_ids[0] == passage_batches[0][1]:
+                raise PersistenceIntegrityError('Fixture second source integrity error')
+        opened = original_spans(access, evidence_ids, **kwargs)
+        if len(evidence_ids) == 2:
+            if outcome == 'epoch-changed':
+                advance_epoch = True
+            if outcome == 'unavailable':
+                return replace(opened, passages=(opened.passages[0], None), complete=False)
+        return opened
+
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_spans)
+    original_one, original_batch = core.open_admitted_native_text, core.open_admitted_native_text_batch
+
+    def no_recap_one(access, evidence_id):
+        assert not any(evidence_id in {b.evidence_ref_id for b in receipt.bindings}
+                       for receipt in published.values())
+        return original_one(access, evidence_id)
+
+    def no_recap_batch(access, evidence_ids):
+        assert not set(evidence_ids) & {b.evidence_ref_id for receipt in published.values()
+                                        for b in receipt.bindings}
+        return original_batch(access, evidence_ids)
+
+    monkeypatch.setattr(core, 'open_admitted_native_text', no_recap_one)
+    monkeypatch.setattr(core, 'open_admitted_native_text_batch', no_recap_batch)
+
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+        message='Who repaired the bridge?', native_body='direct_support', direct_source='session-9-and-10-recaps',
+        native_source_text=bodies[0], native_corpus_sources=((second_digest, bodies[1]),),
+        before_provider=lambda adapter, _: adapters.append(adapter), capture_pending=True, dispatch=send)
+    events = case.turn.graph_context_execution.events
+    grants = [e for e in events if type(e) is NativeDirectSourceAuthorizedV1
+              and e.source_artifact_id in published]
+    observed = [e for e in events if type(e) is NativeDirectSourceObservedV1
+                and e.authorization_event_id in {g.event_id for g in grants}]
+    assert len(published) == len(grants) == 2
+    assert len(passage_batches) == 1
+    assert retries == (list(passage_batches[0]) if outcome in {'epoch-changed', 'integrity-error'} else [])
+    if outcome == 'integrity-error':
+        first, = observed
+        assert first.authorization_event_id == grants[0].event_id
+        assert first.catalog.span_pin.evidence_ref_id == passage_batches[0][0]
+        assert case.turn.status == 'interrupted' and case.turn.completion is None
+        return
+    assert [e.authorization_event_id for e in observed] == [g.event_id for g in grants]
+    assert [e.excerpt is not None for e in observed] == [True, outcome != 'unavailable']
+    available = [e for e in observed if e.excerpt is not None]
+    assert passage_batches[0][:len(available)] == tuple(e.catalog.span_pin.evidence_ref_id for e in available)
+    assert case.turn.status == 'completed'
+    citations = case.turn.completion.native_body_citations
+    for observed_read in available:
+        index, citation = next((i, c) for i, c in enumerate(citations)
+                               if c.read_event_id == observed_read.event_id)
+        response = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/'
+                                   f'{case.turn.turn_id}/native-body-excerpts/{index}')
+        assert response.status_code == 200, response.text
+        assert response.json()['content'] == observed_read.excerpt.text
+        assert response.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256

@@ -1349,11 +1349,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if direct_source == 'full-document':
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'}
-            if direct_source == 'session-9-recap':
+            if direct_source in {'session-9-recap', 'session-9-and-10-recaps'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
+                labels = ('Session 9 recap', 'Session 10 recap') if direct_source == 'session-9-and-10-recaps' else ('Session 9 recap',)
                 selected = {i for i, candidate in enumerate(candidates)
-                    if candidate['kind'] == DIRECT_RECAP_PASSAGE_KIND and 'Session 9 recap' in candidate['label']}
+                    if candidate['kind'] == DIRECT_RECAP_PASSAGE_KIND
+                    and any(label in candidate['label'] for label in labels)}
             if direct_source == 'direct-then-passages':
                 passages = {i for i, c in enumerate(candidates)
                     if c['kind'] == 'Exact source section' and 'Session 9 recap' in c['label']}

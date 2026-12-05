@@ -4,7 +4,7 @@ from contextlib import ExitStack, closing, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
-from itertools import groupby, takewhile
+from itertools import batched, groupby, takewhile
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -1049,12 +1049,33 @@ class NativeBodyNavigation:
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                         )
-                        for _, grant, _ in observed_native_source_reads(direct_group):
-                            with measure('native_source_materialization'):
-                                result = batch.read(source_artifact_id=grant.source_artifact_id,
-                                    source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
-                                    user_text=user_text)
-                            reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
+                        def source_key(row):
+                            grant = row[1]
+                            return grant.source_artifact_id, grant.source_revision_id, grant.content_sha256
+
+                        for published, selected_group in groupby(
+                            direct_group, key=lambda row: batch.published_choice(source_key(row)),
+                        ):
+                            for chunk in batched(selected_group, batch.published_group_limit):
+                                issued = observed_native_source_reads(chunk)
+                                if published and len(chunk) > 1:
+                                    issued = tuple(issued)
+                                    with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
+                                        results = batch.read_published_group(
+                                            tuple(source_key(row) for row in chunk), user_text=user_text,
+                                        )
+                                    if results is not None:
+                                        reads.extend(
+                                            dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result)
+                                            for (_, grant, _), result in zip(issued, results, strict=True)
+                                        )
+                                        continue
+                                for _, grant, _ in issued:
+                                    with measure('native_source_materialization'):
+                                        result = batch.read(source_artifact_id=grant.source_artifact_id,
+                                            source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
+                                            user_text=user_text)
+                                    reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
                         next_index = index + len(direct_group)
