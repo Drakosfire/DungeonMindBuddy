@@ -1,0 +1,42 @@
+{
+  "schema": "dmb_rules_evidence_bundle_v1",
+  "ruleset_id": "dnd_2024_srd_5_2_1",
+  "title": "D&D 2024 · SRD 5.2.1 · Enlarge/Reduce",
+  "coverage": "Enlarge/Reduce concentration and the Enlarge effect only.",
+  "source_export": {
+    "format": "rules_ingestion_mark3_joined",
+    "evidence_sha256": "644e065f49c14c5159a58866bea81b6ccf263dd138601f2ace903c9837f99f58",
+    "verification_sha256": "1ad3d12b6739128804fcdb5157aa29b3d31b911841b9fe30883e55000ff90ff5"
+  },
+  "attribution": "This work includes material from the System Reference Document 5.2.1 (“SRD 5.2.1”) by Wizards of the Coast LLC, available at https://www.dndbeyond.com/srd. The SRD 5.2.1 is licensed under the Creative Commons Attribution 4.0 International License, available at https://creativecommons.org/licenses/by/4.0/legalcode.",
+  "units": [
+    {
+      "unit_id": "4e5d7ee11c4a688a88208ee8f126bc2079b3569d8a01af0a26e9bc3e87680641",
+      "text": "Casting Time: Action Range: 30 feet Components: V, S, M (a pinch of powdered iron) Duration: Concentration, up to 1 minute",
+      "text_sha256": "43c614764da619aa433436d28259eba40876e352d313ae97a72d442e6287a7f5",
+      "stage_b_content_hash": "45aa95f065c5ba47d6c7d067470b598c6683231e45ac64105fab2648aef2ae59",
+      "page_fingerprint": "a01b8d1565f443b75695fd9f788008a601edda726448e8dade9dd041840f1cb9",
+      "gate_passed": true,
+      "section": "Enlarge/Reduce · Duration",
+      "source_title": "System Reference Document 5.2.1",
+      "source_uri": "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf",
+      "source_sha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
+      "pdf_page_index": 126,
+      "printed_page": 127
+    },
+    {
+      "unit_id": "f87871931ec86f271501b6855c57148da036d8b13abfd5a8e79c643b792c4d67",
+      "text": "Enlarge. The target's size increases by one category-from Medium to Large, for example. The target also has Advantage on Strength checks and Strength saving throws. The target's attacks with its enlarged weapons or Unarmed Strikes deal an extra 1d4 damage on a hit.",
+      "text_sha256": "7aaf6099db990c4a1b50d00cedf31c8b89cce0c696f2890c95c02d83f4e53576",
+      "stage_b_content_hash": "178024a4e1347a7b0adeeff63ecfa02c8b33213405784d61b57eedbf0f207c43",
+      "page_fingerprint": "842906bd5fcd1a10af20ab0e7c327ba75913bbcabc1a041378ade31a4f1bd6e8",
+      "gate_passed": true,
+      "section": "Enlarge/Reduce · Enlarge effect",
+      "source_title": "System Reference Document 5.2.1",
+      "source_uri": "https://media.dndbeyond.com/compendium-images/srd/5.2/SRD_CC_v5.2.1.pdf",
+      "source_sha256": "8974902d109d6e63672d7c490bde9ccf052410503d9cfa768237154fbc5e3d87",
+      "pdf_page_index": 127,
+      "printed_page": 128
+    }
+  ]
+}
