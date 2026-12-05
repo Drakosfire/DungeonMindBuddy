@@ -352,3 +352,35 @@ function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedSt
   editor.view.focus();
   return id;
 }
+
+/** Update the authored destinations without replacing the choice or its option text. */
+export function setPlanOptionDestinations(editor: Editor, optionId: string, targetIds: readonly string[]) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("Open the editable Plan Document to change an option’s destinations.");
+  }
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== "ready") throw new Error("Fix the playable structure first.");
+  const option = before.index.options.find(entry => entry.optionId === optionId);
+  if (!option) throw new Error("This option is no longer in the Plan.");
+
+  const destinations = [...new Set(targetIds)];
+  if (destinations.some(id => option.suppresses.includes(id))) {
+    throw new Error("An option cannot activate and suppress the same destination.");
+  }
+  if (destinations.length === option.activates.length &&
+      destinations.every((id, index) => option.activates[index] === id)) return;
+
+  const { tr } = editor.state;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "listItem" || node.attrs.playableElementId !== optionId) return;
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, playableActivates: destinations.length ? destinations : null });
+    return false;
+  });
+  if (!tr.docChanged) throw new Error("The option could not be found in the editor.");
+
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== "ready") throw new Error("Choose destinations that exist in this Plan.");
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused this destination change.");
+}
