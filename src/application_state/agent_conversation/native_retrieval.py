@@ -440,13 +440,18 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
         or trace.get("capture_status") != "recording"
     ):
         raise ValueError("Native selection capture belongs to another request")
+    from .context_trace import controller_response_item_id
+    from .native_execution import uses_build_source_observation
+
+    item_id = (controller_response_item_id(auth.provider_attempt_id, receipt.context_receipt_sha256)
+               if uses_build_source_observation(execution)
+               else f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}")
     captures = [
         m
         for o in trace.get("observations", [])
         if o.get("kind") == "context_snapshot" and o.get("stage") == "after"
         for m in o.get("materials", [])
-        if m.get("item_id")
-        == f"unvalidated-native-retrieval-result:{auth.provider_attempt_id}"
+        if m.get("item_id") == item_id
     ]
     if len(captures) != 1 or captures[0].get("text") != raw:
         raise ValueError(

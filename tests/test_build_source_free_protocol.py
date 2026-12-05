@@ -2688,8 +2688,9 @@ def pending_app_runtime_case(monkeypatch, *, seed=None, initial_request_json=Non
         if 'jsonb_agg(material)' in sql:
             authorization = next(event for event in reversed(state.turn.graph_context_execution.events)
                                  if type(event) is t.NativeRetrievalAuthorizedV1)
-            assert args == (f'unvalidated-native-retrieval-result:{authorization.provider_attempt_id}',
-                            state.turn.turn_id, state.turn.attempt)
+            receipt_sha = state.turn.graph_context_receipt.context_receipt_sha256
+            item_id = f'unvalidated-controller-decision:{authorization.provider_attempt_id}:{receipt_sha}'
+            assert args == (item_id, state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (payload,))
         return prompt_reference_rows(sql, args, state.turn.turn_id, payload['observations'])
     state.conn.execute = query
@@ -5072,10 +5073,11 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
                 resolved_model='jev-1.14.0', response_model='jev-1.14.0', latency_ms=1,
                 retry_count=0, state='completed', provider_attempt_count=1))
         response = result.model_dump_json(by_alias=True)
+        response_id = f'unvalidated-controller-decision:{auth.provider_attempt_id}:{receipt.context_receipt_sha256}'
         state.native_trace = {'world_id': state.turn.world_id, 'conversation_id': str(state.turn.conversation_id),
             'turn_id': str(state.turn.turn_id), 'attempt': state.turn.attempt, 'capture_status': 'recording',
             'observations': [{'kind': 'context_snapshot', 'stage': 'after', 'materials': [{
-                'item_id': f'unvalidated-native-retrieval-result:{auth.provider_attempt_id}', 'text': response}]}]}
+                'item_id': response_id, 'text': response}]}]}
         state.native_prompt = {'kind': 'prompt_reference', 'sequence': 0, 'elapsed_ms': 0,
             'evidence_id': str(uuid4()), 'provider_attempt_id': str(auth.provider_attempt_id),
             'provider': auth.provider, 'model': auth.model, 'api_mode': auth.api_mode,
@@ -5088,7 +5090,7 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
             if 'SELECT observation' in sql:
                 return prompt_reference_rows(sql, args, state.turn.turn_id, [state.native_prompt] * state.prompt_count)
             assert 'jsonb_agg(material)' in sql
-            assert args == (f'unvalidated-native-retrieval-result:{auth.provider_attempt_id}', state.turn.turn_id, state.turn.attempt)
+            assert args == (response_id, state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (state.native_trace,))
         state.conn.execute = query
         def call(method, **kwargs):
@@ -5260,7 +5262,8 @@ def test_pending_native_sdk_entry_refuses_missing_capture_or_lost_access(monkeyp
 
 
 @pytest.mark.parametrize('failure', [
-    'capture', 'duplicate_capture', 'foreign_trace', 'response', 'parent', 'wire', 'selection', 'access', 'expired', 'cas', 'unknown', 'generic',
+    'capture', 'capture_text', 'duplicate_capture', 'foreign_receipt', 'foreign_trace', 'response', 'parent', 'wire',
+    'selection', 'access', 'expired', 'cas', 'unknown', 'generic',
 ])
 def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypatch, failure):
     from datetime import timedelta
@@ -5280,7 +5283,11 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
         evidence = proof | {'response_json': response}
         before = state.persisted
         if failure == 'capture': state.native_trace['observations'] = []
+        elif failure == 'capture_text': state.native_trace['observations'][0]['materials'][0]['text'] += ' '
         elif failure == 'duplicate_capture': state.native_trace['observations'][0]['materials'] *= 2
+        elif failure == 'foreign_receipt':
+            material, = state.native_trace['observations'][0]['materials']
+            material['item_id'] = f"{material['item_id'].rsplit(':', 1)[0]}:{'0' * 64}"
         elif failure == 'foreign_trace': state.native_trace['world_id'] = 'foreign'
         elif failure == 'response': evidence['response_json'] += ' '
         elif failure == 'parent':
@@ -5409,11 +5416,15 @@ def test_pending_native_runtime_actual_sdk_preserves_full_dialogue_and_prepared_
             assert driver.response_received
             assert driver.call['inference_observation']['input_tokens'] == 23
             assert driver.call['usage']['total_tokens'] == 27
-            captured = {material.item_id.split(':', 1)[0]: material.text
+            attempt_id = driver.authorization.provider_attempt_id
+            captured = [(material.item_id, material.text)
                 for observation in state.trace.observations if observation.kind == 'context_snapshot'
-                for material in observation.materials}
-            assert captured['unvalidated-controller-decision'] == driver.proof['response_json']
-            assert captured['unvalidated-native-retrieval-result'] == driver.proof['response_json']
+                for material in observation.materials
+                if material.item_id.startswith(f'unvalidated-controller-decision:{attempt_id}:')
+                or material.item_id == f'unvalidated-native-retrieval-result:{attempt_id}']
+            receipt_sha = adapter.fence.turn.graph_context_receipt.context_receipt_sha256
+            assert captured == [(f'unvalidated-controller-decision:{attempt_id}:{receipt_sha}',
+                                 driver.proof['response_json'])]
             assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 

@@ -27,6 +27,10 @@ MAX_SOURCE_PASSAGE_CHARS_PER_READ = 12_000
 SafeTraceCode = Annotated[str, Field(pattern=r"^[a-z][a-z0-9_]{0,63}$")]
 
 
+def controller_response_item_id(provider_attempt_id: UUID, receipt_sha256: str) -> str:
+    return f"unvalidated-controller-decision:{provider_attempt_id}:{receipt_sha256}"
+
+
 class TraceModel(BaseModel):
     model_config = ConfigDict(extra="forbid", populate_by_name=True)
 

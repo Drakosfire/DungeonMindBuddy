@@ -561,15 +561,17 @@ class PlanJevDispatch:
                 else:
                     raw = result.model_dump_json()
             with measure_storage("controller_response_capture"):
+                from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+
+                native = type(self.authorization) is NativeRetrievalAuthorizedV1
                 if pending:
                     a.context_capture.controller_decision_response(
                         raw, producing_provider_attempt_id=self.authorization.provider_attempt_id)
-                from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
-                native = type(self.authorization) is NativeRetrievalAuthorizedV1
-                capture_name = "unvalidated-native-retrieval-result" if native else "unvalidated-plan-jev-result"
-                a.context_capture.observe({"kind": "context_snapshot", "stage": "after", "materials": [{
-                    "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
-                    "state": "model_context", "role": "assistant", "text": raw}]})
+                if not (pending and native):
+                    capture_name = "unvalidated-native-retrieval-result" if native else "unvalidated-plan-jev-result"
+                    a.context_capture.observe({"kind": "context_snapshot", "stage": "after", "materials": [{
+                        "item_id": f"{capture_name}:{self.authorization.provider_attempt_id}",
+                        "state": "model_context", "role": "assistant", "text": raw}]})
             from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
             if type(self.authorization) is NativePlanAuthorScopeAuthorizedV1:
                 return self._acknowledge_author_scope(result, raw)

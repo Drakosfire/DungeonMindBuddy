@@ -4293,6 +4293,7 @@ class AgentConversationService:
         """Join native choices to their protected actual SDK request/response."""
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .context_trace import controller_response_item_id
         from .context_trace_store import read_selection_response_trace
         world_id = _world_id(world_id)
         if (type(selection) not in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
@@ -4317,8 +4318,9 @@ class AgentConversationService:
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
-                captured = read_selection_response_trace(
-                    conn, turn, f'unvalidated-native-retrieval-result:{selection.controller_attempt_id}')
+                item_id = controller_response_item_id(
+                    selection.controller_attempt_id, turn.graph_context_receipt.context_receipt_sha256)
+                captured = read_selection_response_trace(conn, turn, item_id)
                 verify_selection(turn, selection, producer_proof, captured,
                     reuse_locked_pending_turn=_locked_pending_append_input(turn, authorize_current_access) is not None)
                 if selection.operation == 'finish_retrieval':
