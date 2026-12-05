@@ -61,6 +61,8 @@ import { DurableSaveStatus, type DurableSaveState } from "../components/DurableS
 import { DocumentImageStudio } from "../media/DocumentImageStudio";
 import { createDocumentMediaBridge, type DocumentMediaState } from "../media/documentMediaBridge";
 import { MarkdownEditorCore } from "../tiptap/MarkdownEditorCore";
+import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitationContext";
+import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
 import { AppChrome } from "../chrome/AppChrome";
@@ -2242,6 +2244,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }:null,[worldId,documentId,navigationSceneId,navigationSceneTitle,canStartPlayFromSavedPlan,savedBasis,currentTourPlan]);
   useCombatProjection("plan",activePublication!==null,sceneEncounterContext);
   const cardScopeKey = `${navigationIdentity}:${cardsViewActive}:${navigationSceneId}`;
+  const citationViewIdentity = `${editorIdentity}:${cardScopeKey}:${sourceEditing}`;
+  const [citationInspection, setCitationInspection] = useState<{
+    identity: string; refId: string; label: string; trigger: HTMLButtonElement;
+  } | null>(null);
+  useLayoutEffect(() => { setCitationInspection(null); }, [citationViewIdentity]);
   if (cardScopeEpoch.current.key !== cardScopeKey) cardScopeEpoch.current = { key: cardScopeKey, generation: cardScopeEpoch.current.generation + 1 };
   const focusedCardEditable = Boolean(!composing && cardsViewActive && editor && planCardRange(editor.state.doc, navigationSceneId));
   useLayoutEffect(() => {
@@ -2769,6 +2776,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   ? "Recover the Plan before editing its layout." : null} />
             </>
           ) : null}
+          {citationInspection?.identity === citationViewIdentity && !sourceEditing && (
+            <SavedTextCitation key={citationInspection.refId} worldId={worldId}
+              refId={citationInspection.refId} label={citationInspection.label} onClose={() => {
+                setCitationInspection(null);
+                if (citationInspection.trigger.isConnected) citationInspection.trigger.focus();
+              }} />
+          )}
           <PlanSurfaceCanvasFrame
             className="world-owned-plan__canvas"
             cardLayout
@@ -2776,6 +2790,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             identityLabel={cardsViewActive ? "" : documentId ? "Plan editor" : "Unsaved Plan draft"}
             themeId="mireward-runbook"
           >
+            <EditablePlanCitationContext.Provider value={reference => {
+              if (isCurrentEditTarget(true) && !sourceEditingRef.current) {
+                setCitationInspection({ identity: citationViewIdentity, ...reference });
+              }
+            }}>
             <MarkdownEditorCore
               content={editorContent}
               documentKey={editorIdentity}
@@ -2844,6 +2863,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             >
               {(editor) => <EditorContent editor={editor} aria-label="Markdown plan" />}
             </MarkdownEditorCore>
+            </EditablePlanCitationContext.Provider>
           </PlanSurfaceCanvasFrame>
           </div>
         </div>
