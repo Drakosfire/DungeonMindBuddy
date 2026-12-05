@@ -454,6 +454,7 @@
       "apps/live-control-ui/src/selectedWorld/WorldOwnerApp.integration.test.tsx",
       "apps/live-control-ui/src/selectedWorld/WorldSelector.test.tsx",
       "apps/live-control-ui/src/selectedWorld/worldSelectionNavigation.test.ts",
+      "apps/live-control-ui/src/shared/AdventureFlow.test.tsx",
       "apps/live-control-ui/src/shared/CardSceneNavigation.test.tsx",
       "apps/live-control-ui/src/shared/Contents.test.tsx",
       "apps/live-control-ui/src/shared/SceneCard.adapters.test.tsx",
