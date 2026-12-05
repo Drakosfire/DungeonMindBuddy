@@ -236,6 +236,8 @@ def initialize_draft(record, *, fresh_ids=False):
                         'hp_after': actor['hp'], 'typed_maximum': type(maximum) is int,
                         'temp_hp_before': actor['temp_hp'], 'conditions_before': actor['conditions'],
                         'defeated_before': actor['defeated']})
+        if actor.get('waiting_to_enter'):
+            changes[-1]['waiting_to_enter'] = True
         actor.update(id=actor_map[actor['id']], temp_hp=0, conditions=[], defeated=False)
     for group in body['groups']:
         group['member_ids'] = [actor_map[member] for member in group['member_ids']]
