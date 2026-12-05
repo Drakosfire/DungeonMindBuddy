@@ -489,9 +489,13 @@ class NativePlanSession:
                             matches[event.event_id] = event
                             if len(matches) == len(export_ids):
                                 break
+                    exported = tuple(matches[event_id] for event_id in export_ids)
+                    if command is PlanSessionCommand.DIRECT_OBSERVATIONS and owned.get('following_passage_handles'):
+                        from .native_reads import following_passage_grants
+                        exported += following_passage_grants(committed.graph_context_execution.events, exported[-1])
                     return (PlanSessionClaim(committed.world_id, committed.conversation_id,
                         committed.turn_id, committed.revision, committed.attempt, lambda: deepcopy(committed)),
-                        deepcopy(tuple(matches[event_id] for event_id in export_ids)))
+                        deepcopy(exported))
                 if export_claim:
                     committed = self._committed
                     return PlanSessionClaim(committed.world_id, committed.conversation_id,

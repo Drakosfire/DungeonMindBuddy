@@ -514,7 +514,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
 ])
 def test_ordinary_build_registered_recap_reopens_exact_published_passage(
-    publication_lane, tmp_path, monkeypatch, route, with_draft, *, interrupt_body=False,
+    publication_lane, tmp_path, monkeypatch, route, with_draft, *, interrupt_body=False, interrupt_direct=False,
 ):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
@@ -547,6 +547,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     body = (('---\ntitle: Fixture recap\n---\n\n' if published_geometry else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
             + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
+    additional = '# Travel notes\n\nThe ferryman sold a brass bell.\n'
+    additional_digest = sha256(additional.encode()).hexdigest()
     fragment = ('Éphanna repaired the bridge.\n' + ('\n' if published_geometry else '')).encode()
     second = ('The guard inspected the bridge.\n' + ('\n' if published_geometry else '')).encode()
     start = body.encode().index(fragment)
@@ -554,6 +556,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     original_publish = vnext.publish_native_text_source_evidence
     def publish(*args, **kwargs):
         request = kwargs['request']
+        if after_direct and request.admission_id == additional_digest:
+            request = request.model_copy(update={'source_classification': 'dungeonbuddy.source:worldbuilding'})
+            kwargs['request'] = request
         if request.admission_id == 'human-selected-source':
             spans = (_recap_source_spans(body, body.encode(), sha256(body.encode()).hexdigest()) if published_geometry else [
                 dict(client_ref=f'support-{i}', evidence_role='support',
@@ -586,8 +591,35 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     install_recap_passage_reader(monkeypatch,
         type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id)), requested)
     selected_batches = []
+    adapters = []
     original_reopen = core.reopen_published_recap_passages
     def reopen(*args, **kwargs):
+        if after_direct:
+            from application_state.agent_conversation.native_reads import following_passage_grants
+            from application_state.errors import ApplicationStateValidationError
+
+            adapter = adapters[-1]
+            active = adapter.fence.turn
+            saved = adapter.service.inspect_turn(world_id=active.world_id, turn_id=active.turn_id)
+            events = saved.graph_context_execution.events
+            direct = [event for event in events if type(event) is NativeDirectSourceObservedV1]
+            grants = following_passage_grants(events, direct[-1])
+            assert len(direct) == len(grants) == len(kwargs['catalogs']) == 2
+            assert tuple(g.catalog_sha256 for g in grants) == tuple(c.catalog_sha256 for c in kwargs['catalogs'])
+            owner = (saved.world_id, saved.conversation_id, saved.turn_id)
+            reads = tuple(dict(event_id=e.event_id, authorization_event_id=e.authorization_event_id,
+                result=(e.catalog, e.excerpt) if e.excerpt is not None else None) for e in direct)
+            fields = dict(expected_revision=saved.revision, expected_attempt=saved.attempt, reads=reads,
+                authorize_current_access=adapter.pending_build_access)
+            from application_state.agent_conversation.native_corpus import native_body_handle
+
+            selected = tuple(native_body_handle(g.catalog_sha256, g.section_id) for g in grants)
+            with pytest.raises(ApplicationStateValidationError, match='requires its passage grants'):
+                adapter.service.observe_native_direct_sources(*owner, **fields)
+            with pytest.raises(ApplicationStateValidationError, match='differs from its original grants'):
+                adapter.service.observe_native_direct_sources(*owner, **fields, following_passage_handles=selected[:1])
+            assert adapter.service.observe_native_direct_sources(
+                *owner, **fields, following_passage_handles=selected) == (saved, False)
         before = len(requested)
         result = original_reopen(*args, **kwargs)
         selected_batches.append((tuple(kwargs['catalogs']), requested[before:]))
@@ -612,22 +644,37 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
     if not lexical:
         monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
-    if interrupt_body:
+    if interrupt_body or interrupt_direct:
         from apps.live_control_server.services import native_retrieval_activity
 
         announce = native_retrieval_activity.observed_native_source_reads
 
         def interrupt_after_first(group):
+            if (type(group[0][1]) is NativeDirectSourceAuthorizedV1) != interrupt_direct:
+                yield from announce(group)
+                return
             reads = iter(announce(group))
             yield next(reads)
-            raise ValueError('Synthetic interruption after the first selected passage')
+            raise ValueError('Synthetic interruption after the first selected read')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
     selection = 'direct-then-passages' if after_direct else 'lexical-sections' if lexical else True
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=selection,
-        native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
+        native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send,
+        native_corpus_sources=((additional_digest, additional),) if after_direct else (),
+        before_provider=(lambda adapter, _: adapters.append(adapter)) if after_direct else None)
+    if interrupt_direct:
+        assert case.response.status_code == 503 and not case.writer.calls
+        assert case.turn.status == 'interrupted'
+        events = case.turn.graph_context_execution.events
+        grants = [e for e in events if type(e) is NativeDirectSourceAuthorizedV1]
+        observed, = [e for e in events if type(e) is NativeDirectSourceObservedV1]
+        assert len(grants) == 2 and observed.authorization_event_id == grants[0].event_id
+        assert not any(type(e) is t.NativeBodyReadAuthorizedV1 for e in events)
+        assert not selected_batches
+        return
     if interrupt_body:
         assert case.response.status_code == 503 and not case.writer.calls
         assert case.turn.status == 'interrupted'
@@ -693,6 +740,18 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert replay.status_code == 200, replay.text
         assert replay.json()['knowledge_context']['delivery_replay'] is True
         assert (len(case.decisions.calls), len(case.writer.calls)) == calls
+
+
+def test_interrupted_direct_group_never_grants_following_passages(publication_lane, tmp_path, monkeypatch):
+    test_ordinary_build_registered_recap_reopens_exact_published_passage(
+        publication_lane, tmp_path, monkeypatch, 'broad-after-direct', False, interrupt_direct=True,
+    )
+
+
+def test_interrupted_following_passages_keep_direct_outcomes(publication_lane, tmp_path, monkeypatch):
+    test_ordinary_build_registered_recap_reopens_exact_published_passage(
+        publication_lane, tmp_path, monkeypatch, 'broad-after-direct', False, interrupt_body=True,
+    )
 
 
 @pytest.mark.parametrize('path', ['guarded', 'renewed', 'changed_view', 'partial'])

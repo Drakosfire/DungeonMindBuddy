@@ -574,6 +574,37 @@ def _current_body_selection(turn, execution):
     return current_selection(turn)
 
 
+def selected_body_extents(handles, selected, covered, offered):
+    """Plan one ordered extent group after the leading covered reads."""
+    first = handles[0]
+    if first.startswith('native-full-document:'):
+        return 'full_document', ((first, first.removeprefix('native-full-document:'), None),), ()
+
+    def extent(handle):
+        digest, section = handle.removeprefix('native-body:').split(':', 1)
+        return handle, digest, section
+
+    extents = [extent(first)]
+    skipped = []
+    if native_full_document_handle(extents[0][1]) not in selected:
+        following = selected[selected.index(first) + 1:]
+        for handle, expected in zip(handles[1:], following):
+            if handle != expected or not handle.startswith('native-body:'):
+                break
+            if covered(handle):
+                if not covered(handle, current_selection_only=True):
+                    break
+                skipped.append(handle)
+                continue
+            if handle not in offered:
+                break
+            row = extent(handle)
+            if native_full_document_handle(row[1]) in selected:
+                break
+            extents.append(row)
+    return 'section', tuple(extents), tuple(skipped)
+
+
 def _body_group(execution, grants, *, current):
     """Bind an ordered run of unread extents to one selection and its exact catalogs."""
     from . import types as t
@@ -621,10 +652,13 @@ def _body_group(execution, grants, *, current):
 def authorize_body_reads_locked(turn, *, grants, _admitted_pending_owner=None):
     """Commit every extent grant before physical capture."""
     _, execution, _ = _source_read_owner(turn, _admitted_pending_owner)
+    return _authorize_body_reads(execution, _current_body_selection(turn, execution), grants)
+
+
+def _authorize_body_reads(execution, current, grants):
     fields = {'event_id', 'search_event_id', 'catalog_sha256', 'retrieval_kind', 'section_id'}
     if type(grants) is not tuple or not grants or any(type(g) is not dict or set(g) != fields for g in grants):
         raise ValueError('Native body grants require a nonempty closed group')
-    current = _current_body_selection(turn, execution)
     proposed = tuple(NativeBodyReadAuthorizedV1(**g, sequence=len(execution.events) + i,
         provider_attempt_id=current.controller_attempt_id)
         for i, g in enumerate(grants))
@@ -844,12 +878,65 @@ def following_lexical_grant_id(last_observation_id):
     return uuid5(last_observation_id, 'buddy-native-lexical-after-direct')
 
 
-def observe_direct_sources_locked(turn, *, reads, authorize_following_search=False, _admitted_pending_owner=None):
+def _following_passage_grant_id(last_observation_id, index):
+    return uuid5(last_observation_id, f'buddy-native-passage-after-direct-{index}')
+
+
+def following_passage_grants(events, last_observation):
+    """Return the grants in the exact mixed append after this observation."""
+    grants = []
+    for sequence in range(last_observation.sequence + 1, len(events)):
+        grant = events[sequence]
+        if (type(grant) is not NativeBodyReadAuthorizedV1
+                or grant.event_id != _following_passage_grant_id(last_observation.event_id, len(grants))):
+            break
+        grants.append(grant)
+    return tuple(grants)
+
+
+def _authorize_following_passages(execution, selection, following_handles, outcomes, replay):
+    from functools import partial
+    from .native_execution import NativePlanActionV2, NativePlanActionV3
+
+    prior = following_passage_grants(execution.events, outcomes[-1]) if replay else ()
+    # Append references only. No Turn reconstruction, decoding, or copy of old events.
+    next_sequence = outcomes[-1].sequence + 1
+    prefix = execution.model_copy(update={'events': (
+        execution.events[:next_sequence] if replay else [*execution.events, *outcomes]
+    )})
+    require_passage = type(getattr(execution.policy, 'action', None)) in (NativePlanActionV2, NativePlanActionV3)
+    covered = partial(selected_batch_covering_reads, prefix, selection, require_passage=require_passage)
+    for index, handle in enumerate(following_handles):
+        if not covered(handle):
+            break
+    else:
+        if prior:
+            raise ValueError('Combined passage replay differs from its original grants')
+        return ()
+    search = next((event for event in prefix.events if isinstance(event, NativeBodySearchObservedV1)), None)
+    if search is None:
+        raise ValueError('Following passage grants require their observed search catalog')
+    _, extents, _ = selected_body_extents(following_handles[index:], selection.selected_handles, covered,
+        set(following_handles))
+    grants = tuple(dict(event_id=_following_passage_grant_id(outcomes[-1].event_id, index),
+        search_event_id=search.event_id, catalog_sha256=digest, retrieval_kind='section', section_id=section)
+        for index, (_, digest, section) in enumerate(extents))
+    proposed = _authorize_body_reads(prefix, selection, grants)
+    if replay and prior != proposed:
+        raise ValueError('Combined passage replay differs from its original grants')
+    return proposed
+
+
+def observe_direct_sources_locked(turn, *, reads, authorize_following_search=False, following_passage_handles=(),
+                                  _admitted_pending_owner=None):
     """Settle a committed direct group, or its known prefix after a read error."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
 
     fields = {'event_id', 'authorization_event_id', 'result'}
-    if (type(authorize_following_search) is not bool or type(reads) is not tuple or not reads
+    if (type(authorize_following_search) is not bool or type(following_passage_handles) is not tuple
+            or any(type(h) is not str or not h.startswith('native-body:') for h in following_passage_handles)
+            or (authorize_following_search and following_passage_handles)
+            or type(reads) is not tuple or not reads
             or any(type(row) is not dict or set(row) != fields for row in reads)):
         raise ValueError('Direct source outcomes require a nonempty closed group')
     event_ids = [row['event_id'] for row in reads]
@@ -891,25 +978,34 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
     replay = auth_ids[0] in previous
     if any((auth_id in previous) != replay for auth_id in auth_ids):
         raise ValueError('Direct source outcome replay is only valid for the settled prefix')
-    if not authorize_following_search and not replay:
+    if not authorize_following_search and not following_passage_handles and not replay:
         return tuple(outcomes)
 
     end = start + len(grants)
     while end < len(execution.events) and type(execution.events[end]) is NativeDirectSourceAuthorizedV1:
         end += 1
     last_prior = previous.get(execution.events[end - 1].event_id)
-    if not authorize_following_search:
+    if not authorize_following_search and not following_passage_handles:
         if last_prior is not None and following_lexical_grant_id(last_prior.event_id) in events:
             raise ValueError('Combined direct observation replay requires its lexical grant')
+        if last_prior is not None and following_passage_grants(execution.events, last_prior):
+            raise ValueError('Combined direct observation replay requires its passage grants')
         return tuple(outcomes)
     if end != start + len(grants):
-        raise ValueError('A following lexical grant requires the complete direct observation group')
+        raise ValueError('A following grant requires the complete direct observation group')
 
-    search = _authorize_body_search(turn, receipt, execution, authority, following_lexical_grant_id(event_ids[-1]))
     last_grant = grants[-1]
     last_handle = native_direct_source_handle(authority, last_grant.source_artifact_id,
         last_grant.source_revision_id, last_grant.content_sha256)
     next_position = selection.selected_handles.index(last_handle) + 1
+    if following_passage_handles:
+        if tuple(selection.selected_handles[next_position:next_position + len(following_passage_handles)]) != following_passage_handles:
+            raise ValueError('Passage grants must immediately follow the direct group in the same selection')
+        if replay and following_lexical_grant_id(outcomes[-1].event_id) in events:
+            raise ValueError('Combined direct observation replay requires its lexical grant')
+        return (*outcomes, *_authorize_following_passages(execution, selection, following_passage_handles, outcomes, replay))
+
+    search = _authorize_body_search(turn, receipt, execution, authority, following_lexical_grant_id(event_ids[-1]))
     next_sequence = first_sequence + len(outcomes)
     if (len(selection.selected_handles) <= next_position
             or selection.selected_handles[next_position] != native_corpus_search_handle(search.query_sha256)
