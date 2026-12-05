@@ -6,16 +6,30 @@ import json
 from pathlib import Path
 
 import pytest
+from markdown_it import MarkdownIt
 
 from apps.live_control_server.services.plan_playable_body_target import (
     PlayableBodyTargetError,
     PlayableTarget,
+    _heading_text,
+    _line_blocks,
     resolve_playable_body_target,
     selected_playable_source_for_read,
 )
 
 
 _VECTORS = Path(__file__).parent / "fixtures" / "plan_playable_body_codec_v1.json"
+
+
+@pytest.mark.parametrize(("source", "title"), [
+    (r"### A lantern in the rain \#", "A lantern in the rain #"),
+    (r"### \<b> \&amp; **The** [mill](https://example.com) `gate`", "<b> &amp; The mill gate"),
+    ("### ![A **drawbridge**](https://example.com/bridge.png)", "A drawbridge"),
+])
+def test_scene_launch_label_uses_visible_heading_text(source: str, title: str) -> None:
+    tokens = MarkdownIt("commonmark", {"html": True}).parse(source)
+    heading, = _line_blocks(tokens)
+    assert _heading_text(tokens, heading) == title
 
 
 @pytest.mark.parametrize("vector", json.loads(_VECTORS.read_text(encoding="utf-8"))["vectors"], ids=lambda vector: vector["name"])
