@@ -487,7 +487,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   );
   const [selectedCardViewIdentity, setSelectedCardViewIdentity] = useState<string | null>(null);
   const [sceneNavigation, setSceneNavigation] = useState<{ identity: string; sceneId: string | null } | null>(null);
-  const [documentSceneJump, setDocumentSceneJump] = useState<{ identity: string; sceneId: string; focusPreparation?: boolean } | null>(null);
+  const [documentSceneJump, setDocumentSceneJump] = useState<{ identity: string; sceneId: string; focusPreparation?: boolean; openChoice?: boolean } | null>(null);
   const [sceneNavigationNotice, setSceneNavigationNotice] = useState<{ identity: string; message: string } | null>(null);
   const [selectedPlayableTarget, setSelectedPlayableTarget] = useState<SelectedWorldPlanPlayableTarget | null>(null);
   const selectedPlayableTargetRef=useRef(selectedPlayableTarget);selectedPlayableTargetRef.current=selectedPlayableTarget;
@@ -2268,13 +2268,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
     if (!cardsViewActive && sceneId) setDocumentSceneJump({ identity: editorIdentity, sceneId });
   };
-  const returnToPreparationScene = (sceneId: string, focusPreparation = true) => {
+  const returnToPreparationScene = (sceneId: string, focusPreparation = true, openChoice = false) => {
     if (sessionStart?.worldId !== worldId || sessionStart.documentId !== documentId
       || !isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
     setSourceEditing(false);
     selectPlanView("document");
     navigatePlanScene(sceneId);
-    setDocumentSceneJump({ identity: editorIdentity, sceneId, focusPreparation });
+    setDocumentSceneJump({ identity: editorIdentity, sceneId, focusPreparation, openChoice });
     setSessionStart(null);
     return true;
   };
@@ -2590,7 +2590,12 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             title={canStartPlayFromSavedPlan ? "Review saved paths and encounters before starting Play" : "Save and reopen a clean, committed Plan before starting Play."}
             disabled={!canStartPlayFromSavedPlan} onClick={() => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} initialSceneId={sessionStart.sceneId}
-              planReview={{ routes: sessionStart.routes, onReviewScene: returnToPreparationScene }} onPrepareScene={activePublication ? sceneId => {
+              planReview={{ routes: sessionStart.routes, onReviewScene: returnToPreparationScene,
+                onPrepareChoice: sceneId => { returnToPreparationScene(sceneId, false, true); },
+                onFindSources: askSlot ? sceneId => {
+                  if (returnToPreparationScene(sceneId, false)) setPaneOpen(true);
+                } : undefined,
+              }} onPrepareScene={activePublication ? sceneId => {
               if (returnToPreparationScene(sceneId, false)) setPrepareSceneTarget({ identity: navigationIdentity, sceneId });
             } : undefined} onStarted={runId=>{
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
@@ -2710,6 +2715,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
             && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
             <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
+              openRequested={documentSceneJump?.identity === editorIdentity
+                && documentSceneJump.sceneId === sceneEncounterContext.sceneId && documentSceneJump.openChoice}
               disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
               onSave={(label, outcomes) => {
                 const active = editorRef.current;

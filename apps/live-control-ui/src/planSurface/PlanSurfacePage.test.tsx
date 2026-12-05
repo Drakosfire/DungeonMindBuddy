@@ -3154,7 +3154,7 @@ it("downloads the exact saved Plan Markdown for a separate GM account", async ()
   expect(screen.getByText(/paste its text into a new Plan/)).toBeInTheDocument();
 });
 
-it("opens shared session preparation from the exact saved Plan without unmounting its scene", async () => {
+it.each(["review", "choice", "source"] as const)("opens shared session preparation from the exact saved Plan without unmounting its scene: %s", async action => {
   const markdown = currentTwoScenePlanMarkdown.replace('<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->', `
 <!-- dmb-playable-element:v2 kind=choice id=choice:gate scene=scene:arrival -->
 ### Where to?
@@ -3194,7 +3194,7 @@ it("opens shared session preparation from the exact saved Plan without unmountin
   window.history.replaceState({}, "", location);
   render(
     <SelectedWorldProvider locationSnapshot={location}>
-      <VerifiedPlanPage />
+      {action === "source" ? <AgentEnabledPlanPage /> : <VerifiedPlanPage />}
     </SelectedWorldProvider>,
   );
 
@@ -3233,12 +3233,27 @@ it("opens shared session preparation from the exact saved Plan without unmountin
   expect(await review.findByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
   expect(review.getByText('Follow the keeper → Warehouse')).toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Start session from Plan'})).toBeEnabled();
-  fireEvent.click(review.getByRole('button',{name:'Review Arrival in Plan'}));
+  const actionLabel = {review: "Review Arrival in Plan", choice: "Connect a choice for Arrival", source: "Find source passages for Arrival"}[action];
+  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
+  fireEvent.click(review.getByRole("button", {name: actionLabel}));
   expect(screen.queryByRole('region',{name:'Session preparation'})).not.toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
   const scenePrep = within(screen.getByRole('region',{name:'Prepare Arrival'}));
-  expect(scenePrep.getByRole('button',{name:'Add a choice'})).toBeEnabled();
-  expect(scenePrep.getByRole('button',{name:'Scene encounter'})).toHaveFocus();
+  if (action === "review") {
+    expect(scenePrep.getByRole("button", {name: "Add a choice"})).toBeEnabled();
+    expect(scenePrep.getByRole("button", {name: "Scene encounter"})).toHaveFocus();
+  }
+  if (action === "choice") {
+    expect(scenePrep.getByRole("textbox", {name: "Choice title"})).toHaveFocus();
+    fireEvent.click(scenePrep.getByRole("button", {name: "Cancel"}));
+    expect(scenePrep.getByRole("button", {name: "Add a choice"})).toHaveFocus();
+  }
+  if (action === "source") {
+    expect(await screen.findByRole("button", {name: "Find source passages"})).toBeInTheDocument();
+    expect(post).not.toHaveBeenCalled();
+  }
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(mountedEditor);
+  expect(mountedEditor.textContent).toBe(beforeText);
 
   getCommitted.mockResolvedValueOnce(committed).mockResolvedValueOnce({...committed, revision_n:5});
   fireEvent.click(start);
