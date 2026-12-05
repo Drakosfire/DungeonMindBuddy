@@ -4752,14 +4752,18 @@ class AgentConversationService:
             if not pending:
                 return before, False, None
             sequence = len(events)
-            frozen = (before.graph_context_receipt.context_receipt_sha256,
-                      before.graph_context_execution.execution_policy_sha256,
-                      t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
+            checkpoint = (repo.capture_retrieval_checkpoint(conn, before)
+                          if _locked_pending_append_input(before, authorize_current_access) is not None else None)
+            guarded_prefix = (before, checkpoint) if checkpoint is not None else None
+            if guarded_prefix is None:
+                frozen = (before.graph_context_receipt.context_receipt_sha256,
+                          before.graph_context_execution.execution_policy_sha256,
+                          t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
         reads = []
         failure = None
         for pointer, selection_id, event_id, read_id in pending:
             try:
-                materialized = materialize_page(pointer)
+                materialized = materialize_page(pointer.model_copy())
                 if type(materialized) is not dict or set(materialized) != set(PageReference.model_fields) | {'markdown'}:
                     raise ValueError('Pending page materialization must return the exact public App snapshot')
                 read = RelatedPageRead(event_id=event_id, sequence=sequence + len(reads), read_id=read_id,
@@ -4779,16 +4783,21 @@ class AgentConversationService:
                 break
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
-            actual = (current.graph_context_receipt.context_receipt_sha256,
-                      current.graph_context_execution.execution_policy_sha256,
-                      t.canonical_sha256(current.graph_context_execution), current.submitted_intent_fingerprint_v2)
-            if actual != frozen:
-                raise ApplicationStateConflictError('Pending request or execution changed during saved-page materialization')
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+            if guarded_prefix is None:
+                actual = (current.graph_context_receipt.context_receipt_sha256,
+                          current.graph_context_execution.execution_policy_sha256,
+                          t.canonical_sha256(current.graph_context_execution), current.submitted_intent_fingerprint_v2)
+                if actual != frozen:
+                    raise ApplicationStateConflictError('Pending request or execution changed during saved-page materialization')
             if authorize_current_access(conn, current, tuple(read.page for read in reads)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
-            updated, fresh = self._append_pending_checked(conn, current, reads[0], expected_revision, *reads[1:],
-                authorize_current_access=authorize_current_access)
+            if guarded_prefix is not None:
+                updated, fresh = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                    guarded_image=checkpoint)
+            else:
+                updated, fresh = self._append_pending_checked(conn, current, reads[0], expected_revision, *reads[1:],
+                    authorize_current_access=authorize_current_access)
         return updated, fresh, failure
 
     def authorize_pending_build_opening_with_prompt(self, world_id, conversation_id, turn_id, *,
