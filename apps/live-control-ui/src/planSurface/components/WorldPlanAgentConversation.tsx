@@ -7702,6 +7702,9 @@ export function WorldPlanAgentConversation({
             || history.active_conversation_id !== history.conversation_id
             || buildMode?.savedSource?.documentId !== turn.provenance.primary_work.object_id
             || displayHistory?.turns.some(later => later.sequence > turn.sequence)}
+          choiceUnavailable={!useWorldGraphForAsk || !buildMode?.composeBridge
+            ? "Open an editable Build page with World context to continue with a choice."
+            : undefined}
           onChoose={index => {
             const option = questions.questions[0].options?.[index];
             if (!option || !useWorldGraphForAsk || !buildMode?.composeBridge) {
