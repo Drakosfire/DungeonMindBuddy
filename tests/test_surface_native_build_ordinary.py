@@ -3534,6 +3534,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
     ("source_grant_ack", True), ("writer_response_checkpoint", True),
     ("source_preparation_checkpoint", True), ("source_preparation_callback", True),
+    ("rules_open_ack", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3654,12 +3655,69 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     def track_preparation(conn, turn):
         nonlocal preparation_prefix
         checkpoint = capture_checkpoint(conn, turn)
-        if checkpoint is not None:
+        if checkpoint is not None and type(turn.graph_context_execution.events[-1]) is not NativeBuildSourceSettledV1:
             assert preparation_prefix is None
             preparation_prefix = turn
         return checkpoint
 
     monkeypatch.setattr(repository, "capture_retrieval_checkpoint", track_preparation)
+    capture_rules = repository.capture_retrieval_checkpoint_after_rules_open
+
+    if interrupt_after in {None, "rules_open_ack"}:
+        from contextlib import contextmanager
+        from application_state.agent_conversation import service as conversation_service
+
+        reopened = []
+        original_uow = conversation_service.unit_of_work
+        original_begin_rules = AgentConversationService.begin_pending_rules_execution
+
+        def compare_rules_checkpoint(conn, turn, checkpoint, opened):
+            if interrupt_after is None:
+                with conn.transaction(force_rollback=True):
+                    assert conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
+                        "WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
+                    with pytest.raises(ApplicationStateIntegrityError, match="changed its guarded retrieval prefix"):
+                        capture_rules(conn, turn, checkpoint, opened)
+            refreshed = capture_rules(conn, turn, checkpoint, opened)
+            reopened.append((conn, turn.turn_id, opened))
+            return refreshed
+
+        @contextmanager
+        def lose_rules_ack(dsn):
+            before = len(reopened)
+            with original_uow(dsn) as conn:
+                yield conn
+            if len(reopened) > before and reopened[-1][0] is conn:
+                raise RuntimeError("lost Rules open acknowledgement")
+
+        def check_rules_ack(service, scope, **kwargs):
+            with pytest.raises(RuntimeError, match="lost Rules open acknowledgement"):
+                original_begin_rules(service, scope, **kwargs)
+            assert kwargs["checkpoint_handoff"].committed is None
+            _, turn_id, opened = reopened[-1]
+            with psycopg.connect(application_state_dsn) as conn:
+                stored = conn.execute("SELECT revision, payload FROM agent.turn_rules_execution "
+                    "WHERE turn_id=%s AND product_attempt=%s", (turn_id, scope.product_attempt)).fetchone()
+            assert stored == (opened.revision, opened.execution.model_dump(mode="json", by_alias=True))
+            recovered = original_begin_rules(service, scope.model_copy(update={"execution_id": uuid4()}), **kwargs)
+            assert recovered == opened and kwargs["checkpoint_handoff"].committed is None
+            raise ApplicationStateConflictError("Rules open acknowledgement was lost")
+
+        def check_guarded_rules_reopen(service, scope, **kwargs):
+            opened = original_begin_rules(service, scope, **kwargs)
+            handoff = kwargs["checkpoint_handoff"]
+            before = handoff.committed
+            assert before is not None and before[1].storage[2] is not None
+            recovered = original_begin_rules(service, scope.model_copy(update={"execution_id": uuid4()}), **kwargs)
+            assert recovered == opened and handoff.committed == before
+            return recovered
+
+        monkeypatch.setattr(repository, "capture_retrieval_checkpoint_after_rules_open", compare_rules_checkpoint)
+        if interrupt_after == "rules_open_ack":
+            monkeypatch.setattr(conversation_service, "unit_of_work", lose_rules_ack)
+            monkeypatch.setattr(AgentConversationService, "begin_pending_rules_execution", check_rules_ack)
+        else:
+            monkeypatch.setattr(AgentConversationService, "begin_pending_rules_execution", check_guarded_rules_reopen)
     if interrupt_after == "source_preparation_callback":
         authorize_preparation = PendingBuildSourcePreparation._authorize
 
@@ -3898,6 +3956,11 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source="full-document", before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
+    if interrupt_after == "rules_open_ack":
+        assert len(reopened) == 1
+        assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
+        assert all("operation" not in json.loads(call.content)["questions"] for call in case.decisions.calls)
+        return
     if interrupt_after in {"source_preparation_checkpoint", "source_preparation_callback"}:
         assert guarded_source_preparations == [case.turn.turn_id]
         assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
@@ -3966,6 +4029,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     storage = trace['app_storage']
     [prepared_source] = [row for row in storage if row['operation'] == 'settle_pending_build_source']
     assert prepared_source['metrics']['turn_decode_validation']['count'] == 1
+    [opened_rules] = [row for row in storage if row['operation'] == 'begin_pending_rules_execution']
+    first_ballot = next(row for row in storage if row['operation'] == 'authorize_pending_native_retrieval')
+    assert all('turn_decode_validation' not in row['metrics'] for row in (opened_rules, first_ballot))
     assert guarded_source_preparations == [case.turn.turn_id]
     writer_start = next(i for i, row in enumerate(storage) if row['operation'] == 'authorize_pending_writer_selection')
     writer_stop = next(i for i, row in enumerate(storage) if row['operation'] == 'record_pending_build_writer_selection')

@@ -1999,6 +1999,7 @@ class _ClaimFence:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                         elif method_name == "settle_pending_build_source":
                             self._checkpoint_handoff.committed = None
+                            fields["checkpoint_handoff"] = self._checkpoint_handoff
                             fields["runtime_view"] = current
                         else:
                             self._checkpoint_handoff.committed = None

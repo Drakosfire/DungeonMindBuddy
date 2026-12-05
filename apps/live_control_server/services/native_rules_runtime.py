@@ -164,9 +164,14 @@ class NativeRulesRuntime:
                 corpus_sha256=cap.corpus_sha256, authorization_id=self.authorization_id,
                 capability_policy_sha256=cap.policy_sha256, budget=cap.budget,
             )
-            self.record = (a.service.begin_pending_rules_execution(scope, expected_turn_revision=turn.revision,
-                authorize_current_access=a.pending_build_access) if uses_build_source_observation(graph)
-                else a.service.begin_rules_execution(scope, expected_turn_revision=turn.revision))
+            if uses_build_source_observation(graph):
+                measure = getattr(getattr(a, 'trace', None), 'measure_app_storage', nullcontext)
+                with measure('begin_pending_rules_execution'):
+                    self.record = a.service.begin_pending_rules_execution(scope, expected_turn_revision=turn.revision,
+                        authorize_current_access=a.pending_build_access,
+                        checkpoint_handoff=getattr(a.fence, '_checkpoint_handoff', None))
+            else:
+                self.record = a.service.begin_rules_execution(scope, expected_turn_revision=turn.revision)
         elif (self.record.execution.scope.turn_id != turn.turn_id
                 or self.record.execution.scope.product_attempt != turn.attempt):
             raise ValueError("Native Rules execution crossed a product attempt")

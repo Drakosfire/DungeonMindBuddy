@@ -1488,31 +1488,35 @@ class AgentConversationService:
         return record
 
     def begin_pending_rules_execution(self, scope: RulesScopeV1, *, expected_turn_revision: int,
-                                      authorize_current_access) -> RulesLedgerRecordV1:
+                                      authorize_current_access, checkpoint_handoff=None) -> RulesLedgerRecordV1:
         """Adopt only this pending attempt's frozen Rules scope under its live owner."""
-        from .rules_authority_store import _read_record_locked, open_execution_locked
+        from .rules_authority_store import open_execution_locked
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .native_execution import NativeBuildSourceSettledV1
         if (not callable(authorize_current_access) or type(expected_turn_revision) is not int
                 or expected_turn_revision < 1 or type(scope.product_attempt) is not int or scope.product_attempt < 1):
             raise ApplicationStateValidationError('Pending Rules requires exact revision/attempt and current App access')
+        guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            scope.world_id, scope.conversation_id, scope.turn_id, expected_turn_revision, scope.product_attempt,
+            final_event_types=(NativeBuildSourceSettledV1,))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, scope.world_id, scope.conversation_id, scope.turn_id,
-                expected_revision=expected_turn_revision, expected_attempt=scope.product_attempt)
+                expected_revision=expected_turn_revision, expected_attempt=scope.product_attempt,
+                guarded_prefix=guarded_prefix)
             pages = pending_writer_access_pages(turn)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize pending Rules')
-            stored = _read_record_locked(conn, turn.turn_id, turn.attempt)
-            if stored is not None:
-                actual = stored.execution.scope
-                if scope.model_copy(update={'execution_id': actual.execution_id}) != actual:
-                    raise ApplicationStateConflictError('Pending Rules recovery differs from its frozen scope')
-                scope = actual
-            record = open_execution_locked(conn, scope, expected_turn_revision=expected_turn_revision)
+            record = open_execution_locked(conn, scope, expected_turn_revision=expected_turn_revision,
+                adopt_existing_execution_id=True)
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during pending Rules recovery')
+            if guarded_prefix is not None:
+                checkpoint = repo.capture_retrieval_checkpoint_after_rules_open(conn, turn, guarded_prefix[1], record)
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending Rules claim expired during recovery')
-            return record
+        if guarded_prefix is not None:
+            checkpoint_handoff.committed = turn, checkpoint
+        return record
 
     def authorize_rules_lookup(self, scope: RulesScopeV1, *, expected_turn_revision: int,
                                expected_ledger_revision: int, event: RulesToolAuthorizedV1) -> RulesLedgerRecordV1:
@@ -3703,7 +3707,7 @@ class AgentConversationService:
     def settle_pending_build_source(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
                                     materialize_source, authorize_current_access,
-                                    runtime_view=None):
+                                    runtime_view=None, checkpoint_handoff=None):
         """Admit one public-owner preparation after current request/access checks.
 
         Callbacks are host-owned, never model/client values. Materialization runs
@@ -3797,7 +3801,12 @@ class AgentConversationService:
                     authorize_current_access=authorize_current_access)
             if runtime_view != current:
                 raise ApplicationStateConflictError('Pending source callback changed its admitted Turn')
-            return self._append_pending_retrieval_suffix(conn, current, (settlement,), guarded_image=checkpoint)
+            if type(checkpoint_handoff) is not NativeCheckpointHandoff:
+                return self._append_pending_retrieval_suffix(conn, current, (settlement,), guarded_image=checkpoint)
+            updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, (settlement,),
+                guarded_image=checkpoint, retain_checkpoint=True, runtime_view=runtime_view)
+        checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def reopen_pending_build_source(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt,

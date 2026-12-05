@@ -180,10 +180,18 @@ def _write_closed_state_locked(conn, turn, record, state):
 
 
 def open_execution_locked(
-    conn: psycopg.Connection, scope: RulesScopeV1, *, expected_turn_revision: int
+    conn: psycopg.Connection, scope: RulesScopeV1, *, expected_turn_revision: int,
+    adopt_existing_execution_id: bool = False,
 ) -> RulesLedgerRecordV1:
     _lock_current_claim(conn, scope, expected_turn_revision)
-    current = _locked_record(conn, scope)
+    if adopt_existing_execution_id:
+        current = _read_record_locked(conn, scope.turn_id, scope.product_attempt)
+        if current is not None:
+            actual = current.execution.scope
+            if scope.model_copy(update={'execution_id': actual.execution_id}) != actual:
+                raise ApplicationStateConflictError('Pending Rules recovery differs from its frozen scope')
+    else:
+        current = _locked_record(conn, scope)
     if current is not None:
         if current.execution.state != "active":
             raise ApplicationStateConflictError(
