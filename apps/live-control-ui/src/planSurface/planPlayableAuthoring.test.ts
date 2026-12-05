@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOpeningSceneToSingleBeat, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addOpeningSceneToSingleBeat, canInsertPreparedRollTable, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -374,4 +374,34 @@ it('splits just one destination and keeps the original option through save and r
  const before = editor.state.doc;
  expect(() => insertSceneOnPlanPath(editor, 'option:key', 'scene:hall', 'Duplicate')).toThrow('This path changed');
  expect(editor.state.doc).toBe(before);
+});
+
+it('inserts a prepared roll table after the intended scene paragraph without touching neighbors', () => {
+ mount([
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Look for smoke.','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','', 'Decide here.', '',
+  '<!-- dmb-playable-element:v2 kind=option id=option:key -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->','### Hall','','Keep that cue.',
+ ].join('\n'));
+ const cursor = (text: string) => editor.state.doc.descendants((node, pos) => {
+  if (node.type.name === 'paragraph' && node.textContent === text) editor.commands.setTextSelection(pos + 2);
+ });
+ cursor('Look for smoke.');
+ expect(canInsertPreparedRollTable(editor)).toBe(true);
+ const selected = editor.state;
+ const draft = { title: 'Houses lost', sides: 4, rows: [
+  { through: 2, outcome: 'One house' }, { through: 4, outcome: 'Two houses' },
+ ] };
+ expect(() => insertPreparedRollTable(editor, selected, { ...draft, sides: 6 })).toThrow('cover every roll');
+ expect(editor.state.doc).toBe(selected.doc);
+ cursor('Decide here.');
+ expect(canInsertPreparedRollTable(editor)).toBe(false);
+ expect(() => insertPreparedRollTable(editor, selected, draft)).toThrow('cursor changed');
+ cursor('Look for smoke.');
+ insertPreparedRollTable(editor, editor.state, draft);
+ const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toMatch(/Look for smoke\.\n\n```dmb-roll-table-v1[\s\S]+?"title":"Houses lost"[\s\S]+?```\n\nKeep this cue/);
+ expect(saved).toContain('Keep that cue.');
+ expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
 });

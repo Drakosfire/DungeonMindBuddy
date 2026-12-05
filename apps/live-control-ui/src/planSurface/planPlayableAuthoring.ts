@@ -10,6 +10,7 @@ import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
 import { planCardScopeKey } from './planCardEditing';
 import type { PlaySessionFork } from '../api/types';
+import { parseTableJson, TABLE_LANGUAGE } from '../preparedTables/tableGrammar';
 
 type Kind = 'scene' | 'beat' | 'choice' | 'option';
 type Version = 'v1' | 'v2';
@@ -522,4 +523,56 @@ export function insertSceneOnPlanPath(editor: Editor, optionId: string, targetId
   editor.view.dispatch(closeHistory(tr));
   if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused this path change.");
   return sceneId;
+}
+
+
+function preparedTablePlacement(state: EditorState) {
+  const { $from, $to } = state.selection;
+  if ($from.depth < 1 || $to.depth < 1 || $from.before(1) !== $to.before(1) || $to.node(1).type.name !== "paragraph") return null;
+  const placement = $to.after(1);
+  let owner: string | null = null;
+  state.doc.forEach((node, pos) => {
+    if (pos >= placement || node.type.name !== "heading") return;
+    const result = validatePlayableHeadingAttrs(node.attrs);
+    if (result.status === "canonical") {
+      owner = result.identity.kind === "scene" ? result.identity.id : null;
+    } else if (node.attrs.level <= 2) {
+      owner = null;
+    }
+  });
+  return owner ? { sceneId: owner, placement } : null;
+}
+
+export function canInsertPreparedRollTable(editor: Editor | null) {
+  return Boolean(editor?.isEditable && preparedTablePlacement(editor.state));
+}
+
+export function insertPreparedRollTable(editor: Editor, expected: EditorState, draft: {
+  title: string; sides: number; rows: readonly { through: number; outcome: string }[];
+}) {
+  const state = editor.state;
+  if (editor.isDestroyed || !editor.isEditable || !state.doc.eq(expected.doc) || !state.selection.eq(expected.selection)) {
+    throw new Error("The Plan or cursor changed. Open Insert roll table again.");
+  }
+  const location = preparedTablePlacement(state);
+  if (!location) throw new Error("Place the cursor in a paragraph on the intended scene.");
+  let next = 1;
+  const rows = draft.rows.map(({ through, outcome }, index) => {
+    const min = next;
+    next = through + 1;
+    return { row_id: `row:${index + 1}`, min, max: through, outcome: outcome.trim() };
+  });
+  const definition = JSON.stringify({
+    schema_version: "dmb_roll_table_v1",
+    table_id: `table:${crypto.randomUUID()}`,
+    title: draft.title.trim(), die_sides: draft.sides, rows,
+  });
+  try { parseTableJson(definition); }
+  catch { throw new Error("Give the table a name and cover every roll in order with a nonempty outcome."); }
+  const source = ['```' + TABLE_LANGUAGE, definition, '```'].join("\n");
+  const node = editor.schema.nodes.preparedTable.create({ source });
+  const tr = state.tr.insert(location.placement, node);
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr).scrollIntoView());
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the roll table at this position.");
 }

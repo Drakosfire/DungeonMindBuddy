@@ -1,3 +1,4 @@
+import { PreparedRollTableForm } from "./components/PreparedRollTableForm";
 import { DownloadSavedPlan } from "./components/DownloadSavedPlan";
 import { RecapGraphModule } from "./graphPreview/RecapGraphModule";
 import {ConnectedPageReviewControl} from '../shared/ConnectedPageReviewControl';
@@ -26,7 +27,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addOpeningSceneToSingleBeat, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addOpeningSceneToSingleBeat, canInsertPreparedRollTable, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -770,6 +771,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     }),
   }), []);
 
+  const [rollTableTarget, setRollTableTarget] = useState<{
+    editor: Editor; state: Editor["state"]; generation: number; selectionGeneration: number;
+  } | null>(null);
   const structureProtectionRef = useRef(false);
   structureProtectionRef.current = sourceEditing || createUncertain || recoveryConflict || pendingWriteRef.current !== null || saving || fidelityBlocked;
   const toolbarModel = useMemo<MarkdownEditorToolbarModel>(() => {
@@ -871,11 +875,20 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           id: "world-plan-blocks",
           title: "Insert blocks",
           defaultOpen: true,
-          actions: CALLOUT_KINDS.map((kind) => action(
-            `world-plan-insert-${kind}`,
-            defaultCalloutLabel(kind),
-            (active) => { active.chain().focus().insertCallout({ kind }).run(); },
-          )),
+          actions: [
+            {
+              ...action("world-plan-insert-roll-table", "Insert roll table", active => {
+                setRollTableTarget({ editor: active, state: active.state, generation: editGenerationRef.current,
+                  selectionGeneration: selectionGenerationRef.current });
+              }, structureProtected || !canInsertPreparedRollTable(editor)),
+              disabledReason: !canInsertPreparedRollTable(editor) ? "Place the cursor in a scene paragraph." : undefined,
+            },
+            ...CALLOUT_KINDS.map(kind => action(
+              `world-plan-insert-${kind}`,
+              defaultCalloutLabel(kind),
+              active => { active.chain().focus().insertCallout({ kind }).run(); },
+            )),
+          ],
         },
       ],
     };
@@ -2561,6 +2574,22 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         </h1>
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
+        {rollTableTarget && <PreparedRollTableForm onCancel={() => {
+          setRollTableTarget(null);
+          if (editorRef.current === rollTableTarget.editor && isCurrentEditTarget()) editorRef.current.view.focus();
+        }} onInsert={draft => {
+          const active = editorRef.current;
+          if (active !== rollTableTarget.editor || !isCurrentEditTarget() || structureProtectionRef.current
+            || rollTableTarget.generation !== editGenerationRef.current
+            || rollTableTarget.selectionGeneration !== selectionGenerationRef.current) {
+            throw new Error("The Plan or cursor changed. Open Insert roll table again.");
+          }
+          const issues = getLiveFidelityWarnings(active.getJSON());
+          if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+          insertPreparedRollTable(active, rollTableTarget.state, draft);
+          setRollTableTarget(null);
+          active.view.focus();
+        }} />}
         {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
           key={`${worldId}:${documentId}:${forkRequest.runId}:${forkRequest.forkId}`}
           worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId} scenes={navigationScenes}
