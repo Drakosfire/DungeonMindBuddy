@@ -317,6 +317,18 @@ class NativePlanSession:
         with self._lock:
             self._seal()
 
+    def finish_build_ballot(self, handoff):
+        """Move the acknowledged checkpoint to the claim's next retrieval step."""
+        with self._lock:
+            try:
+                self._enter()
+                if not self.build_ballot or self._build_checkpoint is None or self._pending is not None:
+                    raise ApplicationStateIntegrityError('Build ballot has no acknowledged checkpoint')
+                handoff.committed = self._committed, self._build_checkpoint
+            finally:
+                self._seal()
+                self._busy = False
+
     def execute(self, command: PlanSessionCommand, *, expected_revision, expected_attempt, **fields):
         return self._execute(command, expected_revision=expected_revision,
             expected_attempt=expected_attempt, fields=fields)

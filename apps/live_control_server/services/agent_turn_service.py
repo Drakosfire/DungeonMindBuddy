@@ -1963,7 +1963,10 @@ class _ClaimFence:
                             or (method_name == PlanSessionCommand.BUILD_OUTCOME
                                 and fields['outcome'].outcome != 'response_received')
                         ):
-                            self.renewer._session.abort()
+                            if method_name == PlanSessionCommand.BUILD_SELECTION and self._checkpoint_handoff is not None:
+                                self.renewer._session.finish_build_ballot(self._checkpoint_handoff)
+                            else:
+                                self.renewer._session.abort()
                             self.renewer._session = None
                         self.renewer._turn = updated
                         return updated, fresh

@@ -4125,6 +4125,7 @@ class AgentConversationService:
         from .native_execution import SurfaceNativeExecutionV1
         from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1
         from .native_plan_statements import NativePlanStatementReadAuthorizedV1
+        from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_sources_locked,
@@ -4139,23 +4140,23 @@ class AgentConversationService:
         family = "batch" if closing_batch else operation.timing_family
         access_metric = f"native_{family}_access" if family else None
         closed_access = type(authorize_current_access) is PendingBuildWorldAccess
-        reuse_locked_owner = closed_access and producer in (
-            authorize_read, observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_sources_locked,
-            authorize_body_search_locked, observe_body_search_locked,
-            authorize_body_reads_locked, observe_body_reads_locked,
-        )
+        granting = producer in (authorize_read, authorize_direct_sources_locked,
+                                authorize_body_reads_locked, authorize_body_search_locked)
+        predecessor_types = {
+            observe_selected_read_locked: (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
+            observe_direct_sources_locked: (NativeDirectSourceAuthorizedV1,),
+            observe_body_reads_locked: (NativeBodyReadAuthorizedV1,),
+            observe_body_search_locked: (NativeBodySearchAuthorizedV1,),
+        }.get(producer)
+        if granting:
+            predecessor_types = (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
+        reuse_locked_owner = closed_access and predecessor_types is not None
         guarded_prefix = None
         owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
         if owns_handoff:
-            grant_types = {
-                observe_selected_read_locked: (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
-                observe_direct_sources_locked: (NativeDirectSourceAuthorizedV1,),
-                observe_body_reads_locked: (NativeBodyReadAuthorizedV1,),
-                observe_body_search_locked: (NativeBodySearchAuthorizedV1,),
-            }.get(producer)
-            if closed_access and grant_types:
+            if reuse_locked_owner:
                 guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
-                    expected_revision, expected_attempt, final_event_types=grant_types)
+                    expected_revision, expected_attempt, final_event_types=predecessor_types)
             else:
                 checkpoint_handoff.committed = None
         with unit_of_work(_ready_dsn()) as conn:
@@ -4207,15 +4208,15 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
             grant_view = None
-            if (owns_handoff and closed_access and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                    and producer in (authorize_read, authorize_direct_sources_locked, authorize_body_reads_locked,
-                                     authorize_body_search_locked)
+            if (owns_handoff and closed_access and granting
+                    and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                     and type(runtime_view) is Turn and runtime_view is not turn):
                 with storage_phase("native_graph_handoff_view_check" if family == "graph" else "native_source_handoff_view_check"):
                     if runtime_view == turn:
                         grant_view = runtime_view
             if grant_view is not None:
                 updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, events,
+                    guarded_image=guarded_prefix[1] if guarded_prefix is not None else None,
                     retain_checkpoint=True, runtime_view=grant_view)
             else:
                 return self._append_pending_retrieval_suffix(conn, turn, events,

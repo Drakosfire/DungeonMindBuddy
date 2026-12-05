@@ -3182,34 +3182,52 @@ def test_ordinary_build_refuses_malformed_protected_response_through_app(lane, t
     assert not case.writer.calls
 
 
-@pytest.mark.parametrize('lost_ack', [None, 'sdk_entered', 'response_received'])
+@pytest.mark.parametrize('lost_ack', [None, 'sdk_entered', 'response_received', 'selection'])
 def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeypatch, lost_ack):
     from contextlib import contextmanager
     from contextvars import ContextVar
     from application_state.agent_conversation import repository, service
     from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
+    from application_state.agent_conversation.native_reads import authorize_read
     from application_state.errors import ApplicationStateConflictError
 
     active = ContextVar('build_ballot_command', default=None)
     decodes = []
     commands = []
     dispatched = []
+    graph_grants = []
+    graph_decodes = []
     execute = NativePlanSession.execute
+    read_operation = service.AgentConversationService._pending_native_read_operation
     decode = repository._turn_from_row
     transaction = service.unit_of_work
 
     def track_execute(session, command, **fields):
         commands.append(command)
-        token = active.set((command, getattr(fields.get('outcome'), 'outcome', None)))
+        stage = 'selection' if command is PlanSessionCommand.BUILD_SELECTION else getattr(fields.get('outcome'), 'outcome', None)
+        token = active.set((command, stage))
         try:
             return execute(session, command, **fields)
         finally:
             active.reset(token)
 
     def track_decode(*args, **kwargs):
-        if active.get() is not None:
-            decodes.append(active.get()[0])
+        scope = active.get()
+        if scope is not None:
+            (graph_decodes if scope[0] == 'graph_grant' else decodes).append(scope[0])
         return decode(*args, **kwargs)
+
+    def track_read(owner, *args, **fields):
+        if fields['producer'] is not authorize_read:
+            return read_operation(owner, *args, **fields)
+        handoff = fields['checkpoint_handoff']
+        before = len(graph_decodes)
+        token = active.set(('graph_grant', None))
+        try:
+            return read_operation(owner, *args, **fields)
+        finally:
+            graph_grants.append((len(graph_decodes) - before, handoff.committed is not None))
+            active.reset(token)
 
     @contextmanager
     def lose_commit_ack(dsn):
@@ -3224,6 +3242,7 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
             dispatched.append(adapter.last_provider_attempt_id)
 
     monkeypatch.setattr(NativePlanSession, 'execute', track_execute)
+    monkeypatch.setattr(service.AgentConversationService, '_pending_native_read_operation', track_read)
     monkeypatch.setattr(repository, '_turn_from_row', track_decode)
     monkeypatch.setattr(service, 'unit_of_work', lose_commit_ack)
     case = _fresh_case(lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
@@ -3236,17 +3255,22 @@ def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeyp
         assert case.response.status_code == 200, case.response.text
         assert commands == (first + [PlanSessionCommand.BUILD_SELECTION]) * len(decodes)
         assert case.turn.completion.native_assertion_citations
+        assert graph_grants and graph_grants[0] == (0, True)
         return
 
     assert case.response.status_code >= 400 and not case.writer.calls
+    if lost_ack == 'selection':
+        first.append(PlanSessionCommand.BUILD_SELECTION)
     assert commands == first
     events = case.turn.graph_context_execution.events
     ballot, = [event for event in events if type(event) is t.NativeRetrievalAuthorizedV1]
-    assert dispatched.count(ballot.provider_attempt_id) == int(lost_ack == 'response_received')
+    assert dispatched.count(ballot.provider_attempt_id) == int(lost_ack != 'sdk_entered')
     observed = [event.outcome for event in events if type(event) is t.ProviderOutcomeEventV1
                 and event.provider_attempt_id == ballot.provider_attempt_id]
     assert observed == (['sdk_entered'] if lost_ack == 'sdk_entered' else ['sdk_entered', 'response_received'])
-    assert not any(type(event) in (t.NativeRetrievalSelectedV1, t.NativeRetrievalSelectedV2) for event in events)
+    selections = [event for event in events if type(event) in (t.NativeRetrievalSelectedV1, t.NativeRetrievalSelectedV2)]
+    assert len(selections) == int(lost_ack == 'selection')
+    assert not graph_grants
 
 
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
