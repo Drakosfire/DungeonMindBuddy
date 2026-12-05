@@ -216,7 +216,53 @@ function hasPlayableContent(node: PMNode) {
   return media;
 }
 
-export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: EditorState) {
+function planOutlineSections(doc: PMNode) {
+  const json = doc.toJSON();
+  const sections: { pos: number; title: string }[] = [];
+  doc.forEach((node, pos, index) => {
+    if (node.type.name === 'heading' && node.attrs.level === 2 && !isTableCaptionAt(json.content ?? [], index)) {
+      sections.push({ pos, title: node.textContent });
+    }
+  });
+  return sections;
+}
+
+export function previewPlanOutline(state: EditorState): string[] {
+  const sections = planOutlineSections(state.doc);
+  const first = state.doc.firstChild;
+  const titleEnd = first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0;
+  const titles = sections.map(section => section.title);
+  if (!sections.length || sections[0].pos > titleEnd) titles.unshift('Opening');
+  return titles;
+}
+
+/** Repeated section labels can identify interleaved routes without treating card order as a path. */
+export function suggestOutlineRoutes(titles: readonly string[]): number[][] {
+  const routes = titles.map((): number[] => []);
+  const tracks = new Map<string, number[]>();
+  for (let index = 1; index < titles.length - 1; index++) {
+    const title = titles[index].replace(/^\d+[.)]\s+/, '');
+    const label = title.match(/^(.+?)\s+[—–]\s+\S/)?.[1].trim().toLowerCase();
+    if (!label) return routes;
+    const track = tracks.get(label) ?? [];
+    track.push(index);
+    tracks.set(label, track);
+  }
+  if (tracks.size < 2 || [...tracks.values()].some(track => track.length < 2)) return routes;
+  for (const track of tracks.values()) {
+    routes[0].push(track[0]);
+    for (let index = 0; index < track.length - 1; index++) {
+      routes[track[index]].push(track[index + 1]);
+    }
+  }
+  return routes;
+}
+
+export function prepareUnstructuredPlanForPlay(
+  editor: Editor,
+  expectedState: EditorState,
+  routes?: readonly (readonly number[])[],
+) {
   if (editor.isDestroyed || !editor.isEditable) throw new Error('This Plan is not editable.');
   if (!editor.state.doc.eq(expectedState.doc)) throw new Error('The Plan changed. Try preparing it again.');
   if (planCardScopeKey.getState(editor.state)?.active) throw new Error('Open Document view to prepare the whole Plan.');
@@ -231,8 +277,8 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
   });
   if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
   let titleEnd = 0;
-  let firstBeatPosition: number | null = null;
-  const headings: number[] = [];
+  const headings = planOutlineSections(original).map(section => section.pos);
+  const firstBeatPosition = headings[0] ?? null;
   const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {
     if (node.type.name !== 'heading') {
@@ -242,10 +288,6 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
     if (node.attrs.level === 1) {
       if (index !== 0) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
       titleEnd = pos + node.nodeSize;
-    }
-    if (node.attrs.level === 2 && !isTableCaptionAt(json.content ?? [], index)) {
-      headings.push(pos);
-      if (firstBeatPosition === null) firstBeatPosition = pos;
     }
   });
   if (firstBeatPosition !== null) {
@@ -270,6 +312,35 @@ export function prepareUnstructuredPlanForPlay(editor: Editor, expectedState: Ed
       playableElementId:generatePlayableElementId('beat'), playableElementVersion:'v2', playableBeatKind:'spine' },
       editor.schema.text('Opening'));
     tr = tr.insert(titleEnd, [heading, newOpeningScene(editor, 'Opening scene')]);
+  }
+  if (routes) {
+    const preview = indexPlayableStructureV2(tr.doc.toJSON());
+    if (preview.status !== 'ready' || routes.length !== preview.index.scenes.length) {
+      throw new Error('The proposed routes no longer match the outline.');
+    }
+    const scenes = preview.index.scenes;
+    const titles = previewPlanOutline(expectedState);
+    for (const [source, targets] of routes.entries()) {
+      if (new Set(targets).size !== targets.length
+        || targets.some(target => !Number.isInteger(target) || !scenes[target] || target === source)) {
+        throw new Error('Choose distinct destination cards for each route.');
+      }
+    }
+    for (let source = scenes.length - 1; source >= 0; source--) {
+      const targets = routes[source];
+      if (!targets.length) continue;
+      const nextBeat = preview.index.beats[source + 1];
+      let insertAt = tr.doc.content.size;
+      if (nextBeat) {
+        tr.doc.forEach((node, pos) => {
+          if (node.attrs.playableElementId === nextBeat.beatId) insertAt = pos;
+        });
+      }
+      tr.insert(insertAt, [
+        choiceHeading(editor, generatePlayableElementId('choice'), 'Continue to', scenes[source].sceneId),
+        ...targets.map(target => optionList(editor, titles[target], scenes[target].sceneId)),
+      ]);
+    }
   }
   const indexed = indexPlayableStructureV2(tr.doc.toJSON());
   if (indexed.status !== 'ready' || indexed.index.beats.length === 0 || indexed.index.scenes.length === 0) throw new Error('This Plan could not be safely prepared for Play.');

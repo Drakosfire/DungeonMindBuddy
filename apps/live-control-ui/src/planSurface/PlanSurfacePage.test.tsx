@@ -4585,6 +4585,21 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   expect(read).toHaveBeenCalledTimes(3);
 });
 
+it('opens a saved scene card from the Plan outline', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole('button', { name: 'Outline', exact: true }));
+  const outline = screen.getByRole('list', { name: 'Plan cards' });
+  fireEvent.click(within(outline).getByRole('button', { name: 'Warehouse' }));
+  expect(screen.queryByRole('list', { name: 'Plan cards' })).not.toBeInTheDocument();
+  expect(await screen.findByRole('region', { name: 'Focused Plan scene' })).toBeVisible();
+  fireEvent.click(screen.getByRole('button', { name: 'Outline', exact: true }));
+  fireEvent.click(within(screen.getByRole('list', { name: 'Plan cards' }))
+    .getByRole('button', { name: 'Add a choice to Warehouse' }));
+  const prep = within(await screen.findByRole('region', { name: 'Prepare Warehouse' }));
+  expect(await prep.findByLabelText('Choice title')).toBeVisible();
+});
+
 it('connects a named choice from the selected scene without using the editor cursor', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
