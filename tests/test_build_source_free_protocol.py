@@ -6685,3 +6685,136 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     assert turn.user_text == "Check again"
     assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is None
     assert len(transport_entries) == 1
+
+
+@pytest.mark.parametrize("checkpointed", [False, True])
+@pytest.mark.parametrize("route", ["reply_user", "ask_user"])
+def test_contextual_choice_completes_running_build_checkpoint(application_state_dsn, checkpointed, route):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.build_contextual_execution import (
+        BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+    )
+    from application_state.agent_conversation.contextual_followup import build_followup_input
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.errors import ApplicationStateConflictError
+    from application_state.unit_of_work import unit_of_work
+    from tests.application_state.test_agent_conversation_postgres import _new
+
+    sub, row, _ = shared_build_storage_row("opening")
+    service = AgentConversationService()
+    world, turn_id = sub.world_id, row["turn_id"]
+    chat_id = _new(service, world).conversation_id
+    revision = service.get_world_pointer(world).revision
+    receipt = row["graph_context_receipt"]
+    receipt["native_query"]["conversation_observation"] = {
+        "conversation_id": str(chat_id), "pointer_revision": revision,
+    }
+    receipt.pop("context_receipt_sha256")
+    receipt["context_receipt_sha256"] = t.canonical_sha256(receipt)
+    raw = row["graph_context_execution"]
+    raw["events"] = raw["events"][:4]
+    raw["context_receipt_sha256"] = receipt["context_receipt_sha256"]
+    raw["policy"]["native_query_sha256"] = t.canonical_sha256(receipt["native_query"])
+    raw["execution_policy_sha256"] = t.canonical_sha256({
+        key: raw[key] for key in ("schema", "context_receipt_sha256", "policy")
+    })
+    context = SurfaceNativeContextReceiptV1.model_validate_json(json.dumps(receipt))
+    opening = SurfaceNativeExecutionV1.model_validate_json(json.dumps(raw))
+    prefix = opening.model_copy(update={"events": opening.events[:-1]})
+    submission = SimpleNamespace(**(vars(sub) | {
+        "conversation_id": chat_id, "graph_context_receipt": context,
+        "graph_context_execution": opening.model_copy(update={"events": []}),
+    }))
+    with unit_of_work(application_state_dsn) as conn:
+        accepted = repository.insert_turn(conn, turn_id=turn_id, request_fingerprint="a" * 64,
+            idempotency_fingerprint="b" * 64, submitted_intent_fingerprint_v2=row["submitted_intent_fingerprint_v2"],
+            submission=submission, sequence=1, now=repository.database_clock(conn))
+    running = service.claim_turn(world, chat_id, turn_id, expected_revision=accepted.revision).turn
+    captured = build_followup_input(world_id=world, conversation_id=chat_id, pointer_revision=revision,
+        turn_id=turn_id, original_message=sub.user_text, history=[
+            {"turn_id": str(uuid4()), "user": "Check a recap or a draft?", "assistant": "Either is available."},
+        ])
+    reply = "Which source should I check?" if route == "ask_user" else "Understood."
+    requests = ("Check the played recap.", "Read the saved draft.") if route == "ask_user" else None
+    result = {"route": route, "reply": reply} if requests is None else {
+        "route": route, "question": reply, "options": [
+            {"label": label, "request": request}
+            for label, request in zip(("Recap", "Draft"), requests, strict=True)
+        ],
+    }
+    proposal = captured.bind_result(json.dumps(result))
+    auth = BuildReasoningAuthorizedV1(event_id=uuid4(), sequence=len(opening.events),
+        work_event_id=opening.events[-1].event_id, sdk_attempt_id=uuid4(), input_sha256=proposal.input_sha256,
+        body_sha256="c" * 64)
+    sending = BuildReasoningOutcomeV1(event_id=uuid4(), sequence=auth.sequence + 1,
+        authorization_id=auth.event_id, outcome="sending")
+    received = sending.model_copy(update={"event_id": uuid4(), "sequence": sending.sequence + 1,
+        "outcome": "response_received"})
+    settled = BuildReasoningSettledV1(event_id=uuid4(), sequence=received.sequence + 1,
+        authorization_id=auth.event_id, proposal=proposal)
+    events = [opening.events[-1], auth, sending, received, settled]
+    with unit_of_work(application_state_dsn) as conn:
+        turn = repository.update_graph_execution(conn, world_id=world, turn_id=turn_id,
+            expected_revision=running.revision, execution=prefix)
+        execution = prefix
+        for index, event in enumerate(events):
+            execution = execution.model_copy(update={"events": [*execution.events, event]})
+            if checkpointed:
+                repository.lock_turn(conn, world, turn_id)
+                turn = repository.append_retrieval_checkpoint(conn, turn, execution, start_checkpoint=index == 0)
+            else:
+                turn = repository.update_graph_execution(conn, world_id=world, turn_id=turn_id,
+                    expected_revision=turn.revision, execution=execution)
+        assert bool(conn.execute("SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+            (turn_id,)).fetchone()) == checkpointed
+
+    with pytest.raises(ApplicationStateConflictError, match="Current access"):
+        service.complete_build_contextual_reasoning(world, chat_id, turn_id, expected_revision=turn.revision,
+            expected_attempt=turn.attempt, authorize_current_access=lambda *_: False)
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == turn
+
+    if checkpointed:
+        def reject_completion(conn, **_):
+            assert conn.execute("SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                (turn_id,)).fetchone() is None
+            return None
+
+        with pytest.MonkeyPatch.context() as patch:
+            patch.setattr(repository, "complete_claimed_turn", reject_completion)
+            with pytest.raises(ApplicationStateConflictError, match="before completion"):
+                service.complete_build_contextual_reasoning(world, chat_id, turn_id,
+                    expected_revision=turn.revision, expected_attempt=turn.attempt,
+                    authorize_current_access=lambda *_: True)
+        assert service.inspect_turn(world_id=world, turn_id=turn_id) == turn
+        with unit_of_work(application_state_dsn) as conn:
+            assert conn.execute("SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                (turn_id,)).fetchone() == (1,)
+
+    completed, fresh = service.complete_build_contextual_reasoning(world, chat_id, turn_id,
+        expected_revision=turn.revision, expected_attempt=turn.attempt, authorize_current_access=lambda *_: True)
+    assert fresh and completed.status == "completed" and completed.assistant_text == reply
+    assert completed.graph_context_execution == execution
+    assert completed.completion.contextual_choice_requests == requests
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == completed
+    with unit_of_work(application_state_dsn) as conn:
+        assert conn.execute("SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+            (turn_id,)).fetchone() is None
+
+    from psycopg.errors import CheckViolation
+    from psycopg.types.json import Jsonb
+
+    tampered = completed.completion.model_dump(mode="json", by_alias=True)
+    if requests is not None:
+        tampered["contextual_choice_requests"][0] = "Check a different source."
+    else:
+        tampered["answer_segments"][0]["text"] = "A different reply."
+    with pytest.raises(CheckViolation, match="agent_turn_lifecycle_check"):
+        with unit_of_work(application_state_dsn) as conn:
+            conn.execute("UPDATE agent.turn SET completion=%s WHERE turn_id=%s",
+                (Jsonb(tampered), turn_id))
+    with pytest.raises(CheckViolation, match="agent_turn_lifecycle_check"):
+        with unit_of_work(application_state_dsn) as conn:
+            conn.execute("UPDATE agent.turn SET failure_code='forged_failure' WHERE turn_id=%s", (turn_id,))
+    assert service.inspect_turn(world_id=world, turn_id=turn_id) == completed
