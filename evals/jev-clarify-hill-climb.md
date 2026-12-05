@@ -375,3 +375,29 @@ All eight produced structured questions. Seven were originally labeled as
 choice cases. The eighth was a closure case and exposed a remaining
 unnecessary-clarification risk. Treat this as a signal for the next tuning
 pass. It did not exercise the product fallback or verify selection.
+
+### Structured choice scope audit
+
+The opening replay conflated two failure points. To isolate choice quality,
+the reasoner received the full dialogue for all twelve already-opened choice
+cases. A reviewer graded each clickable request against the original source,
+target, output, and review boundaries.
+
+| Instructions | Faithful | Ambiguous | Out of scope |
+| --- | ---: | ---: | ---: |
+| Serving reasoner | 7 | 1 | 4 |
+| Expanded scope and closure instruction | 11 | 1 | 0 |
+| Short instruction to respect a closed list | 11 | 1 | 0 |
+
+The four serving misses added a clickable third target outside the user's
+stated alternatives. Both experimental instructions removed those extra
+targets. In their remaining ambiguous case, the choices preserved the
+correct stop points but relied on prior dialogue to carry the requirement
+to quote the published text verbatim. The clickable request should carry
+that requirement explicitly.
+
+Both experimental instructions regressed one of six closure cases into a
+question. The expanded instruction also failed to produce a valid result
+for one of twelve evidence handoffs. Neither change is qualified. Retain the
+choice-scope, closure, and evidence checks when tuning both the opening and
+the reasoner. Use fresh labeled conversations for the next qualification.
