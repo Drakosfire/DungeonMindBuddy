@@ -47,6 +47,15 @@ Resolve the requested action before requiring an edit destination or paragraph p
 
 The surface owns intent, target and access policy, including Build's page-only scope and saved-page coverage decision. When admitted evidence is sufficient, exit before Core source resolution or Graph preparation. When lookup is authorized, pass the admitted World, scope, requested revision and evidence need to one shared preparation owner. That owner resolves and verifies the source and Graph bindings, prepares or reopens the query, and binds it to the turn. Reuse the recorded decision and verified immutable bindings wherever their identity and scope are proven. Enforce current access and claim checks at the acquisition and commit boundaries.
 
+Fresh source-required Build, Plan and Play can reuse the existing selective
+Core reader after intent when the opt-in is enabled. Keep the one exact
+revision chosen before checking for activation. On a miss, release the
+probe and fall back on that revision. Propagate integrity failures. Return
+detached source membership and verified Graph facts before asking Jev to
+select evidence. Source-only preparation, explicit references, and retained
+turns keep their existing authority and recovery paths.
+[Proof and release boundary](../Reports/REPORT-retrieval-rebuilds.md#restore-selective-preparation-after-intent)
+
 An ordinary Build scope ballot offers `anchored` or `source_lookup`. A factual
 discussion can require new evidence even when the question names no source.
 An explicit Page-only instruction restricts the answer to that material even

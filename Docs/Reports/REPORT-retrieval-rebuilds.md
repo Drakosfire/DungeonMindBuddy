@@ -999,6 +999,53 @@ estimate open. The same Play question yielded a 204,265-byte writer packet,
 so compare its admitted inputs before attributing its wait to the catalog.
 [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47368102284) · [Exact query and live timings](evidence/live-graph-offer-reuse-ef810d2a73c.json)
 
+##### Restore selective preparation after intent
+
+[#4362](https://github.com/Drakosfire/DungeonMindBuddy/pull/4362) merged at
+`b5863945a71d`. Its 31 matched Plan preparation pairs preserved ordered
+results and exact citation bytes and reported a **374 ms** paired median
+saving. [#4987](https://github.com/Drakosfire/DungeonMindBuddy/pull/4987)
+at `9259f16a1ec8` moved intent ahead of preparation. It also excluded
+deferred Plan from the selective gate, so that ordinary route bypassed the
+qualified reader.
+
+The restoration reuses the same scoped Core reader in admitted fresh
+Build, Plan and Play preparation. It carries out verified source membership
+and retained Graph facts after closing the Core scope. If the activation is
+absent, ordinary preparation opens the same resolved revision after the
+probe closes. App's current access, claim and settlement checks still own
+admission. The opt-in starts off. Source-only and anchored paths need no
+selective probe. Existing author-selected references and recovery paths
+retain their original authority.
+
+On the held cap candidate `8455825c441`, an isolated Q03 comparison kept
+2,938 ordered assertion offers, 32 discovery hops, 1,556 exact membership
+records and 48 recap extents. After scope close, three actual selected
+assertions returned identical support and the same cap reservations. A
+bounded recap passage reopened exactly in both arms. Repeat Core
+preparation was **353 → 273 ms** in one warm pair. First invocation results
+include cache-fill and ordering effects. This isolates the component before
+fresh Jev, App settlement and writer-ready. The fixture was removed.
+[Exact receipt](evidence/shared-selective-postscope-8455825c441.json)
+
+The signed-in Elderwyld Graph served `rev:b9e2dbc5fd2e13bd4d0b3c62242d38e7`
+at source epoch `1377`. A read-only query through the serving Core
+connection confirmed the exact Graph digest and the absence of an activation
+at that pin. The existing Core publisher's preparation function derived
+the expected ordinary proof digest without writing an activation. Obtain
+the WorldGraph owner's publication receipt for that exact record, or repeat
+the preflight if the head advances. [Serving preflight](evidence/elderwyld-selective-serving-preflight.json)
+
+Standalone checks on `9e719255d3f` used fixed transports and in-memory
+Core. The source-required controls reached shared preparation only after
+the admitted decision on Build, Plan and Play. Anchored controls skipped
+the selective reader. The Build flag-on and flag-off pair reopened the
+selected assertion support at the exact digest. The inactive-projection
+control fell back to the already resolved revision after the head moved.
+All App fixtures were removed. Enabled signed-in checks and the integrated
+writer-ready gate still need serving evidence.
+[Deployment opt-in](../Runbooks/RUNBOOK-buddy-production-deployment.md#3-build-and-start-on-loopback)
+
 ### Exact Graph assertion batches
 
 Replay of the retained Q04 and Q09 assertion grants at Graph

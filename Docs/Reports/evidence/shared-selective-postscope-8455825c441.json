@@ -1,0 +1,115 @@
+{
+  "activation_sha256": "1de656d132b5854917fba540eb0f8153ea1405bf3542dd5f8aea8bb312f8cd12",
+  "app_databases": 0,
+  "arm_order": [
+    "ordinary_first",
+    "ordinary_repeat",
+    "selective_first",
+    "selective_repeat"
+  ],
+  "buddy_revision": "8455825c4415e90b7d7a325abb79e570e5a53c34",
+  "cases": {
+    "Q03": {
+      "bounded_passage_sha256": "3fe565d5f26f4e09c2b5bbb4cbabee6a59704ba68012a8f4d80bd4766fb91268",
+      "extent_count": 48,
+      "membership_count": 1556,
+      "parity": true,
+      "retained_query_sha256": "d95bf5740ad5a3fd8d27a790f0f3a9d77e25c43b95a099e90996780a73e4cb8d",
+      "runs": [
+        {
+          "arm": "ordinary",
+          "changed_query_fields": [],
+          "elapsed_ms": 913.307,
+          "gap_count": 0,
+          "iteration": "first",
+          "ordered_assertion_offers": 2938,
+          "ordered_hops": 32,
+          "phases_ms": {
+            "graph": 318.489,
+            "native_turn_graph_complete_entity_read": 78.101,
+            "native_turn_graph_entity_search": 53.182,
+            "native_turn_graph_match_catalog": 262.236,
+            "native_turn_graph_projection": 0.448,
+            "source": 594.566
+          },
+          "query_sha256": "d95bf5740ad5a3fd8d27a790f0f3a9d77e25c43b95a099e90996780a73e4cb8d",
+          "source_authority_sha256": "22b5e3c6f7be87d1878a34992941a060f7417f646db2202b3a8d4f5764a86faf",
+          "status": "complete"
+        },
+        {
+          "arm": "ordinary",
+          "changed_query_fields": [],
+          "elapsed_ms": 352.897,
+          "gap_count": 0,
+          "iteration": "repeat",
+          "ordered_assertion_offers": 2938,
+          "ordered_hops": 32,
+          "phases_ms": {
+            "graph": 139.659,
+            "native_turn_graph_complete_entity_read": 75.658,
+            "native_turn_graph_entity_search": 54.101,
+            "native_turn_graph_match_catalog": 83.858,
+            "native_turn_graph_projection": 0.387,
+            "source": 212.096
+          },
+          "query_sha256": "d95bf5740ad5a3fd8d27a790f0f3a9d77e25c43b95a099e90996780a73e4cb8d",
+          "source_authority_sha256": "22b5e3c6f7be87d1878a34992941a060f7417f646db2202b3a8d4f5764a86faf",
+          "status": "complete"
+        },
+        {
+          "arm": "selective",
+          "changed_query_fields": [],
+          "elapsed_ms": 369.371,
+          "gap_count": 0,
+          "iteration": "first",
+          "ordered_assertion_offers": 2938,
+          "ordered_hops": 32,
+          "phases_ms": {
+            "graph": 258.113,
+            "native_turn_graph_complete_entity_read": 106.382,
+            "native_turn_graph_entity_search": 81.074,
+            "native_turn_graph_match_catalog": 175.343,
+            "native_turn_graph_projection": 0.126,
+            "source": 109.647
+          },
+          "query_sha256": "d95bf5740ad5a3fd8d27a790f0f3a9d77e25c43b95a099e90996780a73e4cb8d",
+          "source_authority_sha256": "22b5e3c6f7be87d1878a34992941a060f7417f646db2202b3a8d4f5764a86faf",
+          "status": "complete"
+        },
+        {
+          "arm": "selective",
+          "changed_query_fields": [],
+          "elapsed_ms": 272.989,
+          "gap_count": 0,
+          "iteration": "repeat",
+          "ordered_assertion_offers": 2938,
+          "ordered_hops": 32,
+          "phases_ms": {
+            "graph": 161.798,
+            "native_turn_graph_complete_entity_read": 33.807,
+            "native_turn_graph_entity_search": 57.944,
+            "native_turn_graph_match_catalog": 102.322,
+            "native_turn_graph_projection": 0.103,
+            "source": 108.106
+          },
+          "query_sha256": "d95bf5740ad5a3fd8d27a790f0f3a9d77e25c43b95a099e90996780a73e4cb8d",
+          "source_authority_sha256": "22b5e3c6f7be87d1878a34992941a060f7417f646db2202b3a8d4f5764a86faf",
+          "status": "complete"
+        }
+      ],
+      "selected_assertion_count": 3,
+      "selected_support_sha256": "64ffe28923be0031f662c995a840edf58015014c9e63c291fef24c88f6e15690"
+    }
+  },
+  "core_fixture_removed": true,
+  "core_revision": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "epoch": 388,
+  "graph": "rev:5c052d7d5bd8e97bfa06fcf161278905",
+  "provider_calls": 0,
+  "retained_build_revision": "70eefc4da3266b8c138f374ed5c77af045121556",
+  "schema": "buddy_selective_parity_probe_v1",
+  "stage": "complete",
+  "status": "passed",
+  "support_reopen": "passed",
+  "timing_boundary": "Pinned source and Graph preparation. The fixture exercised selected support and a bounded passage after the prepared scope closed. Database buffers were warm."
+}
