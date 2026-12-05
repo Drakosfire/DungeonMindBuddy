@@ -13,7 +13,7 @@ from application_state.agent_conversation.native_plan_statements import NativePl
 
 class PendingBuildSourcePreparation:
     def __init__(self, *, world_id, principal, app_access, prepare_source, resolve_query,
-                 resolve_identity=None, reopen_query=None):
+                 resolve_identity=None, reopen_query=None, allow_selective=False):
         if (not world_id or principal is None or principal.role != 'gm'
                 or getattr(principal, 'managed_world_id', world_id) != world_id or not callable(app_access)
                 or not callable(prepare_source) or not callable(resolve_query)):
@@ -27,6 +27,7 @@ class PendingBuildSourcePreparation:
         self.world_id, self.principal, self.app_access = world_id, principal, app_access
         self.prepare_source, self.resolve_query = prepare_source, resolve_query
         self.resolve_identity, self.reopen_query = resolve_identity, reopen_query
+        self.allow_selective = allow_selective
 
     def _captured_identity(self, turn, world_id):
         observed, _ = build_observations(turn.graph_context_receipt)
@@ -62,25 +63,30 @@ class PendingBuildSourcePreparation:
                 return False
         return True
 
-    def _source(self, turn, stored=None):
+    @staticmethod
+    def _require_prepared_source(authority, observed, revision):
+        if (type(authority) is not ledger.NativeCorpusAuthorityV1
+                or (revision is not None and authority.revision_id != revision)
+                or any(getattr(authority, field) != getattr(observed.binding, field) for field in (
+                    'managed_world_id', 'native_world_id', 'binding_version', 'provisioning_id'))):
+            raise ValueError('Pending source preparation did not verify the captured revision')
+
+    def _reopen_source(self, turn, stored):
         observed, _ = build_observations(turn.graph_context_receipt)
-        revision = stored[0].revision_id if stored is not None else observed.requested_or_observed_revision
+        original = stored[0]
+        revision = original.revision_id
         if observed.binding is None or (revision is None and not observed.deferred_head):
             raise ValueError('Pending source has no captured scope to prepare')
         context, authority = self.prepare_source(self.world_id, self.principal, revision_id=revision,
             resolve_identity=lambda world_id: self._captured_identity(turn, world_id))
-        if (context is None or type(authority) is not ledger.NativeCorpusAuthorityV1
-                or context.authority != authority or (revision is not None and authority.revision_id != revision)
-                or any(getattr(authority, field) != getattr(observed.binding, field) for field in (
-                    'managed_world_id', 'native_world_id', 'binding_version', 'provisioning_id'))):
+        if context is None or context.authority != authority:
             raise ValueError('Pending source preparation did not verify the captured revision')
-        if stored is not None:
-            original = stored[0]
-            if (authority.model_dump(mode='json', exclude={'acquisition_epoch'})
-                    != original.model_dump(mode='json', exclude={'acquisition_epoch'})
-                    or authority.acquisition_epoch < original.acquisition_epoch):
-                raise ValueError('Pending reopening changed its original source authority')
-        return context, authority
+        self._require_prepared_source(authority, observed, revision)
+        if (authority.model_dump(mode='json', exclude={'acquisition_epoch'})
+                != original.model_dump(mode='json', exclude={'acquisition_epoch'})
+                or authority.acquisition_epoch < original.acquisition_epoch):
+            raise ValueError('Pending reopening changed its original source authority')
+        return context
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
@@ -109,9 +115,21 @@ class PendingBuildSourcePreparation:
                     if scope in RECORDED_SOURCE_NEED_OPTIONS:
                         observe_retrieval({'stage': 'intent', 'options': [scope], 'selected': scope})
                     observe_retrieval({'stage': 'native_retrieval'})
+                current, _ = build_observations(turn.graph_context_receipt)
+                revision = current.requested_or_observed_revision
+
+                def resolve_graph(source):
+                    self._require_prepared_source(getattr(source, 'authority', None), current, revision)
+                    return self.resolve_query(turn, source)
+
                 query_context, query, context, authority = prepare_source_and_graph(
-                    lambda: self._source(turn), resolve_query=lambda source: self.resolve_query(turn, source),
+                    self.world_id, self.principal, revision_id=revision,
+                    resolve_identity=lambda world_id: self._captured_identity(turn, world_id),
+                    prepare_source=self.prepare_source, resolve_query=resolve_graph,
+                    allow_selective=self.allow_selective,
                 )
+                if context is None:
+                    raise ValueError('Pending source preparation did not verify the captured revision')
                 if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
                         or (type(query) is NativeGraphQueryV4 and (query_context is None or query_context.query != query))
                         or (type(query) is NativePlanQueryUnavailableV1 and query_context is not None)):
@@ -124,14 +142,8 @@ class PendingBuildSourcePreparation:
         else:
             def reopen(turn, source):
                 query = source[1]
-
-                def reopen_recorded_query(_):
-                    context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
-                    return context, query
-
-                query_context, _, context, _ = prepare_source_and_graph(
-                    lambda: self._source(turn, source), resolve_query=reopen_recorded_query,
-                )
+                context = self._reopen_source(turn, source)
+                query_context = self.reopen_query(query, self.principal) if type(query) is NativeGraphQueryV4 else None
                 if query_context is not None and query_context.query != query:
                     raise ValueError('Pending query reopening changed its original discovery')
                 if type(query) is NativeGraphQueryV4 and query_context is None:

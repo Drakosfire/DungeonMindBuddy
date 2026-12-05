@@ -1558,6 +1558,7 @@ def _ordinary_native_case(
     # Source choice is idempotency-bound, not a mutable retry preference.
     changed=request.model_dump(mode='json',by_alias=True)|{'plan_context_policy':{'policy':'auto_plan_world'}}
     assert client.post('/api/live/agent/turn',json=changed).status_code==(422 if authored or plan_operation is not None else 409)
+    return turn
 
 
 @pytest.mark.parametrize('qualified,unavailable,advancement,failure,mixed', [
@@ -1569,6 +1570,41 @@ def _ordinary_native_case(
 def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_source(
         lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes):
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
+
+
+@pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
+def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
+        lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
+    from apps.live_control_server.services import plan_source_turn
+    from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
+
+    monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    calls = []
+
+    def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):
+        source, authority = plan_source_turn.prepare(
+            managed_world_id, principal, revision_id=revision_id,
+            repository=lane.repo, resolve_identity=resolve_identity,
+        )
+        assert source is not None and source.authority == authority
+        context, query = resolve_query(source)
+        assert context.query == query
+        calls.append((authority, query))
+        return source, authority, context, query
+
+    monkeypatch.setattr(plan_source_turn, "prepare_selective_query", selective)
+    turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
+        None, None, False, native_read_admission_probes,
+        related_page=saved_page_only, saved_page_only=saved_page_only)
+    assert len(calls) == (0 if saved_page_only else 1)
+    if saved_page_only:
+        return  # The ordinary helper also checks no Graph start or lexical grant.
+    events = turn.graph_context_execution.events
+    intent, = (event for event in events if type(event) is NativePlanAuthorScopeObservedV1
+               and event.scope_observation.requested_work)
+    started, = (event for event in events if type(event) is NativePlanGraphQueryStartedV1)
+    assert intent.sequence < started.sequence
 
 
 def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
@@ -1965,6 +2001,77 @@ def _prepared_query_source(lane):
     context = prepare_native_source_context(managed_world_id=lane.world.world_id,
         principal=GM, repository=lane.repo, resolve_identity=lambda _: binding)
     return context, binding
+
+
+def test_source_and_graph_routes_enabled_selective_and_preserves_result(monkeypatch):
+    from contextlib import nullcontext
+    from apps.live_control_server.services import plan_source_turn as owner
+
+    monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    source, authority, context, query = object(), object(), object(), object()
+    principal, resolver, identity = object(), object(), object()
+    calls = []
+
+    def selective(*args, **kwargs):
+        calls.append((args, kwargs))
+        return source, authority, context, query
+
+    monkeypatch.setattr(owner, "prepare_selective_query", selective)
+    result = owner.prepare_source_and_graph(
+        "world:test", principal, revision_id="rev:pinned", resolve_identity=identity,
+        resolve_query=resolver, phase=nullcontext, allow_selective=True,
+        prepare_source=lambda *a, **k: pytest.fail("unexpected second preparation"),
+        source_phase="source", query_phase="query",
+    )
+    assert result == (context, query, source, authority)
+    assert calls == [(("world:test", principal, resolver), {
+        "revision_id": "rev:pinned", "resolve_identity": identity, "phase": nullcontext,
+        "source_phase": "source", "query_phase": "query",
+    })]
+
+
+def test_source_and_graph_selective_missing_head_does_not_resolve_again(monkeypatch):
+    from apps.live_control_server.services import plan_source_turn as owner
+    from application_state.agent_conversation import types as t
+
+    monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    monkeypatch.setattr(owner, "prepare_selective_query", lambda *a, **k: None)
+    context, query, source, authority = owner.prepare_source_and_graph(
+        "world:test", object(), revision_id="rev:pinned", allow_selective=True,
+        resolve_query=lambda *_: pytest.fail("unexpected query"),
+        prepare_source=lambda *a, **k: pytest.fail("unexpected second preparation"),
+    )
+    assert context is source is None
+    assert isinstance(query, t.NativePlanQueryUnavailableV1)
+    assert query.reason == "native_graph_head_unavailable"
+    assert isinstance(authority, t.NativeCorpusUnavailableV1)
+    assert authority.failure_code == "native_source_head_unavailable"
+
+
+@pytest.mark.parametrize("enabled,allowed,with_query", [
+    (False, True, True), (True, False, True), (True, True, False),
+])
+def test_source_and_graph_skips_selective_without_all_gates(monkeypatch, enabled, allowed, with_query):
+    from apps.live_control_server.services import plan_source_turn as owner
+
+    monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1" if enabled else "0")
+    monkeypatch.setattr(owner, "prepare_selective_query", lambda *a, **k: pytest.fail("unexpected selective probe"))
+    authority = object()
+    source = SimpleNamespace(authority=authority)
+    context, query = object(), object()
+    preparations = []
+
+    def prepare(*args, **kwargs):
+        preparations.append((args, kwargs))
+        return source, authority
+
+    result = owner.prepare_source_and_graph(
+        "world:test", object(), revision_id="rev:pinned", allow_selective=allowed,
+        prepare_source=prepare, resolve_query=(lambda selected: (context, query)) if with_query else None,
+    )
+    assert result == ((context if with_query else None), (query if with_query else None), source, authority)
+    assert len(preparations) == 1
+    assert preparations[0][1]["revision_id"] == "rev:pinned"
 
 
 def test_selective_plan_fallback_keeps_the_already_resolved_head(lane, monkeypatch):

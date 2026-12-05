@@ -81,6 +81,20 @@ Test required migrations against the restored copies. Before applying them to pr
 
 Provision a protected Compose environment file outside the checkout with the variables required by the [production Compose example](../../deploy/production/compose.production.yaml). Use the approved DMS HTTPS origin, trust `https://buddy.dungeonmind.net`, and configure the approved World assignments and both database URLs. Set the private statblock API origin as reachable from the Buddy container and put its internal API key in this same protected file. Host loopback inside the container is the container itself. Set `BUDDY_PERSISTENT_ROOT` to the absolute path of the approved durable host directory. Create its `managed`, `artifacts`, `sessions`, and `worldgraph` directories with access for container UID/GID 10001.
 
+The production image defaults `DMB_SELECTIVE_PREPARATION` to `1`. For this
+slice, use Core's ordinary v1 selective proof for the exact serving revision.
+Publish it with Event terms omitted when the revision has no activation.
+Record the serving World, revision, and proof digest. Event v2 publication
+replaces the active proof and belongs to a separate release change. An
+existing deployment can disable selective preparation with
+`DMB_SELECTIVE_PREPARATION=0` in its trusted Compose environment.
+Use signed-in source-required and anchored Build, Plan and Play controls to
+verify selection, exact citation reopening and the anchored skip.
+The trace records `native_turn_graph_selective_projection` when the selective
+reader supplies the query. An unactivated revision uses ordinary preparation
+at the same resolved pin.
+The Buddy image workflow leaves Core proof publication with the WorldGraph owner.
+
 Guest release switches are independent and default to `0`. When the approved
 deployment must serve and prepare the Sizzek guest copy, set
 `DMB_GUEST_RELEASE_ENABLED=1`, `DMB_GUEST_RELEASE_PREPARE_ENABLED=1`, and

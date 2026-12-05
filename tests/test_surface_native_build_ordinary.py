@@ -3083,6 +3083,63 @@ def test_ordinary_build_selects_native_body_and_reopens_only_included_support(la
         assert opened.json()['content']
 
 
+@pytest.mark.parametrize("enabled", [False, True], ids=["off", "on"])
+def test_ordinary_source_citation_with_selective_preparation_gate(lane, tmp_path, monkeypatch, enabled):
+    from contextvars import ContextVar
+    from application_state.agent_conversation.build_source_free import pending_source_work
+    from application_state.agent_conversation.native_plan_assertions import selected_read_records
+    from apps.live_control_server.services import build_pending_source, plan_source_turn
+
+    monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1" if enabled else "0")
+    active_adapter = ContextVar("independent_build_selective_adapter", default=None)
+    original_prepare = build_pending_source.PendingBuildSourcePreparation.prepare
+    calls = []
+
+    def prepare_after_work(owner, adapter):
+        token = active_adapter.set(adapter)
+        try:
+            return original_prepare(owner, adapter)
+        finally:
+            active_adapter.reset(token)
+
+    def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):
+        adapter = active_adapter.get()
+        assert adapter is not None
+        assert managed_world_id == lane.world.world_id and principal.role == "gm"
+        work = pending_source_work(adapter._broker_execution(), allow_missing_target=True)
+        assert work.resolution["source_scope"] == "source_lookup"
+        source, authority = plan_source_turn.prepare(
+            managed_world_id, principal, revision_id=revision_id,
+            repository=lane.repo, resolve_identity=resolve_identity,
+        )
+        assert source is not None and source.authority == authority
+        context, query = resolve_query(source)
+        assert context.query == query
+        calls.append((authority, query))
+        return source, authority, context, query
+
+    monkeypatch.setattr(build_pending_source.PendingBuildSourcePreparation, "prepare", prepare_after_work)
+    monkeypatch.setattr(plan_source_turn, "prepare_selective_query", selective)
+    case = _fresh_case(lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
+                       message="Describe A and B.", capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    assert len(calls) == int(enabled)
+    reads = {(event.event_id, read.assertion.assertion_id): read
+             for event, read in selected_read_records(case.turn.graph_context_execution)}
+    citations = case.turn.completion.native_assertion_citations
+    assert citations
+    for index, citation in enumerate(citations):
+        opened = case.client.get(
+            f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-assertion-sources/{index}"
+        )
+        assert opened.status_code == 200
+        read = reads[citation.read_event_id, citation.assertion_id]
+        span, = (span for span in read.spans if span.evidence_ref_id == citation.evidence_ref_id)
+        content = opened.json()["content"].encode()
+        assert len(content) == span.end_byte - span.start_byte
+        assert sha256(content).hexdigest() == span.span_sha256
+
+
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import (
         assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,

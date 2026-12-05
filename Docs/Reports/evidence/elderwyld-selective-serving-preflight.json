@@ -1,0 +1,19 @@
+{
+  "observed_utc_date": "2026-12-05",
+  "source": "Serving Buddy container on its existing WorldGraph authority connection",
+  "world": "elderwyld",
+  "serving_buddy_revision": "9e719255d3f3750a7c3ddfe899bbf46801af2e60",
+  "serving_buddy_image_id": "sha256:89f6aeda70e9feed7d1976241ea91e6ea0f76e3343e79891819a0e57b3a84be6",
+  "graph_revision": "rev:b9e2dbc5fd2e13bd4d0b3c62242d38e7",
+  "graph_payload_sha256": "a8801d83f8c043ee68ba1d5ce023d93a330927088a466125134a4b682c9db3b3",
+  "graph_record_fingerprint": "34e2525ae8e1a477cfb7779291bdac78c0f918a0bfc36a2c495d6ca2bfd59c3f",
+  "source_authority_epoch": 1377,
+  "existing_activation_sha256": null,
+  "ordinary_proof_preflight_sha256": "a3ac20dd5186162790a71f8a5699405668e647b9258d4bf330a501744d350afb",
+  "ordinary_proof_event_terms": false,
+  "records": 20117,
+  "buckets": 13233,
+  "selective_preparation_opt_in": false,
+  "transaction_read_only": true,
+  "activation_published": false
+}

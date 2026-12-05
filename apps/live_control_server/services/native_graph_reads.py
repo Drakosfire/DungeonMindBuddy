@@ -514,7 +514,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             DungeonBuddyVNextProjectionInput, build_dungeonbuddy_read_context,
             resolve_dungeonbuddy_descriptors,
         )
-        with measure("native_turn_graph_projection"):
+        with measure("native_turn_graph_selective_projection" if selective is not None else "native_turn_graph_projection"):
             if selective is None:
                 read = build_dungeonbuddy_read_context(parsed_revision=access.parsed,
                     projection_input=DungeonBuddyVNextProjectionInput(world_id=space,
