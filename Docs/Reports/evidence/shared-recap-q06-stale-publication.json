@@ -1,0 +1,468 @@
+{
+  "candidate_revision": "1169053dac509339ba1cecefbca81af86fc34fe8",
+  "held_missing_nomination": {
+    "all_gold_used_locally": true,
+    "missing": [
+      {
+        "candidate": [
+          {
+            "actual_direct_cited": true,
+            "actual_direct_term_matches": 2,
+            "actual_direct_width": 834,
+            "ballot_sequence": 24,
+            "candidate_proofs": [
+              {
+                "adjoins_lexical_capture": false,
+                "bytes": 703,
+                "gap_to_closest_lexical_capture_bytes": 1466,
+                "gap_to_selected_direct_bytes": 1466,
+                "new_distinct_query_terms_vs_actual_direct": 0,
+                "new_distinct_query_terms_vs_lexical_same_source": 0
+              },
+              {
+                "adjoins_lexical_capture": false,
+                "bytes": 5163,
+                "gap_to_closest_lexical_capture_bytes": 0,
+                "gap_to_selected_direct_bytes": 0,
+                "new_distinct_query_terms_vs_actual_direct": 0,
+                "new_distinct_query_terms_vs_lexical_same_source": 0
+              }
+            ],
+            "covering_current_pins_fit_all_suffix_of_observed_budget_cuts": 1,
+            "covering_current_pins_fit_any_suffix_of_observed_budget_cuts": 1,
+            "same_revision_lexical_ranges": 1,
+            "same_source_ranges_transferred": 10
+          }
+        ],
+        "covering_current_pins": [
+          {
+            "bytes": 703,
+            "direct_exclusion": null,
+            "direct_scanned": true,
+            "direct_term_matches": 1
+          },
+          {
+            "bytes": 5163,
+            "direct_exclusion": "same_source_cumulative_width",
+            "direct_scanned": false,
+            "direct_term_matches": 2
+          }
+        ],
+        "covering_qualified_but_unpublished_prefixes": [
+          {
+            "bytes": 3941,
+            "direct_term_matches": 2
+          }
+        ],
+        "existing_pin_count": 11,
+        "ordinal": 1,
+        "retained": [
+          {
+            "actual_direct_cited": true,
+            "actual_direct_term_matches": 2,
+            "actual_direct_width": 834,
+            "ballot_sequence": 25,
+            "candidate_proofs": [
+              {
+                "adjoins_lexical_capture": false,
+                "bytes": 703,
+                "gap_to_closest_lexical_capture_bytes": 1466,
+                "gap_to_selected_direct_bytes": 1466,
+                "new_distinct_query_terms_vs_actual_direct": 0,
+                "new_distinct_query_terms_vs_lexical_same_source": 0
+              },
+              {
+                "adjoins_lexical_capture": false,
+                "bytes": 5163,
+                "gap_to_closest_lexical_capture_bytes": 0,
+                "gap_to_selected_direct_bytes": 0,
+                "new_distinct_query_terms_vs_actual_direct": 0,
+                "new_distinct_query_terms_vs_lexical_same_source": 0
+              }
+            ],
+            "covering_current_pins_fit_all_suffix_of_observed_budget_cuts": 1,
+            "covering_current_pins_fit_any_suffix_of_observed_budget_cuts": 1,
+            "same_revision_lexical_ranges": 1,
+            "same_source_ranges_transferred": 10
+          }
+        ]
+      },
+      {
+        "candidate": [],
+        "covering_current_pins": [],
+        "covering_qualified_but_unpublished_prefixes": [],
+        "existing_pin_count": 20,
+        "ordinal": 2,
+        "retained": []
+      },
+      {
+        "candidate": [
+          {
+            "actual_direct_cited": true,
+            "actual_direct_term_matches": 2,
+            "actual_direct_width": 291,
+            "ballot_sequence": 24,
+            "candidate_proofs": [
+              {
+                "adjoins_lexical_capture": false,
+                "bytes": 584,
+                "gap_to_closest_lexical_capture_bytes": 291,
+                "gap_to_selected_direct_bytes": 0,
+                "new_distinct_query_terms_vs_actual_direct": 0,
+                "new_distinct_query_terms_vs_lexical_same_source": 0
+              }
+            ],
+            "covering_current_pins_fit_all_suffix_of_observed_budget_cuts": 0,
+            "covering_current_pins_fit_any_suffix_of_observed_budget_cuts": 1,
+            "same_revision_lexical_ranges": 1,
+            "same_source_ranges_transferred": 14
+          }
+        ],
+        "covering_current_pins": [
+          {
+            "bytes": 584,
+            "direct_exclusion": null,
+            "direct_scanned": true,
+            "direct_term_matches": 1
+          }
+        ],
+        "covering_qualified_but_unpublished_prefixes": [],
+        "existing_pin_count": 12,
+        "ordinal": 3,
+        "retained": [
+          {
+            "actual_direct_cited": true,
+            "actual_direct_term_matches": 2,
+            "actual_direct_width": 360,
+            "ballot_sequence": 25,
+            "candidate_proofs": [
+              {
+                "adjoins_lexical_capture": false,
+                "bytes": 584,
+                "gap_to_closest_lexical_capture_bytes": 291,
+                "gap_to_selected_direct_bytes": 291,
+                "new_distinct_query_terms_vs_actual_direct": 0,
+                "new_distinct_query_terms_vs_lexical_same_source": 0
+              }
+            ],
+            "covering_current_pins_fit_all_suffix_of_observed_budget_cuts": 1,
+            "covering_current_pins_fit_any_suffix_of_observed_budget_cuts": 1,
+            "same_revision_lexical_ranges": 1,
+            "same_source_ranges_transferred": 13
+          }
+        ]
+      }
+    ],
+    "model_calls": 0,
+    "scope": "held ordinary Q06, original 464-pin index and nine digest-verified prefix proofs"
+  },
+  "held_writer_rounds": {
+    "baseline": {
+      "expansion": null,
+      "expected_writer_coverage": 5,
+      "ledger": [
+        {
+          "auth_sequence": 0,
+          "bytes": 3788,
+          "candidate_count": null,
+          "choice": "provider_attempt_authorized_v5",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 1,
+          "writer_item_union_after_round": 0
+        },
+        {
+          "auth_sequence": 4,
+          "bytes": 1651,
+          "candidate_count": null,
+          "choice": "build_source_scope_authorized_v1",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 2,
+          "writer_item_union_after_round": 0
+        },
+        {
+          "auth_sequence": 10,
+          "bytes": 55246,
+          "candidate_count": 118,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {
+            "native_assertions": 663
+          },
+          "new_writer_items_after_round": 2,
+          "outcome_selected_expansion": false,
+          "round": 3,
+          "writer_item_union_after_round": 2
+        },
+        {
+          "auth_sequence": 22,
+          "bytes": 63656,
+          "candidate_count": 132,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {
+            "passage": 7
+          },
+          "new_writer_items_after_round": 3,
+          "outcome_selected_expansion": false,
+          "round": 4,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 96,
+          "bytes": 44579,
+          "candidate_count": 75,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 5,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 108,
+          "bytes": 43230,
+          "candidate_count": 71,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 6,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 116,
+          "bytes": 41516,
+          "candidate_count": 68,
+          "choice": "finish_retrieval",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 7,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 120,
+          "bytes": 94470,
+          "candidate_count": null,
+          "choice": "provider_attempt_authorized_v5",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 8,
+          "writer_item_union_after_round": 5
+        }
+      ]
+    },
+    "candidate": {
+      "expansion": {
+        "candidate_additions": {
+          "\"Exact source section\"": 2
+        },
+        "candidate_removals": {
+          "\"Exact source section\"": 1,
+          "\"Expand to all other admitted native sources and matching sections; no source text is read by this choice\"": 1
+        },
+        "required_items_only_present_with_expansion_or_later_reads": 0,
+        "round": 6
+      },
+      "expected_writer_coverage": 5,
+      "ledger": [
+        {
+          "auth_sequence": 0,
+          "bytes": 3952,
+          "candidate_count": null,
+          "choice": "provider_attempt_authorized_v5",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 1,
+          "writer_item_union_after_round": 0
+        },
+        {
+          "auth_sequence": 4,
+          "bytes": 1357,
+          "candidate_count": null,
+          "choice": "build_source_scope_authorized_v1",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 2,
+          "writer_item_union_after_round": 0
+        },
+        {
+          "auth_sequence": 10,
+          "bytes": 55246,
+          "candidate_count": 118,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {
+            "native_assertions": 664
+          },
+          "new_writer_items_after_round": 2,
+          "outcome_selected_expansion": false,
+          "round": 3,
+          "writer_item_union_after_round": 2
+        },
+        {
+          "auth_sequence": 21,
+          "bytes": 63897,
+          "candidate_count": 133,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {
+            "passage": 8
+          },
+          "new_writer_items_after_round": 3,
+          "outcome_selected_expansion": false,
+          "round": 4,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 101,
+          "bytes": 43622,
+          "candidate_count": 72,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 5,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 109,
+          "bytes": 43143,
+          "candidate_count": 70,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": true,
+          "round": 6,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 115,
+          "bytes": 43737,
+          "candidate_count": 70,
+          "choice": "select_candidates",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 7,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 123,
+          "bytes": 42023,
+          "candidate_count": 67,
+          "choice": "finish_retrieval",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 8,
+          "writer_item_union_after_round": 5
+        },
+        {
+          "auth_sequence": 127,
+          "bytes": 95681,
+          "candidate_count": null,
+          "choice": "provider_attempt_authorized_v5",
+          "counts_in_final_proof_intervals": {},
+          "new_writer_items_after_round": 0,
+          "outcome_selected_expansion": false,
+          "round": 9,
+          "writer_item_union_after_round": 5
+        }
+      ]
+    },
+    "geometry": [
+      {
+        "historical_exact_passage_bytes": 5163,
+        "missing_in_publication_and_index": [],
+        "ordinal": 1,
+        "required_interval_bytes": 236
+      },
+      {
+        "historical_exact_passage_bytes": 592,
+        "missing_in_publication_and_index": [
+          {
+            "bytes": 220,
+            "whitespace_only": false
+          }
+        ],
+        "ordinal": 2,
+        "required_interval_bytes": 220
+      },
+      {
+        "historical_exact_passage_bytes": 584,
+        "missing_in_publication_and_index": [],
+        "ordinal": 3,
+        "required_interval_bytes": 208
+      }
+    ],
+    "proof_basis": "authenticated writer readbacks, acquisition owner sequence, local evaluation only",
+    "provider_calls": 0
+  },
+  "production_index_counts": {
+    "after": 498,
+    "before": 464,
+    "further_publishable_passages": 0,
+    "new_exact_reopens": 34,
+    "original_proofs_reopened": 34,
+    "singleton_term_matches": 34,
+    "unresolved_registered_passages": 2
+  },
+  "production_readback_url": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5939#issuecomment-7424171103",
+  "read_only_gap_reproduction": {
+    "all_bytes_and_records_bound_to_retained_revision": true,
+    "body_bytes": 3569,
+    "cap_bytes": 2663,
+    "in_substantive_region": true,
+    "indexed_covering_pins": 0,
+    "indexed_pins_on_revision": 20,
+    "overlapping_recomputed_publication_spans": [
+      {
+        "bytes": 592,
+        "covers_complete_witness": true,
+        "exists_in_index": false,
+        "inside_oversized_searchable": false,
+        "left_relative_to_required": -371,
+        "registered_pre_publication": "support",
+        "right_relative_to_required": 1,
+        "trimmed_extent_bytes": 591,
+        "trimmed_extent_exists_in_first_plan": false,
+        "trimmed_registered_pre_publication": null
+      }
+    ],
+    "provider_calls": 0,
+    "registered_proper_covering_ranges": [
+      {
+        "bytes": 592,
+        "role": "support"
+      },
+      {
+        "bytes": 369,
+        "role": "support"
+      }
+    ],
+    "reproduced_bounded_passages": 1,
+    "reproduced_overlapping_witness_passages": [
+      {
+        "bytes": 591,
+        "contains": true,
+        "matched_term_count": 2
+      }
+    ],
+    "reproduced_unresolved_passages": 0,
+    "total_publication_candidates": 21
+  },
+  "replay_inputs": {
+    "indexed_passages": 464,
+    "prior_epoch": 299,
+    "prior_publication": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+    "publisher_snapshot": "9df62ec3bdf832de29de68b7cbce1d6166b0dbcc"
+  },
+  "retained_revision": "7f6744086549ccf9d0ae95745cea70215e0c670c",
+  "same_first_acquisition_ballot_bytes": 55246,
+  "same_first_ordered_graph_assertion_ids": 482,
+  "schema": "shared_recap_q06_stale_publication_v1"
+}

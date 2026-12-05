@@ -1994,6 +1994,44 @@ by a selection boundary cannot authorize a direct slot change. Both test
 conversations and both isolated fixtures were removed.
 [Aggregate receipts and disjoint host accounting](evidence/shared-recap-pending-section-1169053dac.json)
 
+#### Q06 qualification reused the catalogue before the production repair
+
+The latest Q06 and Q07 fixture replayed the publisher at `9df62ec3bdf` and
+indexed 464 passages. Production already had the #5939 repair with 498
+indexed passages. The source bytes stayed the same. The two fixture turns
+establish the cap behavior and exact writer proofs on that 464-pin basis.
+They leave the current production catalogue unqualified.
+[Production readback](https://github.com/Drakosfire/DungeonMindBuddy/pull/5939#issuecomment-7424171103)
+
+The two Q06 arms had the same three missing items. One was present in a
+registered 592-byte support proof. The old publisher skipped the interval
+because those coordinates were occupied, and the term index had no covering
+passage. The current publication planner produced a 591-byte exact range by
+trimming the terminal line break. It covers the entire substantive witness
+and matches two question terms. Production reopened all 34 replacement
+ranges and their original proofs and verified singleton term nomination.
+That readback leaves broad shortlist and ordinary writer admission open.
+
+The other two misses had covering 703- and 584-byte pins already in the
+index. Each matched one question term. Their selected direct passages
+matched two. Neither covering pin added a literal term beyond its source's
+lexical capture, and neither touched that captured interval. The Q07
+adjacent-passage rule therefore leaves both direct choices as they were.
+Current-catalogue qualification should establish their shortlist and cap
+disposition before changing the ranking rule.
+
+Both Q06 arms sent the same first acquisition ballot of 55,246 bytes and
+selected the same ordered 482 Graph assertion IDs. By the end of the fourth
+call, the receipts already held all five required items that ultimately
+reached each writer request. The slower run's sixth call selected one body
+and expanded the next ballot, adding two section offers. Reads after that
+expansion contributed zero new required items to its verified packet. The
+ninth call chose writer evidence. The extra acquisition decision occurred
+earlier. This held-packet accounting leaves early termination unproven. The
+controller requested review after its reads and the question had an
+unresolved evidence gap.
+[Exact retained nomination and request accounting](evidence/shared-recap-q06-stale-publication.json)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
@@ -2006,6 +2044,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Retained slot use and held score projection: the same directory holds `audit-recap-discovery-usage-local.py` and `recap-existing-score-projection-local.py`. The first joins committed writer and source receipts without a database. The second recomputes matching and a held score from exact pinned local slices. Both emit aggregate values.
 - Ordinary Q07: `out/recap-current-q07.cng_sr5o` holds its writer-off capture, comparison, exact reopens and fixture cleanup receipts.
 - Same-ballot Q06 and Q07: `out/recap-direct-q06-q07.zskh6rft` holds both exact writer-off captures, the source owner join, comparison and cleanup receipts. The Graph timing receipt uses Q04 in `out/recap-physical-only.McSTma6l`.
+- Q06 publication and decision diagnosis: `out/recap-bounded-prefix-probe.0lk6wl8x/q06-geometry-and-rounds-local.py`, `q06-missing-nomination-local.py` and `q06-publication-gap-local.py` join the writer citations, the frozen term index and the current publisher using digest-verified retained evidence. `out/recap-lexical-nomination.3TbuuHXK/production-publisher-fix-verify.jsonl` holds the production readback.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.

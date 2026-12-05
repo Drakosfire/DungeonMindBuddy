@@ -243,11 +243,15 @@ groups matched the earlier turn. Q07 reached 4/4 on the new draft by opening
 the adjacent 834-byte passage through the direct grant and admitting the
 cached 938-byte section through Jev's exact body choice in the same ballot.
 Both citations reopened. Q06 kept its existing 5/8 and spent 25.033 s to
-writer-ready after nine Jev calls. Trace its three missing items and the
-extra decision before another broad trial. Keep the full serving gates open.
+writer-ready after nine Jev calls. Both runs used the older 464-passage
+publication. Production's 498-passage catalogue repairs one Q06 publication
+gap. Verify nomination and ordinary writer admission on the repaired basis
+before changing ranking. Pin the publisher, Graph, epoch and passage
+inventory in the serving qualification. Keep the full serving gates open.
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
+[Q06 publication basis and extra decision](../Reports/REPORT-retrieval-rebuilds.md#q06-qualification-reused-the-catalogue-before-the-production-repair)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
