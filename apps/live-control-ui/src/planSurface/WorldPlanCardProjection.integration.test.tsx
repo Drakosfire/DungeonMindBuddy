@@ -542,6 +542,19 @@ it("navigates the thumbnail deck across Beats and retains scene and deck scroll 
   expect(apis.prepare).not.toHaveBeenCalled(); expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it("opens the prepared destination of an authored path without writing the Plan", async () => {
+  const source = navigationMarkdown.replace("id=option:boat -->", "id=option:boat activates=scene:regent -->");
+  const { apis } = await mountOwner(source);
+  await openCards();
+  const deck = screen.getByRole("navigation", { name: "Contents" });
+  const paths = within(deck).getByRole("list", { name: "Paths from Harbor Census" });
+  expect(within(paths).getAllByRole("button")).toHaveLength(1);
+  fireEvent.click(within(paths).getByRole("button", { name: "Take the boat → Glass Regent" }));
+  expect(within(deck).getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
+  expect(apis.prepare).not.toHaveBeenCalled();
+  expect(apis.commit).not.toHaveBeenCalled();
+});
+
 it("retains the same editor, draft media, caret and undo history while browsing scenes and switching views", async () => {
   const {apis}=await mountOwner(navigationMarkdown); const editor=liveEditor(); const accepted=editor.getJSON();
   act(()=>{editor.commands.setTextSelection(2); editor.commands.insertContent("Draft lantern ");
