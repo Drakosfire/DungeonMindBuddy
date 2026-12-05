@@ -691,6 +691,15 @@ The shared read append also retains the acknowledged observation checkpoint when
 
 #### Carry the committed direct-source grant into observation
 
+Direct reads use the exact admitted source metadata already held by the
+shared Build, Plan, and Play context. Direct groups share one index keyed by
+artifact, source revision, and body digest. Each read still opens a current
+Core scope and checks the World binding. When the source epoch matches the
+admitted context, the scope reuses its metadata index. An advanced epoch
+builds one fresh catalog for the group. Nomination and citation naming
+resolve presentation for only the selected source. All returned bodies and passage spans
+still pass the current Core proof before App records the outcome.
+
 The source navigator commits the ordered grant group before Core reads and commits the known observation prefix afterward, including when a later read fails. Saved source progress comes from those grant and observation records. Core reads use detached grants and refresh source authority. There is no App lock held during Core I/O. A source observation still verifies the exact ordered group, current selection, result identity, World access, and lease. Each commit creates its own recovery point.
 
 The ordinary pending Build owner stages the exact grant checkpoint in the existing claim handoff and publishes it after acknowledged commit. Observation consumes it under the root and checkpoint locks and keeps one admitted owner proof for selection and source authority. An unguarded lease advance uses the durable load. A changed root, rewritten marker or stray suffix discovered under the same revision refuses reuse. The Build access wrapper exposes only the World ID. Open callbacks keep their detached proof. The shared direct-source producer resolves the current selection from the execution it has already admitted. Plan's private session already guards its admitted prefix. Play keeps its ordinary locked append because this slice does not establish a retained checkpoint for Play's moving claim. [Shared producer](../../src/application_state/agent_conversation/native_reads.py) · [Navigation and recovery](../../apps/live_control_server/services/corpus_source_navigation.py)
