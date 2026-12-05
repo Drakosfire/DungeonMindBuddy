@@ -37,7 +37,7 @@ def reasoning_body(captured):
                 for index, message in enumerate(captured.provider_messages(), 1)]
     return {
         "model": REASONING_MODEL,
-        "input": json.dumps(dialogue, ensure_ascii=False),
+        "input": "Return a JSON object based on this dialogue.\n" + json.dumps(dialogue, ensure_ascii=False),
         "instructions": REASONING_INSTRUCTIONS,
         "reasoning": {"effort": "low"},
         "text": {"format": {"type": "json_object"}},

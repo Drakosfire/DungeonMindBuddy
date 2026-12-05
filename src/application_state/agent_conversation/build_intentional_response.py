@@ -318,6 +318,16 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
         followup_state["original_followup"] = state["user_question"]
         followup_state["user_question"] = contextual_query
     questions = {"source_need": source_need_question(contextual=contextual_query is not None)}
+    if contextual_query is not None:
+        questions["contextual_query_fit"] = {
+            "type": "choice",
+            "instructions": (
+                "Does user_question preserve the request, entities, and source limits implied by "
+                "original_followup and the retained dialogue? Choose needs_clarification if it widens "
+                "an explicit source restriction, introduces a new task, or guesses an unresolved choice."
+            ),
+            "criteria": dict.fromkeys(("preserves_request", "needs_clarification")),
+        }
     catalog = catalog_for_build_capability(write_capability)
     if requested_work in PARAGRAPH_TARGET_WORK and catalog is not None:
         placement_state, placement = build_boundary_opening(
@@ -405,6 +415,11 @@ def verify_build_source_followup(opening_wire, opening_response, *, menu_digest,
         raise ValueError("Build source-scope request differs from the verified intent context")
     result = DecisionResult.model_validate(response)
     validated_choice_answers(result, set(expected["questions"]))
+    if contextual_query is not None:
+        fit = _selected_choice(response["answers"]["contextual_query_fit"],
+            ("preserves_request", "needs_clarification"), tie_fallback="needs_clarification")
+        if fit != "preserves_request":
+            raise UnresolvedDiscussionSource()
     if requested_work == PLACE_GENERATED_IMAGE:
         return "anchored"
     if image_move is not None and requested_work == "write_current_page":

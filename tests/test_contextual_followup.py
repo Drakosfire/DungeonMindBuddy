@@ -274,7 +274,7 @@ def test_contextual_sdk_requires_admission_and_preserves_exact_followup(authoriz
         encoded = prepared.body.decode()
         for host_value in (captured.world_id, str(captured.conversation_id), str(captured.turn_id)):
             assert host_value not in encoded
-        assert [part["role"] for part in json.loads(wire["input"])] == [
+        assert [part["role"] for part in json.loads(wire["input"].split("\n", 1)[1])] == [
             "user", "assistant", "user", "assistant", "user",
         ]
         assert "Check again" in encoded

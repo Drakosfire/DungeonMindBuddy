@@ -6611,7 +6611,7 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
         transport_entries.append(request)
         assert type(execution.events[-2]) is BuildReasoningAuthorizedV1
         assert execution.events[-1].outcome == "sending"
-        original = json.loads(json.loads(request.content)["input"])
+        original = json.loads(json.loads(request.content)["input"].split("\n", 1)[1])
         assert original[-1]["text"] == "Check again"
         assert original[0]["text"] == adapter.build_frozen_history[0]["user"]
         return httpx.Response(200, request=request, json={
@@ -6656,6 +6656,8 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     opening_request = {"model": model, "state": state, "questions": {"requested_work": opening_ballot}}
     opening_response = vote("requested_work", opening_ballot["criteria"], "discuss")
     source_vote = vote("source_need", followup["questions"]["source_need"]["criteria"], "source_lookup")
+    fit = followup["questions"]["contextual_query_fit"]["criteria"]
+    source_vote["answers"].update(vote("contextual_query_fit", fit, "preserves_request")["answers"])
     assert verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
         wire=followup, response=source_vote, policy=policy, contextual_query=resolved) == "source_lookup"
     tampered = deepcopy(followup)
@@ -6663,6 +6665,12 @@ def test_build_runtime_resolves_check_again_before_corpus_acquisition():
     with pytest.raises(ValueError, match="differs from the verified intent"):
         verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
             wire=tampered, response=source_vote, policy=policy, contextual_query=resolved)
+    from application_state.agent_conversation.build_intentional_response import UnresolvedDiscussionSource
+
+    source_vote["answers"].update(vote("contextual_query_fit", fit, "needs_clarification")["answers"])
+    with pytest.raises(UnresolvedDiscussionSource):
+        verify_build_source_followup(opening_request, opening_response, menu_digest=menu,
+            wire=followup, response=source_vote, policy=policy, contextual_query=resolved)
     assert turn.user_text == "Check again"
     assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is None
     assert len(transport_entries) == 1
