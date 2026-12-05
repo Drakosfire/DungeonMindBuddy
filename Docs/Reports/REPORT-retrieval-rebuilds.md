@@ -3632,6 +3632,25 @@ transactions or provider calls and did not exercise the locked claim
 or access boundary.
 [Per-case held scope results](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
 
+#### Count trace snapshots whose execution result has no consumer
+
+The 15 retained Build traces from the reviewed cohort contain 139 context
+snapshots with no historical source references. The Q13 companion trace
+contains 17 more with no such references. These are observation counts.
+They establish neither SQL call counts nor wall-clock savings.
+
+[#5284](https://github.com/Drakosfire/DungeonMindBuddy/pull/5284) skipped
+execution reconstruction for ordinary snapshots and kept it for prior
+attempts of the same turn. The current generic trace append reconstructs
+for every snapshot. Its historical-source check consumes current execution
+only when it must resolve admission of an earlier attempt of this turn.
+The reconstruction SQL also checks stored checkpoint and suffix integrity.
+Before restoring the deletion, exercise that corruption boundary alongside
+ordinary snapshots, historical citations, stale claims and same-turn retry.
+Compare exact persisted observations, reconstruction counts and the paired
+trace append span under the same authorized input.
+[Append owner](../../src/application_state/agent_conversation/context_trace_store.py)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
