@@ -257,3 +257,56 @@ def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch,
     monkeypatch.setattr(native_writer.assertions, "selected_read_records", lambda _: records)
     monkeypatch.setattr(native_writer.bodies, "writer_passage_supports", lambda *_: (support,))
     assert native_writer._writer_assertion_reads(execution, passages_only=True) == records[:included]
+
+
+@pytest.mark.parametrize("authorized", [True, False])
+def test_contextual_sdk_requires_admission_and_preserves_exact_followup(authorized):
+    import asyncio
+    import httpx
+    from generationengine import GenerationEngineError
+    from apps.live_control_server.services.build_contextual_reasoning import reason_about_followup
+
+    captured = _build_capture()
+    transcript = []
+
+    async def authorize(prepared):
+        wire = json.loads(prepared.body)
+        encoded = prepared.body.decode()
+        for host_value in (captured.world_id, str(captured.conversation_id), str(captured.turn_id)):
+            assert host_value not in encoded
+        assert [part["role"] for part in json.loads(wire["input"])] == [
+            "user", "assistant", "user", "assistant", "user",
+        ]
+        assert "Check again" in encoded
+        assert prepared.model == "gpt-6-luna"
+        transcript.append("authorized")
+        return authorized
+
+    async def record(event):
+        transcript.append(event.outcome)
+        return True
+
+    async def respond(request):
+        transcript.append("network")
+        return httpx.Response(200, request=request, json={
+            "id": "resp_contextual", "object": "response", "created_at": 1,
+            "model": "gpt-6-luna", "status": "completed", "output": [{
+                "type": "message", "id": "msg_contextual", "role": "assistant", "status": "completed",
+                "content": [{
+                    "type": "output_text", "annotations": [],
+                    "text": '{"route":"return_to_jev","request":"Verify the name in the played records.","basis":[1,5]}',
+                }],
+            }],
+        })
+
+    coroutine = reason_about_followup(captured, authorize=authorize, record=record,
+                                       transport=httpx.MockTransport(respond), api_key="synthetic")
+    if not authorized:
+        with pytest.raises(GenerationEngineError):
+            asyncio.run(coroutine)
+        assert transcript == ["authorized", "known_not_sent"]
+    else:
+        proposal, _ = asyncio.run(coroutine)
+        proposal.require_input(captured)
+        assert proposal.result.request == "Verify the name in the played records."
+        assert transcript == ["authorized", "sending", "network", "response_received"]
