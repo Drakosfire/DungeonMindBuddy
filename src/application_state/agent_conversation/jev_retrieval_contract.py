@@ -20,8 +20,6 @@ from .native_source_keywords import (KEYWORD_KIND, KEYWORD_GUIDANCE, RETAINED_KE
 MODEL = "jev-1.14.0"
 PROVIDER = "typesafe"
 DIRECT_RECAP_PASSAGE_KIND = "Bounded recap read; metadata choice, not evidence"
-FINISH_WITH_EXAMINED_RECAPS = 'finish_with_examined_recaps'
-PostReadPlan = Literal['review_after_reads', 'finish_if_selected_reads_succeed', 'finish_with_examined_recaps']
 Operation = Literal["select_candidates", "discover_more", "finish_retrieval"]
 Digest = Annotated[str, Field(pattern=r"^[0-9a-f]{64}$", strict=True)]
 
@@ -51,7 +49,6 @@ class _RetrievalDecisionInputBase(_Frozen):
     candidates: tuple[RetrievalCandidate, ...]
     examined_candidates: tuple[RetrievalCandidate, ...] = ()
     allowed_operations: tuple[Operation, ...]
-    allow_examined_recap_finish: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def distinct_catalog(self):
@@ -249,15 +246,7 @@ class RetrievalSelection(_Frozen):
 
 
 class PlannedRetrievalSelection(RetrievalSelection):
-    post_read_plan: PostReadPlan
-
-
-def _post_read_plan_options(request):
-    options = ('review_after_reads', 'finish_if_selected_reads_succeed')
-    if (request.allow_examined_recap_finish
-            and any(candidate.kind == DIRECT_RECAP_PASSAGE_KIND for candidate in request.candidates)):
-        return (*options, FINISH_WITH_EXAMINED_RECAPS)
-    return options
+    post_read_plan: Literal['review_after_reads', 'finish_if_selected_reads_succeed']
 
 
 def _planned_input(request):
@@ -296,20 +285,16 @@ def prepare_decision(request: RetrievalDecisionInput, *, controller_accounting=N
                   "If discovery is unavailable, finish_with_gaps explicitly ends retrieval with unresolved questions. "
                   "This independent fallback never selects candidates or answers the user."))]
     if _planned_input(request):
-        options = _post_read_plan_options(request)
-        question = ('Make a conditional collection plan for this offered batch, independently of individual relevance votes. '
+        questions.append(ChoiceDecisionQuestion(name='post_read_plan',
+            options=('review_after_reads', 'finish_if_selected_reads_succeed'),
+            question=('Make a conditional collection plan for this offered batch, independently of individual relevance votes. '
                 'After the evidence reads you judge relevant succeed, should retrieval end or should you review another batch? '
                 'Choose finish_if_selected_reads_succeed when this collection plan should finish after those successful reads; '
                 'If your selected exact sections together plausibly cover all parts of the question, '
                 'finish after successful reads. Review only if you can identify a requested detail '
                 'that the selected sections are unlikely to cover, or further navigation is required. '
                 'This does not claim unseen evidence is complete. A failed, unsupported, or navigation-only selection requires review. '
-                'If every relevance vote excludes, the separate fallback question alone decides what happens.')
-        if FINISH_WITH_EXAMINED_RECAPS in options:
-            question += (' Choose finish_with_examined_recaps only if the other selected reads can cover the question '
-                         'even when a complete literal search of the admitted published passages finds no match in a selected recap. '
-                         'An empty search supplies no evidence. Unavailable or incomplete reads still require review.')
-        questions.append(ChoiceDecisionQuestion(name='post_read_plan', options=options, question=question))
+                'If every relevance vote excludes, the separate fallback question alone decides what happens.')))
     navigation_kinds = {
         "Explicit admitted full-source read; metadata choice, not evidence",
         DIRECT_RECAP_PASSAGE_KIND,
@@ -551,7 +536,8 @@ def _validate_selection_choices(request, choices):
         raise ValueError('Unknown candidate choice')
     if choices['operation'] not in fallback_options(request):
         raise ValueError('Fallback operation not offered by parent')
-    if _planned_input(request) and choices['post_read_plan'] not in _post_read_plan_options(request):
+    if _planned_input(request) and choices['post_read_plan'] not in {
+            'review_after_reads', 'finish_if_selected_reads_succeed'}:
         raise ValueError('Post-read plan not offered by parent')
 
 

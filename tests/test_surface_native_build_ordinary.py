@@ -961,7 +961,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,post_read_plan_override=None,direct_source_labels=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1329,10 +1329,6 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 or (saved_statblock and c['kind'].startswith('Saved statblock'))
                 or ((failure=='used_rules' or failure=='mixed_questions' and writer.review is not None) and c['kind']=='public_rules_lookup')
                 or (native_body and c['kind'] in ({'Explicit admitted full-source read; metadata choice, not evidence', 'Bounded recap read; metadata choice, not evidence'} | ({'Source lexical navigation; not evidence or semantic completeness'} if direct_source=='mixed' else set()) if direct_source else {'Source lexical navigation; not evidence or semantic completeness','Explicit full-document read'} | ({'Explicit admitted full-source read; metadata choice, not evidence'} if any(c['kind'].startswith('Navigation scan:') for c in body['state'].get('examined_subjects',[])) else set())))}
-            if direct_source_labels is not None:
-                selected = {i for i, c in enumerate(candidates)
-                            if c['kind'] == 'Bounded recap read; metadata choice, not evidence'
-                            and c['label'] in direct_source_labels}
             if read_optional_page:
                 selected.update(i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == 'Saved authored Worldbuilding page'
@@ -1448,8 +1444,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 chosen = ((current_work or ('review_connected_page' if connected_review else 'prepare_image' if proposal=='image' else 'write_current_page' if proposal else 'discuss')) if name=='requested_work' else (source_need(writer.adapter.request.message) if callable(source_need) else source_need) if name=='source_need'
                     else ('select_candidates' if selected and 'select_candidates' in choices else 'finish_retrieval') if name=='operation'
                     else ('include' if int(name.split('_')[-1]) in selected else 'exclude') if name.startswith('candidate_')
-                    else (post_read_plan_override if post_read_plan_override in choices else
-                          'finish_if_selected_reads_succeed' if finish_after_reads else 'review_after_reads') if name == 'post_read_plan'
+                    else 'finish_if_selected_reads_succeed' if name == 'post_read_plan' and finish_after_reads else 'review_after_reads' if name == 'post_read_plan'
                     else "read" if read_optional_page and name.startswith("related_page_")
                     else {"paragraph_work": "explicit_page_body" if stafl_target == "page_body" and placement_scope == "unique"
                             else f"explicit_{contextual}" if contextual in {"page_end", "page_body"} else "place_paragraph",

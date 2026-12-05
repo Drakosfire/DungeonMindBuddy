@@ -4,7 +4,6 @@ This proves only the selected batch's successful reads, never answer sufficiency
 or completeness of unselected World knowledge. It performs no IO or model call.
 """
 from . import types as t
-from .jev_retrieval_contract import FINISH_WITH_EXAMINED_RECAPS
 from .native_retrieval import NativeReadBatchConcludedV1
 from ..storage_observation import storage_phase
 
@@ -21,17 +20,16 @@ def selected_read_closure(receipt, execution, selection_event_id, *, before_sequ
         if (type(selection) is not NativeRetrievalSelectedV2
                 or selection.exhausted_continuation_offer is not True):
             return None
-    plans = (('review_after_reads',) if exhausted_continuation
-             else ('finish_if_selected_reads_succeed', FINISH_WITH_EXAMINED_RECAPS))
+    plan = 'review_after_reads' if exhausted_continuation else 'finish_if_selected_reads_succeed'
     return _settled_read_batch(receipt, execution, selection_event_id,
-        before_sequence=before_sequence, allowed_plans=plans)
+        before_sequence=before_sequence, required_plan=plan)
 
 
-def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, allowed_plans):
+def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan):
     """Check grants and observations for the caller's already validated closure policy."""
     from .native_corpus import (
         initial_source_discovery_enabled, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
-        NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle, native_body_handle,
+        NativeDirectSourceAuthorizedV1, native_direct_source_handle, native_body_handle,
         native_full_document_handle, selected_batch_covering_reads,
     )
     from .native_plan_assertions import (
@@ -53,7 +51,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     from .native_retrieval import prospective_selection_types
     if (type(selection) not in prospective_selection_types() or selection.event_id != selection_event_id
             or selection.operation != 'select_candidates'
-            or selection.post_read_plan not in allowed_plans):
+            or selection.post_read_plan != required_plan):
         return None
     before, after = events[:selection.sequence], events[selection.sequence + 1:]
     if any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after):
@@ -162,15 +160,9 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             return None
         observations = [e for e in after if isinstance(e, NativeBodyReadObservedV1)
             and e.authorization_event_id == matched[0].event_id]
-        if len(observations) != 1:
+        if len(observations) != 1 or observations[0].excerpt is None:
             return None
-        observation, = observations
-        if observation.excerpt is not None:
-            reads.add(observation.event_id)
-        elif (selection.post_read_plan != FINISH_WITH_EXAMINED_RECAPS
-                or type(observation) is not NativeDirectSourceObservedV1
-                or observation.no_literal_match is None):
-            return None
+        reads.add(observations[0].event_id)
     # No unused/pending read grant may be hidden by a successful subset.
     observed_grants = {e.authorization_event_id for e in after if isinstance(e,
         (NativeBodyReadObservedV1, NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1))}

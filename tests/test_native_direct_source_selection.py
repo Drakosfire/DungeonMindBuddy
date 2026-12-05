@@ -268,74 +268,6 @@ def test_direct_adjacent_passage_uses_only_a_budget_refused_nomination(monkeypat
         assert calls == [('cached', 'parent')]
 
 
-@pytest.mark.parametrize('scan', ['complete', 'incomplete', 'short', 'wrong-graph', 'wrong-epoch', 'unmarked'])
-def test_direct_recap_no_literal_match_requires_complete_marked_primary_scan(lane, monkeypatch, scan):
-    from dataclasses import replace
-    from hashlib import sha256
-    from dungeonmind.application.vnext import publish_native_text_source_evidence
-    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
-    from graph_memory.vnext.domain_runtime import GM_LABEL
-    from application_state.agent_conversation.native_corpus import NativeRecapNoLiteralMatchV1
-    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
-    from tests.test_native_corpus_source_access import NOW
-
-    body = '# Opening\n\nThe bridge was repaired.\n\n# Later\n\nThe patrol returned.\n'
-    raw = body.encode()
-    digest = sha256(raw).hexdigest()
-    receipt = publish_native_text_source_evidence(
-        repository=lane.repo, domain_contract=lane.domain, semantic_profile=lane.profile,
-        request=NativeTextSourceAdmissionV1(
-            space_id='world:test', admission_id='complete-primary-scan',
-            expected_parent_revision_id=lane.repo.get_head('world:test').head_revision_id,
-            created_at=NOW, body_text=body, expected_body_sha256=digest,
-            source_classification='dungeonbuddy.source:session_recap', authority='primary',
-            visibility={'kind': 'labels_any', 'labels': [GM_LABEL]},
-            origin={'namespace': 'dungeonbuddy.app-recap-source.v1',
-                    'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'},
-            spans=_recap_source_spans(body, raw, digest),
-        ),
-    )
-    context = prepared(lane)
-    requested = []
-    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    real_search = core.search_admitted_native_spans
-    calls = []
-
-    def searched(access, refs, tokens, **kwargs):
-        result = real_search(access, refs, tokens, **kwargs)
-        assert not result.matches
-        calls.append((tuple(refs), result))
-        if scan == 'incomplete':
-            return replace(result, complete=False)
-        if scan == 'short':
-            return replace(result, scanned_spans=result.scanned_spans - 1)
-        if scan == 'wrong-graph':
-            return replace(result, graph_revision_id='rev:foreign')
-        if scan == 'wrong-epoch':
-            return replace(result, source_authority_epoch=result.source_authority_epoch + 1)
-        return result
-
-    monkeypatch.setattr(core, 'search_admitted_native_spans', searched)
-    if scan == 'unmarked':
-        annotations = core._recap_annotations
-        monkeypatch.setattr(core, '_recap_annotations', lambda access, ref: (
-            entry for entry in annotations(access, ref) if entry.get('context_type') != 'recap_passage_coverage'
-        ))
-    query = 'Where is the observatory?'
-    result = core.read_direct_native_source(context, authority=context.authority,
-        source_artifact_id=receipt.source_artifact_id, source_revision_id=receipt.source_revision_id,
-        content_sha256=digest, user_text=query)
-    assert calls and all(len(refs) == row.scanned_spans and row.complete for refs, row in calls)
-    if scan == 'complete':
-        assert type(result) is NativeRecapNoLiteralMatchV1
-        assert (result.authority, result.source_artifact_id, result.source_revision_id, result.content_sha256) == (
-            context.authority, receipt.source_artifact_id, receipt.source_revision_id, digest)
-        assert result.query_sha256 == sha256(query.encode()).hexdigest()
-        assert result.scanned_passages == len(calls[0][0])
-    else:
-        assert result is None
-
-
 @pytest.mark.parametrize('match', [True, False], ids=['published-support', 'no-match'])
 @pytest.mark.parametrize('registered', [True, False])
 def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, match, registered):
@@ -894,7 +826,6 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
 @pytest.mark.parametrize(('route', 'with_draft'), [
     pytest.param('direct', False, id='direct'),
     pytest.param('direct-published', False, id='direct-published'),
-    pytest.param('direct-examined', False, id='direct-examined'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
     pytest.param('broad-then-direct', False, id='broad-then-direct'),
@@ -932,8 +863,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     adjacent_case = route == 'broad-adjacent'
     prefix_case = route == 'broad-prefix' or resume_prefix or adjacent_case
     lexical_then_direct = route == 'broad-then-direct' or prefix_case
-    examined = route == 'direct-examined'
-    published_geometry = route in ('direct-published', 'direct-examined') or route.startswith('broad')
+    published_geometry = route == 'direct-published' or route.startswith('broad')
     oversized = route == 'broad-oversized'
     if oversized:
         estimate = plan_jev_writer._estimate_native_writer_input
@@ -968,22 +898,9 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         excluded = (opening + centre).encode()
     start = body.encode().index(fragment)
     published = []
-    unmatched = []
-    unmatched_body = ('# Observatory\n\nA distant lighthouse glows at night.\n\n'
-                      '# Weather\n\nThe northern winds carry rain across the coast.\n\n'
-                      '# Supplies\n\nThe keepers store lantern oil for winter.\n')
-    unmatched_digest = sha256(unmatched_body.encode()).hexdigest()
     original_publish = vnext.publish_native_text_source_evidence
     def publish(*args, **kwargs):
         request = kwargs['request']
-        if examined and request.admission_id == unmatched_digest:
-            raw = unmatched_body.encode()
-            request = type(request).model_validate(request.model_dump() | {
-                'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
-                           'object_id': 'unmatched-recap', 'revision_id': 'fixture-revision'},
-                'spans': _recap_source_spans(unmatched_body, raw, unmatched_digest),
-            })
-            kwargs['request'] = request
         if request.admission_id == 'human-selected-source':
             spans = (_recap_source_spans(body, body.encode(), sha256(body.encode()).hexdigest()) if published_geometry else [
                 dict(client_ref=f'support-{i}', evidence_role='support',
@@ -1008,8 +925,6 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         result = original_publish(*args, **kwargs)
         if request.admission_id == 'human-selected-source':
             published.append(result)
-        elif examined and request.admission_id == unmatched_digest:
-            unmatched.append(result)
         return result
     monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish)
     original_display = native_source_display.source_display_metadata
@@ -1019,10 +934,6 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             if item.origin and item.origin.object_id == 'fixture-recap':
                 row.update(label='Session 9 recap', kind='recap', campaign_id='fixture-c1',
                     session_id='session-9', status='available', metadata_revision='fixture-revision',
-                    origin_matches_current_metadata=True)
-            elif item.origin and item.origin.object_id == 'unmatched-recap':
-                row.update(label='Session 10 recap', kind='recap', campaign_id='fixture-c1',
-                    session_id='session-10', status='available', metadata_revision='fixture-revision',
                     origin_matches_current_metadata=True)
         return rows
     monkeypatch.setattr(native_source_display, 'source_display_metadata', display)
@@ -1097,39 +1008,13 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         native_body='direct_support', direct_source=('lexical-then-direct-with-body' if prefix_case
             else 'lexical-then-direct' if lexical_then_direct
             else 'lexical-sections' if lexical else True),
-        native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send,
-        native_corpus_sources=((unmatched_digest, unmatched_body),) if examined else (),
-        post_read_plan_override='finish_with_examined_recaps' if examined else None,
-        direct_source_labels={'Read recap passage: Session 9 recap · campaign: fixture-c1 · session: session-9',
-                              'Read recap passage: Session 10 recap · campaign: fixture-c1 · session: session-10'}
-            if examined else None)
+        native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
     assert case.response.status_code == 200, case.response.text
     assert requested and published
     execution = case.turn.graph_context_execution
-    if examined:
-        import json
-        from collections import Counter
-
-        requests = [json.loads(call.content) for call in case.decisions.calls]
-        retrieval_summary = [{
-            'candidate_kinds': dict(Counter(c['kind'] for c in request['state'].get('candidates', []))),
-            'post_read_options': list(request['questions'].get('post_read_plan', {}).get('criteria', {})),
-        } for request in requests if 'operation' in request.get('questions', {})]
-        outcome_summary = [{
-            'kind': e.kind,
-            'operation': getattr(e, 'operation', None),
-            'post_read_plan': getattr(e, 'post_read_plan', None),
-            'selected_count': len(getattr(e, 'selected_handles', ())),
-            'outcome': ('no_literal_match' if getattr(e, 'no_literal_match', None) is not None else
-                        'excerpt' if getattr(e, 'excerpt', None) is not None else
-                        'unavailable' if getattr(e, 'failure_code', None) else None),
-        } for e in execution.events if e.kind in ('native_retrieval_selected_v2',
-                                                   'native_direct_source_observed_v1',
-                                                   'native_read_batch_concluded_v1')]
-        print({'retrieval_summary': retrieval_summary, 'outcome_summary': outcome_summary})
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
-    expects_vote = oversized or (not lexical and not examined)  # The other direct fixture also selects whole non-recap documents.
-    if not lexical and not examined:
+    expects_vote = oversized or not lexical  # The direct fixture also selects whole non-recap documents.
+    if not lexical:
         assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
                    for e in execution.events)
     assert sum(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events) == int(expects_vote)
@@ -1140,9 +1025,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         with pytest.raises(ValueError, match='Pending writer'):
             validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
     if published_geometry:
-        matching_nominations = [(ids, result) for ids, result in nominations
-                                if set(ids) & {binding.evidence_ref_id for binding in published[0].bindings}]
-        evidence_ids, result = matching_nominations[0]
+        evidence_ids, result = nominations[0]
         ordinary_bindings = published[0].bindings[1:-1] if adjacent_case else published[0].bindings[1:]
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in ordinary_bindings}
         if prefix_case:
@@ -1150,7 +1033,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         else:
             assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
-        assert len(nominations) == (3 if adjacent_case else 2 if lexical_then_direct or examined else 1)
+        assert len(nominations) == (3 if adjacent_case else 2 if lexical_then_direct else 1)
         if adjacent_case:
             requested_adjacent, adjacent = nominations[2]
             assert requested_adjacent == (published[0].bindings[-1].evidence_ref_id,)
@@ -1193,32 +1076,6 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert len(catalogs) == 2 and not physical_batches
         assert {c.span_pin.start_byte for c in catalogs} == {start, body.encode().index(second)}
     citations = case.turn.completion.native_body_citations
-    if examined:
-        assert len(unmatched) == 1
-        unmatched_ids = {binding.evidence_ref_id for binding in unmatched[0].bindings}
-        unmatched_nominations = [(ids, result) for ids, result in nominations if set(ids) & unmatched_ids]
-        (unmatched_requested, unmatched_result), = unmatched_nominations
-        assert unmatched_result.complete and unmatched_result.scanned_spans == len(unmatched_requested)
-        assert not unmatched_result.matches
-        negative, = (e for e in execution.events
-                      if isinstance(e, NativeDirectSourceObservedV1) and e.no_literal_match is not None)
-        negative_grant, = (e for e in execution.events
-                            if isinstance(e, NativeDirectSourceAuthorizedV1)
-                            and e.event_id == negative.authorization_event_id)
-        assert negative.no_literal_match.source_artifact_id == unmatched[0].source_artifact_id
-        assert negative.no_literal_match.source_revision_id == unmatched[0].source_revision_id
-        assert negative.no_literal_match.content_sha256 == unmatched_digest
-        assert negative.no_literal_match.query_sha256 == sha256(case.turn.user_text.encode()).hexdigest()
-        assert negative.no_literal_match.scanned_passages > 0
-        negative.no_literal_match.require_grant(negative_grant, case.turn.user_text)
-        assert negative.excerpt is None and negative.failure_code is None
-        selections = [e for e in execution.events if type(e) is t.NativeRetrievalSelectedV2]
-        assert len(selections) == 1 and selections[0].post_read_plan == 'finish_with_examined_recaps', (
-            retrieval_summary, outcome_summary)
-        assert len(selections[0].selected_handles) == 2, (retrieval_summary, outcome_summary)
-        closure, = (e for e in execution.events if e.kind == 'native_read_batch_concluded_v1')
-        assert closure.selection_event_id == selections[0].event_id
-        assert any(e.excerpt is not None for e in execution.events if isinstance(e, NativeDirectSourceObservedV1))
     matching = [(i, c) for i, c in enumerate(citations)
                 if c.source_artifact_id == published[0].source_artifact_id]
     assert matching

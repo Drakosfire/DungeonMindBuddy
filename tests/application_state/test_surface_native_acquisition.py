@@ -122,63 +122,6 @@ def test_selected_saved_page_closure_requires_its_exact_catalog_read():
         assert close(read.model_copy(update={"page": changed})) is None
 
 
-def test_prospective_finish_requires_positive_evidence_and_explicit_examined_recap_choice(lane):
-    from hashlib import sha256
-    from application_state.agent_conversation import native_corpus as corpus
-    from application_state.agent_conversation.jev_retrieval_contract import FINISH_WITH_EXAMINED_RECAPS
-    from application_state.agent_conversation.native_batch_completion import selected_read_closure
-    from application_state.agent_conversation.native_execution import NativePlanActionV2, NativePlanRequestedWorkSelectedV3
-    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
-    from tests.test_surface_native_writer import body_case
-
-    context, record, read = body_case('plan', lane)
-    grant = next(e for e in record.events if e.event_id == read.authorization_event_id)
-    authority = context.source_authority
-    direct = corpus.NativeDirectSourceAuthorizedV1(event_id=uuid4(), sequence=3,
-        provider_attempt_id=grant.provider_attempt_id, authority=authority,
-        source_artifact_id='examined-recap', source_revision_id='revision:one', content_sha256='1' * 64)
-    query = record.policy.action.intent.message
-    exhausted = corpus.NativeRecapNoLiteralMatchV1(authority=authority,
-        source_artifact_id=direct.source_artifact_id, source_revision_id=direct.source_revision_id,
-        content_sha256=direct.content_sha256, query_sha256=sha256(query.encode()).hexdigest(), scanned_passages=3)
-    exhausted.require_grant(direct, query)
-    with pytest.raises(ValueError, match='exact granted source and query'):
-        exhausted.require_grant(direct, query + '?')
-    with pytest.raises(ValueError, match='exact granted source and query'):
-        exhausted.require_grant(direct.model_copy(update={'content_sha256': '2' * 64}), query)
-    refreshed = authority.model_copy(update={'acquisition_epoch': authority.acquisition_epoch + 1})
-    with pytest.raises(ValueError, match='exact granted source and query'):
-        exhausted.model_copy(update={'authority': refreshed}).require_grant(direct, query)
-
-    negative = corpus.NativeDirectSourceObservedV1(event_id=uuid4(), sequence=5,
-        authorization_event_id=direct.event_id, catalog=None, excerpt=None, failure_code=None,
-        no_literal_match=exhausted)
-    unavailable = corpus.NativeDirectSourceObservedV1(event_id=negative.event_id, sequence=5,
-        authorization_event_id=direct.event_id, catalog=None, excerpt=None, failure_code='native_body_unavailable')
-    direct_handle = corpus.native_direct_source_handle(authority, direct.source_artifact_id,
-        direct.source_revision_id, direct.content_sha256)
-    read_handle = corpus.native_body_handle(grant.catalog_sha256, grant.section_id)
-    work = NativePlanRequestedWorkSelectedV3.model_construct(sequence=0, requested_work='discuss')
-    selection = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), sequence=1,
-        controller_attempt_id=grant.provider_attempt_id, operation='select_candidates',
-        selected_handles=(read_handle, direct_handle), post_read_plan=FINISH_WITH_EXAMINED_RECAPS)
-    original = record.policy.action
-    policy = record.policy.model_copy(update={'action': NativePlanActionV2(intent=original.intent,
-        authoring_capture=original.authoring_capture, placement_catalog=original.placement_catalog,
-        related_page_catalog=None)})
-
-    def close(choice, *events):
-        candidate = record.model_copy(update={'policy': policy, 'events': [work, choice, *events]})
-        return selected_read_closure(context, candidate, choice.event_id)
-
-    assert close(selection, grant, direct, read, negative) == (read.event_id,)
-    assert close(selection, grant, direct, read, unavailable) is None
-    assert close(selection, grant, direct, read) is None
-    assert close(selection.model_copy(update={'selected_handles': (direct_handle,)}), direct, negative) is None
-    for plan in ('review_after_reads', 'finish_if_selected_reads_succeed'):
-        assert close(selection.model_copy(update={'post_read_plan': plan}), grant, direct, read, negative) is None
-
-
 @pytest.mark.parametrize('plan', ['finish_if_selected_reads_succeed', 'review_after_reads'])
 @pytest.mark.parametrize('full', [False, True])
 @pytest.mark.parametrize('interrupted', [False, True])
