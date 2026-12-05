@@ -2562,7 +2562,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {sceneNavigationNotice?.identity === navigationIdentity ? <p role="status">{sceneNavigationNotice.message}</p> : null}
         {startPlayError ? <p role="alert" data-testid="world-plan-start-play-error">{startPlayError}</p> : null}
         {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
-          worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId}
+          key={`${worldId}:${documentId}:${forkRequest.runId}:${forkRequest.forkId}`}
+          worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId} scenes={navigationScenes}
           disabledReason={cardsViewActive || sourceEditing ? "Open Document view to add this fork."
             : !editor || status !== "ready" || structureProtectionRef.current ? "Wait for the Plan to be ready to edit." : null}
           onKeep={fork=>{

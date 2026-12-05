@@ -2,11 +2,12 @@ import { useEffect, useState } from "react";
 import { getWorldPlayRun } from "../../api/liveApi";
 import type { PlaySessionFork } from "../../api/types";
 
-export function KeepSessionForkPanel({ worldId, documentId, runId, forkId, disabledReason, onKeep }: {
+export function KeepSessionForkPanel({ worldId, documentId, runId, forkId, scenes, disabledReason, onKeep }: {
   worldId: string;
   documentId: string;
   runId: string;
   forkId: string;
+  scenes: readonly { id: string; title: string }[];
   disabledReason: string | null;
   onKeep: (fork: PlaySessionFork) => "added" | "already";
 }) {
@@ -29,15 +30,19 @@ export function KeepSessionForkPanel({ worldId, documentId, runId, forkId, disab
     });
     return () => { cancelled = true; };
   }, [worldId,documentId,runId,forkId]);
+  const from = scenes.find(scene=>scene.id===fork?.from_scene_id);
+  const rejoin = scenes.find(scene=>scene.id===fork?.rejoin_scene_id);
+  const blocked = disabledReason ?? (fork && (!from || !rejoin)
+    ? "The starting or rejoin scene is missing from the current Plan." : null);
   if (dismissed) return null;
   return <section aria-label="Keep in adventure">
     <h2>Keep in adventure</h2>
     {fork ? <>
       <p><strong>{fork.title}</strong></p>
       {fork.cue ? <p>{fork.cue}</p> : null}
-      <p>Add this detour and its rejoin link to the Plan for future sessions.</p>
-      {disabledReason && !status ? <p>{disabledReason}</p> : null}
-      {status ? <p role="status">{status}</p> : <button type="button" disabled={Boolean(disabledReason)}
+      {from && rejoin ? <dl><dt>Leaves</dt><dd>{from.title}</dd><dt>Rejoins</dt><dd>{rejoin.title}</dd></dl> : null}
+      {blocked && !status ? <p>{blocked}</p> : null}
+      {status ? <p role="status">{status}</p> : <button type="button" disabled={Boolean(blocked)}
         onClick={()=>{
           try {
             const result=onKeep(fork);
