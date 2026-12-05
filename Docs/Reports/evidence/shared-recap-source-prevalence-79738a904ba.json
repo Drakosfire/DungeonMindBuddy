@@ -779,6 +779,31 @@
     "writer_provider_calls": 0,
     "writer_ready": 2
   },
+  "remaining_q06_complete_line_diagnostic": {
+    "already_published_as_shorter_proof": false,
+    "available_union_bytes": 513,
+    "complete_line_options": [
+      {
+        "bytes": 0,
+        "end_behavior": "prefix",
+        "fit": true,
+        "full_witness_local": false
+      },
+      {
+        "bytes": 1,
+        "end_behavior": "suffix",
+        "fit": true,
+        "full_witness_local": false
+      },
+      {
+        "bytes": 583,
+        "end_behavior": "enclosing_lines",
+        "fit": false,
+        "full_witness_local": true
+      }
+    ],
+    "source_proof_already_exactly_reopened": true
+  },
   "remaining_q06_exact_source_join": [
     {
       "candidate_covering_widths": [
@@ -840,6 +865,36 @@
           "width": 5163
         }
       ],
+      "held_final_writer_graph_support_projection": {
+        "covering_passage_budget_when_only_those_intervals_are_omitted": [
+          {
+            "addition_union_bytes": 360,
+            "fits": true,
+            "fits_geometry": true,
+            "fits_physical": true,
+            "fits_union": true,
+            "prior_physical_bytes": 3206,
+            "prior_union_bytes": 1792,
+            "source_body_bytes": 5502,
+            "union_limit": 4096,
+            "width": 703
+          },
+          {
+            "addition_union_bytes": 3371,
+            "fits": false,
+            "fits_geometry": false,
+            "fits_physical": false,
+            "fits_union": false,
+            "prior_physical_bytes": 3206,
+            "prior_union_bytes": 1792,
+            "source_body_bytes": 5502,
+            "union_limit": 4096,
+            "width": 5163
+          }
+        ],
+        "prior_graph_intervals_absent_from_final_writer": 0,
+        "prior_graph_intervals_exactly_in_final_writer": 9
+      },
       "physical_same_revision_ranges": 10,
       "prior_exact_graph_spans_touching_covering_range": [
         {
@@ -894,6 +949,24 @@
           "width": 584
         }
       ],
+      "held_final_writer_graph_support_projection": {
+        "covering_passage_budget_when_only_those_intervals_are_omitted": [
+          {
+            "addition_union_bytes": 584,
+            "fits": false,
+            "fits_geometry": true,
+            "fits_physical": true,
+            "fits_union": false,
+            "prior_physical_bytes": 5083,
+            "prior_union_bytes": 3583,
+            "source_body_bytes": 6172,
+            "union_limit": 4096,
+            "width": 584
+          }
+        ],
+        "prior_graph_intervals_absent_from_final_writer": 0,
+        "prior_graph_intervals_exactly_in_final_writer": 12
+      },
       "physical_same_revision_ranges": 14,
       "prior_exact_graph_spans_touching_covering_range": [
         {

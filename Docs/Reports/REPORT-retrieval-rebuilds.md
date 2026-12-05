@@ -2138,7 +2138,12 @@ four verified Graph support ranges. The other item's 584-byte proof requires
 bytes of that source, leaving 513 under the 4,096-byte union allowance. The
 join binds prior Graph observations to exact ledger ranges before the direct
 grant. Removing repeated physical transfers would preserve that union and
-would still leave the covering proof 71 bytes over the limit.
+would still leave the covering proof 71 bytes over the limit. All 12 of its
+earlier Graph support ranges appeared in the verified writer citations, so
+dropping only unused supports would leave the same allowance. The shortest
+complete-line extent covering the missing item is 583 bytes. The recorded
+513-byte remainder rules out the existing complete-line trimming approach
+for that item.
 
 Q06 transferred 42 ranges wholly contained in an earlier range of the same
 source revision, totaling 19,574 bytes. There were no exact duplicate range
