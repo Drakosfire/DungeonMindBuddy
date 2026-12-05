@@ -773,6 +773,33 @@ def test_published_recap_search_refills_only_a_refused_slot(
     assert budget.reserve(later_artifact, later_revision, later_proof, 6294) is not with_refill
 
 
+def test_maximum_recap_shortlist_fits_one_core_transfer_wave():
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_MATCHES, MAX_NATIVE_TEXT_BYTES
+    from dungeonmind.infrastructure.postgres.vnext_sources import _PostgresNativeTextSourceView
+
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    width = core.recap_coverage_limit(MAX_NATIVE_TEXT_BYTES)
+    keys = [(f'artifact-{i}', f'revision-{i}', f'proof-{i}') for i in range(MAX_NATIVE_SPAN_SEARCH_MATCHES)]
+    records = []
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {}
+    for artifact_id, revision_id, _ in keys:
+        artifact = SimpleNamespace(source_artifact_id=artifact_id, source_classification='dungeonbuddy.source:session_recap')
+        revision = SimpleNamespace(source_revision_id=revision_id, content_sha256=revision_id + '-digest')
+        proof = SimpleNamespace(source_revision_id=revision_id, start_byte=0, end_byte=width)
+        records.append(SimpleNamespace(artifact=artifact, revision=revision, proof=proof, body_size=MAX_NATIVE_TEXT_BYTES))
+        budget._extents[artifact_id, revision_id] = (revision.content_sha256, MAX_NATIVE_TEXT_BYTES, 0)
+    view = SimpleNamespace(_read_native_span_records=lambda *_args, **_kwargs: records)
+
+    waves, complete = _PostgresNativeTextSourceView._native_passage_waves(
+        view, None, tuple(keys), lambda *_: True, 1, reserve_transfer=budget,
+    )
+
+    assert complete
+    assert waves == [list(zip(keys, records, strict=True))]
+
+
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):
     from application_state.agent_conversation.native_corpus import (
         build_native_body_catalog, select_native_body_excerpt,

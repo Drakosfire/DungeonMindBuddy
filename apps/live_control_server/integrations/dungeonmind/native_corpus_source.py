@@ -820,6 +820,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
             (pins[ref] for ref in selected), priority=priority,
         )
         if len(eligible) > len(selected):
+            # One Core wave can hold all 32 budget-qualified spans, at most 4 KiB each.
+            # The attempt budget also subsumes Core's same-source byte bound.
             selected_refs = set(selected)
             refilled = reserve_transfer.refill_shortlist(prioritized,
                 (pins[ref] for ref in eligible if ref not in selected_refs), priority=priority)
