@@ -285,13 +285,14 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
  * Document authority lives on MarkdownCanvasSession (provider is owned by BuildSurfacePage).
  * Saved evidence remains separate from the directly editable working document.
  */
-export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader }: {
+export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader, saveInToolbar = false }: {
   onReviewTarget?: (target: HTMLDivElement | null) => void;
   onDocumentHeader?: (target: HTMLDivElement | null) => void;
+  saveInToolbar?: boolean;
 }) {
   const session = useMarkdownCanvasSession();
   const { rehydrateScope, publishSurfaceContext } = useAgentInteraction();
-  const slots = useBuildMarkdownCanvasSlots({ hideFooterSave: true, hideDraftTools: true });
+  const slots = useBuildMarkdownCanvasSlots({ hideFooterSave: saveInToolbar, hideDraftTools: true });
   const conversationContext = useMemo(() => session.record?.world_id && session.snapshot?.committed_markdown != null
     && session.snapshot.committed_content_sha256 && isPresentableSourcePhase(session.phase) ? {
       worldId: session.record.world_id, documentId: session.record.document_id,
