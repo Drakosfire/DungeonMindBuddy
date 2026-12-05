@@ -772,7 +772,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }), []);
 
   const [rollTableTarget, setRollTableTarget] = useState<{
-    editor: Editor; state: Editor["state"]; generation: number; selectionGeneration: number;
+    editor: Editor; state: Editor["state"]; generation: number; selectionGeneration: number; viewEpoch: number;
   } | null>(null);
   const structureProtectionRef = useRef(false);
   structureProtectionRef.current = sourceEditing || createUncertain || recoveryConflict || pendingWriteRef.current !== null || saving || fidelityBlocked;
@@ -796,6 +796,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const structureDraftGeneration = editGenerationRef.current;
     const structureSelectionGeneration = selectionGenerationRef.current;
     const structureActions = planStructureActions(editor);
+    const rollTablePlacementReady = canInsertPreparedRollTable(editor);
     const structureProtected = saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
     const indexed = editor ? indexPlayableStructureV2(editor.getJSON()) : null;
     const titles = new Map<string, string>();
@@ -878,10 +879,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           actions: [
             {
               ...action("world-plan-insert-roll-table", "Insert roll table", active => {
+                if (structureProtectionRef.current || authoringHoldRef.current !== null) return;
                 setRollTableTarget({ editor: active, state: active.state, generation: editGenerationRef.current,
-                  selectionGeneration: selectionGenerationRef.current });
-              }, structureProtected || !canInsertPreparedRollTable(editor)),
-              disabledReason: !canInsertPreparedRollTable(editor) ? "Place the cursor in a scene paragraph." : undefined,
+                  selectionGeneration: selectionGenerationRef.current, viewEpoch: planViewEpochRef.current });
+              }, structureProtected || !rollTablePlacementReady),
+              disabledReason: !rollTablePlacementReady ? "Place the cursor in a scene paragraph." : undefined,
             },
             ...CALLOUT_KINDS.map(kind => action(
               `world-plan-insert-${kind}`,
@@ -2580,6 +2582,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         }} onInsert={draft => {
           const active = editorRef.current;
           if (active !== rollTableTarget.editor || !isCurrentEditTarget() || structureProtectionRef.current
+            || authoringHoldRef.current !== null || rollTableTarget.viewEpoch !== planViewEpochRef.current
             || rollTableTarget.generation !== editGenerationRef.current
             || rollTableTarget.selectionGeneration !== selectionGenerationRef.current) {
             throw new Error("The Plan or cursor changed. Open Insert roll table again.");
