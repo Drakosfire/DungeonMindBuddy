@@ -1,4 +1,4 @@
-import type { BuddyTraceObservation, NativeGraphReadProgress } from '../../api/buddyContextTraceTypes'
+import type { BuddyTraceObservation, NativeGraphReadProgress, NativeSourceReadProgress } from '../../api/buddyContextTraceTypes'
 
 export function nativeGraphReadActivity(read: NativeGraphReadProgress, running: boolean): string {
   const subject = read.record_kind === 'assertion' ? 'selected Graph assertions' : 'selected Graph statements'
@@ -6,6 +6,19 @@ export function nativeGraphReadActivity(read: NativeGraphReadProgress, running: 
     ? `Reading ${subject}…` : `No read outcome was recorded for ${subject}.`
   if (read.status === 'partial') return `The ${subject} read returned incomplete support.`
   return `Read ${subject}.`
+}
+
+export function nativeSourceReadActivity(read: NativeSourceReadProgress, running: boolean): string {
+  if (read.operation === 'search') {
+    if (read.status === 'granted') return running && read.current
+      ? 'Searching saved World sources…' : 'No source search outcome was recorded.'
+    if (read.status === 'partial') return 'Source search returned incomplete results.'
+    return 'Finished searching saved World sources.'
+  }
+  const label = read.label || 'a saved World source'
+  if (read.status === 'granted') return running ? `Queued ${label} for reading…` : `No read outcome was recorded for ${label}.`
+  if (read.status === 'unavailable') return `Could not read complete support from ${label}.`
+  return `Read ${label}.`
 }
 
 /** Display-only projections of the native owner's issued operation. */

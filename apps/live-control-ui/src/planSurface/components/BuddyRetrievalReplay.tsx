@@ -10,6 +10,7 @@ import { memo, useCallback, useEffect, useId, useMemo, useRef, useState } from '
 import { BuddyReplayAssertion } from './BuddyReplayAssertion'
 import { BuddyHistoricalSourcePassage } from './BuddyHistoricalSourcePassage'
 import { retrievalEdgeLabel } from './retrievalEdgeLabel'
+import { nativeSourceReadActivity } from './nativeRetrievalActivity'
 import type { BuddyTraceGraphHop, BuddyTraceObservation, BuddyTraceSourcePassage, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
 import './BuddyRetrievalReplay.css'
 
@@ -22,7 +23,7 @@ export type RetrievalStep = Pick<GraphStep, 'sequence' | 'revision_pin' | 'reque
     writerEvidence?: boolean
     frame?: string
     hop?: BuddyTraceGraphHop
-    source?: { operation: "search" | "read" | "queued"; label: string | null; separatelyOrdered?: boolean }
+    source?: { operation: "search" | "read" | "queued"; label: string | null; separatelyOrdered?: boolean; activity?: string }
     intent?: NonNullable<BuddyTurnContextTrace['retrieval_intent']>
     pruning?: { reason: string; total: number; ids: string[] }
   }
@@ -51,11 +52,11 @@ export function RetrievalIntent({ options, selected }: NonNullable<BuddyTurnCont
   </div>
 }
 
-export function RetrievalSourceBeat({ operation, label, separatelyOrdered }: NonNullable<RetrievalStep['source']>) {
-  const activity = operation === 'search' ? 'Searching saved World sources…'
+export function RetrievalSourceBeat({ operation, label, separatelyOrdered, activity }: NonNullable<RetrievalStep['source']>) {
+  const description = activity ?? (operation === 'search' ? 'Searching saved World sources…'
     : operation === 'queued' ? `Queued ${label} for reading…`
-    : label ? `Reading ${label}` : 'Reading a saved World source…'
-  return <div className="buddy-crawl__source-beat"><p>{activity}</p>
+    : label ? `Reading ${label}` : 'Reading a saved World source…')
+  return <div className="buddy-crawl__source-beat"><p>{description}</p>
     {separatelyOrdered && <small>The saved trace records source order separately from graph steps.</small>}
   </div>
 }
@@ -98,7 +99,7 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
         },
       }
     })
-  const order = (step: RetrievalStep) => step.native || step.pruning
+  const order = (step: RetrievalStep) => step.native || step.pruning || step.source
     ? step.sequence : trace.graph_replay_order?.[step.sequence] ?? (native.length ? Number.MAX_SAFE_INTEGER : step.sequence)
   const steps = [...graph, ...native, ...exclusions].sort((left, right) => order(left) - order(right))
     .flatMap(neighborhoodFrames)
@@ -117,7 +118,12 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
       },
     }
   }
-  const sourceSteps = trace.observations.flatMap((event): RetrievalStep[] => {
+  const sourceSteps = trace.native_source_read_progress?.map((read): RetrievalStep => {
+    const activity = nativeSourceReadActivity(read, trace.terminal_status === null)
+    return { ...discoveryFrame(activity, []), sequence: read.sequence,
+      source: { operation: read.operation === 'read' && read.status === 'granted' ? 'queued' : read.operation,
+        label: read.label, activity } }
+  }) ?? trace.observations.flatMap((event): RetrievalStep[] => {
     if (event.kind !== 'context_decision' || event.action !== 'expanded') return []
     const match = /^native_source_(search|document_read|section_read)_progress_v([123])$/.exec(event.policy_version)
     if (!match || event.item_ids.length !== (match[2] === '1' ? 1 : 2)) return []
@@ -133,8 +139,9 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
   })
   const intent = trace.retrieval_intent
     ? [{ ...discoveryFrame('How Buddy looked for context', []), intent: trace.retrieval_intent }] : []
-  // Native graph steps use ledger order. Source activity has only observation order.
-  const recorded = [...steps, ...sourceSteps.sort((left, right) => left.sequence - right.sequence)]
+  const recorded = trace.native_source_read_progress
+    ? [...steps, ...sourceSteps].sort((left, right) => order(left) - order(right))
+    : [...steps, ...sourceSteps.sort((left, right) => left.sequence - right.sequence)]
   if (!discovery?.hops.length) return [...intent, ...recorded]
   return [
     ...intent,

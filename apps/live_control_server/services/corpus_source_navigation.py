@@ -951,9 +951,7 @@ class NativeBodyNavigation:
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
 
-        from .native_retrieval_activity import (
-            observe_native_retrieval, observe_native_retrieval_completions, observed_native_source_reads,
-        )
+        from .native_retrieval_activity import announce_source_search, observed_native_source_reads
         completed_handles = set()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered:
@@ -973,18 +971,15 @@ class NativeBodyNavigation:
                     for selected_handle in handles[index:]:
                         if not selected_handle.startswith('native-direct-source:'):
                             break
-                        pair, digest, _ = choices[selected_handle]
+                        pair, digest, display = choices[selected_handle]
                         group.append((selected_handle, dict(event_id=uuid4(),
-                            source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest)))
+                            source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest,
+                            presentation_name=source_display_name(display, 'Admitted source'))))
                     grants = self._commit('authorize_native_direct_sources', grants=tuple(row for _, row in group))
-                    operation = ('source_section_read' if all(h in self._recap_handles for h, _ in group)
-                                 else 'source_document_read')
-                    direct_group = tuple((h, grant, source_display_name(choices[h][2], 'Admitted source'))
-                        for (h, _), grant in zip(group, grants, strict=True))
+                    direct_group = tuple((h, grant, fields['presentation_name'])
+                        for (h, fields), grant in zip(group, grants, strict=True))
                 elif is_search:
                     auth = self._commit("authorize_native_body_search", event_id=uuid4())
-                    operation = 'source_search'
-                    label = user_text  # Exact query used by the native lexical-search owner.
                 else:
                     from application_state.agent_conversation.build_pending_native import read_selection as current_selection
 
@@ -1041,7 +1036,6 @@ class NativeBodyNavigation:
                     from application_state.agent_conversation.build_pending_native import read_source_authority
                     body_authority = (context.authority if turn is None else
                         read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
-                    operation = 'source_document_read' if kind == 'full_document' else 'source_section_read'
                     body_group = tuple((h, g, self._read_label(catalogs[digest], g.section_id))
                         for (h, digest, _), g in zip(extents, grants, strict=True))
             if is_direct:
@@ -1052,7 +1046,7 @@ class NativeBodyNavigation:
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                         )
-                        for _, grant, _ in observed_native_source_reads(a, operation, direct_group):
+                        for _, grant, _ in observed_native_source_reads(direct_group):
                             with measure('native_source_materialization'):
                                 result = batch.read(source_artifact_id=grant.source_artifact_id,
                                     source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
@@ -1060,11 +1054,8 @@ class NativeBodyNavigation:
                             reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
-                        outcomes = self._commit('observe_native_direct_sources', reads=tuple(reads))
-                        completions = tuple((h, label, outcome.excerpt is None)
-                            for (h, _, label), outcome in zip(direct_group[:len(reads)], outcomes, strict=True))
-                        observe_native_retrieval_completions(a, operation, completions)
-                        completed_handles.update(h for h, _, _ in completions)
+                        self._commit('observe_native_direct_sources', reads=tuple(reads))
+                        completed_handles.update(h for h, _, _ in direct_group[:len(reads)])
                 continue
             if not is_direct and not is_search:
                 captures = {}
@@ -1077,7 +1068,7 @@ class NativeBodyNavigation:
                         bounded_runs[batch[0].catalog_sha256] = batch
                 published_texts = {}
                 try:
-                    for _, grant, _ in observed_native_source_reads(a, operation, body_group):
+                    for _, grant, _ in observed_native_source_reads(body_group):
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             catalog = catalogs[digest]
@@ -1102,16 +1093,12 @@ class NativeBodyNavigation:
                         reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
                 finally:
                     if reads:
-                        results = self._commit('observe_native_body_reads', reads=tuple(reads),
+                        self._commit('observe_native_body_reads', reads=tuple(reads),
                             capture=tuple(captures.values()))
-                        completions = tuple((h, label, result.excerpt is None)
-                            for (h, _, label), result in zip(body_group[:len(reads)], results, strict=True))
-                        observe_native_retrieval_completions(a, operation, completions)
-                        completed_handles.update(h for h, _, _ in completions)
+                        completed_handles.update(h for h, _, _ in body_group[:len(reads)])
                 continue
-            observe_native_retrieval(a, operation, handle, label=label)
+            announce_source_search()
             self._capture_search(auth, world_id, context)
-            observe_native_retrieval(a, operation, handle, label=label, completed=True)
         return {"schema": "dmb_native_body_navigation_result_v1", "body_text_exposed": False}
 
     def unavailable(self, code):

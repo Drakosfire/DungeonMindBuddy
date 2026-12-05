@@ -32,7 +32,7 @@ from application_state.errors import (
 )
 from application_state.storage_observation import storage_phase
 from application_state.unit_of_work import unit_of_work
-from .native_replay import native_assertion_steps, native_discovery_replay, native_graph_read_progress
+from .native_replay import native_assertion_steps, native_discovery_replay, native_graph_read_progress, native_source_read_progress
 from .trace_decision_projection import trace_decision_actions
 from .neighborhood_replay import effective_retrieval_selections
 from .neighborhood_replay import replay_exclusion_steps, replay_retrieval_intent
@@ -631,6 +631,9 @@ class TurnContextTraceStore:
                     "effective_retrieval_selections": effective_retrieval_selections(turn[0], start=trace.execution_start_sequence, stop=next_start) or None,
                     "native_assertion_steps": native_steps or None,
                     "native_graph_read_progress": native_graph_read_progress(
+                        turn[0], start=trace.execution_start_sequence, stop=next_start,
+                    ) or None,
+                    "native_source_read_progress": native_source_read_progress(
                         turn[0], start=trace.execution_start_sequence, stop=next_start,
                     ) or None,
                     "native_discovery_replay": native_discovery_replay(turn[2], turn[0], stop=next_start) if trace.attempt == 1 else None,

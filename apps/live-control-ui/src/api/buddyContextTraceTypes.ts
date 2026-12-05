@@ -96,6 +96,7 @@ export interface BuddyTurnContextTrace {
   effective_retrieval_selections?: { sequence: number; controller_attempt_id: string; operation: 'select_candidates' | 'discover_more' | 'finish_retrieval'; selected_count: number }[] | null
   graph_replay_order?: Record<string, number> | null
   native_graph_read_progress?: NativeGraphReadProgress[] | null
+  native_source_read_progress?: NativeSourceReadProgress[] | null
   native_discovery_replay?: {
     revision_id: string
     seed_ids: string[]
@@ -122,6 +123,14 @@ export interface NativeGraphReadProgress {
   record_kind: 'assertion' | 'statement'
   status: 'granted' | 'complete' | 'partial'
   current: boolean
+}
+
+export interface NativeSourceReadProgress {
+  sequence: number
+  operation: 'search' | 'read'
+  status: 'granted' | 'complete' | 'partial' | 'unavailable'
+  current: boolean
+  label: string | null
 }
 
 export interface BuddyReplayNativeAssertionResponse {

@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { BuddyTraceObservation, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
-import { nativeGraphReadActivity, nativeRetrievalActivity } from './nativeRetrievalActivity'
+import { nativeGraphReadActivity, nativeRetrievalActivity, nativeSourceReadActivity } from './nativeRetrievalActivity'
 
 type Call = Extract<BuddyTraceObservation, { kind: 'provider_call' }>
 type Failure = Extract<BuddyTraceObservation, { kind: 'failure' }>
@@ -155,7 +155,7 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
       rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: event.kind === 'source_passage_reuse' ? 'Reused a saved source passage' : 'Read a saved source',
         detail: source || 'Source name was not captured.' })
     } else if (event.kind === 'context_decision') {
-      const label = nativeRetrievalActivity(event)
+      const label = trace.native_source_read_progress?.length ? null : nativeRetrievalActivity(event)
       if (label) rows.push({ sequence: event.sequence, elapsed: event.elapsed_ms, heading: label })
     }
   }
@@ -201,6 +201,12 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
         {nativeGraphReadActivity(read, trace.terminal_status === null)}
       </li>)}
     </ul>}
-    {rows.length === 0 && !trace.native_graph_read_progress?.length && !failed && <p>No meaningful execution steps were captured.</p>}
+    {!!trace.native_source_read_progress?.length && <ul aria-label="Source read outcomes">
+      {trace.native_source_read_progress.map(read => <li key={read.sequence}>
+        {nativeSourceReadActivity(read, trace.terminal_status === null)}
+      </li>)}
+    </ul>}
+    {rows.length === 0 && !trace.native_graph_read_progress?.length && !trace.native_source_read_progress?.length && !failed
+      && <p>No meaningful execution steps were captured.</p>}
   </div>
 }
