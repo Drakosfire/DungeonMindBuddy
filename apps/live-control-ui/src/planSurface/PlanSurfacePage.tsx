@@ -532,6 +532,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const planVerificationRequestRef = useRef(0);
   const tourPlanVerificationAttemptRef = useRef<string | null>(null);
   const [tourVerifiedPlan,setTourVerifiedPlan]=useState<{documentId:string;worldId:string;objectRevision:number;pin:{revisionN:number;workRevisionId:string;contentSha256:string};assetIds:string[]}|null>(null);
+  const encounterLauncherRef = useRef<HTMLButtonElement>(null);
   const [prepareSceneTarget,setPrepareSceneTarget] = useState<{ identity: string; sceneId: string } | null>(null);
   const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};sceneId:string|null}|null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -2212,10 +2213,25 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   };
   useEffect(() => {
     if (!prepareSceneTarget) return;
-    if (prepareSceneTarget.identity === navigationIdentity && prepareSceneTarget.sceneId === navigationSceneId) {
-      void openSceneEncounterTool("combat");
+    if (prepareSceneTarget.identity !== navigationIdentity || prepareSceneTarget.sceneId !== navigationSceneId) {
+      setPrepareSceneTarget(null);
+      return;
     }
-    setPrepareSceneTarget(null);
+    let active = true;
+    async function openPreparation() {
+      try {
+        if (!await openSceneEncounterTool("combat")) throw new Error("Encounter tool unavailable");
+      } catch {
+        if (!active) return;
+        setSceneNavigationNotice({ identity: navigationIdentity,
+          message: "Could not open encounter preparation. Try Scene encounter on this card." });
+        encounterLauncherRef.current?.focus();
+      } finally {
+        if (active) setPrepareSceneTarget(null);
+      }
+    }
+    void openPreparation();
+    return () => { active = false; };
   }, [prepareSceneTarget, navigationIdentity, navigationSceneId, openSceneEncounterTool]);
   useEffect(() => {
     if (sceneNavigation?.identity !== navigationIdentity || !sceneNavigation.sceneId
@@ -2599,7 +2615,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           </section>
         ) : null}
 
-        {sceneEncounterContext && <div className="plan-scene-encounter-entry"><SceneEncounterLauncher onOpen={()=>void openSceneEncounterTool("combat")}/></div>}
+        {sceneEncounterContext && <div className="plan-scene-encounter-entry"><SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/></div>}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene} /> : null}
