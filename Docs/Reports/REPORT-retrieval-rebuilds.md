@@ -2032,6 +2032,24 @@ controller requested review after its reads and the question had an
 unresolved evidence gap.
 [Exact retained nomination and request accounting](evidence/shared-recap-q06-stale-publication.json)
 
+Q06 also exposes a second full Turn reconstruction before dispatch. The
+host derives scope at ballot construction, checks the current execution
+against that prepared prefix, and then derives the same scope through the
+Turn codec again. Five alternating CPU-only pairs per acquisition ballot
+preserved all six scopes. The component medians summed to **277.111 ms**
+with the second codec and **19.736 ms** with the checked reuse projection.
+The retained prefixes ranged from 0.94 MB to 2.51 MB. These measurements
+exclude App, SQL and provider time. No user-facing speed change was tested.
+
+Independent review found that equality of scope and execution alone is
+weaker than the full codec's question and provenance checks. The revised
+local projection checks both on the same snapshot, rejects changed inputs,
+and preserves the scope after a lease-only change. Before implementing the
+separate dispatch slice, verify that the locked App path refuses an expired
+or stolen claim, revoked access and a changed or corrupted Turn before any
+transport. Preserve the exact request, grant, response proof and recovery.
+[Dispatch owner](../../apps/live_control_server/services/plan_jev_dispatch.py) · [Locked authorization](../../src/application_state/agent_conversation/service.py) · [Held component measurements](evidence/shared-recap-q06-stale-publication.json)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.

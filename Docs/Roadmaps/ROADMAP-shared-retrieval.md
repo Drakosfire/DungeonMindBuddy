@@ -297,6 +297,13 @@ Delete unearned work. Reuse still-valid proofs and relevant evidence. Batch or o
 
 **Next design priority after the restoration sequence.** Carry the typed, admitted state through the shared retrieval path while the active attempt can prove that it is current. Remove duplicate passes before carrying their outputs forward. Use [#5778](https://github.com/Drakosfire/DungeonMindBuddy/issues/5778) for measured handoffs across Build, Plan and Play until the design's reconstruction criteria are met. [State ownership and recovery](../Design/DECISION-action-and-retrieval.md#keep-the-admitted-prefix-in-memory-between-steps)
 
+Pending Build still reconstructs its Turn a second time between ballot
+construction and dispatch authorization. The replay of Q06's six held
+prefixes reduced CPU time by about 257 ms. Keep locked App authorization and
+prove the unchanged request and refusal boundaries before editing this
+shared dispatch owner. Check Plan and Play for the same duplicate first.
+[Q06 dispatch evidence](../Reports/REPORT-retrieval-rebuilds.md#q06-qualification-reused-the-catalogue-before-the-production-repair)
+
 **Restore proven removals first.** Start from the retained performance wins and follow the ordinary serving callers. Prioritize any returned JSON round trip, full-prefix reload, or duplicate proof, catalog construction, or storage operation that a previous slice already removed. Confirm the present caller and the earlier ownership proof, then delete the duplicate at the shared owner. Carry typed state within the active claim when that same proof still holds. Record which prior change supplied the proof and how the current regression check reaches the route. [Retained work removals](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
 
 For a mechanical restoration, use a short matched writer-off check for exact packets, evidence and work counts, a targeted check for the relevant failure boundary, and one ordinary signed-in check per affected route. Repeat only when a named result would change the decision. Reserve the full cohort for changed retrieval decisions and final serving acceptance.

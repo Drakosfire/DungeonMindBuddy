@@ -1,5 +1,71 @@
 {
   "candidate_revision": "1169053dac509339ba1cecefbca81af86fc34fe8",
+  "following_proved_component": {
+    "capture": "1169053dac509339ba1cecefbca81af86fc34fe8",
+    "changed_scope_refused_in_local_projection": true,
+    "changed_user_text_and_provenance_refused_in_local_projection": true,
+    "identical_scope_for_all_ballots": true,
+    "renewal_only_held_scope_preserved": true,
+    "reused_component_medians_summed_ms": 19.736,
+    "rows": [
+      {
+        "acquisition_ballot": 1,
+        "baseline_median_ms": 16.772,
+        "baseline_second_full_turn_codec": 1,
+        "candidate_second_full_turn_codec": 0,
+        "events": 10,
+        "read_only_guard_median_ms": 0.792,
+        "serialized_turn_bytes": 944375
+      },
+      {
+        "acquisition_ballot": 2,
+        "baseline_median_ms": 45.586,
+        "baseline_second_full_turn_codec": 1,
+        "candidate_second_full_turn_codec": 0,
+        "events": 21,
+        "read_only_guard_median_ms": 2.968,
+        "serialized_turn_bytes": 2251629
+      },
+      {
+        "acquisition_ballot": 3,
+        "baseline_median_ms": 52.754,
+        "baseline_second_full_turn_codec": 1,
+        "candidate_second_full_turn_codec": 0,
+        "events": 101,
+        "read_only_guard_median_ms": 3.735,
+        "serialized_turn_bytes": 2458520
+      },
+      {
+        "acquisition_ballot": 4,
+        "baseline_median_ms": 52.362,
+        "baseline_second_full_turn_codec": 1,
+        "candidate_second_full_turn_codec": 0,
+        "events": 109,
+        "read_only_guard_median_ms": 4.034,
+        "serialized_turn_bytes": 2472961
+      },
+      {
+        "acquisition_ballot": 5,
+        "baseline_median_ms": 54.099,
+        "baseline_second_full_turn_codec": 1,
+        "candidate_second_full_turn_codec": 0,
+        "events": 115,
+        "read_only_guard_median_ms": 4.058,
+        "serialized_turn_bytes": 2486922
+      },
+      {
+        "acquisition_ballot": 6,
+        "baseline_median_ms": 55.538,
+        "baseline_second_full_turn_codec": 1,
+        "candidate_second_full_turn_codec": 0,
+        "events": 123,
+        "read_only_guard_median_ms": 4.149,
+        "serialized_turn_bytes": 2505761
+      }
+    ],
+    "scope": "CPU-only held pending Build dispatch; locked App verification, DB and provider excluded",
+    "six_component_medians_summed_ms": 277.111
+  },
   "held_missing_nomination": {
     "all_gold_used_locally": true,
     "missing": [
@@ -378,8 +444,7 @@
       {
         "historical_exact_passage_bytes": 5163,
         "missing_in_publication_and_index": [],
-        "ordinal": 1,
-        "required_interval_bytes": 236
+        "ordinal": 1
       },
       {
         "historical_exact_passage_bytes": 592,
@@ -389,14 +454,12 @@
             "whitespace_only": false
           }
         ],
-        "ordinal": 2,
-        "required_interval_bytes": 220
+        "ordinal": 2
       },
       {
         "historical_exact_passage_bytes": 584,
         "missing_in_publication_and_index": [],
-        "ordinal": 3,
-        "required_interval_bytes": 208
+        "ordinal": 3
       }
     ],
     "proof_basis": "authenticated writer readbacks, acquisition owner sequence, local evaluation only",
@@ -425,9 +488,7 @@
         "covers_complete_witness": true,
         "exists_in_index": false,
         "inside_oversized_searchable": false,
-        "left_relative_to_required": -371,
         "registered_pre_publication": "support",
-        "right_relative_to_required": 1,
         "trimmed_extent_bytes": 591,
         "trimmed_extent_exists_in_first_plan": false,
         "trimmed_registered_pre_publication": null
