@@ -4585,6 +4585,24 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   expect(read).toHaveBeenCalledTimes(3);
 });
 
+it('inserts a named card before the selected outline card', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const outlineButton = await screen.findByRole('button', { name: 'Outline', exact: true });
+  fireEvent.click(outlineButton);
+  const outline = within(screen.getByRole('list', { name: 'Plan cards' }));
+  fireEvent.click(outline.getByText('Insert a card before Warehouse', { exact: true }));
+  const insert = within(outline.getByText('Insert a card before Warehouse', { exact: true }).closest('details')!);
+  fireEvent.change(insert.getByLabelText('New card title'), { target: { value: 'Across the bridge' } });
+  fireEvent.click(insert.getByRole('button', { name: 'Insert card' }));
+  expect(await screen.findByRole('region', { name: 'Prepare Across the bridge' })).toBeVisible();
+  fireEvent.click(outlineButton);
+  const entries = within(await screen.findByRole('list', { name: 'Plan cards' })).getAllByRole('listitem');
+  expect(entries.findIndex(entry => entry.textContent?.startsWith('Across the bridge')))
+    .toBeLessThan(entries.findIndex(entry => entry.textContent?.startsWith('Warehouse')));
+  expect(within(screen.getByRole('list', { name: 'Plan cards' })).getByRole('button', { name: 'Across the bridge', exact: true })).toBeVisible();
+});
+
 it('opens a saved scene card from the Plan outline', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);

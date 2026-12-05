@@ -7,7 +7,7 @@ assessment local.
 
 ## Action catalog
 
-For an unstructured saved Plan, open Outline, review the proposed cards, and set destinations before choosing Build cards from outline. Verify the original notes remain, a stale preview creates no cards, and the Outline lists explicit routes separately from the suggested card order. From a converted Plan, open a card or start the existing choice editor from its Outline entry. [Plan authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts) · [Outline interaction](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
+For an unstructured saved Plan, open Outline, review the proposed cards, and set destinations before choosing Build cards from outline. Verify the original notes remain, a stale preview creates no cards, and the Outline lists explicit routes separately from the suggested card order. From a converted Plan, open a card, start the existing choice editor, or insert a named card before an existing scene from its Outline entry. [Plan authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts) · [Outline interaction](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
 
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) governs acquisition and the direct paths to these actions.
 

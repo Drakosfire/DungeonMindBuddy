@@ -187,7 +187,7 @@ function newOpeningScene(editor: Editor, label: string) {
 }
 
 /** Prepare a placed title without mutating the mounted editor until the Plan saves the whole draft. */
-export function prepareSceneIdeaPlacement(editor: Editor, beforeSceneId: string, title: string) {
+function planSceneInsertion(editor: Editor, beforeSceneId: string, title: string) {
   if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
     throw new Error('Open the editable Plan Document to place the idea.');
   }
@@ -203,10 +203,25 @@ export function prepareSceneIdeaPlacement(editor: Editor, beforeSceneId: string,
   });
   if (position === undefined) throw new Error('The selected scene heading is no longer available.');
   const heading = newOpeningScene(editor, title);
-  const next = state.tr.insert(position, heading).doc;
+  const transaction = state.tr.insert(position, heading);
+  const next = transaction.doc;
   if (indexPlayableStructureV2(next.toJSON()).status !== 'ready') throw new Error('The idea could not be placed here.');
   verifyRoundtrip(editor, next);
-  return {body: tiptapJsonToSemanticMarkdown(next.toJSON()), sceneId: heading.attrs.playableElementId as string};
+  return { transaction, sceneId: heading.attrs.playableElementId as string };
+}
+
+export function prepareSceneIdeaPlacement(editor: Editor, beforeSceneId: string, title: string) {
+  const { transaction, sceneId } = planSceneInsertion(editor, beforeSceneId, title);
+  return { body: tiptapJsonToSemanticMarkdown(transaction.doc.toJSON()), sceneId };
+}
+
+export function insertSceneBeforeOutlineCard(editor: Editor, beforeSceneId: string, title: string) {
+  const name = title.trim();
+  if (!name || name.length > 120) throw new Error('Enter a scene title of up to 120 characters.');
+  const { transaction, sceneId } = planSceneInsertion(editor, beforeSceneId, name);
+  editor.view.dispatch(closeHistory(transaction));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error('The scene could not be inserted.');
+  return sceneId;
 }
 
 function hasPlayableContent(node: PMNode) {
