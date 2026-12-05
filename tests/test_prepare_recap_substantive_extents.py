@@ -22,12 +22,15 @@ RAW = BODY.encode()
 @pytest.fixture
 def lane(monkeypatch, request):
     mode = getattr(request, 'param', None)
-    bounded = mode in ('bounded', 'multi')
+    bounded = mode in ('bounded', 'multi', 'adjacent')
     legacy = mode in ('legacy-crlf', 'legacy-no-final-break', 'legacy-tag-conflict')
     body = ('---\ntitle: Épisode\n---\n\n' + 'The party ' + 'journeyed ' * 600 + '\n') if bounded else BODY
     if mode == 'multi':
         paragraph = 'x' * 600 + '\n\n'
         body = '---\ntitle: Épisode\n---\n\n# First\n' + paragraph * 35 + '# Second\n' + paragraph * 35
+    if mode == 'adjacent':
+        paragraph = 'A' * 300 + '. ' + 'B' * 300 + '.\n\n'
+        body = '---\ntitle: Épisode\n---\n\nThe party began.\n\n' + paragraph * 8
     if legacy:
         body = '---\r\ntitle: Épisode\r\n---\r\n\r\n# First\r\nThe party met a dragon.\r\n# Second\r\nThey followed Élise.'
         if mode != 'legacy-no-final-break':
@@ -209,6 +212,31 @@ def test_bounded_backfill_paginates_missing_proofs(lane):
     backfill.apply(second, repo, repo)
     assert backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)['items'] == []
     assert tuple(repo.get_native_source_evidence_extension_receipt(SPACE, 'prior').proofs) == originals
+
+
+@pytest.mark.parametrize('lane', ['adjacent'], indirect=True)
+def test_adjacent_backfill_requires_exact_published_parent_and_is_idempotent(lane):
+    from scripts.prepare_published_recap_terms import published_pins
+
+    repo = lane.repo
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    assert backfill.prepare(repo, 'managed', lane.binding, adjacent_passages=True)['items'] == []
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True), repo, repo)
+    _, access = backfill.native.access_context(repo, SPACE)
+    primary_pins, = published_pins(access)
+    parents = {(pin.start_byte, pin.end_byte) for pin in primary_pins}
+    plan = backfill.prepare(repo, 'managed', lane.binding, adjacent_passages=True)
+    spans = plan['items'][0]['spans']
+    assert spans
+    for span in spans:
+        tag = span['domain_metadata'][0]['payload']
+        assert (tag['parent_start_byte'], tag['parent_end_byte']) in parents
+        assert span['expected_slice_sha256'] == sha256(lane.raw[span['start_byte']:span['end_byte']]).hexdigest()
+    backfill.apply(plan, repo, repo)
+    _, access = backfill.native.access_context(repo, SPACE)
+    pins, = published_pins(access)
+    assert len(pins) == len(primary_pins) + len(spans)
+    assert backfill.prepare(repo, 'managed', lane.binding, adjacent_passages=True)['items'] == []
 
 
 @pytest.mark.parametrize(('lane', 'published', 'unresolved'), [

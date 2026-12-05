@@ -1467,5 +1467,112 @@
       "before": 147.471,
       "after": 113.78999999999999
     }
+  },
+  "held_bounded_adjacent_passage_fallback": {
+    "held_direct_fallback": {
+      "Q06": {
+        "counts": {
+          "exact_pending_incumbents": 20,
+          "sources_with_extra_term_query": 1,
+          "candidates_in_extra_term_queries": 2,
+          "new_exact_selected_ranges": 1
+        },
+        "new_opens": [
+          {
+            "requests": 2,
+            "opened_width": 538,
+            "covers_a_remaining_q06_item": true
+          }
+        ]
+      },
+      "Q10": {
+        "counts": {
+          "exact_pending_incumbents": 8
+        },
+        "new_opens": []
+      }
+    },
+    "corpus_counts": {
+      "exact_sources": 48,
+      "existing_primary_spans": 498,
+      "candidate_natural_companions": 160,
+      "sources_with_companions": 46,
+      "companion_candidates_left_after_unchanged_primary_scan": 8,
+      "sources_with_admitted_companion": 7
+    },
+    "companion_width_range": [
+      73,
+      1834
+    ],
+    "q06_geometry": [
+      {
+        "remaining_item_ordinal": 1,
+        "source_companions": 3,
+        "source_companions_admitted": 0,
+        "covering_companions": [],
+        "eligible_prefix_companions": [
+          {
+            "width": 785,
+            "covering_required_interval": false,
+            "scan_admitted_after_primary": false,
+            "matched_direct_terms": 0
+          }
+        ]
+      },
+      {
+        "remaining_item_ordinal": 3,
+        "source_companions": 5,
+        "source_companions_admitted": 1,
+        "covering_companions": [
+          {
+            "width": 538,
+            "scan_admitted_after_primary": false
+          }
+        ],
+        "eligible_prefix_companions": [
+          {
+            "width": 297,
+            "covering_required_interval": false,
+            "scan_admitted_after_primary": true,
+            "matched_direct_terms": 0
+          },
+          {
+            "width": 538,
+            "covering_required_interval": true,
+            "scan_admitted_after_primary": false,
+            "matched_direct_terms": 1
+          },
+          {
+            "width": 583,
+            "covering_required_interval": false,
+            "scan_admitted_after_primary": false,
+            "matched_direct_terms": 1
+          }
+        ]
+      }
+    ],
+    "method": "Use verified captured source bytes and adjacent publisher ranges of the same classification. For a shorter combined interval, skip the first punctuation-ended sentence in the earlier range and extend through the first sentence of the next range. Primary scan order stays fixed and companions are scanned afterward. Local evaluation uses Gold only to score the resulting intervals. No publication.",
+    "held_packet_projection": {
+      "Q06": {
+        "required": 8,
+        "baseline": 6,
+        "projected_after_both_direct_changes": 8,
+        "physical_bytes_added": 3119,
+        "additional_term_requests": 1
+      },
+      "Q10": {
+        "required": 6,
+        "baseline": 6,
+        "projected": 6,
+        "additional_term_requests": 0
+      }
+    },
+    "fixture": {
+      "ordinary_build_with_local_provider_fixtures": 2,
+      "exact_reopened_citations_in_changed_route": 3,
+      "publication_plan_fixture_checks": 11,
+      "local_producer_and_direct_checks": 32
+    },
+    "limits": "Reconstructed term nomination and transfer eligibility at both measured bounds; preserved prior evidence in local coverage projection. Verified existing source registrations in the read-only fixture. No published or live packet measured."
   }
 }

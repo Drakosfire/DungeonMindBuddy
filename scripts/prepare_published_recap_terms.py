@@ -24,6 +24,7 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
     _recap_annotations,
     is_registered_recap,
 )
+from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import ADJACENT_RECAP_PASSAGE
 
 
 def published_pins(access):
@@ -35,7 +36,7 @@ def published_pins(access):
             continue
         refs = [
             access.parsed.get_evidence(ref) for ref in source.evidence_ref_ids
-            if any(annotation.get("context_type") == "recap_passage"
+            if any(annotation.get("context_type") in ("recap_passage", ADJACENT_RECAP_PASSAGE)
                    for annotation in _recap_annotations(access, ref))
         ]
         if not refs:

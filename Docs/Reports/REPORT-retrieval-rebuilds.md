@@ -2247,9 +2247,36 @@ It crosses two publisher sections with the same played or planned
 classification. The publisher has no such exact span among the current
 proofs. Adding this range alone to the frozen source leaves 5,942 candidate
 bytes below the 6,172-byte per-source scan ceiling, so all twelve existing
-pins and the new pin would be scanned regardless of its position. Qualify
-repeatable publication and the shared shortlist before depending on that
-geometry.
+pins and that pin would fit in isolation. Across the 48 frozen recaps, the
+general publisher rule produced 160 shorter adjacent ranges. Scanning all
+of them after the primary ranges admitted only eight and omitted the
+538-byte proof. A broad alternate catalog would therefore add publication
+work without recovering this item.
+
+The producer keeps those shorter proofs separate from the ordinary lexical
+and Event shortlist. The direct reader consults them only when its cached
+incumbent has a separate selected body handle, the existing direct ranking
+found no useful alternative, and a matching primary proof was refused by
+the current byte allowance. It checks proposed geometry before the term
+lookup, then opens the shortest exact matching proof. The held replay
+needed one extra lookup of two candidates in Q06 and selected the 538-byte
+range. There was no extra lookup across the eight comparable Q10 choices.
+Together with the earlier direct correction, the held Q06 coverage is eight
+of eight, assuming the original evidence remains in the packet. This adds
+3,119 physical bytes in the projection. The ordinary Build fixture reopened
+the two previously captured exact citations and the selected adjacent proof.
+The frozen evaluation sources remained read-only. The actual publication,
+index readback, writer-ready packet and live timing still require
+qualification.
+
+For a staged corpus, prepare and validate the digest-bound
+`--adjacent-passages` plan through the existing extent publisher, then use
+the existing exact term preparation command against the resulting Graph
+basis. Report the primary and adjacent counts separately. Keep the original
+lexical inventory and prior exact citation identities in the comparison.
+[Publisher](../../scripts/prepare_recap_substantive_extents.py)
+· [Term preparation](../../scripts/prepare_published_recap_terms.py)
+· [Fixed scan and evidence accounting](evidence/shared-recap-source-prevalence-79738a904ba.json)
 
 Both items also had exact Graph evidence in earlier captures. All seven
 historical assertion owners were discovered in the current query and

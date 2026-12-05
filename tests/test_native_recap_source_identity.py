@@ -26,8 +26,11 @@ from application_state.source import service as sources
 from apps.live_control_server import config
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
     NativeRecapAuthority,
+    _recap_adjacent_spans,
     _recap_source_spans,
 )
+from dungeonmind.contracts.vnext.common import DomainMetadataEntry
+from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
 from apps.live_control_server.routes import recap_ingest as route
 from apps.live_control_server.services import native_recap_source_admission as service
 from apps.live_control_server.services.world_container_registry import (
@@ -46,6 +49,57 @@ from graph_memory.vnext.domain_runtime import (
 
 TOKEN = "synthetic-source-identity-operator"
 IDS = ["artifact:recap:campaign:session-8:retained", "opaque/database/source-key", "generated-current-key"]
+
+
+def _passage(raw, start, end, planned=False):
+    return NativeTextEvidenceSpanRequestV1(
+        client_ref=f"recap-passage-v1:{start}:{end}", evidence_role="context",
+        start_byte=start, end_byte=end,
+        expected_slice_sha256=sha256(raw[start:end]).hexdigest(),
+        domain_metadata=[DomainMetadataEntry(
+            schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+            payload={"context_type": "recap_passage", "planned": planned},
+        )],
+    )
+
+
+@pytest.mark.parametrize("planned", [False, True])
+def test_adjacent_passage_has_exact_utf8_geometry_and_parent(planned):
+    left = "Élodie arrived after a long and difficult journey.  The party found the old bridge and crossed it.\n\n"
+    right = "  L'été began there! Another event followed.\n"
+    raw = (left + right).encode()
+    boundary = len(left.encode())
+    parent = _passage(raw, 0, boundary, planned)
+    adjacent, = _recap_adjacent_spans(raw, [parent, _passage(raw, boundary, len(raw), planned)])
+    expected = "The party found the old bridge and crossed it.\n\n  L'été began there!".encode()
+    start = len("Élodie arrived after a long and difficult journey.  ".encode())
+    end = start + len(expected)
+    assert (adjacent.start_byte, adjacent.end_byte) == (start, end)
+    assert raw[start:end] == expected and raw[start:end].decode() == expected.decode()
+    assert end - start < boundary
+    assert adjacent.expected_slice_sha256 == sha256(expected).hexdigest()
+    assert dict(adjacent.domain_metadata[0].payload) == {
+        "context_type": "recap_adjacent_passage", "planned": planned,
+        "start_byte": start, "end_byte": end,
+        "parent_start_byte": 0, "parent_end_byte": boundary,
+    }
+
+
+@pytest.mark.parametrize("left,right,left_planned,right_planned,gap", [
+    ("A first sentence. A sufficiently long second sentence.\n\n", "# Heading\nA sentence.", False, False, ""),
+    ("A first sentence. A sufficiently long second sentence.\n\n", "A sentence.", False, True, ""),
+    ("A first sentence. A sufficiently long second sentence.\n\n", "A sentence.", False, False, "gap"),
+    ("No completed sentence in this long left passage\n\n", "A sentence.", False, False, ""),
+    ("A first sentence. A sufficiently long second sentence.\n\n", "No completed sentence", False, False, ""),
+    ("Short. Tail.\n\n", "A much longer first sentence than the left passage.", False, False, ""),
+])
+def test_adjacent_passage_refuses_unsafe_boundaries(left, right, left_planned, right_planned, gap):
+    raw = (left + gap + right).encode()
+    left_end = len(left.encode())
+    right_start = len((left + gap).encode())
+    spans = [_passage(raw, 0, left_end, left_planned),
+             _passage(raw, right_start, len(raw), right_planned)]
+    assert list(_recap_adjacent_spans(raw, spans)) == []
 
 
 @pytest.fixture(params=IDS)

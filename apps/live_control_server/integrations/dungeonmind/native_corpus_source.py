@@ -42,7 +42,7 @@ from application_state.agent_conversation.native_source_catalog import recap_cov
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
-from .native_recap_source_admission import SUBSTANTIVE_EXTENT
+from .native_recap_source_admission import ADJACENT_RECAP_PASSAGE, SUBSTANTIVE_EXTENT
 
 
 # One exact immutable proof and parsed revision per worker. The source view is request-owned.
@@ -719,11 +719,18 @@ class NativeRecapTransferBudget:
         """Prefer a missing lead-in when at least half of the read precedes coverage."""
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
-            for start, end in self._covered.get(key, ()):
-                if end > pin.start_byte:
-                    return (start < pin.end_byte
-                            and 2 * (start - pin.start_byte) >= pin.end_byte - pin.start_byte)
+            return self._mostly_uncovered_prefix(key, pin.start_byte, pin.end_byte)
+
+    def _mostly_uncovered_prefix(self, key, start, end):
+        for low, high in self._covered.get(key, ()):
+            if high > start:
+                return low < end and 2 * (low - start) >= end - start
         return False
+
+    def allows_adjacent_passage(self, key, start, end):
+        with self._lock:
+            return (self._mostly_uncovered_prefix(key, start, end)
+                    and self._reservation(key, ((start, end),)) is not None)
 
     def reserve(self, artifact, revision, proof, body_size):
         if not is_recap_artifact(artifact):
@@ -967,9 +974,43 @@ def _recap_context_types(access, evidence_ref_id):
 
 def _recap_passage_planning(access, pin):
     for metadata in _recap_annotations(access, pin.evidence_ref_id):
-        if metadata.get('context_type') == 'recap_passage' and isinstance(metadata.get('planned'), bool):
+        if (metadata.get('context_type') in ('recap_passage', ADJACENT_RECAP_PASSAGE)
+                and isinstance(metadata.get('planned'), bool)):
             return 'planned' if metadata['planned'] else 'outside_planning_section'
     return 'unknown'
+
+
+def _nominate_adjacent_passage(access, refs, source_key, refused, token_batches, reserve_transfer):
+    """Search shorter proofs only for term matches refused by the current budget."""
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES
+
+    candidates = {}
+    for ref in refs:
+        for tag in _recap_annotations(access, ref):
+            if tag.get('context_type') != ADJACENT_RECAP_PASSAGE:
+                continue
+            parent = tag.get('parent_start_byte'), tag.get('parent_end_byte')
+            start, end = tag.get('start_byte'), tag.get('end_byte')
+            if (all(type(value) is int for value in (*parent, start, end)) and parent in refused
+                    and reserve_transfer.allows_adjacent_passage(source_key, start, end)):
+                candidates[ref] = start, end
+                break
+
+    requested = tuple(candidates)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    if not requested:
+        return None
+    best = None
+    for tokens in token_batches:
+        result = search_admitted_native_spans(access, requested, tokens, max_matches=len(requested))
+        for match in result.matches:
+            pin = match.pin
+            if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
+                    or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
+                raise ValueError('Adjacent recap nomination differs from its published geometry')
+            order = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
+            if match.matched_terms and (best is None or order < best[0]):
+                best = order, pin
+    return best[1] if best is not None else None
 
 
 def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
@@ -985,20 +1026,21 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
     query = set(terms(user_text))
     if not query:
         return None
-    published, legacy = [], []
+    published, legacy, adjacent = [], [], []
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
         if SUBSTANTIVE_EXTENT in kinds:
+            continue
+        if ADJACENT_RECAP_PASSAGE in kinds:
+            adjacent.append(ref)
             continue
         if 'recap_passage' in kinds:
             published.append(ref)
         legacy.append(ref)
     if published:
         revision = source.source_revision
-        _, session, _ = fresh.source_presentation.get(
-            (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
-            ('', 'unestablished', None),
-        )
+        source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+        _, session, _ = fresh.source_presentation.get(source_key, ('', 'unestablished', None))
         locator_terms = {'session', 'recap'}
         if isinstance(session, int):
             locator_terms.add(str(session))
@@ -1009,7 +1051,8 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
         candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
         pins = {}
         matched_terms = {}
-        for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
+        token_batches = tuple(batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS))
+        for token_batch in token_batches:
             for match in search_admitted_native_spans(
                 fresh.access, candidates, token_batch, max_matches=len(candidates),
             ).matches:
@@ -1062,6 +1105,14 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                     winner = max((key for key in eligible if key not in reusable
                                   and reserve_transfer.mostly_uncovered_prefix(pins[key])),
                                  key=rank, default=cached_winner)
+                if winner == cached_winner and adjacent:
+                    refused = {(pin.start_byte, pin.end_byte) for key, pin in pins.items() if key not in eligible}
+                    next_pin = _nominate_adjacent_passage(
+                        fresh.access, adjacent, source_key, refused, token_batches, reserve_transfer,
+                    ) if refused else None
+                    if next_pin is not None:
+                        winner = next_pin.evidence_ref_id
+                        pins[winner] = next_pin
 
         passage = None
         if winner not in reusable:
