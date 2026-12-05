@@ -204,11 +204,9 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
     from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
 
     policy, work = execution.policy, receipt.work_context
-    search = policy.action.contextual_source_search
-    if search is not None and (search.conversation_id, search.pointer_revision) != (
-        captured.conversation_id, captured.pointer_revision,
-    ):
-        raise ValueError("Contextual query differs from the captured Build conversation")
+    from .build_contextual_execution import require_search_receipt
+
+    require_search_receipt(execution, captured)
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
     if observed.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")
@@ -296,6 +294,12 @@ def _join_build_turn_completion(receipt, execution, completion, assistant_text):
             raise ValueError("Pending prefix has no registered terminal output owner")
 
         return
+    from .build_contextual_execution import conversation_completion
+    contextual = conversation_completion(receipt, execution)
+    if contextual is not None:
+        if completion != contextual or assistant_text != contextual.answer_segments[0].text:
+            raise ValueError("Build contextual reply differs from its acknowledged proposal")
+        return
     if type(completion) in (t.BuildImageMoveCompletionV1, t.BuildGeneratedImageCompletionV1):
         binding = execution.events[-1] if execution.events else None
         binding_type = (t.BuildImageMoveCompletionBindingV1
@@ -376,7 +380,9 @@ def _join_build_request_identity(receipt, execution, turn, captured):
             ):
         raise ValueError("Stored pending Turn differs from its admitted request or lifecycle")
     validate_turn_arguments(execution, user_text=turn.user_text, turn_id=turn.turn_id, attempt=turn.attempt)
-    search = execution.policy.action.contextual_source_search
+    from .build_contextual_execution import effective_contextual_search
+
+    search = effective_contextual_search(execution)
     if search is not None:
         search.require_request(world_id=turn.world_id, original_message=turn.user_text,
             conversation_id=turn.conversation_id, submission_id=turn.idempotency_key)

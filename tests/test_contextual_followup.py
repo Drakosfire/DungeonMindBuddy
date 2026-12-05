@@ -257,3 +257,153 @@ def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch,
     monkeypatch.setattr(native_writer.assertions, "selected_read_records", lambda _: records)
     monkeypatch.setattr(native_writer.bodies, "writer_passage_supports", lambda *_: (support,))
     assert native_writer._writer_assertion_reads(execution, passages_only=True) == records[:included]
+
+
+@pytest.mark.parametrize("authorized", [True, False])
+def test_contextual_sdk_requires_admission_and_preserves_exact_followup(authorized):
+    import asyncio
+    import httpx
+    from generationengine import GenerationEngineError
+    from apps.live_control_server.services.build_contextual_reasoning import reason_about_followup
+
+    captured = _build_capture()
+    transcript = []
+
+    async def authorize(prepared):
+        wire = json.loads(prepared.body)
+        encoded = prepared.body.decode()
+        for host_value in (captured.world_id, str(captured.conversation_id), str(captured.turn_id)):
+            assert host_value not in encoded
+        assert [part["role"] for part in json.loads(wire["input"])] == [
+            "user", "assistant", "user", "assistant", "user",
+        ]
+        assert "Check again" in encoded
+        from application_state.agent_conversation.build_contextual_execution import reasoning_body
+        assert wire == reasoning_body(captured)
+        assert prepared.model == "gpt-6-luna"
+        transcript.append("authorized")
+        return authorized
+
+    async def record(event):
+        transcript.append(event.outcome)
+        return True
+
+    async def respond(request):
+        transcript.append("network")
+        return httpx.Response(200, request=request, json={
+            "id": "resp_contextual", "object": "response", "created_at": 1,
+            "model": "gpt-6-luna", "status": "completed", "output": [{
+                "type": "message", "id": "msg_contextual", "role": "assistant", "status": "completed",
+                "content": [{
+                    "type": "output_text", "annotations": [],
+                    "text": '{"route":"return_to_jev","request":"Verify the name in the played records.","basis":[1,5]}',
+                }],
+            }],
+        })
+
+    coroutine = reason_about_followup(captured, authorize=authorize, record=record,
+                                       transport=httpx.MockTransport(respond), api_key="synthetic")
+    if not authorized:
+        with pytest.raises(GenerationEngineError):
+            asyncio.run(coroutine)
+        assert transcript == ["authorized", "known_not_sent"]
+    else:
+        proposal, _ = asyncio.run(coroutine)
+        proposal.require_input(captured)
+        assert proposal.result.request == "Verify the name in the played records."
+        assert transcript == ["authorized", "sending", "network", "response_received"]
+
+
+def test_contextual_search_consumes_only_the_acknowledged_turn_handoff():
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation.build_contextual_execution import (
+        BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+        require_search_receipt, validate_reasoning_history,
+    )
+    from application_state.agent_conversation.native_corpus import lexical_query_text
+
+    captured = _build_capture()
+    query = "Find the Exchange name in the played record."
+    proposal = captured.bind_result(json.dumps({"route": "return_to_jev", "request": query, "basis": [1]}))
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    work = t.BuildRequestedWorkResolutionV1.model_construct(
+        event_id=UUID(int=7), requested_work="discuss", resolution={"source_scope": "source_lookup"},
+    )
+    admission = BuildReasoningAuthorizedV1(
+        event_id=UUID(int=8), sequence=1, work_event_id=work.event_id,
+        sdk_attempt_id=UUID(int=9), input_sha256=proposal.input_sha256, body_sha256="a" * 64,
+    )
+    sending = BuildReasoningOutcomeV1(
+        event_id=UUID(int=10), sequence=2, authorization_id=admission.event_id, outcome="sending",
+    )
+    received = sending.model_copy(update={"event_id": UUID(int=11), "sequence": 3, "outcome": "response_received"})
+    settled = BuildReasoningSettledV1(
+        event_id=UUID(int=12), sequence=4, authorization_id=admission.event_id, proposal=proposal, search=search,
+    )
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=None, intent=SimpleNamespace(world_id=captured.world_id),
+    )), events=[work, admission, sending, received, settled])
+    validate_reasoning_history(execution)
+    require_search_receipt(execution, captured)
+    assert lexical_query_text(execution, "Check again") == query
+
+    with pytest.raises(ValueError, match="captured Build conversation"):
+        require_search_receipt(execution, _build_capture(pointer_revision=3))
+    with pytest.raises(ValueError, match="admitted Build request"):
+        lexical_query_text(execution, "Unrelated request")
+    with pytest.raises(ValueError, match="cannot proceed"):
+        validate_reasoning_history(SimpleNamespace(policy=execution.policy, events=[
+            work, admission, sending, work,
+        ]))
+    with pytest.raises(ValueError, match="acknowledged response"):
+        validate_reasoning_history(SimpleNamespace(policy=execution.policy, events=[
+            work, admission, sending, settled.model_copy(update={"sequence": 3}),
+        ]))
+
+
+
+@pytest.mark.parametrize("route", ["reply_user", "ask_user"])
+def test_conversation_reasoning_is_terminal_and_retains_choice_requests(route):
+    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation.build_contextual_execution import (
+        BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+        conversation_completion, validate_reasoning_history,
+    )
+    from application_state.agent_conversation.build_source_free import _join_build_turn_completion
+
+    captured = _build_capture()
+    payload = ({"route": "reply_user", "reply": "Yes, the draft uses the name."} if route == "reply_user" else
+               {"route": "ask_user", "question": "Which source should I check?", "options": [
+                   {"label": "The recap", "request": "Check the played recap and cite the exact name."},
+                   {"label": "The draft", "request": "Read the saved draft without editing it."},
+               ]})
+    proposal = captured.bind_result(json.dumps(payload))
+    work = t.BuildRequestedWorkResolutionV1.model_construct(
+        event_id=UUID(int=7), requested_work="discuss", resolution={"source_scope": "source_lookup"},
+    )
+    authorization = BuildReasoningAuthorizedV1(
+        event_id=UUID(int=8), sequence=1, work_event_id=work.event_id,
+        sdk_attempt_id=UUID(int=9), input_sha256=proposal.input_sha256, body_sha256="a" * 64,
+    )
+    sending = BuildReasoningOutcomeV1(
+        event_id=UUID(int=10), sequence=2, authorization_id=authorization.event_id, outcome="sending",
+    )
+    received = sending.model_copy(update={"event_id": UUID(int=11), "sequence": 3, "outcome": "response_received"})
+    settled = BuildReasoningSettledV1(
+        event_id=UUID(int=12), sequence=4, authorization_id=authorization.event_id, proposal=proposal,
+    )
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=None, intent=SimpleNamespace(world_id=captured.world_id),
+    )), events=[work, authorization, sending, received, settled])
+    receipt = SimpleNamespace(context_receipt_sha256="a" * 64)
+    validate_reasoning_history(execution)
+    completion = conversation_completion(receipt, execution)
+    text = payload.get("reply", payload.get("question"))
+    _join_build_turn_completion(receipt, execution, completion, text)
+    if route == "ask_user":
+        assert completion.contextual_choice_requests == tuple(option["request"] for option in payload["options"])
+    with pytest.raises(ValueError, match="acknowledged proposal"):
+        _join_build_turn_completion(receipt, execution, completion, "A different reply")
+    execution.events.append(work)
+    with pytest.raises(ValueError, match="cannot proceed"):
+        validate_reasoning_history(execution)

@@ -3703,8 +3703,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['active', 'superseded', 'rejected'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+  it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
+    const continuations = state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
     const context = await buildGraphContext();
     const authority = context.receipt.graph_authority;
     const reference = (kind: string, object_id: string, revision: string) => ({
@@ -3739,7 +3740,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(readActiveConversationMessages).mockImplementationOnce(async (...args) => {
       const page = await readMessages(...args);
       return {...page,messages:page.messages.map(message => message.turn_id !== row.turn_id ? message : {
-        ...message, reply_object:{...row.knowledge_context.completion.collaboration,
+        ...message, reply_object:{...row.knowledge_context.completion.collaboration, ...(continuations ? {continuations} : {}),
           source:{world_id:WORLD,conversation_id:page.conversation_id!,turn_id:row.turn_id,
             document_id:'source-one',surface_id:'build' as const}},
       })};
@@ -3753,6 +3754,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const option = await screen.findByRole('button',{name:'The played recap'});
     const composer = screen.getByLabelText('Message DungeonBuddy');
+    if (continuations) {
+      expect(screen.getByText(continuations[0], {exact:true})).toBeVisible();
+      expect(option).toHaveAccessibleDescription(continuations[0]);
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    }
     if (superseded) {
       expect(option).toBeDisabled();
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
@@ -3771,7 +3777,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
         clarification_choice: {turn_id: row.turn_id, pointer_revision: 1, option_index: 0},
         message: 'Continue my original Build request using my answers below.\n\nOriginal request:\n'
           + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
-          + 'Question: Which record should I use?\nMy answer: The played recap ',
+          + 'Question: Which record should I use?\nMy answer: The played recap '
+          + (continuations ? `\n\nContinue with:\n${continuations[0]}` : ''),
       });
       if (state === 'rejected') {
         await screen.findByText('This question is no longer the latest reply.');

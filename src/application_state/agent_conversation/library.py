@@ -246,7 +246,10 @@ def _reply_object_projection(completion, provenance, world, conversation, turn_i
     source={'world_id':world,'conversation_id':str(conversation),'turn_id':str(turn_id),
         'document_id':work.object_id,'surface_id':surface}
     if obj.kind=='questions':
-        return {'kind':'questions','questions':[q.model_dump(mode='json') for q in obj.questions],'source':source}
+        descriptor = {'kind':'questions','questions':[q.model_dump(mode='json') for q in obj.questions],'source':source}
+        if isinstance(completion, SurfaceNativeCompletionV1) and completion.contextual_choice_requests is not None:
+            descriptor['continuations'] = list(completion.contextual_choice_requests)
+        return descriptor
     if obj.kind in {'plan','connected_page','relationship'}:
         return {'kind':'page_object','object_kind':obj.kind,'source':source}
     return None

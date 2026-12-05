@@ -19,6 +19,10 @@ from .build_intentional_response import Capabilities, known_semantics
 from .build_related_pages import PagePointer
 from .build_source_free import BuildAppPageCatalogObservedV1
 from .contextual_followup import ContextualBuildSearchV1
+from .build_contextual_execution import (
+    BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+    REASONING_EVENTS, validate_reasoning_history,
+)
 from .build_saved_statblock import BuildSavedStatblockReadV1, validate_read as validate_saved_statblock_read
 from .native_context import (
     SurfaceNativeContextReceiptV1, NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1, BuildWorkContextV1, PlanWorkContextV1,
@@ -690,6 +694,7 @@ SurfaceNativeEvent = Annotated[
     | t.BuildSectionReadAuthorizationV1 | t.ValidatedBuildSectionReadV1
     | t.BuildRequestedWorkResolutionV1 | t.BuildReviewedActionSelectionV2 | t.BuildReviewedActionSelectionV1
     | t.BuildOpeningIntentSelectedV1 | BuildSourceScopeAuthorizedV1
+    | BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
     | t.BuildWriterEvidenceSelectionV1 | t.BuildWriterEvidenceSelectionV2 | t.BuildPlanOutputContractV2
     | t.RelatedPagesSelection | t.RelatedPageRead | PlanPageCatalogObservedV1 | BuildSavedStatblockReadV1
     | BuildAppPageCatalogObservedV1 | BuildAppPageSelectionAuthorizedV1
@@ -717,7 +722,8 @@ NATIVE_EXECUTION_EVENT_LIMIT = 2048
 # Native acquisition/terminal owners still need integration; the pending writer
 # is confined to its admitted retained closure and empty acquired catalog.
 BuildPendingPrefixEventV1 = Annotated[
-    t.ProviderAttemptAuthorizedEventV5 | BuildSourceScopeAuthorizedV1 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
+    BuildReasoningAuthorizedV1 | BuildReasoningOutcomeV1 | BuildReasoningSettledV1
+    | t.ProviderAttemptAuthorizedEventV5 | BuildSourceScopeAuthorizedV1 | BuildAppPageSelectionAuthorizedV1 | BuildAppCoverageAuthorizedV1 | BuildAppCoverageDecidedV1 | t.ProviderOutcomeEventV1
     | t.RelatedPagesSelection | t.RelatedPageRead | t.BuildDraftContextCapturedV1 | t.BuildRequestedWorkResolutionV1 | t.BuildOpeningIntentSelectedV1
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
     | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
@@ -790,6 +796,7 @@ class BuildPendingExecutionV1(Strict):
 def _validate_build_request_events(execution):
     """Prove the existing Build action sequence independently of its storage root."""
     t.validate_provider_execution(execution)
+    validate_reasoning_history(execution)
     from .build_intentional_response import validate_native_action_events
     validate_native_action_events(execution)
     from .build_source_free import validate_pending_work_records
@@ -969,7 +976,7 @@ class SurfaceNativeExecutionV1(Strict):
             raise ValueError("Native execution policy differs from its frozen commitment")
         if self.policy.build_request_opening:
             if any(type(event) not in (
-                    t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
+                    *REASONING_EVENTS, t.BuildDraftContextCapturedV1, t.ProviderAttemptAuthorizedEventV5, t.ProviderOutcomeEventV1,
                     t.BuildOpeningIntentSelectedV1, BuildSourceScopeAuthorizedV1, t.BuildRequestedWorkResolutionV1,
                     NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
@@ -999,7 +1006,7 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Shared Build work requires its acknowledged separate source scope")
             return self
         if any(type(event) in (
-                NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                *REASONING_EVENTS, NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
                 BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
         ) for event in self.events):
             raise ValueError("Build acquisition event requires its request-owned opening")
@@ -1209,13 +1216,11 @@ def _join_context_binding(context, execution, *, record_prefix=None, verified_pr
 
     if bool(execution.policy.build_request_opening) != (type(context.native_query) is NativeBuildRequestQueryV1):
         raise ValueError("Shared Build opening policy differs from its receipt")
-    search = getattr(action, "contextual_source_search", None)
-    if search is not None and (
-        type(context.native_query) is not NativeBuildRequestQueryV1
-        or search.conversation_id != context.native_query.conversation_observation.conversation_id
-        or search.pointer_revision != context.native_query.conversation_observation.pointer_revision
-    ):
-        raise ValueError("Contextual query differs from the frozen Build conversation")
+    from .build_contextual_execution import effective_contextual_search, require_search_receipt
+    if effective_contextual_search(execution) is not None:
+        if type(context.native_query) is not NativeBuildRequestQueryV1:
+            raise ValueError("Contextual query requires a request-owned Build conversation")
+        require_search_receipt(execution, context.native_query.conversation_observation)
     if isinstance(work, BuildWorkContextV1):
         from .build_world_context import validate_work_intent
         validate_work_intent(work.source_basis, action.intent)
