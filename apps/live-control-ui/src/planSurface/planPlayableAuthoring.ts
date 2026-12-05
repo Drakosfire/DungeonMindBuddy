@@ -227,7 +227,28 @@ function planOutlineSections(doc: PMNode) {
   return sections;
 }
 
+function numberedOutlineSections(doc: PMNode) {
+  const blocks: { node: PMNode; pos: number }[] = [];
+  doc.forEach((node, pos) => blocks.push({ node, pos }));
+  const first = blocks.findIndex(({ node }) => node.type.name === 'orderedList');
+  if (first < 0 || (blocks.length - first) % 2 !== 0) return [];
+  const sections = [];
+  for (let index = first; index < blocks.length; index += 2) {
+    const { node, pos } = blocks[index];
+    const item = node.firstChild;
+    const label = item?.firstChild;
+    const number = sections.length + 1;
+    if (node.type.name !== 'orderedList' || node.attrs.start !== number
+      || node.childCount !== 1 || item?.childCount !== 1 || label?.type.name !== 'paragraph'
+      || !label.textContent.trim() || blocks[index + 1].node.type.name !== 'bulletList') return [];
+    sections.push({ pos, node, label, title: `${number}. ${label.textContent}` });
+  }
+  return sections.length >= 2 ? sections : [];
+}
+
 export function previewPlanOutline(state: EditorState): string[] {
+  const numbered = numberedOutlineSections(state.doc);
+  if (numbered.length) return numbered.map(section => section.title);
   const sections = planOutlineSections(state.doc);
   const first = state.doc.firstChild;
   const titleEnd = first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0;
@@ -277,7 +298,8 @@ export function prepareUnstructuredPlanForPlay(
   });
   if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
   let titleEnd = 0;
-  const headings = planOutlineSections(original).map(section => section.pos);
+  const numbered = numberedOutlineSections(original);
+  const headings = numbered.length ? [] : planOutlineSections(original).map(section => section.pos);
   const firstBeatPosition = headings[0] ?? null;
   const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {
@@ -306,8 +328,18 @@ export function prepareUnstructuredPlanForPlay(
     const heading = original.nodeAt(pos)!;
     tr = tr.insert(pos + heading.nodeSize, newOpeningScene(editor, `${heading.textContent} scene`));
   }
-  // Text before the first section needs its own Beat. An existing H1 stays a title.
-  if (firstBeatPosition === null || firstBeatPosition > titleEnd) {
+  for (const section of [...numbered].reverse()) {
+    const number = section.node.attrs.start;
+    const heading = editor.schema.nodes.heading.create({
+      level: 2, playableElementKind: 'beat', playableElementId: generatePlayableElementId('beat'),
+      playableElementVersion: 'v2', playableBeatKind: 'spine',
+    }, section.label.content.addToStart(editor.schema.text(`${number}. `)));
+    tr.replaceWith(section.pos, section.pos + section.node.nodeSize, [
+      heading, newOpeningScene(editor, `${section.title} scene`),
+    ]);
+  }
+  // Text before the first heading needs its own Beat. A numbered outline can keep a document preamble.
+  if (!numbered.length && (firstBeatPosition === null || firstBeatPosition > titleEnd)) {
     const heading = editor.schema.nodes.heading.create({ level:2, playableElementKind:'beat',
       playableElementId:generatePlayableElementId('beat'), playableElementVersion:'v2', playableBeatKind:'spine' },
       editor.schema.text('Opening'));
