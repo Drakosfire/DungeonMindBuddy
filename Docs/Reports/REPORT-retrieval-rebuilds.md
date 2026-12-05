@@ -1032,10 +1032,9 @@ fresh Jev, App settlement and writer-ready. The fixture was removed.
 The signed-in Elderwyld Graph served `rev:b9e2dbc5fd2e13bd4d0b3c62242d38e7`
 at source epoch `1377`. A read-only query through the serving Core
 connection confirmed the exact Graph digest and the absence of an activation
-at that pin. The existing Core publisher's preparation function derived
-the expected ordinary proof digest without writing an activation. Obtain
-the WorldGraph owner's publication receipt for that exact record, or repeat
-the preflight if the head advances. [Serving preflight](evidence/elderwyld-selective-serving-preflight.json)
+at that pin. Core's existing publisher then committed the ordinary v1 proof
+with that digest. A separate read-only transaction found 20,117 records and
+13,233 buckets, matching the preflight. [Serving preflight](evidence/elderwyld-selective-serving-preflight.json) · [Activation receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6035#issuecomment-7437772537)
 
 The serving database had zero selective activations across 148 Graph heads
 in the follow-up read-only check. Three lookups for the inactive Elderwyld
@@ -1049,9 +1048,27 @@ the admitted decision on Build, Plan and Play. Anchored controls skipped
 the selective reader. The Build flag-on and flag-off pair reopened the
 selected assertion support at the exact digest. The inactive-projection
 control fell back to the already resolved revision after the head moved.
-All App fixtures were removed. Enabled signed-in checks and the integrated
-writer-ready gate still need serving evidence.
-[Deployment opt-in](../Runbooks/RUNBOOK-buddy-production-deployment.md#3-build-and-start-on-loopback)
+All App fixtures were removed. [Deployment opt-in](../Runbooks/RUNBOOK-buddy-production-deployment.md#3-build-and-start-on-loopback)
+
+The deployed revision `11735d0b2c8` reached selective preparation in ordinary
+signed-in Build and Play. The production same-pin comparison preserved 2,740
+ordered assertion offers, 32 hops and the exact serialized preparation query
+in all four runs. In run order, ordinary, selective, selective and ordinary
+took 7.016, 2.881, 3.019 and 2.412 seconds. The final ordinary run was faster
+than both selective runs. A consistent preparation saving and the integrated
+writer-ready target remain unverified. The Build repeat was interrupted by
+opening the next test conversation. Opening a conversation changes the World
+pointer, so run signed-in controls serially within a World.
+[Live comparison and failures](https://github.com/Drakosfire/DungeonMindBuddy/pull/6035#issuecomment-7438034940)
+
+Play completed and reopened all seven visible assertion citation sections.
+Its full saved-reply read failed the frontend's assertion qualification check,
+and the composer refused the follow-up. The retained projection reproduced
+the failure with Core's audience metadata. The backend already allowed
+`lifecycle` and `explicit_release_allowed`, while the frontend required
+`standing`. The qualification check now accepts both shapes emitted by the
+backend and still rejects mixed or malformed fields. This is a receipt
+validation issue. The failed Play follow-up supplies no anchored timing.
 
 ### Exact Graph assertion batches
 
