@@ -4443,6 +4443,44 @@ it('opens the current scene encounter tool while retaining the mounted Plan edit
   expect(sceneApi.getSceneTemplate).toHaveBeenCalledWith(expect.objectContaining({worldId,documentId:savedAgentPlanId,sceneId:'scene:arrival'}));
 });
 
+it('opens a citation from the editable Plan card without writing to the Plan', async () => {
+  const {savedCitationPreviewFixture} = await import('../test/savedCitationPreviewFixture');
+  const {body, citation} = await savedCitationPreviewFixture();
+  const turnId = '00000000-0000-4000-8000-000000000001';
+  const markdown = currentTwoScenePlanMarkdown.replace('The keeper waits beneath the black arch.',
+    `The keeper waits beneath the black arch. [Supporting cue](#dmb-ref:citation:excerpt_${turnId}_0)`);
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, markdown);
+  const read = vi.spyOn(liveApi, 'getAgentNativeBodyExcerpt').mockResolvedValue({
+    schema:'dmb_agent_native_body_excerpt_read_v2', world_id:worldId, turn_id:turnId, citation_index:0,
+    citation, content:body, display_label:'Bridge recap',
+  });
+  const save = vi.spyOn(liveApi, 'prepareTiptapMarkdownWrite');
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole('button', {name:'Cards', exact:true}));
+  const editor = within(await screen.findByRole('region', {name:'Focused Plan scene'}));
+  const chip = await editor.findByRole('button', {name:'Supporting cue'});
+  expect(read).not.toHaveBeenCalled();
+  fireEvent.click(chip);
+  expect(await screen.findByText(body)).toBeInTheDocument();
+  expect(read).toHaveBeenCalledExactlyOnceWith(worldId, turnId, 0);
+  const close = screen.getByRole('button', {name:'Close passage'});
+  expect(close).toHaveFocus();
+  fireEvent.click(close);
+  expect(chip).toHaveFocus();
+  expect(screen.queryByText(body)).not.toBeInTheDocument();
+  const response = await read.mock.results[0]!.value;
+  let finish!: (value: Awaited<typeof response>) => void;
+  read.mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  fireEvent.click(chip);
+  await waitFor(() => expect(read).toHaveBeenCalledTimes(2));
+  fireEvent.click(screen.getByRole('button', {name:'Show scene: Warehouse'}));
+  await act(async () => { finish(response); });
+  expect(screen.queryByRole('region', {name:'Opened source passage'})).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name:'Show scene: Arrival'}));
+  expect(screen.queryByRole('region', {name:'Opened source passage'})).not.toBeInTheDocument();
+  expect(save).not.toHaveBeenCalled();
+});
+
 it('connects a named choice from the selected scene without using the editor cursor', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);

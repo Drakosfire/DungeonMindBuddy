@@ -4,13 +4,13 @@ import {SourceCitation} from './SourceCitation';
 import {WorldPlanAgentAnswer} from './WorldPlanAgentAnswer';
 
 export type CitationChoice={key:string;number:number;buttonText?:string;titleSuffix?:string;savedReferenceMarkdown?:string;segmentIndex?:number;resolveTitle?:boolean;title:string;label:string;kind:'passage'|'section'|'document';load:()=>Promise<string|{content:string;title:string}|{pngBase64:string;title:string}>};
-type Props={identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean};
+type Props={identity:string;statements:{text?:string;choices:CitationChoice[]}[];answer?:string;displaySegments?:readonly string[];allowedInternalLinks?:readonly string[];inlineProse?:boolean;prefetchTitles?:boolean;inspectOnMount?:boolean;onClose?:()=>void};
 /** One disclosure owner; transport adapters must verify the exact cited bytes. */
 export function SourceCitationEvidence(props:Props) {
   const wave=useSyncExternalStore(subscribeReadWave,getReadWaveVersion,getReadWaveVersion);
   return <CitationEvidenceInner key={JSON.stringify([props.identity,wave])} {...props} wave={wave}/>;
 }
-function CitationEvidenceInner({identity,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,wave}:Props & {wave:number}) {
+function CitationEvidenceInner({identity,statements,answer,displaySegments,allowedInternalLinks=[],inlineProse=false,prefetchTitles=false,inspectOnMount=false,onClose,wave}:Props & {wave:number}) {
   const panel=useId(),epoch=useRef(0);
   const [opened,setOpened]=useState<{choice:CitationChoice;status:'loading'|'ready'|'unavailable';content?:string;title?:string;pngBase64?:string}|null>(null);
   const [copyStatus,setCopyStatus]=useState<string|null>(null);
@@ -42,7 +42,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
     void resolve();
     return()=>{cancelled=true;};
   },[identity,prefetchTitles,wave]);
-  function close(){epoch.current++;setOpened(null);setCopyStatus(null);}
+  function close(){epoch.current++;setOpened(null);setCopyStatus(null);onClose?.();}
   async function open(choice:CitationChoice) {
     if(opened?.choice.key===choice.key){close();return;}
     const current=++epoch.current;setCopyStatus(null);setOpened({choice,status:'loading'});
@@ -50,11 +50,14 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
     catch {if(current===epoch.current && getReadWaveVersion()===wave)setOpened({choice,status:'unavailable'});}
   }
   const choices=statements.flatMap(s=>s.choices);
+  useEffect(() => {
+    if (inspectOnMount && choices[0]) void open(choices[0]);
+  }, [identity, inspectOnMount, wave]);
   const markers=(items:CitationChoice[])=>items.map(c=><SourceCitation key={c.key} number={String(c.number)} title={c.title}
     label={c.label} expanded={opened?.choice.key===c.key} controls={opened?.choice.key===c.key ? panel : undefined} onOpen={()=>{void open(c);}}/>);
   const aligned=displaySegments?.join("\n")===answer;
   return <div className="source-citation-evidence">
-    {answer!==undefined ? <>
+    {inspectOnMount ? null : answer!==undefined ? <>
       <WorldPlanAgentAnswer conversationReply answer={answer} allowedInternalLinks={allowedInternalLinks} displaySegments={displaySegments} inlineCitations={aligned ? choices.map(c=>({
         segmentIndex:c.segmentIndex!,label:String(c.number),title:c.title,ariaLabel:c.label,
         expanded:opened?.choice.key===c.key,controls:opened?.choice.key===c.key ? panel : undefined,onOpen:()=>{void open(c);},
@@ -76,7 +79,7 @@ function CitationEvidenceInner({identity,statements,answer,displaySegments,allow
           label={c.label} expanded={opened?.choice.key===c.key}
           controls={opened?.choice.key===c.key ? panel : undefined} onOpen={()=>{void open(c);}}/>)}</span>)}
     {opened ? <section id={panel} className="source-citation-evidence__panel" aria-label={`Opened source ${opened.choice.kind}`} aria-live="polite">
-      <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" onClick={close}>Close {opened.choice.kind}</button></header>
+      <header><strong>{opened.title ?? opened.choice.title}</strong><button type="button" autoFocus={inspectOnMount} onClick={close}>Close {opened.choice.kind}</button></header>
       {opened.status==='ready' && opened.choice.savedReferenceMarkdown ? <button type="button" onClick={async()=>{
         const current=epoch.current;
         try {

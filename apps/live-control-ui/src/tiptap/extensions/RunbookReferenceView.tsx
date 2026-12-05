@@ -1,5 +1,7 @@
 import { NodeViewWrapper } from "@tiptap/react";
 import type { NodeViewProps } from "@tiptap/react";
+import { useContext } from "react";
+import { EditablePlanCitationContext } from "../../markdownReader/EditablePlanCitationContext";
 
 import {
   GraphNodeHoverToken,
@@ -10,6 +12,7 @@ import {
   GRAPH_NODE_REF_TYPE,
   isSupportedRunbookReference,
   normalizeRunbookReferenceAttrs,
+  parseSavedTextCitationId,
   runbookReferenceClasses,
   type RunbookReferenceAttrs,
 } from "../references/runbookReferences";
@@ -24,6 +27,7 @@ export function RunbookReferenceView({ node, editor }: NodeViewProps) {
     labelSource: "semantic",
   });
   const { nodeViews, activeNodeId, onSelectNode, onSelectEditorNode } = useGraphNodeChipRuntime();
+  const openCitation = useContext(EditablePlanCitationContext);
   const supported = isSupportedRunbookReference(attrs);
   const isGraphNode = supported && attrs.refType === GRAPH_NODE_REF_TYPE;
 
@@ -45,6 +49,16 @@ export function RunbookReferenceView({ node, editor }: NodeViewProps) {
         />
       </NodeViewWrapper>
     );
+  }
+
+  if (openCitation && supported && attrs.kind === "ref" && attrs.refType === "citation" && parseSavedTextCitationId(attrs.refId)) {
+    return <NodeViewWrapper as="span" className="runbook-reference-view">
+      <button type="button" className={runbookReferenceClasses(attrs)} contentEditable={false}
+        data-md-ref-kind={attrs.kind} data-md-ref-type={attrs.refType} data-md-ref-id={attrs.refId}
+        onClick={event => openCitation({ refId: attrs.refId, label: attrs.label, trigger: event.currentTarget })}>
+        {attrs.label}
+      </button>
+    </NodeViewWrapper>;
   }
 
   const className = supported ? runbookReferenceClasses(attrs) : "md-ref-invalid";
