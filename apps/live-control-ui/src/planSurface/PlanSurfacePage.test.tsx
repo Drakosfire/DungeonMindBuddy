@@ -4411,6 +4411,28 @@ it('opens the current scene encounter tool while retaining the mounted Plan edit
   expect(sceneApi.getSceneTemplate).toHaveBeenCalledWith(expect.objectContaining({worldId,documentId:savedAgentPlanId,sceneId:'scene:arrival'}));
 });
 
+it('connects a named choice from the selected scene without using the editor cursor', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
+  const prep = within(await screen.findByRole('region', {name: 'Prepare Warehouse'}));
+  fireEvent.click(prep.getByRole('button', {name: 'Add a choice'}));
+  fireEvent.change(prep.getByLabelText('Choice title'), {target: {value: 'What now?'}});
+  fireEvent.change(prep.getByLabelText('Outcome 1'), {target: {value: 'Go back'}});
+  fireEvent.change(prep.getByLabelText('Outcome 2'), {target: {value: 'Go back'}});
+  fireEvent.change(prep.getByLabelText('Destination 1'), {target: {value: 'scene:arrival'}});
+  fireEvent.change(prep.getByLabelText('Destination 2'), {target: {value: 'scene:arrival'}});
+  fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
+  expect(prep.getByRole('alert')).toHaveTextContent('different labels');
+  fireEvent.change(prep.getByLabelText('Outcome 2'), {target: {value: 'Retreat quietly'}});
+  fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
+  expect(prep.queryByRole('form')).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button', {name: 'Flow outline'}));
+  const flow = within(screen.getByRole('dialog', {name: 'Adventure flow'}));
+  expect(flow.getByText('Go back', {exact: false})).toBeInTheDocument();
+  expect(flow.getByText('Retreat quietly', {exact: false})).toBeInTheDocument();
+});
+
 
 it.each(["saved", "applying", "different-revision"] as const)(
   "recovers only a verified saved Plan application when the receipt is %s",

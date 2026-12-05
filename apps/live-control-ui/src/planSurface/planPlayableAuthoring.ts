@@ -394,6 +394,56 @@ export function keepPlayedFork(editor: Editor, fork: PlaySessionFork): "added" |
   return "added";
 }
 
+function optionList(editor: Editor, label: string, targetId?: string, id = generatePlayableElementId('option')) {
+  const {schema} = editor;
+  return schema.nodes.bulletList.create(null, schema.nodes.listItem.create({
+    playableElementKind: 'option', playableElementId: id, playableElementVersion: 'v2',
+    ...(targetId ? {playableActivates: [targetId]} : {}),
+  }, schema.nodes.paragraph.create(null, schema.text(label))));
+}
+
+function choiceHeading(editor: Editor, id: string, label: string, sceneId: string | null) {
+  return editor.schema.nodes.heading.create({level: 3, playableElementKind: 'choice',
+    playableElementId: id, playableElementVersion: 'v2', playableSceneId: sceneId}, editor.schema.text(label));
+}
+
+/** Save a named decision and both destinations as one undoable structural edit. */
+export function addConnectedSceneChoice(editor: Editor, expectedState: EditorState, sceneId: string, title: string,
+  outcomes: readonly { label: string; sceneId: string }[]) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error('Open the editable Plan Document to add a choice.');
+  }
+  if (!editor.state.doc.eq(expectedState.doc)) throw new Error('The Plan changed. Open the choice form again.');
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== 'ready' || !before.index.scenes.some(scene => scene.sceneId === sceneId)) {
+    throw new Error('Select a scene in a valid Beat-first Plan.');
+  }
+  const name = title.trim();
+  const labels = outcomes.map(outcome => outcome.label.trim());
+  if (!name || outcomes.length !== 2 || labels.some(label => !label) || labels[0].toLowerCase() === labels[1].toLowerCase()) {
+    throw new Error('Name the choice and give its two outcomes different labels.');
+  }
+  if (outcomes.some(outcome => !before.index.scenes.some(scene => scene.sceneId === outcome.sceneId))) {
+    throw new Error('Choose an existing scene for each outcome.');
+  }
+  const id = generatePlayableElementId('choice');
+  const tr = editor.state.tr.insert(decisionInsertionEnd(editor.state, sceneId), [
+    choiceHeading(editor, id, name, sceneId),
+    ...outcomes.map((outcome, index) => optionList(editor, labels[index], outcome.sceneId)),
+  ]);
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== 'ready' || !after.index.choices.some(choice => choice.choiceId === id && choice.sceneId === sceneId)) {
+    throw new Error('The choice could not be attached to this scene.');
+  }
+  const next = ownership(after.index);
+  for (const [existing, relation] of ownership(before.index)) {
+    if (next.get(existing) !== relation) throw new Error('This would change an existing playable relationship.');
+  }
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error('The editor refused the choice. Open Document.');
+}
+
 function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedState:EditorState){
   if(editor.isDestroyed||!editor.isEditable)throw new Error('This Plan is not editable.');
   if(!editor.state.doc.eq(expectedState.doc)||!editor.state.selection.eq(expectedState.selection))
@@ -408,17 +458,13 @@ function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedSt
     throw new Error('The Scene does not belong to this Beat.');
   const insertionEnd=decisionInsertionEnd(editor.state,context.ownerId);
   const id=generatePlayableElementId(kind);
-  const option=(optionId:string,label:string)=>editor.schema.nodes.listItem.create({
-    playableElementKind:'option',playableElementId:optionId,playableElementVersion:'v2',
-  },editor.schema.nodes.paragraph.create(null,editor.schema.text(label)));
   let tr=editor.state.tr;
   if(kind==='choice'){
-    const heading=editor.schema.nodes.heading.create({level:3,playableElementKind:'choice',playableElementId:id,
-      playableElementVersion:'v2',playableSceneId:context.sceneId},editor.schema.text('New Choice'));
-    const options=['First option','Second option'].map(label=>editor.schema.nodes.bulletList.create(null,option(generatePlayableElementId('option'),label)));
+    const heading=choiceHeading(editor,id,'New Choice',context.sceneId);
+    const options=['First option','Second option'].map(label=>optionList(editor,label));
     tr=tr.insert(insertionEnd,[heading,...options]);
   }else{
-    tr=tr.insert(insertionEnd,editor.schema.nodes.bulletList.create(null,option(id,'New option')));
+    tr=tr.insert(insertionEnd,optionList(editor,'New option',undefined,id));
   }
   const after=indexPlayableStructureV2(tr.doc.toJSON());
   if(after.status!=='ready')throw new Error('The new decision would invalidate this Plan.');

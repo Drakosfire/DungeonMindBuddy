@@ -32,3 +32,28 @@
 .world-plan-document-view [data-dmb-playable-kind="scene"] {
   scroll-margin-top: calc(var(--app-chrome-top, 0px) + 1rem);
 }
+.plan-scene-encounter-entry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem .75rem;
+  margin-block: .5rem;
+}
+
+.plan-scene-encounter-entry form {
+  flex-basis: 100%;
+}
+
+.plan-scene-encounter-entry fieldset {
+  display: grid;
+  justify-items: start;
+  gap: .5rem;
+  margin-block-end: .5rem;
+}
+
+.plan-scene-encounter-entry label {
+  display: inline-flex;
+  align-items: center;
+  gap: .4rem;
+  margin-inline-end: .75rem;
+}
