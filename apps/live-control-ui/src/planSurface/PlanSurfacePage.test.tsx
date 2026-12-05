@@ -780,6 +780,29 @@ it("keeps the local blank Plan out of Agent scope until it has been saved", asyn
   expect(commit).not.toHaveBeenCalled();
 });
 
+it("searches source passages for the initial saved scene without writing the Plan", async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn").mockRejectedValueOnce(new Error("Fixture stops after request"));
+  const write = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+
+  const prep = await screen.findByRole("region", {name: "Prepare Arrival"});
+  fireEvent.click(within(prep).getByRole("button", {name: "Ask Buddy for sources"}));
+  expect(post).not.toHaveBeenCalled();
+  const composer = await screen.findByLabelText("Message DungeonBuddy");
+  fireEvent.change(composer, {target: {value: "Where is the keeper waiting?"}});
+  const find = screen.getByRole("button", {name: "Find source passages"});
+  await waitFor(() => expect(find).toBeEnabled());
+  fireEvent.click(find);
+
+  await waitFor(() => expect(post).toHaveBeenCalledTimes(1));
+  expect(post.mock.calls[0]![0]).toMatchObject({
+    plan_requested_operation: "discuss",
+    playable_target: {kind: "scene", id: "scene:arrival"},
+  });
+  expect(write).not.toHaveBeenCalled();
+});
+
 it("retains the mounted Plan and typed question across Cards, Document and dock collapse without dispatch", async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const postTurn = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
@@ -808,7 +831,8 @@ it("retains the mounted Plan and typed question across Cards, Document and dock 
   expect(input.isConnected).toBe(true);
   expect(screen.queryByRole("log")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", {name:"Document",exact:true}));
-  fireEvent.click(screen.getByRole("button", {name:"Open",exact:true}));
+  fireEvent.click(within(screen.getByRole("region", {name:"Prepare Arrival"})).getByRole("button", {name:"Ask Buddy for sources"}));
+  expect(screen.getByRole("button", {name:"Find source passages"})).toBeInTheDocument();
   expect(screen.getByRole("region", {name:"Plan workspace"})).toBe(reader);
   expect(screen.getByLabelText("Message DungeonBuddy")).toBe(input);
   expect(screen.getByRole("log")).toBe(transcript);
