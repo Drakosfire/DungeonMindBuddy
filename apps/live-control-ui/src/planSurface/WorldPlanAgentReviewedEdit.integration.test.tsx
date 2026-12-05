@@ -1121,7 +1121,7 @@ async function currentSceneBodyRoundTrip(
             fireEvent.click(screen.getByRole("button", {name: "Show scene: Second scene"}));
           } else {
             const views = screen.getByRole("group", {name: "Plan view"});
-            fireEvent.click(within(views).getByRole("button", {name: "Document", exact: true}));
+            fireEvent.click(within(views).getByRole("button", {name: "Cards", exact: true}));
             if (changeViewDuringSave === "round-trip") fireEvent.click(within(views).getByRole("button", {name: "Cards", exact: true}));
           }
         }

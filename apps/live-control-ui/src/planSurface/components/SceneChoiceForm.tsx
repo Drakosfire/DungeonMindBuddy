@@ -1,5 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { SceneChoiceOutcome } from '../planPlayableAuthoring';
+import { SurfaceContextPopover } from '../../surfaceInteraction/contextHost';
 
 export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = false }: {
   scenes: readonly { id: string; title: string }[];
@@ -19,10 +20,15 @@ export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = fals
     if (!open && wasOpen.current) trigger.current?.focus();
     wasOpen.current = open;
   }, [open]);
-  if (!open) return <button ref={trigger} type="button" className="surface-context-action" disabled={disabled}
-    onClick={() => setOpen(true)}>Add a choice</button>;
-
-  return <form aria-label="Add a scene choice" onSubmit={event => {
+  function close() {
+    setError('');
+    setNewDestinations({});
+    setOpen(false);
+  }
+  return <SurfaceContextPopover open={open} onOpenChange={next => { if (!next) close(); }}
+    title="Add a scene choice" trigger={<button ref={trigger} type="button" className="surface-context-action"
+      aria-expanded={open} disabled={disabled} onClick={() => { if (open) close(); else setOpen(true); }}>Add a choice</button>}>
+  <form aria-label="Add a scene choice" onSubmit={event => {
     event.preventDefault();
     if (disabled) return;
     const fields = new FormData(event.currentTarget);
@@ -34,9 +40,7 @@ export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = fals
         return destination === 'new' ? {label, sceneTitle: value(`new-scene-${number}`), rejoinSceneId: value(`rejoin-${number}`) || undefined}
           : {label, sceneId: destination};
       }));
-      setError('');
-      setNewDestinations({});
-      setOpen(false);
+      close();
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : 'Could not save the choice.');
     }
@@ -64,7 +68,7 @@ export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = fals
       </div>)}
       <button type="submit">Add connected choice</button>
     </fieldset>
-    <button type="button" onClick={() => { setError(''); setNewDestinations({}); setOpen(false); }}>Cancel</button>
+    <button type="button" onClick={close}>Cancel</button>
     {error && <p role="alert">{error}</p>}
-  </form>;
+  </form></SurfaceContextPopover>;
 }

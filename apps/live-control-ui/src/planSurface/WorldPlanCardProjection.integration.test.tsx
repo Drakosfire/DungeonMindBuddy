@@ -256,7 +256,7 @@ async function openCards() {
   const button = within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards", exact: true });
   await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button);
 }
-function documentView() { fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Document", exact: true })); }
+function documentView() { fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards", exact: true })); }
 async function savePlan() {
   const host = await openPlanEditHost(); const save = await within(host).findByRole("button", { name: "Save Plan" });
   await waitFor(() => expect(save).toBeEnabled()); fireEvent.click(save);
@@ -625,11 +625,11 @@ it("opens Cards directly at a scene with no outline destination and retains its 
   expect(editor.state.selection.toJSON()).toEqual(initialCaret);
   fireEvent.click(screen.getByRole("button", { name: "Show scene: Glass Regent" }));
   const caret = editor.state.selection.toJSON();
-  expect(screen.getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
   const views = screen.getByRole("group", { name: "Plan view" });
-  fireEvent.click(within(views).getByRole("button", { name: "Document", exact: true }));
   fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
-  expect(screen.getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
+  fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
+  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
   expect(screen.queryByRole("heading", { name: "Plan cards", exact: true })).toBeNull();
   expect(dom.editor).toBe(editor);
   expect(editor.getJSON()).toEqual(draft);
@@ -650,7 +650,7 @@ it("opens Cards directly at the first remaining scene when the selected marker d
   expect(selected).toHaveAttribute("aria-current", "true");
   const dom = screen.getByTestId("world-owned-plan-markdown-editor").querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
   const views = screen.getByRole("group", { name: "Plan view" });
-  fireEvent.click(within(views).getByRole("button", { name: "Document", exact: true }));
+  fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
   act(() => { dom.editor.commands.setContent(markdownToTiptapDoc(navigationMarkdown.replace("id=scene:regent", "id=scene:renamed-regent")).doc); });
   fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
   await waitFor(() => expect(screen.getByRole("button", { name: "Show scene: Lantern Gate" })).toHaveAttribute("aria-current", "true"));

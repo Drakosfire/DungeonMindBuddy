@@ -17,6 +17,20 @@
   color: var(--status-success, #a8d5b5);
 }
 
+.durable-save-status[data-compact][data-save-state="saved"] {
+  align-items: center;
+  color: var(--status-success, #a8d5b5);
+}
+
+.durable-save-status[data-compact][data-save-state="saved"] :is(.durable-save-status__label, .durable-save-status__time) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
 .durable-save-status[data-save-state="needs-attention"] .durable-save-status__label {
   color: var(--status-warning, #efb27e);
 }
