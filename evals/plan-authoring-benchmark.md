@@ -31,6 +31,8 @@ The [native ballot selection check](../tests/test_build_source_free_protocol.py)
 
 The [protected response projection check](../tests/application_state/test_agent_conversation_context_trace_postgres.py) verifies that both selection labels fetch only the current attempt's matching materials and trace binding. Duplicate captures remain visible to the verifier. Compare the database result bytes, exact Jev requests and exact citation reopens on the ordinary path.
 
+The [pending Build dispatch check](../tests/test_build_source_free_protocol.py) verifies one exact protected response per native ballot and refuses a capture under another receipt. The [trace panel check](../apps/live-control-ui/src/planSurface/components/BuddyContextTrace.test.tsx) joins that raw response to the effective host action. Compare the protected writes and commits before writer-ready and check recovery after the settled source observation.
+
 The [saved Play Graph reply check](../apps/live-control-ui/src/rulesLookup/playContextProtocol.test.ts) verifies the current audience metadata on a saved assertion with exact settled Graph membership. Mixed or malformed metadata fails. Qualify the full saved receipt and the ability to continue the conversation separately from opening a citation preview.
 
 The [retrieval replay checks](../tests/test_agent_context_trace_projection.py) preserve the predicate and its direction relative to a recorded hop through the saved trace. The [live stream check](../tests/test_build_construction_stream.py) verifies the same fields appear on the observed hop. Missing predicates stay absent. These presentation fields require no additional retrieval or model calls.
