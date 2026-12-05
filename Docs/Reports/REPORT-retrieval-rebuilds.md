@@ -3526,13 +3526,11 @@ The Q13 batch selected 46 handles and requested finish after successful
 reads. The unsuccessful source had five published primary pins with zero
 matches in the 17 direct query terms. The five ranges total 5,442 bytes
 against the source's 5,670-byte scan bound. The held inventory fits both
-Core term batches. The retained publication record lacks the target's
-complete-coverage marker, and the retained turn lacks a Core completion
-receipt for the two scans.
+Core term batches. The retained turn lacks a Core completion receipt.
 
 The independent challenge found that the existing finish vote assumes a
 successful read. The missing recap could carry a unique requested detail,
-even when another selected read succeeds. The candidate therefore adds a
+even when another selected read succeeds. The tested draft added a
 separate prospective choice. When Jev explicitly accepts an empty literal
 result from a selected recap, App can use that result for closure alongside
 at least one successful selected evidence read. The empty outcome supplies
@@ -3548,7 +3546,18 @@ The held Q13 prefix closes on 37 positive observation IDs only when the
 test substitutes both that prospective choice and a source-bound empty
 outcome for the one unavailable read. Each substitution alone leaves the
 batch open. This proves the closure boundary on the recorded order. It
-leaves the actual Core completion, Jev's choice and elapsed savings open.
+leaves Jev's choice and elapsed savings open.
+
+At reviewed head `9f720095615`, the isolated restore reproduced Graph
+`rev:5c052d7d5bd8e97bfa06fcf161278905` and source-authority epoch 388.
+The actual direct Core producer returned 2/2 complete term batches,
+five pins scanned per batch, zero matches and zero text opens. It found zero
+publication completeness markers on the selected source and returned no
+empty-search receipt. The Core fixture was removed. A synthetic ordinary
+Build check had passed with a complete marker and reopened its positive
+citation after one ballot. The frozen Q13 source cannot use that behavior.
+The draft removed the new Jev choice and receipt before release qualification.
+There were no paid calls or measured turn savings for this change.
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 

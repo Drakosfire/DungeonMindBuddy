@@ -72,14 +72,10 @@ selection and I/O before making early discovery the default. A settled
 `source_lookup` also admits Graph work and direct reads that can finish
 without a corpus scan.
 
-A selected recap search can close with zero literal matches only under an
-explicit prospective finish choice that allows it, with at least one other
-successful selected evidence read. Require a complete primary publication
-marker and full term scans of the admitted pins at the grant's exact Graph
-revision and source authority epoch. Preserve the empty receipt for replay
-without giving it to the writer as evidence. A different authority epoch,
-unavailable read, interrupted scan or partial scan keeps the batch open.
-[Q13 closure comparison](../Reports/REPORT-retrieval-rebuilds.md#separate-complete-recap-searches-from-failed-reads)
+A no-match result without a publication completeness proof keeps the batch
+open. The Q13 fixture lacked that proof. Keep its existing prospective finish
+rule until the active corpus can establish the difference between an empty
+search and an incomplete read. [Q13 closure comparison](../Reports/REPORT-retrieval-rebuilds.md#separate-complete-recap-searches-from-failed-reads)
 
 ### Retrieve passages, never whole recaps
 
