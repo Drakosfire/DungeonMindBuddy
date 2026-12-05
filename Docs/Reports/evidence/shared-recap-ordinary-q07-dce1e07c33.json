@@ -1,0 +1,127 @@
+{
+  "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+  "candidate_revision": "dce1e07c33a2722fd9a2feb666bb1c4f64656e82",
+  "cases": {
+    "Q07": {
+      "baseline": {
+        "app_rows_original": 65,
+        "app_rows_retained": 65,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 84,
+          "connection": 117,
+          "execution_validation": 37,
+          "sql_mutation": 78,
+          "sql_select": 874,
+          "turn_decode_validation": 36
+        },
+        "covered": 1,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 932.2,
+          "app_storage_outside_above": 3299.88,
+          "controller_prep_outside_above": 865.1,
+          "dispatch_to_first_jev": 226.7,
+          "jev_dispatch_to_headers": 2303.0,
+          "jev_headers_to_sdk_result": 353.3,
+          "unassigned": 346.07,
+          "writer_prep_outside_above": 2.74
+        },
+        "dispatch_to_first_jev_ms": 227.38,
+        "dispatch_to_local_writer_transport_ms": 8522.18,
+        "dispatch_to_verified_ready_ms": 8329.68,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 4,
+        "jev_calls": 5,
+        "jev_input_tokens": 45831,
+        "jev_metered_calls": 5,
+        "jev_output_tokens": 9090,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 35109,
+        "recap_range_transfers": 31,
+        "required": 4,
+        "retained_jev_transport_attempts": 5,
+        "same_ballot_order": null,
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 1
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 48981
+      },
+      "candidate": {
+        "app_rows_original": 58,
+        "app_rows_retained": 58,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 75,
+          "connection": 105,
+          "execution_validation": 33,
+          "sql_mutation": 69,
+          "sql_select": 776,
+          "turn_decode_validation": 33
+        },
+        "covered": 3,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 609.21,
+          "app_storage_outside_above": 3348.64,
+          "controller_prep_outside_above": 480.27,
+          "dispatch_to_first_jev": 310.7,
+          "jev_dispatch_to_headers": 2419.8,
+          "jev_headers_to_sdk_result": 227.1,
+          "unassigned": 334.12,
+          "writer_prep_outside_above": 0.76
+        },
+        "dispatch_to_first_jev_ms": 311.5,
+        "dispatch_to_local_writer_transport_ms": 7908.35,
+        "dispatch_to_verified_ready_ms": 7731.4,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 33,
+        "jev_calls": 4,
+        "jev_input_tokens": 33217,
+        "jev_metered_calls": 4,
+        "jev_output_tokens": 8515,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 35812,
+        "recap_range_transfers": 32,
+        "required": 4,
+        "retained_jev_transport_attempts": 4,
+        "same_ballot_order": null,
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 1
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 89240
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 2,
+      "previous_items_lost": 0
+    }
+  },
+  "comparison_basis": "recap-registered-cohort.bwoj1637",
+  "epoch": 299,
+  "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+  "indexed_passages": 464,
+  "observation_scope": "matched_corpus_and_question_with_live_jev",
+  "ordinary_surface": "Build",
+  "owned_fixtures_removed": true,
+  "production_activation": false,
+  "published_proof_bytes_and_authority_match_frozen_control": true,
+  "receipt_sha256": "e469c0572af7074dc31c2ac3c568ac1d7936dd54f786251b7ce7c636273504cf",
+  "retained_revision": "24b2fa9136fb2a44cbb8d3cdc8f4dc10da2d9973",
+  "schema": "rebased_recap_cap_ordinary_writer_off_v1",
+  "verified_recap_per_revision_physical_and_substantive_limits": true,
+  "writer_provider_calls": 0,
+  "latest_q07_passage_path": {
+    "retained_items": 1,
+    "new_items_in_matched_selected_reopened_lexical_passages": 2,
+    "remaining_item_has_individually_cap_eligible_published_proof": true,
+    "remaining_item_excluded_before_or_at_lexical_catalog": true,
+    "current_exclusion_reason_verified": false
+  }
+}

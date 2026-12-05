@@ -205,10 +205,24 @@ found a covering 635-byte proof at rank 188 of 215 before the 32-slot
 shortlist. It fits alongside the exact recorded reads under the current
 cap. The later direct read reused a different slice from the same source.
 Use fixed ranks and exact witness coverage to compare slot allocation
-before another paid turn. The retained Build ballots used zero unopened
-prose previews. Use them to evaluate deferred catalog transfers once the
-cap case is resolved.
+before trialing a new ranker. Moving App's existing score earlier left Q10
+outside the shortlist and gained no Q07 witness beyond the existing
+rare-name rule. The retained Build ballots used zero unopened prose
+previews, while 181 of 214 captures later had same-pin source observations.
+Evaluate delayed transfer and App re-scoring as separate optimizations once
+the cap case is resolved.
 [Q10 shortlist parity](../Reports/REPORT-retrieval-rebuilds.md#q10s-last-item-fell-outside-the-lexical-shortlist)
+
+The retained #5376 Q10 packet reached 6/6 from an exact 4,110-byte section.
+The current publisher splits it into five matches and the shared cap
+refuses the parent. A 3,829-byte complete-line prefix preserves the six
+term matches and all six required ranges within the existing cap. Qualify
+that publication and nomination path before replacing the shortlist ranker.
+Ordinary Q07 now reaches 3/4 on the held draft. Its historical 4/4 packet
+also has bounded prefixes that cover all four required ranges. Use both
+cases to verify publication and retention of adjacent evidence.
+[Historical section and bounded prefix](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
+[Ordinary Q07 comparison](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q07-retained-the-two-additional-ranges)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)

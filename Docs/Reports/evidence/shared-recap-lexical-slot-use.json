@@ -1,0 +1,100 @@
+{
+  "schema": "buddy_retained_recap_slot_use_v1",
+  "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "source_epoch": 299,
+  "surface": "Build",
+  "historical_captures_writer_transport_local_only": true,
+  "event_projection_records": 0,
+  "scope": "A descriptive ledger join across retained runtime revisions, plus a held score projection. It does not estimate end-to-end savings.",
+  "private_discovery_use_script_sha256": "58d54f957ff036533c018842e40e5072ce7d54ea575f58848418dee46e35da50",
+  "private_score_projection_script_sha256": "285d44b839aa9a856ab9ec742f25200f509b08516675caf4a52cdbf72d41d8c0",
+  "retained_discovery_use": {
+    "Q03": {
+      "runtime": "24b2fa9136fb2a44cbb8d3cdc8f4dc10da2d9973",
+      "search_opened_pins": 32,
+      "search_bytes": 27428,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 31,
+      "writer_authorized_exact_pins": 31,
+      "search_bytes_without_later_exact_source_observation": 421
+    },
+    "Q04": {
+      "runtime": "9df62ec3bdf832de29de68b7cbce1d6166b0dbcc",
+      "search_opened_pins": 30,
+      "search_bytes": 29117,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 28,
+      "writer_authorized_exact_pins": 28,
+      "search_bytes_without_later_exact_source_observation": 1447
+    },
+    "Q06": {
+      "runtime": "7f6744086549ccf9d0ae95745cea70215e0c670c",
+      "search_opened_pins": 31,
+      "search_bytes": 37471,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 31,
+      "writer_authorized_exact_pins": 31,
+      "search_bytes_without_later_exact_source_observation": 0
+    },
+    "Q07": {
+      "runtime": "24b2fa9136fb2a44cbb8d3cdc8f4dc10da2d9973",
+      "search_opened_pins": 31,
+      "search_bytes": 35109,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 11,
+      "writer_authorized_exact_pins": 11,
+      "search_bytes_without_later_exact_source_observation": 19338
+    },
+    "Q08": {
+      "runtime": "6181dd44537303acce070d2db953bc84cbbd47ec",
+      "search_opened_pins": 31,
+      "search_bytes": 34578,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 29,
+      "writer_authorized_exact_pins": 29,
+      "search_bytes_without_later_exact_source_observation": 5248
+    },
+    "Q09": {
+      "runtime": "9df62ec3bdf832de29de68b7cbce1d6166b0dbcc",
+      "search_opened_pins": 28,
+      "search_bytes": 31507,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 22,
+      "writer_authorized_exact_pins": 22,
+      "search_bytes_without_later_exact_source_observation": 9616
+    },
+    "Q10": {
+      "runtime": "6181dd44537303acce070d2db953bc84cbbd47ec",
+      "search_opened_pins": 31,
+      "search_bytes": 35430,
+      "other_catalog_occurrences": 23,
+      "later_successful_exact_source_observation": 29,
+      "writer_authorized_exact_pins": 29,
+      "search_bytes_without_later_exact_source_observation": 4814
+    }
+  },
+  "held_score_projection": {
+    "method": "Apply the existing App score formula to eligible published nominations with nomination-order ties, then simulate same slot ceiling and shared cap. This reads exact slices locally and excludes other catalog candidates.",
+    "all_baseline_physical_open_orders_reproduced": true,
+    "slot_ceiling": 32,
+    "provider_calls": 0,
+    "Q07": {
+      "recorded_transfer_pins": 31,
+      "formula_transfer_pins": 29,
+      "unchanged_transfer_pins": 15,
+      "recorded_lexical_witness_coverage": "1/4",
+      "formula_lexical_witness_coverage": "3/4",
+      "already_landed_rare_name_held_witness_coverage": "3/4",
+      "new_witnesses_beyond_rare_name": 0
+    },
+    "Q10": {
+      "recorded_transfer_pins": 31,
+      "formula_transfer_pins": 31,
+      "unchanged_transfer_pins": 23,
+      "recorded_lexical_witness_coverage": "5/6",
+      "formula_lexical_witness_coverage": "5/6",
+      "remaining_witness_nomination_rank": 188,
+      "remaining_witness_formula_rank": 107
+    }
+  }
+}

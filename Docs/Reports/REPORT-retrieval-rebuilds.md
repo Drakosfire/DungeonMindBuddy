@@ -1699,27 +1699,135 @@ selection spends its existing slots on new evidence before adding a vote
 or transfer. A larger global shortlist would admit many earlier candidates.
 [Aggregate replay and controls](evidence/shared-recap-q10-nomination-6181dd4453.json)
 
+#### The earlier Q10 result used one larger, exact section
+
+The retained #5376 Build request has the same question and source pin. It
+covered **6/6** with three Jev calls, reached verified writer-ready in
+**6.444 s**, and reopened all 108 citations. Its selected section came
+through the settled search catalog, committed section grant and writer
+authorization. One exact 4,110-byte interval contained all six required
+ranges. The old receipt establishes the citation path. It leaves the
+physical discovery transfer open.
+
+That parent section exceeds today's 4,096-byte limit by 14 bytes. Its five
+published children match 3, 2, 1, 2 and 3 of the six terms the old section
+matched. A complete-line prefix taken directly from the verified historical
+bytes ends at **3,829 bytes**. It fits the cap and preserves all six term
+matches and all six required ranges. With the existing Q10 literal rank,
+its six matches would put it first among the 215 eligible nominations if
+Core scanned and nominated it. Publication and ordinary selection remain
+open. The held Core schedule reproduced all 454 metadata rows in order.
+Inserting the wider proof succeeded in five of 12 same-source positions
+and displaced four index rows in each successful placement. The term
+reader uses planned range widths even though it returns no prose. Check
+publication and Core nomination before paying for a turn. Then qualify
+which proof opens under the shared transfer budget. The old and current
+runtime paths and evidence packets differ, so the timestamps establish
+observed durations for each path.
+
+Q07 independently checks the same shape. Its historical 4/4 packet used
+two exact sections of 4,110 and 5,163 bytes for its four required ranges.
+Complete-line prefixes of 3,829 and 3,941 bytes, using each source's own
+limit, retain all four ranges. Their term overlaps change from 4 to 4 and
+5 to 4. Check both historical cases with deterministic publication, then
+compare ordinary selection under the fixed corpus and cap.
+[Verified old citation and local range check](evidence/shared-recap-q10-historical-geometry.json)
+
 #### Unopened offers in the retained Build ballots carry no prose
 
 The retained Q04, Q06, Q08, Q09 and Q10 files matched all 19 durable first
 and later acquisition authorization digests. They contain 377 exact-section
 offers and zero text in the optional preview field. On this ordinary Build
-path, the lexical read gives App an exact catalog with a proof and selectors.
-The corresponding Jev offer uses the source label and matched terms.
-Plan also renders a line label. Acquired prose can have a separate later
-consumer. A deferred-read successor should preserve the ordinary offer
-wire and ordering where possible, then bind the exact selected citation
-when the body actually opens. Check fixed selections and coverage before
-adopting that change. The historical negative naming experiment concerned
-the filter for already acquired evidence.
+path, Core nominates a bounded passage by its matched terms. App opens the
+prose to build the exact catalog and re-tokenizes it to score matches. The
+Jev offer uses the source label and matched terms. Plan also displays a
+line range. App's distinctiveness rank can affect legacy section membership
+on a mixed opening ballot. The historical negative naming experiment
+concerned the filter for already acquired evidence.
 [Offer builder](../../apps/live_control_server/services/corpus_source_navigation.py) ·
+[App scoring](../../src/application_state/agent_conversation/native_reads.py) ·
 [Protected wire audit totals](evidence/shared-recap-cap-shortlist-6181dd4453.json)
+
+The physical ledger and committed source observations show what became of
+the ranges that opened during search. All seven retained Build captures had
+23 other catalogs in the same search, alongside the published recap
+passages. A source observation counts either an exact section read or a
+direct read of the same pin. Writer authorization also named all 181 of the
+successful observations below by at least one read ID for each pin.
+
+| Retained case | Published recap ranges opened during search | Later successful source observations for those pins | Discovery bytes with no such observation |
+| --- | ---: | ---: | ---: |
+| Q03 | 32 | 31 | 421 |
+| Q04 | 30 | 28 | 1,447 |
+| Q06 | 31 | 31 | 0 |
+| Q07 | 31 | 11 | 19,338 |
+| Q08 | 31 | 29 | 5,248 |
+| Q09 | 28 | 22 | 9,616 |
+| Q10 | 31 | 29 | 4,814 |
+| **Total** | **214** | **181** | **40,884** |
+
+The 33 ranges had no exact source body grant or successful same-pin direct
+observation. They accounted for 17.7% of the 230,640 published discovery
+bytes in these captures. Four runtime revisions contributed to this
+count. A fixed-choice comparison is still needed to measure transfers,
+selection parity and end-to-end wait under metadata-first acquisition.
+The other 181 ranges include exact bytes reused by direct reads. Keep that
+reuse and require a pin-bound writer citation once a selected passage opens.
+Evaluate any deferral with fixed choices, including mixed legacy sources,
+Plan labels and failure recovery.
+
+#### Moving the existing frequency score earlier did not recover Q10
+
+In the held Q07 and Q10 comparison, the replay first reproduced the recorded
+physical opens in order. Applying App's term-frequency score formula to the
+same eligible published nominations before the cutoff put the remaining Q10
+proof at rank **107**, still outside 32. Q07 recovered the same two witness
+ranges as the already-landed rare-name rule. The projection uses the
+published candidate population and nomination-order ties. It reads prose to
+derive counts locally. Keep the existing rare-name rule and shortlist in
+this cap slice. Verify any later slot-allocation candidate on unseen
+requests and measure index work and writer-ready time.
+[Exact-use counts and score projection](evidence/shared-recap-lexical-slot-use.json)
+
+#### Ordinary Q07 retained the two additional ranges
+
+The earlier held rare-name check exposed two additional required ranges.
+The later ordinary Build request on the held cap confirmed that two
+additional items reached a verified writer packet. The prior covered item
+survived. All three were matched, selected and reopened through exact
+lexical passages. The remaining interval has an individually affordable
+published proof, and no committed search section contains it. Its current
+exclusion before catalog materialization still needs an exact reason.
+Both runs used the same registered question, frozen 464-passage publication
+and Jev model with the writer off. Runtime revisions and live provider
+choices differed.
+
+| Ordinary Q07 | Earlier capped run | Current draft |
+| --- | ---: | ---: |
+| Required evidence | 1/4 | 3/4 |
+| Exact citation reopens | 4 | 33 |
+| Jev calls and source grant groups | 5 / 3 | 4 / 3 |
+| Recap physical ranges and bytes | 31 / 35,109 | 32 / 35,812 |
+| Exact writer input bytes | 48,981 | 89,240 |
+| Dispatch to first Jev | 0.227 s | 0.312 s |
+| Dispatch to verified writer-ready | 8.330 s | 7.731 s |
+| Dispatch to local writer transport | 8.522 s | 7.908 s |
+
+The current run kept both recap limits in all 20 transferred source
+revisions and reopened all 33 offered citations. Its owned conversation was
+deleted and both fixtures were removed. The comparison establishes the
+observed evidence and elapsed time on each route. Qualify the final
+required item and the rest of the serving cohort before releasing the cap.
+[Ordinary Q07 receipt](evidence/shared-recap-ordinary-q07-dce1e07c33.json)
 
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
 
 - Q10 shortlist parity: the Buddy checkout's `out/recap-cap-shortlist.AeRg4k/q10-exact-nomination-local.py` reads exact intervals from the retained local evaluator. It joins `out/recap-lexical-nomination.3TbuuHXK/indexed-replay.json` to the pinned original capture and emits aggregate results.
+- Q10 historical citation geometry: `out/recap-cap-shortlist.AeRg4k/q10-historical-geometry-local.py` verifies the original #5376 writer authorization and citation readback against the later pin inventory and digest. It scores the complete-line prefix locally without a database or provider.
+- Retained slot use and held score projection: the same directory holds `audit-recap-discovery-usage-local.py` and `recap-existing-score-projection-local.py`. The first joins committed writer and source receipts without a database. The second recomputes matching and a held score from exact pinned local slices. Both emit aggregate values.
+- Ordinary Q07: `out/recap-current-q07.cng_sr5o` holds its writer-off capture, comparison, exact reopens and fixture cleanup receipts.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.

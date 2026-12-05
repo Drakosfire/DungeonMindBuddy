@@ -302,13 +302,22 @@ same source. Keep the bounded transfer and reuse rules. Qualify selection
 changes by the evidence their slots make available under the unchanged cap.
 [Exact shortlist replay](../Reports/REPORT-retrieval-rebuilds.md#q10s-last-item-fell-outside-the-lexical-shortlist)
 
+The old Q10 section retained more term signal than any of its five
+published children. A complete-line prefix of 3,829 bytes retains that
+signal and all six required ranges under the cap. Require an exact new
+proof, cap eligibility and ordinary writer evidence before retaining a
+broader bounded publication range. Its priority must account for the
+physical and substantive budget it shares with the child ranges.
+[Historical section geometry](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
+
 The opening source offers in 19 retained Build ballots contained labels and
 matched terms and carried zero prose preview bytes. The lexical owner still
-opens the ranges to build the exact catalog. To defer those transfers, verify
-that proof metadata can preserve the offer and the selected read can construct
-the same citation selectors. Plan's offer includes a line label. Check
-label parity there and account separately for acquired prose that a later
-ballot uses.
+opens the ranges to build exact selectors and derive App's matching and
+distinctiveness rank. Of 214 ranges opened during seven Build searches, 181
+later had an exact body or same-pin direct observation. A deferred offer
+should use the proof pin until selection. Verify mixed legacy membership,
+Plan's line label and matched terms against the existing offer, then bind
+the same exact selected citation and retain reuse between selected reads.
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 
 ### What every successor must preserve

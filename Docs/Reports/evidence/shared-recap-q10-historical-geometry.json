@@ -1,0 +1,62 @@
+{
+  "capped_publication_children_literal_matches_in_order": [
+    3,
+    2,
+    1,
+    2,
+    3
+  ],
+  "local_complete_line_prefix_bytes": 3829,
+  "local_prefix_covered_required_ranges": 6,
+  "local_prefix_has_been_published": false,
+  "local_prefix_literal_matches": 6,
+  "old_exact_citation_reopens": 108,
+  "old_exact_citation_selected_from_search": true,
+  "old_jev_calls": 3,
+  "old_runtime": "9e8b344b4bcd79e1b3b468a5c6b2fb8000d30490",
+  "old_section_literal_matches": 6,
+  "old_selected_section_bytes": 4110,
+  "old_writer_covered": 6,
+  "old_writer_ready_ms": 6443.86,
+  "old_writer_required": 6,
+  "question_matches_old_capture_exactly": true,
+  "scope": "Historical exact citation joined to the later frozen pin inventory. Local candidate geometry only.",
+  "private_geometry_script_sha256": "28c93089c4fbf3a8a0ef6a415b3b9f44def68174eacd083aedf9de4f27ef27f0",
+  "provider_calls": 0,
+  "comparison_publication_pins": 464,
+  "individually_over_cap_proofs": 9,
+  "eligible_q10_nominee_count": 215,
+  "local_prefix_rank_if_admitted_by_core": 1,
+  "core_nomination_proven": false,
+  "historical_q07_same_geometry_rule_crosscheck": {
+    "old_writer_required": 4,
+    "old_writer_covered": 4,
+    "old_exact_citation_reopens": 14,
+    "source_revisions": 2,
+    "old_sections_bytes": [
+      4110,
+      5163
+    ],
+    "complete_line_prefixes_bytes": [
+      3829,
+      3941
+    ],
+    "old_literal_match_counts": [
+      4,
+      5
+    ],
+    "prefix_literal_match_counts": [
+      4,
+      4
+    ],
+    "covered_required_ranges": 4,
+    "scope": "Independent private readback check with an initially empty per-source allowance. Publication, nomination and selection remain open."
+  },
+  "held_core_width_schedule": {
+    "reproduced_original_454_pin_order": true,
+    "same_source_insertion_positions_checked": 12,
+    "positions_admitting_bounded_prefix": 5,
+    "prior_index_pins_displaced_when_prefix_admitted": 4,
+    "scope": "Held metadata wave schedule, with source widths and candidate order fixed except for insertion position. Proof publication and an actual nomination remain open."
+  }
+}
