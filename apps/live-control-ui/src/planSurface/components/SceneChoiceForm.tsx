@@ -1,9 +1,10 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import type { SceneChoiceOutcome } from '../planPlayableAuthoring';
 
-export function SceneChoiceForm({ scenes, disabled, onSave }: {
+export function SceneChoiceForm({ scenes, disabled, onSave, openRequested = false }: {
   scenes: readonly { id: string; title: string }[];
   disabled: boolean;
+  openRequested?: boolean;
   onSave: (title: string, outcomes: readonly SceneChoiceOutcome[]) => void;
 }) {
   const [open, setOpen] = useState(false);
@@ -11,6 +12,9 @@ export function SceneChoiceForm({ scenes, disabled, onSave }: {
   const [newDestinations, setNewDestinations] = useState<Record<number, boolean>>({});
   const trigger = useRef<HTMLButtonElement>(null);
   const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (openRequested && !disabled) setOpen(true);
+  }, [openRequested, disabled]);
   useLayoutEffect(() => {
     if (!open && wasOpen.current) trigger.current?.focus();
     wasOpen.current = open;

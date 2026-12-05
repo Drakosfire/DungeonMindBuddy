@@ -487,7 +487,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   );
   const [selectedCardViewIdentity, setSelectedCardViewIdentity] = useState<string | null>(null);
   const [sceneNavigation, setSceneNavigation] = useState<{ identity: string; sceneId: string | null } | null>(null);
-  const [documentSceneJump, setDocumentSceneJump] = useState<{ identity: string; sceneId: string; focusPreparation?: boolean } | null>(null);
+  const [documentSceneJump, setDocumentSceneJump] = useState<{ identity: string; sceneId: string; preparation?: "review" | "choice" | "source" } | null>(null);
   const [sceneNavigationNotice, setSceneNavigationNotice] = useState<{ identity: string; message: string } | null>(null);
   const [selectedPlayableTarget, setSelectedPlayableTarget] = useState<SelectedWorldPlanPlayableTarget | null>(null);
   const selectedPlayableTargetRef=useRef(selectedPlayableTarget);selectedPlayableTargetRef.current=selectedPlayableTarget;
@@ -548,6 +548,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const tourPlanVerificationAttemptRef = useRef<string | null>(null);
   const [tourVerifiedPlan,setTourVerifiedPlan]=useState<{documentId:string;worldId:string;objectRevision:number;pin:{revisionN:number;workRevisionId:string;contentSha256:string};assetIds:string[]}|null>(null);
   const encounterLauncherRef = useRef<HTMLButtonElement>(null);
+  const sourceLauncherRef = useRef<HTMLButtonElement>(null);
   const [prepareSceneTarget,setPrepareSceneTarget] = useState<{ identity: string; sceneId: string } | null>(null);
   const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};sceneId:string|null;routes:ReturnType<typeof planScenePaths>}|null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -2268,13 +2269,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
     if (!cardsViewActive && sceneId) setDocumentSceneJump({ identity: editorIdentity, sceneId });
   };
-  const returnToPreparationScene = (sceneId: string, focusPreparation = true) => {
+  const returnToPreparationScene = (sceneId: string, preparation?: "review" | "choice" | "source") => {
     if (sessionStart?.worldId !== worldId || sessionStart.documentId !== documentId
       || !isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
     setSourceEditing(false);
     selectPlanView("document");
     navigatePlanScene(sceneId);
-    setDocumentSceneJump({ identity: editorIdentity, sceneId, focusPreparation });
+    setDocumentSceneJump({ identity: editorIdentity, sceneId, preparation });
     setSessionStart(null);
     return true;
   };
@@ -2314,9 +2315,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const heading = Array.from(editor.view.dom.querySelectorAll('[data-dmb-playable-kind="scene"]'))
       .find(element => element.getAttribute("data-dmb-playable-id") === documentSceneJump.sceneId);
     heading?.scrollIntoView?.({ block: "start" });
-    if (documentSceneJump.focusPreparation) encounterLauncherRef.current?.focus();
+    if (documentSceneJump.preparation === "review") encounterLauncherRef.current?.focus();
+    if (documentSceneJump.preparation === "source") {
+      sourceLauncherRef.current?.focus();
+      setPaneOpen(true);
+    }
     setDocumentSceneJump(null);
-  }, [documentSceneJump, cardsViewActive, sourceEditing, editor, editorIdentity, isCurrentEditTarget]);
+  }, [documentSceneJump, cardsViewActive, sourceEditing, editor, editorIdentity, isCurrentEditTarget, setPaneOpen]);
   const savedCardProjection = useMemo(() => {
     if (savedBasis.status !== "verified" || !documentId) return null;
     const imported = markdownToTiptapDoc(serverMarkdownRef.current);
@@ -2590,8 +2595,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             title={canStartPlayFromSavedPlan ? "Review saved paths and encounters before starting Play" : "Save and reopen a clean, committed Plan before starting Play."}
             disabled={!canStartPlayFromSavedPlan} onClick={() => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} initialSceneId={sessionStart.sceneId}
-              planReview={{ routes: sessionStart.routes, onReviewScene: returnToPreparationScene }} onPrepareScene={activePublication ? sceneId => {
-              if (returnToPreparationScene(sceneId, false)) setPrepareSceneTarget({ identity: navigationIdentity, sceneId });
+              planReview={{ routes: sessionStart.routes,
+                onReviewScene: sceneId => { returnToPreparationScene(sceneId, "review"); },
+                onPrepareChoice: !composing && editor?.isEditable && !structureProtectionRef.current && !fidelityBlocked
+                  && playableStructure.status === "ready"
+                  ? sceneId => { returnToPreparationScene(sceneId, "choice"); } : undefined,
+                onFindSources: askSlot ? sceneId => { returnToPreparationScene(sceneId, "source"); } : undefined,
+              }} onPrepareScene={activePublication ? sceneId => {
+              if (returnToPreparationScene(sceneId)) setPrepareSceneTarget({ identity: navigationIdentity, sceneId });
             } : undefined} onStarted={runId=>{
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
@@ -2702,7 +2713,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
           <strong>Prepare {navigationSceneTitle}</strong>
           <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
-          {askSlot && <button type="button" onClick={() => {
+          {askSlot && <button ref={sourceLauncherRef} type="button" onClick={() => {
             const target = { kind: "scene" as const, id: sceneEncounterContext.sceneId };
             selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
             setPaneOpen(true);
@@ -2710,6 +2721,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
             && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
             <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
+              openRequested={documentSceneJump?.identity === editorIdentity
+                && documentSceneJump.sceneId === sceneEncounterContext.sceneId && documentSceneJump.preparation === "choice"}
               disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
               onSave={(label, outcomes) => {
                 const active = editorRef.current;

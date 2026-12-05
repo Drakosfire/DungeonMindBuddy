@@ -50,6 +50,9 @@ separate. If Buddy says the first Plan creation response was lost, choose
 **Refresh Saved Plans**. Open the candidate and explicitly choose **Restore
 recovered draft into this Plan** after checking it is the intended Plan.
 
+From **Review for Play**, **Connect a choice** opens the scene’s choice form,
+and **Find source passages** opens Buddy for that scene.
+
 In scene prep, choose **Ask Buddy for sources**, type a question about the
 adventure, then choose **Find source passages**. When Buddy answers with a
 verified passage, open the citation and choose
