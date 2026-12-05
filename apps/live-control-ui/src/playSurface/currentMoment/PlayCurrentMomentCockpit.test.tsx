@@ -1647,7 +1647,7 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     expect(screen.queryByTestId("play-decision")).not.toBeInTheDocument();
   });
 
-  it("selects Follow it with one CAS and shows both emphasized branch rows after authority", async () => {
+  it("records an outcome and follows its destination with separate scoped progress writes", async () => {
     const user = userEvent.setup();
     vi.mocked(liveApi.putPlayRunProgress).mockResolvedValue(
       breachRun({
@@ -1691,6 +1691,28 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Lower Tunnels — emphasized");
     expect(screen.getByRole("navigation", { name: "Contents" }).querySelector('[data-current="true"]')).toHaveTextContent("North Gate");
     expect(screen.getByRole("heading", { name: "North Gate" })).toBeInTheDocument();
+    vi.mocked(liveApi.putPlayRunProgress).mockResolvedValue(breachRun({
+      run_revision: 6,
+      progress: breachProgress({
+        current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit",
+        resolved_beat_ids: ["beat:hold-breach"],
+        selections: { "choice:keep": "option:keep", "choice:surviving-brood": "option:follow-brood" },
+        notes_by_element_id: { "scene:north-gate": "keep me" },
+      }),
+    }));
+    await user.click(screen.getByRole("button", { name: "Continue to Tunnel Pursuit" }));
+    expect(liveApi.putPlayRunProgress).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(liveApi.putPlayRunProgress).mock.calls[1]?.[1]).toEqual({
+      expected_run_revision: 5,
+      progress: expect.objectContaining({
+        current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit",
+        resolved_beat_ids: ["beat:hold-breach"],
+        selections: { "choice:keep": "option:keep", "choice:surviving-brood": "option:follow-brood" },
+        notes_by_element_id: { "scene:north-gate": "keep me" },
+      }),
+    });
+    const destination = await screen.findByRole("heading", { name: "Tunnel Pursuit" });
+    await waitFor(() => expect(destination).toHaveFocus());
   });
 
   it("does not show Follow as selected while the write is in flight", async () => {
@@ -1755,6 +1777,7 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     );
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Tunnel Pursuit — de-emphasized");
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Lower Tunnels — default");
+    expect(screen.queryByRole("button", { name: "Continue to Tunnel Pursuit" })).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Contents" }).querySelector('[data-current="true"]')).toHaveTextContent("North Gate");
   });
 
