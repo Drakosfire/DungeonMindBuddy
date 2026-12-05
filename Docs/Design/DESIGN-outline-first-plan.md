@@ -38,6 +38,24 @@ Start Play on the saved Plan, choose an opening scene and inspect its captured e
 
 Project the prepared fight into the GM’s Play workspace alongside the scene. On entry show the captured roster and an explicit **Start this encounter**. If the players negotiate, the GM can continue without starting combat. On start, use the session encounter in the existing tracker. After a turn or HP change, inspect another scene and return to the same fight. A later Plan edit applies to a future session. The current [combat projection](../../apps/live-control-ui/src/combat/combatProjection.tsx) already chooses preparation or live controls from the surface and scene. The [run encounter](../../apps/live-control-ui/src/combat/RunSceneEncounter.tsx) previews initialization and reopens an existing fight. The side-by-side layout is proposed. A player-facing second display would be a separate design choice.
 
+## One workspace from cold open to live detour
+
+These desktop concepts use the same Sheep adventure throughout. The gate and mill are the GM’s inventions for this exercise. In each frame the outline previews the pending action and the right panel shows what the GM confirms.
+
+**1. Insert a cold open.** In Plan, open the menu on *A sheep seeks help*, choose **Insert scene before**, and type *Hooves at the gate*. **Save opening** gives future sessions a new suggested start and connects it to the previous opening. Existing sessions retain their starting point and history. Canceling dismisses the preview.
+
+![Plan mode previews Hooves at the gate before A sheep seeks help, with Save opening in the inspector](assets/adventure-workspace-cold-open.png)
+
+**2. Follow an idea during play.** Later, at *Guz arrives*, the party spots a shortcut. Choose **Add path**, label it *Take the shortcut*, and name the new scene *The old mill*. **Enter scene now** records one session-local path and arrival together. Guz remains in visited history. The mill can have an open end while the GM improvises. **Add path only** is useful when the GM wants to hold the idea in reserve.
+
+![Play mode previews a second route from Guz arrives to a session-only mill, alongside the prepared road to the tower](assets/adventure-workspace-fork.png)
+
+**3. Rejoin the adventure.** On the mill card choose **Add path → Existing scene**, select *Woodland tower*, and choose **Connect scenes**. The mill remains current. Its new exit now offers **Go to Woodland tower**. Inspecting the destination or connecting the path leaves the party and its notes at the mill. Following the exit opens the original tower card with the encounter captured for this session. Starting combat still takes an explicit action.
+
+![The mill’s proposed outgoing path reconnects to the same prepared tower reached by the original road](assets/adventure-workspace-rejoin.png)
+
+After a reload, restore the current scene, the visited route, notes and the added path. An untouched session still uses the saved adventure it began with. On **Keep in adventure**, preview the mill and both links against the latest Plan. If the tower has been removed, let the GM pick a destination or leave that exit open. Keep the original session history intact.
+
 ## Tomorrow’s planning exercise
 
 Use **Copy for Plan → Open Plan** from a saved Build page. Sketch beat and scene names first in Document or Markdown, then use the playable structure controls in Edit to give the opening a playable identity. Save and inspect Cards. For Conks, ask someone to locate the fire route, point out where it rejoins, and prepare the Marrow encounter. For Sheep, ask them what they would open if Guz escapes with Shinebright. Start Play from the saved Plan, inspect the roster before starting combat, and reopen after one turn. Record the first point they need coaching, any repeated typing, and whether they can find their place after opening the tracker. Use the figures as paper prototypes when the current UI cannot show a route. [Current desktop walkthrough](../Guides/GUIDE-desktop-one-shot.md)

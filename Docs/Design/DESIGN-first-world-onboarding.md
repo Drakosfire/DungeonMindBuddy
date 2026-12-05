@@ -84,6 +84,16 @@ Let the writer start with names. In the proposed Plan outline, three scene title
 
 Teach this in three passes. Demonstrate the celebration and fire routes in Hempholm, invite the writer to outline what happens if Guz captures the sheep, then let them build a fork for their own adventure unaided. Pair a one-page reference with a short captioned recording of that same zoom, edit, launch and return sequence once it ships. The recording should show the cursor selecting a prepared encounter and the GM deciding when it starts. [Worked outlines and proposed interaction](DESIGN-outline-first-plan.md)
 
+### Plan and Play in one adventure workspace
+
+An outline is useful all evening. In **Plan**, the GM shapes the prepared adventure. In **Play**, the same outline follows one session. Keep the adventure title, scene identities, selected card and zoom position across mode changes. Keep the current session scene visible even while the GM inspects another card. **Back to current scene** returns to its notes and encounter. Retain the existing Plan and Play navigation shortcuts as entry points during evaluation. The mockups show the possible consolidated **Adventure** tab. Decide its navbar placement after observing the walkthrough.
+
+**Make a card anywhere.** The card menu offers **Insert scene before** and **Add path**. Inserting before the opening creates a new suggested start for future sessions. Inserting on an existing connector splits that path and keeps its original condition on the first leg. The toolbar’s **+ Scene** also accepts a title alone and keeps it under **Unplaced scenes** until connected. All operations have keyboard actions, including choosing an existing destination by title.
+
+**Improvise at the table.** From the current card, **Add path** offers a new scene or an existing one. **Enter scene now** saves the session fork and moves play. **Add path only** saves the possibility and keeps the party where it is. Connecting a fork back to a prepared card reuses its identity, references and captured encounter. Following that connection is a separate decision. Session additions survive reopening. Afterward **Keep in adventure** previews the scenes and paths to add to the prepared Plan for future sessions.
+
+Teach this with one continuous example. Insert a cold open, let a player invent a shortcut through a mill, then link the mill back to the tower. Ask the learner to point out the current scene and predict which changes another session will see. [Three desktop mockups and walkthrough](DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour)
+
 ### Learn from Sizzek, then create something original
 
 The first experience is a real adventure to explore, followed by the creator's own project. The user can move among normal Buddy surfaces instead of completing a separate demonstration application. The whole intended Sizzek example is player-safe, per the owner; selecting or filtering individual facts as a condition of demonstrating it is not the goal. Signed-out actions should have clear, verified persistence and reset behavior, and the user should be able to tell example work from their own World.

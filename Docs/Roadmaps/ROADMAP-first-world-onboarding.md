@@ -34,6 +34,14 @@ The single-scene walkthrough establishes the starting point. The next delivery t
 
 For the December 5 planning session, use current Cards and the linked figures as prototypes. Watch the GM assemble the outline before showing the proposed screens. Record where they lose their place or need to rebuild information. Use that evidence to refine slice 1 before adding more controls. Each slice depends on the preceding saved Plan behavior. The current encounter and tracker can be exercised independently while the outline is developed.
 
+### Shared workspace delivery and decision
+
+Extend slices 1 and 2 above with shared scene selection across the Plan and Play entry points and insertion before the opening, on a labeled path, or as an unplaced card. Verify that saving a cold open changes the suggested start for a new session and preserves an in-progress one. Splitting a path must retain its condition. Opening Cards and returning must preserve the selected scene and outline position.
+
+In slice 4, let a GM add a session-local fork, enter it immediately or leave it available, and connect it back to an existing prepared scene. Verify that connecting or inspecting leaves the current scene in place. Follow the exit, reopen the prepared encounter, reload, and check the visited route and scene notes. A separate follow-up adds **Keep in adventure** with explicit review and recovery when a prepared destination has changed.
+
+Use the [three-frame walkthrough](../Design/DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour) as a desktop paper prototype. Ask the GM to add an opening, improvise the mill, reconnect to the tower and explain where the party is after each action. Record whether they can resume the fight and predict what a fresh session inherits. Use the results to decide whether to consolidate the navbar entries into **Adventure**. The core interaction can ship behind the existing shortcuts.
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
