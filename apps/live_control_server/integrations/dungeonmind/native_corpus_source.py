@@ -339,7 +339,7 @@ def _capture_event_passages(prepared, sources, source_order=()):
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
-                           source_scope_text=None, recap_session_cutoff=None, balance_recap_window=False,
+                           source_scope_text=None, recap_session_cutoff=None, cutoff_balance_request=None,
                            reserve_transfer=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
@@ -373,13 +373,13 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
         published_recaps = ()
         published_recaps_incomplete = False
         unavailable = 0
+        selection_text = source_scope_text if source_scope_text is not None else user_text
         if pairs and recap_session_cutoff is not None:
             # The existing capture metadata establishes a session only for an
             # exact App recap origin with the admitted revision and digest.
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        selection_text = source_scope_text if source_scope_text is not None else user_text
         recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, selection_text)
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
@@ -395,6 +395,14 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     )
                     published_recaps_incomplete |= incomplete
                 if published_sources:
+                    balance_recap_window = False
+                    if recap_session_cutoff is not None and cutoff_balance_request is not None:
+                        from ...services.native_source_candidate_scope import has_source_scope_besides_cutoff
+
+                        displays = {pin: {'label': name, 'campaign_id': campaign}
+                            for pin, (name, _, campaign) in prepared.source_presentation.items()}
+                        balance_recap_window = not any(has_source_scope_besides_cutoff(text, displays)
+                            for text in {cutoff_balance_request, selection_text, user_text} if text is not None)
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
                         source_scope_text=selection_text, recap_session_cutoff=recap_session_cutoff,

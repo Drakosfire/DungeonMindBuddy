@@ -660,7 +660,6 @@ class NativeBodyNavigation:
     def _capture_search(self, grant, world_id, context):
         from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
         from application_state.agent_conversation.native_corpus import contextual_source_request, lexical_session_cutoff
-        from .native_source_candidate_scope import has_source_scope_besides_cutoff
 
         turn = self.adapter.fence.turn
         contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
@@ -673,7 +672,7 @@ class NativeBodyNavigation:
             cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
         trace = getattr(self.adapter, "trace", None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
-            balance_window = False
+            cutoff_balance_request = None
             if cutoff is not None:
                 # Search already has a committed grant on this Turn. A bound in
                 # either admitted query slot vetoes this optional ranking hint.
@@ -682,13 +681,10 @@ class NativeBodyNavigation:
                 named_bound = any(getattr(getattr(owner, field, None), 'named_recap_bound', None) is not None
                     for owner in query_owners for field in ('native_query', 'query'))
                 if not named_bound:
-                    displays = {pin: {'label': name, 'campaign_id': campaign}
-                        for pin, (name, _, campaign) in context.source_presentation.items()}
-                    balance_window = not any(has_source_scope_besides_cutoff(text, displays)
-                        for text in {turn.user_text, scope_text, query})
+                    cutoff_balance_request = turn.user_text
             capture = capture_native_sources(managed_world_id=world_id,
                 principal=context.principal, prepared=context, user_text=query,
-                source_scope_text=scope_text, recap_session_cutoff=cutoff, balance_recap_window=balance_window,
+                source_scope_text=scope_text, recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
                 reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)

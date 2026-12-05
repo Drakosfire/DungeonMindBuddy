@@ -150,6 +150,34 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(
     assert not settled.members and settled.published_recaps_incomplete
 
 
+def test_cutoff_search_refuses_revoked_guest_before_loading_source_presentation(monkeypatch):
+    from hashlib import sha256
+
+    from application_state.agent_conversation.types import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    class ColdContext:
+        principal = GM
+
+        @property
+        def source_presentation(self):
+            pytest.fail('Revoked guest must not load source metadata')
+
+    def refuse_guest(principal, world):
+        assert principal is GM and world == 'managed'
+        raise PermissionError('guest access revoked')
+
+    question = 'By the end of Session 9, what happened?'
+    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None, events=[]),
+        graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct(native_query=None))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    monkeypatch.setattr(owner, '_guest_access', refuse_guest)
+    with pytest.raises(PermissionError, match='guest access revoked'):
+        nav._capture_search(SimpleNamespace(query_sha256=sha256(question.encode()).hexdigest()),
+            'managed', ColdContext())
+
+
 @pytest.mark.parametrize('changes', [
     {'world_id':'foreign'}, {'source_artifact_id':'foreign'},
     {'source_revision_id':'22222222-2222-4222-8222-222222222222'},
