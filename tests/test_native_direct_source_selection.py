@@ -508,6 +508,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('direct-published', False, id='direct-published'),
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
+    pytest.param('broad-after-direct', False, id='broad-after-direct'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
@@ -531,6 +532,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
+    after_direct = route == 'broad-after-direct'
     published_geometry = route == 'direct-published' or route.startswith('broad')
     oversized = route == 'broad-oversized'
     if oversized:
@@ -621,9 +623,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             raise ValueError('Synthetic interruption after the first selected passage')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
+    selection = 'direct-then-passages' if after_direct else 'lexical-sections' if lexical else True
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
-        native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
+        native_body='direct_support', direct_source=selection,
         native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
     if interrupt_body:
         assert case.response.status_code == 503 and not case.writer.calls
@@ -636,8 +639,15 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     assert case.response.status_code == 200, case.response.text
     assert requested and published
     execution = case.turn.graph_context_execution
+    if after_direct:
+        direct = [e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1)]
+        body_grants = [e for e in execution.events if e.kind == 'native_body_read_authorized_v1']
+        assert direct and body_grants and direct[-1].sequence + 1 == body_grants[0].sequence
+        direct_ids = {e.authorization_event_id for e in direct}
+        controllers = {e.provider_attempt_id for e in execution.events if e.event_id in direct_ids}
+        assert controllers == {e.provider_attempt_id for e in body_grants}
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
-    expects_vote = oversized or not lexical  # The direct fixture also selects whole non-recap documents.
+    expects_vote = oversized or not lexical or after_direct  # Whole non-recap documents require a vote.
     if not lexical:
         assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
                    for e in execution.events)

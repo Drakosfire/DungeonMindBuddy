@@ -1318,6 +1318,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source == 'direct-then-passages':
+                passages = {i for i, c in enumerate(candidates)
+                    if c['kind'] == 'Exact source section' and 'Session 9 recap' in c['label']}
+                selected = passages | {i for i, c in enumerate(candidates) if c['kind'] == (
+                    'Explicit admitted full-source read; metadata choice, not evidence' if passages
+                    else 'Source lexical navigation; not evidence or semantic completeness')}
             if direct_source == 'covered-batch' and candidates:
                 scanned = any(c['kind'].startswith('Navigation scan:')
                     for c in body['state'].get('examined_subjects', []))
