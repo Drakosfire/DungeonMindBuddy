@@ -395,7 +395,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 if published_sources:
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
-                        source_scope_text=selection_text, reserve_transfer=reserve_transfer,
+                        source_scope_text=selection_text, recap_session_cutoff=recap_session_cutoff,
+                        reserve_transfer=reserve_transfer,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
@@ -794,7 +795,8 @@ def _recap_search_sources(prepared, pairs, user_text):
     return recaps, {pair: sources[pair] for pair in sorted(named)}, published
 
 
-def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None, reserve_transfer=None):
+def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
+                             source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from collections import Counter
     from itertools import zip_longest
@@ -846,7 +848,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
             eligible.sort(key=lambda ref: (-len(hits[ref]), ref not in chronology))
             priority = ()
         elif not chronology:
-            if not explicit_route:
+            if not explicit_route and recap_session_cutoff is None:
                 # Publication can split a recap into more ranges. Count each
                 # matched term once per exact revision when ranking its rarity.
                 source_terms = {}
@@ -855,6 +857,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
                 frequency = Counter(term for matched in source_terms.values() for term in matched)
                 weights = {term: 1 / count for term, count in frequency.items()}
                 eligible.sort(key=lambda ref: -fsum(weights[term] for term in hits[ref]))
+            # An explicit cutoff already scopes corpus breadth. Preserve the
+            # Core match order within that scope unless a named hint applies.
             priority = rare_named_section_handles(user_text, hits)
     if priority:
         eligible.sort(key=lambda ref: ref not in priority)

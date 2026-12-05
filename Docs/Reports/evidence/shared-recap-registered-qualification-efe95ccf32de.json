@@ -2978,7 +2978,13 @@
       "index_qualified_prefix_retains_q10_required_items": 6,
       "recorded_direct_result_matches_source_bytes": 1804,
       "shortest_literal_complete_line_extent_bytes": 1341,
-      "shortest_literal_complete_line_extent_matches": 2
+      "shortest_literal_complete_line_extent_matches": 2,
+      "archive_adjacency_verification": {
+        "archived_adjacent_proofs": 160,
+        "exact_reopen_and_index_binding_verified_for_target_source": 1,
+        "adjacent_proofs_covering_q14_missing_item": [],
+        "same_source_direct_read_bytes_in_ordinary_q14": 1804
+      }
     },
     "native_sdk_entry_cost": {
       "cases": {
@@ -3325,6 +3331,742 @@
       "test_conversations_deleted_and_verified_absent": 1,
       "owned_app_removed": true,
       "owned_core_removed": true
+    }
+  },
+  "session_cutoff_rank_restoration": {
+    "fetched_main_component_check": {
+      "exact_main_for_lexical_owner": "982d6e524dd415154f1cb49e9701c3d410c1806f",
+      "scope": "Same held Core metadata and source scope. Main uses its exact lexical ranking and physical-only reservation. Isolated variant uses current draft ranking with only its substantive limit removed. No new provider choices, ordinary reopening, or end-to-end latency claim.",
+      "cases": {
+        "Q01": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 40674,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 1,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 34727,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 1,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 30,
+            "physical_bytes": 30870,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 1,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q02": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 41379,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 35446,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 31,
+            "physical_bytes": 33868,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q03": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 32507,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 5,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 3
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 31175,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 5,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 3
+          },
+          "cap": {
+            "opens": 30,
+            "physical_bytes": 27964,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 5,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 3
+          }
+        },
+        "Q04": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 38480,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 0,
+            "cap_lexical_items_absent": 2,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 30039,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 26837,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q05": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 38386,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 31047,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 31047,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q06": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 42470,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 1,
+            "cap_lexical_items_absent": 4,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 36496,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 5,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 36496,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 5,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q07": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 36714,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 33353,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 30151,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q08": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 41389,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 1,
+            "cap_lexical_items_absent": 3,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 36969,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 31,
+            "physical_bytes": 33798,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q09": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 39612,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 5,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 34521,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 8,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 34521,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 8,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q10": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 41008,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 3,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 31512,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 5,
+            "cap_lexical_items_absent": 1,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 30343,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 6,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q12": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 37334,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 38045,
+            "recap_revisions_over_substantive_limit": 3,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 29,
+            "physical_bytes": 30979,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q13": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 38916,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 36498,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 31,
+            "physical_bytes": 33441,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 2,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q14": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 37664,
+            "recap_revisions_over_substantive_limit": 4,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 38510,
+            "recap_revisions_over_substantive_limit": 4,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 30,
+            "physical_bytes": 30041,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 3,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        },
+        "Q15": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 37210,
+            "recap_revisions_over_substantive_limit": 3,
+            "required_items_from_lexical_opens": 7,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 1,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 2
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 35709,
+            "recap_revisions_over_substantive_limit": 2,
+            "required_items_from_lexical_opens": 6,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 1
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 33932,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 6,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 1
+          }
+        },
+        "Q16": {
+          "main": {
+            "opens": 32,
+            "physical_bytes": 37042,
+            "recap_revisions_over_substantive_limit": 3,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "physical_limit_only": {
+            "opens": 32,
+            "physical_bytes": 30349,
+            "recap_revisions_over_substantive_limit": 1,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          },
+          "cap": {
+            "opens": 32,
+            "physical_bytes": 28299,
+            "recap_revisions_over_substantive_limit": 0,
+            "required_items_from_lexical_opens": 4,
+            "cap_lexical_items_absent": 0,
+            "additional_lexical_items_over_cap": 0,
+            "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0
+          }
+        }
+      },
+      "aggregate": {
+        "main": {
+          "required_items_from_lexical_opens": 42,
+          "physical_bytes": 580785,
+          "recap_revisions_over_substantive_limit": 23
+        },
+        "cap": {
+          "required_items_from_lexical_opens": 58,
+          "physical_bytes": 472587,
+          "recap_revisions_over_substantive_limit": 0
+        },
+        "physical_limit_only": {
+          "required_items_from_lexical_opens": 57,
+          "physical_bytes": 514396,
+          "recap_revisions_over_substantive_limit": 21
+        }
+      }
+    },
+    "corrected_runtime_held_results": {
+      "Q01": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 1,
+        "candidate_lexical_required": 1,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q02": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 2,
+        "candidate_lexical_required": 2,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q03": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 5,
+        "candidate_lexical_required": 5,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 3,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q04": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 2,
+        "candidate_lexical_required": 2,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q05": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 4,
+        "candidate_lexical_required": 4,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q06": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 5,
+        "candidate_lexical_required": 5,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q07": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 3,
+        "candidate_lexical_required": 3,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q08": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 4,
+        "candidate_lexical_required": 4,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q09": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 8,
+        "candidate_lexical_required": 8,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q10": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 6,
+        "candidate_lexical_required": 6,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q12": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 3,
+        "candidate_lexical_required": 3,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q13": {
+        "explicit_session_cutoff": false,
+        "prior_lexical_required": 2,
+        "candidate_lexical_required": 2,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": true,
+        "physical_bytes_delta": 0
+      },
+      "Q14": {
+        "explicit_session_cutoff": true,
+        "prior_lexical_required": 3,
+        "candidate_lexical_required": 3,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": false,
+        "physical_bytes_delta": 440
+      },
+      "Q15": {
+        "explicit_session_cutoff": true,
+        "prior_lexical_required": 6,
+        "candidate_lexical_required": 7,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 1,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 2,
+        "same_exact_open_order": false,
+        "physical_bytes_delta": -2707
+      },
+      "Q16": {
+        "explicit_session_cutoff": true,
+        "prior_lexical_required": 4,
+        "candidate_lexical_required": 4,
+        "previous_lexical_items_lost": 0,
+        "new_lexical_items": 0,
+        "missing_packet_items_geometrically_available_with_retained_offered_evidence": 0,
+        "same_exact_open_order": false,
+        "physical_bytes_delta": 2007
+      }
+    },
+    "focused_in_memory_cases_passed": 41,
+    "q15_main_covering_pin": {
+      "width": 616,
+      "literal_rank": 27,
+      "draft_source_rarity_rank": 53,
+      "union_with_existing_admitted_ranges": 1441,
+      "substantive_ceiling": 2491,
+      "individually_fits": true
+    }
+  },
+  "whole_article_acquisition_order": {
+    "cases": {
+      "Q02": [
+        {
+          "whole_document_bytes": 2778,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": false,
+          "lexical_search_selected_in_same_ballot": true,
+          "same_source_catalog_matches_at_authorization": 0,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q06": [
+        {
+          "whole_document_bytes": 22272,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": false,
+          "lexical_search_selected_in_same_ballot": true,
+          "same_source_catalog_matches_at_authorization": 0,
+          "full_document_guidance_in_authenticated_prompt": true
+        },
+        {
+          "whole_document_bytes": 10987,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": true,
+          "lexical_search_selected_in_same_ballot": false,
+          "same_source_catalog_matches_at_authorization": 2,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q08": [
+        {
+          "whole_document_bytes": 10987,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": true,
+          "lexical_search_selected_in_same_ballot": false,
+          "same_source_catalog_matches_at_authorization": 1,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q10": [
+        {
+          "whole_document_bytes": 808,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": false,
+          "lexical_search_selected_in_same_ballot": true,
+          "same_source_catalog_matches_at_authorization": 0,
+          "full_document_guidance_in_authenticated_prompt": true
+        },
+        {
+          "whole_document_bytes": 10987,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": false,
+          "lexical_search_selected_in_same_ballot": true,
+          "same_source_catalog_matches_at_authorization": 0,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q13": [
+        {
+          "whole_document_bytes": 808,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": false,
+          "lexical_search_selected_in_same_ballot": true,
+          "same_source_catalog_matches_at_authorization": 0,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q14": [
+        {
+          "whole_document_bytes": 10987,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": true,
+          "lexical_search_selected_in_same_ballot": false,
+          "same_source_catalog_matches_at_authorization": 3,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q15": [
+        {
+          "whole_document_bytes": 10987,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": true,
+          "lexical_search_selected_in_same_ballot": false,
+          "same_source_catalog_matches_at_authorization": 3,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ],
+      "Q16": [
+        {
+          "whole_document_bytes": 10987,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": true,
+          "lexical_search_selected_in_same_ballot": false,
+          "same_source_catalog_matches_at_authorization": 3,
+          "full_document_guidance_in_authenticated_prompt": true
+        },
+        {
+          "whole_document_bytes": 22272,
+          "literal_source_name_in_user_request": false,
+          "lexical_search_had_settled_before_ballot": true,
+          "lexical_search_selected_in_same_ballot": false,
+          "same_source_catalog_matches_at_authorization": 18,
+          "full_document_guidance_in_authenticated_prompt": true
+        }
+      ]
+    },
+    "summary": {
+      "whole_article_direct_grants": 11,
+      "before_lexical_results": 5,
+      "same_ballot_as_lexical_search": 5,
+      "with_literal_name_in_request": 0,
+      "with_full_document_guidance": 11
     }
   }
 }

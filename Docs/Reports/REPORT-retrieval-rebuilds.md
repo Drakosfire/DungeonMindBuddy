@@ -2535,6 +2535,54 @@ boundaries visible. A new bounded proof still needs to be nominated,
 selected, and reopened through the ordinary route.
 [Registered nomination, shortlist and reservation receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+###### Preserve literal order after an explicit session cutoff
+
+With exact term results and source scopes held, fetched main
+`10ca216a82dc` opened lexical evidence for 42 required items and moved
+580,785 bytes. The substantive cap draft opened evidence for 58 and moved
+472,587 bytes. Main's physical-only rule let 23 case/source pairs exceed
+the draft's substantive ceiling. Removing just that ceiling while keeping
+the draft ranking yielded 57 items, 514,396 bytes and 21 over-limit pairs.
+These are ordered lexical transfer projections. They do not score the
+eventual writer packet or establish a production latency difference.
+
+Q15 was the only case where main's lexical opens covered an item absent
+from the cap draft's opens. Its 616-byte passage ranked 27th on main,
+then 53rd after the draft's source-prevalence rerank. It fit both limits
+even alongside the other admitted ranges from that source. The physical-only
+draft projection still misses the passage. Preserve existing Core literal
+order when the caller already applies an explicit session cutoff. Keep
+chronological priority, rare-name handling and all transfer checks.
+
+The runtime replay retained the exact open order in the 12 unscoped cases.
+The three scoped cases changed order. Q15 improved from six to seven
+lexically covered items and transferred 2,707 fewer bytes. Q14 and Q16
+held their required lexical coverage. They transferred 440 and 2,007
+additional bytes respectively. The ordinary result and all serving gates
+remain to verify. [Matched order, transfer and coverage receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+###### Distinguish whole-article offer timing from writer selection
+
+Five whole-article grants came from ballots that selected lexical search
+at the same time. The search settled before the direct reads, so those
+reads had an existing catalog by the time their grants ran. Jev made its
+decision before seeing that catalog. None of the 11 selected full-source
+labels was literally named in the user request, and every authenticated
+ballot already contained guidance to prefer adequate smaller sections.
+The other six decisions occurred after search. Preserve an explicit
+whole-document decision and inspect the default offer boundary first.
+Changing the direct reader to return a passage would change the meaning
+of its existing full-document grant and observation.
+[Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+The archived term index confirms that the existing adjacent publication
+supplies no covering Q14 proof of the exact selected source. Its one
+adjacent proof reopens and its term binding matches. This leaves the
+1341-byte, two-term complete-line candidate as verified geometry only.
+Substituting the older 3,829-byte prefix in a held slot after Core term
+scheduling made no difference because the parent never reached the term
+result. Keep the proof shape and nomination as separate gates.
+
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
 The retained App rows include SDK entry and controller outcome settlement

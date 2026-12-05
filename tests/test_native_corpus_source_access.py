@@ -597,6 +597,39 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     assert operations == ['nominate', 'open']
 
 
+@pytest.mark.parametrize('session_cutoff, expect_rare', [(None, True), (14, False)])
+def test_published_recap_search_keeps_literal_rank_with_explicit_session_cutoff(
+    monkeypatch, session_cutoff, expect_rare,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    refs = [f'a{i:02d}' for i in range(33)]
+    sources = {}
+    matches = []
+    for ref in refs:
+        pair = (ref, 'revision')
+        source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256=ref))
+        sources[pair] = source, (ref,), True
+        matches.append(SimpleNamespace(
+            pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=ref, source_revision_id=pair[1]),
+            matched_terms=('bridge',) if ref == refs[-1] else ('ruins', 'tracks'),
+        ))
+    monkeypatch.setattr(core, 'search_admitted_native_spans',
+        lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    monkeypatch.setattr(core, '_open_recap_passages',
+        lambda _prepared, _access, _by_ref, order, **_kwargs: (order, True))
+
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), sources,
+        'what happened at the ruins and tracks near the bridge?',
+        recap_session_cutoff=session_cutoff,
+    )
+
+    expected = (refs[-1], *refs[:31]) if expect_rare else tuple(refs[:32])
+    assert opened == expected
+    assert incomplete
+
+
 @pytest.mark.parametrize('explicit_route, transfer_complete',
     [(False, True), (False, False), (True, True)],
     ids=['episode-membership', 'episode-transfer-refused', 'route-endpoint-retained'])
