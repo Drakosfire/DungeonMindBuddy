@@ -3045,9 +3045,57 @@ stay intact.
 In the held replay Q14 keeps 30 opens and gains one coverable item. Q15
 keeps its opens despite the optional lookup. Q16 keeps its existing
 31 opens and 863-byte swap with zero extra lookup. Other held cases have
-no applicable window. These are simulations with retained exact term and
-proof data. Verify actual signed publication, index binding, secondary
-metadata work, ordinary selection and citation reopening before release.
+no applicable window. The actual App search reproduced those results with
+retained Core term results and mocked opens. The Q14 and Q15 secondary
+lookups requested two term pins each. This isolates the ranking mechanism
+and does not measure Core storage work.
+
+Ordinary writer-off Build Q14 on `8156a83da068` covered **4/4 required
+items** and reopened all **258 offered citations**. In the one owned Core
+fixture the publisher retained 658 prior indexed proofs, added and
+indexed nine tails, and produced an empty repeat plan. The archive's
+recap body digests, entities, assertions and aliases were unchanged. The
+derived Graph revision changed with the nine new proofs. Both runs used
+Jev 1.14.0 and fresh provider decisions. The retained Q14 comparator at
+`efe95ccf32de` predates other shortlist and whole-source changes as well.
+The 1,623-byte tail was the only new proof among the 30 search passages.
+It joined the committed search and a selected body-read grant, and its
+exact citation reopened in the writer packet. Removing that proof from
+the retained packet leaves the recovered item uncovered. The 951-byte
+donor was absent. The real trace records the opened passages, while
+the held replay establishes parity for the primary term request schedule.
+
+| Q14 dispatch-clock measure | Retained → candidate |
+| --- | ---: |
+| Required items / exact citation reopens | 3/4 / 247 → 4/4 / 258 |
+| Dispatch → first Jev transport entry | 227.9 → 313.6 ms |
+| Dispatch → verified writer-ready | 15.339 → 9.475 s |
+| Dispatch → local writer transport | 15.594 → 9.709 s |
+| Jev calls / search, direct and selected source groups | 8 / 1,2,2 → 5 / 1,1,1 |
+| App SELECT / mutation / commit tags retained before ready | ≥1,303 / ≥117 / ≥123 → 865 / 78 / 84 |
+| Physical recap ranges / bytes | 133 / 104,476 → 128 / 102,917 |
+| Writer request bytes | 110,949 → 119,911 |
+
+The candidate captured all 66 App operation rows. The earlier run retained
+96 of 97. Disjoint App storage fell from 5.473 to 4.164 s, and acquisition
+outside earlier spans fell from 2.913 to 1.193 s. The capture does not
+isolate the optional term lookup's latency. The writer was intercepted
+at local transport in both arms. These are observed request totals, with
+different Jev choices and earlier code in the comparator. They establish
+the candidate's coverage and exact reopening, and leave the causal timing
+effect and cohort performance open. The Q14 test conversation returned
+404 after deletion, and both disposable fixtures were removed.
+
+Review required the publisher to count all indexed primary, adjacent and
+tail proofs before adding any repair. A prior already-bounded recap can
+derive a tail when two registered child ranges support the exact union
+and agree on planning. Publication tests cover capacity, child scope and
+idempotence after the ordinary Q14 run. A full index also preserves
+reporting of existing planning conflicts. The ordinary retrieval path is
+unchanged by those publication fixes. Independent review approved
+`a899d4e6d158` against main `949fb8a7eea9` after focused capacity,
+conflict and idempotence checks. The owner ran 86 focused checks.
+[Q14 publication, coverage and timing receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 

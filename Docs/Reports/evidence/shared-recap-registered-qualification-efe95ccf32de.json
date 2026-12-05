@@ -3309,6 +3309,142 @@
             "opens": 31,
             "existing_exact_witness_width": 863
           }
+        },
+        "ordinary_q14": {
+          "scope": "Ordinary isolated writer-off Build, current and earlier retained Q14. Matched recap bytes and Jev model; derived Graph revision, executable history, and fresh provider choices differ. No causal latency estimate.",
+          "comparator": {
+            "revision": "efe95ccf32deecadbb888ef173427a07eb8d96cf",
+            "summary": {
+              "covered": 3,
+              "required": 4,
+              "exact_citations": 247,
+              "dispatch_to_first_jev_ms": 227.94461400000074,
+              "writer_ready_ms": 15338.644614,
+              "transport_ms": 15593.954589,
+              "jev_calls": 8,
+              "jev_metered_calls": 8,
+              "jev_input_tokens": 56433,
+              "jev_output_tokens": 12764,
+              "app_rows_original": 97,
+              "app_rows_retained": 96,
+              "app_tags_before_ready": {
+                "connection": 163,
+                "sql_select": 1303,
+                "sql_mutation": 117,
+                "commit": 123,
+                "turn_decode_validation": 49,
+                "execution_validation": 62
+              },
+              "recap_transfer": {
+                "ranges": 133,
+                "bytes": 104476,
+                "duplicate_exact_ranges": 6,
+                "whole_body_requests": 0,
+                "sources_at_or_above_physical_cap": 0,
+                "unknown_substantive_extents": 0,
+                "individual_range_violations": 0,
+                "substantive_union_violations": 0
+              },
+              "writer_packet_bytes": 110949,
+              "source_grant_groups": {
+                "native_body_search_authorized_v1": 1,
+                "native_direct_source_authorized_v1": 2,
+                "native_body_read_authorized_v1": 2
+              },
+              "returned_jev_models": [
+                "jev-1.14.0"
+              ]
+            },
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 227.3,
+              "jev_dispatch_to_headers": 3199.5,
+              "jev_headers_to_sdk_result": 1313.0,
+              "app_storage_outside_above": 5472.81,
+              "acquisition_outside_above": 2912.91,
+              "controller_prep_outside_above": 1188.21,
+              "writer_prep_outside_above": 5.39,
+              "unassigned": 1018.87
+            }
+          },
+          "candidate": {
+            "revision": "8156a83da068c6d460639eef6607a9cf132ab637",
+            "summary": {
+              "covered": 4,
+              "required": 4,
+              "exact_citations": 258,
+              "dispatch_to_first_jev_ms": 313.63938499999966,
+              "writer_ready_ms": 9474.839385,
+              "transport_ms": 9709.386912,
+              "jev_calls": 5,
+              "jev_metered_calls": 5,
+              "jev_input_tokens": 30246,
+              "jev_output_tokens": 7343,
+              "app_rows_original": 66,
+              "app_rows_retained": 66,
+              "app_tags_before_ready": {
+                "connection": 113,
+                "sql_select": 865,
+                "sql_mutation": 78,
+                "commit": 84,
+                "turn_decode_validation": 35,
+                "execution_validation": 38
+              },
+              "recap_transfer": {
+                "ranges": 128,
+                "bytes": 102917,
+                "duplicate_exact_ranges": 0,
+                "whole_body_requests": 0,
+                "sources_at_or_above_physical_cap": 0,
+                "unknown_substantive_extents": 0,
+                "individual_range_violations": 0,
+                "substantive_union_violations": 0
+              },
+              "writer_packet_bytes": 119911,
+              "source_grant_groups": {
+                "native_body_search_authorized_v1": 1,
+                "native_direct_source_authorized_v1": 1,
+                "native_body_read_authorized_v1": 1
+              },
+              "returned_jev_models": [
+                "jev-1.14.0"
+              ]
+            },
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 312.7,
+              "jev_dispatch_to_headers": 1987.4,
+              "jev_headers_to_sdk_result": 402.2,
+              "app_storage_outside_above": 4163.55,
+              "acquisition_outside_above": 1192.52,
+              "controller_prep_outside_above": 948.0,
+              "writer_prep_outside_above": 1.64,
+              "unassigned": 465.88
+            }
+          },
+          "signed_publication": {
+            "plan_sha256": "077bc9bcee4914e69bfa5e1cdb9fe88631a41a16d2e40e34e3e55ef15dbbd798",
+            "old_identities_retained": 658,
+            "new_proofs": 9,
+            "indexed": 9,
+            "idempotent": true,
+            "graph": "rev:5c052d7d5bd8e97bfa06fcf161278905",
+            "epoch": 388
+          },
+          "same_source_revision_digests": true,
+          "same_entities_assertions_and_aliases": true,
+          "ordinary_core_read_only": true,
+          "new_tail_geometry_in_lexical_catalogues": 1,
+          "opened_lexical_catalogues": 30,
+          "selected_tail_exact_reopen_bytes": 1623,
+          "replaced_951_byte_donor_opened": false,
+          "local_packet_coverage_loss_when_removing_tail_proof": 1,
+          "primary_term_request_measured_live": false,
+          "tail_lookup_timing_isolated": false,
+          "writer_provider_calls": 0,
+          "conversation_after_deletion_status": 404,
+          "app_fixture_cleaned": true,
+          "core_fixture_cleaned": true,
+          "publication_edge_fixes_after_capture": "a899d4e6d1585ab94a1c8925e20d8a1ce1510eb0",
+          "focused_tests_passed_after_fixes": 86
         }
       }
     },
