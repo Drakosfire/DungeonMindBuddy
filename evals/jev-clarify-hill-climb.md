@@ -207,6 +207,18 @@ inventing authority. In the joined case score actual work, citation
 reopening, correct settlement, and side effects. Do not credit an LLM for
 promising an action the host never ran.
 
+To check a captured run with the result decoder before scoring content, run
+the following command from the repository root. The replay reports missing
+cases, provider failures, incomplete results, and invalid proposals by arm.
+The test makes no provider requests.
+
+```sh
+python -m evals.right_action_intent.validate_clarification \
+  evals/right_action_intent/short_followup/draft-cases.json \
+  evals/right_action_intent/short_followup/expanded-cases.json \
+  --attempts /path/to/captured-attempts.jsonl
+```
+
 Related references include the [current Jev baselines](jev-baselines.md), the
 [54-case full-context protocol](right-action-short-followup.md), the
 [recorded corpus recheck](plan-authoring-benchmark.md#build-corpus-research-1),
