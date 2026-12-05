@@ -55,7 +55,11 @@ def read_selection_response_trace(conn, turn, response_item_id):
                     CROSS JOIN LATERAL jsonb_array_elements(CASE
                         WHEN jsonb_typeof(snapshot) <> 'object' THEN jsonb_build_array(snapshot)
                         WHEN snapshot->'kind' = '"context_snapshot"'::jsonb
-                         AND snapshot->'stage' = '"after"'::jsonb THEN snapshot->'materials'
+                         AND snapshot->'stage' = '"after"'::jsonb THEN CASE
+                            WHEN jsonb_typeof(snapshot->'materials') = 'array' THEN snapshot->'materials'
+                            WHEN NOT (snapshot ? 'materials') THEN '[]'::jsonb
+                            ELSE '[null]'::jsonb
+                         END
                         ELSE '[]'::jsonb
                     END) AS materials(material)
                     WHERE jsonb_typeof(material) <> 'object'
