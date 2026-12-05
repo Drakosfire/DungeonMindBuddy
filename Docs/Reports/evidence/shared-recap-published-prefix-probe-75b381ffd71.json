@@ -1,0 +1,266 @@
+{
+  "app_database_clones": 0,
+  "baseline_epoch": 299,
+  "baseline_graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "baseline_pins": 464,
+  "exact_current_baseline_cases": [
+    "Q07",
+    "Q08",
+    "Q10"
+  ],
+  "plan_counts": {
+    "tested_oversized_proofs": 9
+  },
+  "prefixes_published_and_reopened": 9,
+  "provider_calls": 0,
+  "schema": "buddy_frozen_recap_prefix_component_probe_v1",
+  "variant_epoch": 308,
+  "variant_graph": "rev:ed7233d4cc973ab7619f77dc17f565c5",
+  "runtime": "75b381ffd71de55dd9e67a94711e24e2c26a0394",
+  "core": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "scope": "Provider-free fixed lexical component replay. No writer-ready timing or ordinary change.",
+  "owned_fixture_removed": true,
+  "private_probe_sha256": "15af8d918c4dc430c7c49e9f3e035179e9744ed0f5aa11c5268c919460b6ec9b",
+  "private_schedule_reconstruction_sha256": "23b89e7545b61f4e9b2de72584863d85815361206cdd44733a3b14b3174db633",
+  "private_probe_aggregate_sha256": "07572975b5a495e34bcf50c92ad2688cb3c4bfc4276677e5fcb4075b4061efef",
+  "mode_order": [
+    "baseline",
+    "ordinary_after_publish",
+    "prefix_early",
+    "prefix_early_and_overlap_preference"
+  ],
+  "cases": {
+    "Q04": {
+      "required": 4,
+      "held_prior_transfers": 220,
+      "coverage": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "transferred_ranges": [
+        30,
+        30,
+        30,
+        30
+      ],
+      "transferred_bytes": [
+        29117,
+        29117,
+        33520,
+        33520
+      ],
+      "items_lost": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "items_added": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "Q06": {
+      "required": 8,
+      "held_prior_transfers": 0,
+      "coverage": [
+        4,
+        4,
+        4,
+        5
+      ],
+      "transferred_ranges": [
+        31,
+        31,
+        31,
+        31
+      ],
+      "transferred_bytes": [
+        37395,
+        36836,
+        49369,
+        48718
+      ],
+      "items_lost": [
+        0,
+        0,
+        1,
+        0
+      ],
+      "items_added": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    "Q07": {
+      "required": 4,
+      "held_prior_transfers": 0,
+      "coverage": [
+        3,
+        3,
+        4,
+        4
+      ],
+      "transferred_ranges": [
+        32,
+        31,
+        29,
+        29
+      ],
+      "transferred_bytes": [
+        35812,
+        38772,
+        48807,
+        48383
+      ],
+      "items_lost": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "items_added": [
+        0,
+        0,
+        1,
+        1
+      ]
+    },
+    "Q08": {
+      "required": 5,
+      "held_prior_transfers": 0,
+      "coverage": [
+        3,
+        3,
+        5,
+        5
+      ],
+      "transferred_ranges": [
+        31,
+        30,
+        30,
+        30
+      ],
+      "transferred_bytes": [
+        34578,
+        35882,
+        50123,
+        52958
+      ],
+      "items_lost": [
+        0,
+        0,
+        0,
+        0
+      ],
+      "items_added": [
+        0,
+        0,
+        2,
+        2
+      ]
+    },
+    "Q09": {
+      "required": 8,
+      "held_prior_transfers": 34,
+      "coverage": [
+        6,
+        4,
+        4,
+        4
+      ],
+      "transferred_ranges": [
+        28,
+        27,
+        27,
+        27
+      ],
+      "transferred_bytes": [
+        31468,
+        36381,
+        50238,
+        50238
+      ],
+      "items_lost": [
+        0,
+        2,
+        2,
+        2
+      ],
+      "items_added": [
+        0,
+        0,
+        0,
+        0
+      ]
+    },
+    "Q10": {
+      "required": 6,
+      "held_prior_transfers": 0,
+      "coverage": [
+        5,
+        3,
+        6,
+        6
+      ],
+      "transferred_ranges": [
+        31,
+        31,
+        31,
+        31
+      ],
+      "transferred_bytes": [
+        35430,
+        40427,
+        51687,
+        56574
+      ],
+      "items_lost": [
+        0,
+        2,
+        0,
+        0
+      ],
+      "items_added": [
+        0,
+        0,
+        1,
+        1
+      ]
+    }
+  },
+  "original_q09_losses_before_term_row_return": 2,
+  "original_q10_losses_at_shortlist_with_publication_only": 2,
+  "exact_reconstruction_of_core_term_schedule": {
+    "observed_original_pin_rows_displaced_after_publication": 16,
+    "observed_original_pin_rows_displaced_with_prefixes_first": 38,
+    "all_displacement_from_same_source_cumulative_width_check": true,
+    "term_rows_by_arm": [
+      454,
+      442,
+      425,
+      425
+    ],
+    "held_term_schedule_without_same_source_cumulative_width_rows": 473,
+    "held_would_retain_every_original_scanned_pin": true
+  },
+  "historical_Q06_exact_selected_passage_crosscheck": {
+    "old_writer_coverage": "8/8",
+    "current_writer_coverage": "5/8",
+    "current_misses_covered_by_historical_passages": 3,
+    "distinct_source_revisions": 3,
+    "historical_passage_bytes": [
+      584,
+      592,
+      5163
+    ],
+    "prefix_bytes_for_oversized_passage": 3941,
+    "missing_items_retained_at_independent_empty_cap": 3
+  }
+}

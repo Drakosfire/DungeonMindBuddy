@@ -223,6 +223,14 @@ also has bounded prefixes that cover all four required ranges. Use both
 cases to verify publication and retention of adjacent evidence.
 [Historical section and bounded prefix](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
 [Ordinary Q07 comparison](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q07-retained-the-two-additional-ranges)
+
+The provider-free Core replay published and verified nine bounded prefixes.
+Priority restores lexical availability on Q07 and Q10 and still drops two
+Q09 items before the shortlist. Trace the metadata workload separately from
+prose transfer. Qualify the Q09 control with its original presearch reads
+and keep the existing caps on actual reads. Accept a successor only after
+same-corpus coverage and cost checks across the retained controls.
+[Published prefix result](../Reports/REPORT-retrieval-rebuilds.md#published-prefixes-expose-a-core-term-scheduling-regression)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)

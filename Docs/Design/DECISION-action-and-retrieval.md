@@ -310,6 +310,15 @@ broader bounded publication range. Its priority must account for the
 physical and substantive budget it shares with the child ranges.
 [Historical section geometry](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
 
+The isolated publication preserved all original pins and verified the nine
+bounded prefixes exactly. Publishing them alone took useful candidates out
+of Q09 and Q10. Scanning prefixes first recovered Q07 and Q10 lexical
+coverage and still lost two Q09 items. Core's term scan uses the cumulative
+same-source range-width limit before reading indexed terms. Keep that limit
+on text transfer. Qualify an independent metadata work bound and verify
+shortlist coverage before changing it in the term reader.
+[Exact Core and Buddy replay](../Reports/REPORT-retrieval-rebuilds.md#published-prefixes-expose-a-core-term-scheduling-regression)
+
 The opening source offers in 19 retained Build ballots contained labels and
 matched terms and carried zero prose preview bytes. The lexical owner still
 opens the ranges to build exact selectors and derive App's matching and

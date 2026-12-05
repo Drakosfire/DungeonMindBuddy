@@ -1733,6 +1733,55 @@ limit, retain all four ranges. Their term overlaps change from 4 to 4 and
 compare ordinary selection under the fixed corpus and cap.
 [Verified old citation and local range check](evidence/shared-recap-q10-historical-geometry.json)
 
+The old Q06 writer packet also has exact passage witnesses for each of the
+three items missing from the current ordinary 5/8 packet. They came from
+three distinct recaps. The 584- and 592-byte proofs fit their source caps.
+The 5,163-byte proof retains its item in a 3,941-byte complete-line prefix.
+This checks geometry under independent empty allowances.
+
+#### Published prefixes expose a Core term-scheduling regression
+
+One disposable evaluator recreated Graph `rev:9abf59fe7e13cf0db0425c93e02d778b`,
+epoch 299, and all 464 exact pins. It reproduced the current Q07, Q08 and
+Q10 ordered lexical opens. Q04, Q06 and Q09 serve as held controls with their
+captured presearch transfers. The existing publisher added one complete-line
+prefix for each of nine oversized proofs. All nine reopened exactly and
+passed individual term nomination. The original 464 pins were preserved.
+The replay used the real Core term and text readers and Buddy's lexical
+owner. It made zero provider calls and removed the fixture.
+
+| Held lexical coverage | Current publication | Add prefixes | Scan prefixes first | Also prefer broader matching overlaps |
+| --- | ---: | ---: | ---: | ---: |
+| Q04 | 0/4 | 0/4 | 0/4 | 0/4 |
+| Q06 | 4/8 | 4/8 | 4/8 | 5/8 |
+| Q07 | 3/4 | 3/4 | 4/4 | 4/4 |
+| Q08 | 3/5 | 3/5 | 5/5 | 5/5 |
+| Q09 | 6/8 | 4/8 | 4/8 | 4/8 |
+| Q10 | 5/6 | 3/6 | 6/6 | 6/6 |
+| **Recap bytes opened across cases** | **203,800** | **217,415** | **283,744** | **290,391** |
+
+Q06 exchanged one retained item for a different item when prefixes scanned
+first. The combined arm recovered the displaced item and retained the new
+one. Q09's two losses persisted across all variants. Q10's two losses
+from publication alone first occurred at Buddy's 32-slot shortlist.
+These counts cover lexical availability. Writer-ready evidence and
+end-to-end latency still require an ordinary run on an accepted candidate.
+
+Q09's losing proof requests reached Core and disappeared before term rows
+returned. Reconstructing all four exact scan orders showed that the
+same-source cumulative range-width check displaced **16 original rows**
+with publication alone and **38** with prefixes first. Core applies that
+check before reading its stored term arrays. It transfers prose later under
+separate limits. A held schedule that leaves the individual extent,
+512-candidate and request wave limits in place while omitting the cumulative
+same-source check would scan **473** rows and preserve every previously
+scanned pin. This establishes the stage and the effect of that specific
+bound. Measure metadata work and check the resulting shortlist before
+changing Core or shipping a publication policy. Retain the existing
+physical and substantive limits on materialization.
+[Exact component and schedule receipt](evidence/shared-recap-published-prefix-probe-75b381ffd71.json) ·
+[Core term reader](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/infrastructure/postgres/vnext_sources.py#L1620-L1719)
+
 #### Unopened offers in the retained Build ballots carry no prose
 
 The retained Q04, Q06, Q08, Q09 and Q10 files matched all 19 durable first
@@ -1826,6 +1875,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 
 - Q10 shortlist parity: the Buddy checkout's `out/recap-cap-shortlist.AeRg4k/q10-exact-nomination-local.py` reads exact intervals from the retained local evaluator. It joins `out/recap-lexical-nomination.3TbuuHXK/indexed-replay.json` to the pinned original capture and emits aggregate results.
 - Q10 historical citation geometry: `out/recap-cap-shortlist.AeRg4k/q10-historical-geometry-local.py` verifies the original #5376 writer authorization and citation readback against the later pin inventory and digest. It scores the complete-line prefix locally without a database or provider.
+- Published prefix component replay: `out/recap-bounded-prefix-probe.0lk6wl8x` holds the owner receipt, private candidate orders, `prefix-probe.py` and `index-loss-local.py`. Only aggregate coverage and counts appear in the repository receipt.
 - Retained slot use and held score projection: the same directory holds `audit-recap-discovery-usage-local.py` and `recap-existing-score-projection-local.py`. The first joins committed writer and source receipts without a database. The second recomputes matching and a held score from exact pinned local slices. Both emit aggregate values.
 - Ordinary Q07: `out/recap-current-q07.cng_sr5o` holds its writer-off capture, comparison, exact reopens and fixture cleanup receipts.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
