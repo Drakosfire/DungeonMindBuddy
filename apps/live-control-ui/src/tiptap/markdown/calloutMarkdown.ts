@@ -154,11 +154,15 @@ function safeMarkdownHref(value: unknown): string | null {
   return escapeMarkdownHref(href);
 }
 
-function serializeTextWithMarks(text: string, marks: JsonMark[]): string {
+function serializeTextWithMarks(text: string, marks: JsonMark[], heading = false): string {
   const markTypes = new Set(marks.map((mark) => mark.type).filter((type): type is string => typeof type === "string"));
   let result = markTypes.has("code") ? codeSpan(text) : escapeMarkdownText(text);
 
   if (!markTypes.has("code")) {
+    if (heading) result = result.replace(/&(?=(?:#[\da-fx]+|[a-z][a-z\d]*);)/gi, "\\&")
+      .replace(/</g, "\\<")
+      .replace(/(^|\s)(#+)(?=\s*$)/g, "$1\\$2")
+      .replace(/dmb-playable-element:/g, "dmb-playable-element\\:");
     if (markTypes.has("bold")) result = `**${result}**`;
     if (markTypes.has("italic")) result = `*${result}*`;
     if (markTypes.has("strike")) result = `~~${result}~~`;
@@ -333,7 +337,10 @@ function serializeNode(node: JsonNode): string {
       const level = playable.status === "canonical"
         ? playable.level
         : (Number.isInteger(requestedLevel) ? Math.min(6, Math.max(1, requestedLevel)) : 2);
-      const headingLine = `${"#".repeat(level)} ${childNodes(node).map(inlineMarkdown).join("")}`;
+      const text = childNodes(node).map(child => child.type === "text"
+        ? serializeTextWithMarks(String(child.text ?? ""), markdownMarks(child.marks), true)
+        : inlineMarkdown(child)).join("");
+      const headingLine = `${"#".repeat(level)} ${text}`;
       if (playable.status !== "canonical") return headingLine;
       return `${formatPlayableElementMarker(playable.identity)}\n${headingLine}`;
     }

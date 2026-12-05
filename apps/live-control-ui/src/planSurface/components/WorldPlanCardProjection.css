@@ -44,6 +44,21 @@
   flex-basis: 100%;
 }
 
+.plan-scene-ideas {
+  margin-block: .5rem;
+}
+
+.plan-scene-ideas form {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.plan-scene-ideas li {
+  margin-block: .5rem;
+}
+
 .plan-scene-encounter-entry fieldset {
   display: grid;
   justify-items: start;

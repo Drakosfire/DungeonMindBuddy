@@ -14,6 +14,7 @@ import {
   type PlayableElementKind,
 } from "../../tiptap/playable/playableElementIdentity";
 import { slicePlayableBodies } from "../../playSurface/runbook/nativeRunbookProjection";
+import { stripLeadingYamlFrontmatter } from "../../tiptap/markdown/stripLeadingYamlFrontmatter";
 
 type ProjectionVersion = "v2";
 type ProjectionDiagnostic = { code: string; message: string };
@@ -126,8 +127,11 @@ function scanSourceMarkers(markdown: string): { versions: Set<string>; diagnosti
   const versions = new Set<string>();
   const diagnostics: ProjectionDiagnostic[] = [];
   let fence: { char: string; length: number } | null = null;
+  const {markdown: body, removedLength} = stripLeadingYamlFrontmatter(markdown);
+  const lineOffset = (markdown.slice(0, removedLength).match(/\r\n|\r|\n/g) ?? []).length;
 
-  for (const [index, line] of markdown.split(/\r\n|\r|\n/).entries()) {
+  for (const [bodyIndex, line] of body.split(/\r\n|\r|\n/).entries()) {
+    const index = bodyIndex + lineOffset;
     const opening = /^ {0,3}(`{3,}|~{3,})/.exec(line);
     if (fence) {
       if (opening && opening[1]![0] === fence.char && opening[1]!.length >= fence.length
