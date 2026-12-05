@@ -114,38 +114,42 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
 
 @pytest.mark.parametrize('unavailable', [False, True])
 def test_ordinary_graph_read_progress_brackets_native_owner(lane, tmp_path, monkeypatch, unavailable, native_read_admission_probes):
-    from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
+    from application_state.agent_conversation import AgentConversationService
     from apps.live_control_server.services import native_graph_reads
     from tests.test_native_plan_assertions import _ordinary_native_case
-    captures = []
-    original_observe = ContextTraceCollector.observe
-    def observe(self, fields):
-        if fields.get('policy_version') == 'native_assertion_read_progress_v1':
-            assert self.fence.renewer._lock.acquire(blocking=False)
-            self.fence.renewer._lock.release()
-            captures.append(self)
-        return original_observe(self, fields)
-    monkeypatch.setattr(ContextTraceCollector, 'observe', observe)
+    admitted = []
+    original_authorize = AgentConversationService.authorize_native_read
+
+    def authorize(service, *args, **fields):
+        turn, fresh = original_authorize(service, *args, **fields)
+        if fresh:
+            admitted.append(turn)
+        return turn, fresh
+
+    monkeypatch.setattr(AgentConversationService, 'authorize_native_read', authorize)
     before_io = []
     original_read = native_graph_reads.read_selected
+
+    def reload_progress():
+        turn = admitted[-1]
+        trace = AgentConversationService().list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1]
+        assert not any(row.kind == 'context_decision' and row.policy_version == 'native_assertion_read_progress_v1'
+                       for row in trace.observations)
+        return trace.native_graph_read_progress
+
     def read(context, grant, principal, **timing):
-        capture = captures[-1]
-        turn = capture.fence.renewer._turn
-        rows = capture.fence.service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1].observations
-        progress = [r for r in rows if r.kind == 'context_decision' and r.policy_version == 'native_assertion_read_progress_v1']
-        assert progress[-1].item_ids == [f'native-assertion-read:{grant.event_id}']
+        progress, = reload_progress()
+        assert progress.sequence == grant.sequence
+        assert progress.record_kind == 'assertion'
         if before_io:  # The ordinary fixture later reopens the accepted citation.
-            assert progress[-1].action == 'retrieved'
+            assert progress.status == 'complete'
         else:
-            assert progress[-1].action == 'expanded'
+            assert progress.status == 'granted' and progress.current
             before_io.append(grant.event_id)
         return original_read(context, grant, principal, **timing)
     monkeypatch.setattr(native_graph_reads, 'read_selected', read)
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, unavailable, None, None, False, native_read_admission_probes)
     assert len(before_io) == 1  # The fixture also verifies replay does not dispatch again.
-    capture = captures[-1]
-    turn = capture.fence.renewer._turn
-    rows = capture.fence.service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1].observations
-    progress = [r for r in rows if r.kind == 'context_decision' and r.policy_version == 'native_assertion_read_progress_v1']
-    assert [r.action for r in progress] == ['expanded', 'retained' if unavailable else 'retrieved']
-    assert progress[-1].reason_code == ('unavailable' if unavailable else 'question_relevance')
+    progress, = reload_progress()
+    assert progress.status == ('partial' if unavailable else 'complete')
+    assert not progress.current
