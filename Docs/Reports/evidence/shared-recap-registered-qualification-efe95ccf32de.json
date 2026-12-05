@@ -1553,5 +1553,600 @@
     "median_app_storage_outside_jev_ms": 3869.27,
     "median_jev_transport_and_sdk_result_ms": 2645.2,
     "median_acquisition_outside_app_and_jev_ms": 2139.22
+  },
+  "final_writer_selection_analysis": {
+    "cases": {
+      "Q01": {
+        "final_selection": "none"
+      },
+      "Q02": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 44,
+          "direct_support": 2
+        },
+        "closed_included": 2,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 2778,
+              "body_bytes": 2778
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 2,
+          "graph_assertions": 288
+        },
+        "unfiltered_evidence": {
+          "passages": 46,
+          "graph_assertions": 288
+        },
+        "original_writer_packet_bytes": 139981,
+        "evidence_only_unfiltered_packet_bytes": 197717,
+        "original_input_estimate": 65584,
+        "evidence_only_unfiltered_input_estimate": 91460,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 45,
+          "graph_assertions": 288
+        },
+        "evidence_only_bounded_packet_bytes": 194606,
+        "evidence_only_bounded_input_estimate": 89998,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 18014,
+        "final_jev_output_tokens": 2475,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 1209.14,
+        "final_selection_host_union_outside_wire_ms": 1209.14,
+        "final_jev_dispatch_to_sdk_result_ms": 796.9,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 2,
+          "covered_projected": 2,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q03": {
+        "final_selection": "none"
+      },
+      "Q04": {
+        "final_selection": "none"
+      },
+      "Q05": {
+        "final_selection": "none"
+      },
+      "Q06": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 35,
+          "direct_support": 10,
+          "uncertain": 3
+        },
+        "closed_included": 13,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 2
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 2
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 22272,
+              "body_bytes": 22272
+            },
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 13,
+          "graph_assertions": 402
+        },
+        "unfiltered_evidence": {
+          "passages": 48,
+          "graph_assertions": 402
+        },
+        "original_writer_packet_bytes": 205187,
+        "evidence_only_unfiltered_packet_bytes": 282522,
+        "original_input_estimate": 93690,
+        "evidence_only_unfiltered_input_estimate": 127708,
+        "evidence_only_projection_fits_existing_budget": false,
+        "bounded_body_projection": {
+          "passages": 46,
+          "graph_assertions": 402
+        },
+        "evidence_only_bounded_packet_bytes": 247695,
+        "evidence_only_bounded_input_estimate": 112610,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 25584,
+        "final_jev_output_tokens": 2575,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 984.78,
+        "final_selection_host_union_outside_wire_ms": 984.78,
+        "final_jev_dispatch_to_sdk_result_ms": 1248.5,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 7,
+          "covered_projected": 8,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q07": {
+        "final_selection": "none"
+      },
+      "Q08": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 27,
+          "direct_support": 14
+        },
+        "closed_included": 14,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 14,
+          "graph_assertions": 422
+        },
+        "unfiltered_evidence": {
+          "passages": 41,
+          "graph_assertions": 422
+        },
+        "original_writer_packet_bytes": 211141,
+        "evidence_only_unfiltered_packet_bytes": 254050,
+        "original_input_estimate": 96062,
+        "evidence_only_unfiltered_input_estimate": 114408,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 41,
+          "graph_assertions": 422
+        },
+        "evidence_only_bounded_packet_bytes": 243538,
+        "evidence_only_bounded_input_estimate": 110558,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 17694,
+        "final_jev_output_tokens": 2193,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 1700.08,
+        "final_selection_host_union_outside_wire_ms": 1700.08,
+        "final_jev_dispatch_to_sdk_result_ms": 768.3,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 5,
+          "covered_projected": 5,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q09": {
+        "final_selection": "none"
+      },
+      "Q10": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 34,
+          "direct_support": 6
+        },
+        "closed_included": 6,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 2
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 2
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 808,
+              "body_bytes": 808
+            },
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 6,
+          "graph_assertions": 0
+        },
+        "unfiltered_evidence": {
+          "passages": 40,
+          "graph_assertions": 0
+        },
+        "original_writer_packet_bytes": 20090,
+        "evidence_only_unfiltered_packet_bytes": 72721,
+        "original_input_estimate": 12892,
+        "evidence_only_unfiltered_input_estimate": 35424,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 38,
+          "graph_assertions": 0
+        },
+        "evidence_only_bounded_packet_bytes": 60111,
+        "evidence_only_bounded_input_estimate": 30538,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 16768,
+        "final_jev_output_tokens": 2147,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 1067.8,
+        "final_selection_host_union_outside_wire_ms": 1067.8,
+        "final_jev_dispatch_to_sdk_result_ms": 678.5,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 6,
+          "covered_projected": 6,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q12": {
+        "final_selection": "none"
+      },
+      "Q13": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 30,
+          "direct_support": 1,
+          "qualification_or_conflict": 6
+        },
+        "closed_included": 7,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 808,
+              "body_bytes": 808
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 7,
+          "graph_assertions": 13
+        },
+        "unfiltered_evidence": {
+          "passages": 37,
+          "graph_assertions": 13
+        },
+        "original_writer_packet_bytes": 32716,
+        "evidence_only_unfiltered_packet_bytes": 75842,
+        "original_input_estimate": 17796,
+        "evidence_only_unfiltered_input_estimate": 37224,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 36,
+          "graph_assertions": 13
+        },
+        "evidence_only_bounded_packet_bytes": 74726,
+        "evidence_only_bounded_input_estimate": 36616,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 15096,
+        "final_jev_output_tokens": 1996,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 651.84,
+        "final_selection_host_union_outside_wire_ms": 651.84,
+        "final_jev_dispatch_to_sdk_result_ms": 623.3,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 2,
+          "covered_projected": 2,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q14": {
+        "final_selection": "jev",
+        "votes": {
+          "qualification_or_conflict": 1,
+          "irrelevant": 9
+        },
+        "closed_included": 1,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 1,
+          "graph_assertions": 246
+        },
+        "unfiltered_evidence": {
+          "passages": 10,
+          "graph_assertions": 246
+        },
+        "original_writer_packet_bytes": 110949,
+        "evidence_only_unfiltered_packet_bytes": 130287,
+        "original_input_estimate": 51840,
+        "evidence_only_unfiltered_input_estimate": 59640,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 9,
+          "graph_assertions": 246
+        },
+        "evidence_only_bounded_packet_bytes": 118794,
+        "evidence_only_bounded_input_estimate": 55362,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 5768,
+        "final_jev_output_tokens": 534,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 607.25,
+        "final_selection_host_union_outside_wire_ms": 607.25,
+        "final_jev_dispatch_to_sdk_result_ms": 600.2,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 3,
+          "covered_projected": 3,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q15": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 7,
+          "direct_support": 2,
+          "uncertain": 1
+        },
+        "closed_included": 3,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 3,
+          "graph_assertions": 468
+        },
+        "unfiltered_evidence": {
+          "passages": 10,
+          "graph_assertions": 468
+        },
+        "original_writer_packet_bytes": 185516,
+        "evidence_only_unfiltered_packet_bytes": 203180,
+        "original_input_estimate": 83904,
+        "evidence_only_unfiltered_input_estimate": 90978,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 10,
+          "graph_assertions": 468
+        },
+        "evidence_only_bounded_packet_bytes": 192668,
+        "evidence_only_bounded_input_estimate": 87128,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 6411,
+        "final_jev_output_tokens": 531,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 1220.03,
+        "final_selection_host_union_outside_wire_ms": 1220.03,
+        "final_jev_dispatch_to_sdk_result_ms": 617.4,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 6,
+          "covered_projected": 7,
+          "recorded_items_lost": 0
+        }
+      },
+      "Q16": {
+        "final_selection": "jev",
+        "votes": {
+          "irrelevant": 11,
+          "uncertain": 9,
+          "direct_support": 9
+        },
+        "closed_included": 18,
+        "existing_forwarding_prefix_eligible": false,
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 2
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 2
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            },
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "direct_support",
+              "range_bytes": 22272,
+              "body_bytes": 22272
+            }
+          ]
+        },
+        "original_evidence": {
+          "passages": 18,
+          "graph_assertions": 13
+        },
+        "unfiltered_evidence": {
+          "passages": 29,
+          "graph_assertions": 13
+        },
+        "original_writer_packet_bytes": 90770,
+        "evidence_only_unfiltered_packet_bytes": 116963,
+        "original_input_estimate": 44446,
+        "evidence_only_unfiltered_input_estimate": 55326,
+        "evidence_only_projection_fits_existing_budget": true,
+        "bounded_body_projection": {
+          "passages": 33,
+          "graph_assertions": 13
+        },
+        "evidence_only_bounded_packet_bytes": 100660,
+        "evidence_only_bounded_input_estimate": 47714,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 17959,
+        "final_jev_output_tokens": 1550,
+        "detailed_host_intervals_truncated": false,
+        "final_selection_host_interval_union_ms": 1111.86,
+        "final_selection_host_union_outside_wire_ms": 1111.86,
+        "final_jev_dispatch_to_sdk_result_ms": 723.9,
+        "bounded_body_required_coverage_projection": {
+          "covered_recorded": 4,
+          "covered_projected": 4,
+          "recorded_items_lost": 0
+        }
+      }
+    },
+    "summary": {
+      "final_jev_cases": 8,
+      "metered_input_tokens": 123294,
+      "metered_output_tokens": 14001,
+      "median_final_jev_dispatch_to_sdk_result_ms": 701.2,
+      "median_writer_selection_host_interval_union_ms": 1089.83,
+      "median_writer_selection_host_union_outside_wire_ms": 1089.83,
+      "existing_forwarding_prefix_eligible": 0,
+      "unfiltered_projection_fits_budget": 7,
+      "bounded_body_projection_fits_budget": 8,
+      "whole_worldbuilding_direct_reads": 11,
+      "whole_worldbuilding_direct_bytes": 114860,
+      "whole_worldbuilding_reads_judged_irrelevant": 10,
+      "whole_worldbuilding_bytes_judged_irrelevant": 92588,
+      "median_final_selection_disjoint_retained_union_ms": 1836.59,
+      "cohort_median_after_subtracting_retained_final_ballot_ms": 9255.63
+    },
+    "scope": "Exact observed ballots and fixed evidence-only projection. No candidate writer authorization, new citation readback, live provider response or latency comparison.",
+    "whole_direct_coverage": {
+      "Q02": {
+        "whole_direct_observed": 1,
+        "whole_direct_offered": 0,
+        "required": 2,
+        "with_whole_offers": 2,
+        "without_whole_offers": 2
+      },
+      "Q06": {
+        "whole_direct_observed": 2,
+        "whole_direct_offered": 0,
+        "required": 8,
+        "with_whole_offers": 7,
+        "without_whole_offers": 7
+      },
+      "Q08": {
+        "whole_direct_observed": 1,
+        "whole_direct_offered": 0,
+        "required": 5,
+        "with_whole_offers": 5,
+        "without_whole_offers": 5
+      },
+      "Q10": {
+        "whole_direct_observed": 2,
+        "whole_direct_offered": 0,
+        "required": 6,
+        "with_whole_offers": 6,
+        "without_whole_offers": 6
+      },
+      "Q13": {
+        "whole_direct_observed": 1,
+        "whole_direct_offered": 0,
+        "required": 3,
+        "with_whole_offers": 2,
+        "without_whole_offers": 2
+      },
+      "Q14": {
+        "whole_direct_observed": 1,
+        "whole_direct_offered": 0,
+        "required": 4,
+        "with_whole_offers": 3,
+        "without_whole_offers": 3
+      },
+      "Q15": {
+        "whole_direct_observed": 1,
+        "whole_direct_offered": 0,
+        "required": 9,
+        "with_whole_offers": 6,
+        "without_whole_offers": 6
+      },
+      "Q16": {
+        "whole_direct_observed": 2,
+        "whole_direct_offered": 1,
+        "required": 5,
+        "with_whole_offers": 4,
+        "without_whole_offers": 4
+      }
+    }
   }
 }

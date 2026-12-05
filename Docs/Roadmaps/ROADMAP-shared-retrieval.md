@@ -269,6 +269,16 @@ Preserve the recap cap and the exact reopen path. Rank overhead by disjoint
 wait. Retained App storage exceeds Jev transport and result handling in
 all 15 cases. The serving and signed-in gates remain open.
 [Registered coverage and latency](../Reports/REPORT-retrieval-rebuilds.md#the-registered-cap-candidate-missed-coverage-and-latency)
+
+Whole worldbuilding observations explain all eight extra final Build ballots
+in the registered run. Holding Graph and the rest of the packet fixed, a
+bounded-body projection fit all eight and recovered both observed-but-omitted
+items. Compare bounded automatic acquisition at the shared source owner
+while preserving explicit source decisions. The measured final-ballot
+intervals leave a separate broad latency gap. Find the repeated locked
+loads and codecs in SDK entry and outcome settlement using the same
+acknowledged prefix, access and expiry probes.
+[Whole-article and writer boundary](../Reports/REPORT-retrieval-rebuilds.md#whole-non-recap-reads-triggered-the-extra-writer-ballots)
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)

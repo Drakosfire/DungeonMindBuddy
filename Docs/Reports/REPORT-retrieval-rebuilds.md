@@ -2407,6 +2407,87 @@ responses, and keep the trace truncation visible in any savings claim.
 Serving activation and ordinary signed-in verification remain open.
 [Registered per-case receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+###### Whole non-recap reads triggered the extra writer ballots
+
+Eight cases dispatched a final Build relevance ballot. In each, the only
+eligibility failure for the existing bounded passage handoff was an
+ordinary direct read of a whole worldbuilding article. The eight runs read
+114,860 bytes across 11 such observations. Jev discarded ten observations
+totaling 92,588 bytes. Its Q16 ballot kept one 22,272-byte article as direct
+support. The fixed Q16 packet would retain the same four required items
+without that whole source. That check establishes its contribution to the
+registered coverage, with useful context outside those items still possible.
+[Passage handoff](../../src/application_state/agent_conversation/build_source_free.py#L719)
+· [Ordinary Build caller](../../apps/live_control_server/services/build_jev_harness.py#L654)
+
+Reconstructing the original semantic writer frames matched all eight
+protected inputs and input estimates. A held alternative forwarded their
+already observed proper body passages and preserved the original Graph
+frame. The projection recovered both rejected items, retained all previously
+covered items and fit the existing packet budget for all eight cases. For
+Q06, forwarding every observation would have occupied 282,522 request bytes
+and exceeded the input-plus-output budget. Forwarding only proper passages
+projected 247,695 request bytes against the recorded 205,187. Q15 projected
+192,668 against 185,516. The alternative uses retained observation
+coordinates. It has no new authorization, exact readback, writer response
+or live latency result.
+
+The eight final calls had a 0.701 s median transport and result interval
+and 1.090 s median of separate retained host work. The median union was
+1.837 s. Subtracting those unions from their own turns in the registered
+cohort would move the median from 9.355 to 9.256 s. Seven turns had no final
+ballot, including Q04 at 9.256 s. Removing the ballot can preserve acquired
+evidence and improve the affected turns. The cohort still needs a separate
+reduction in the work that all turns pay.
+
+Keep the packet size check, exact citeable authority and the existing work
+boundary. Compare bounded source nomination at the shared owner before
+changing writer policy. Automatic mixed discovery should be able to select
+an exact section of an eligible article. Explicit full-source selections
+still need their admitted source semantics. For the first fixed comparison,
+use the eight recorded prefixes and preserve useful evidence and grants.
+Check unchanged refusal for exhausted budget, incomplete reads and stale
+authority. Use the anchored and ordinary cross-surface controls before
+claiming a shared win.
+
+Q03's older held 498-pin term result had matches that could cover all three
+missing items. Only 18 of its 31 opened ranges occur among the registered
+Q03 acquisitions. That replay leaves the actual nomination and reservation
+decisions unresolved. Both upstream Q15 misses came from sources present in
+the real search catalog. The missing intervals had zero overlap with its
+sections. One item needed two intervals, one of which was read but omitted
+from the final packet. The other interval still had no covering catalog
+section or observation. Reuse the exact selected-search and Graph grants
+and obtain the corresponding ordered Core term results, shortlist and
+reservation dispositions before blaming a specific cap or raising it.
+[Fixed projection and acquisition boundaries](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+###### The SDK boundary reloads the admitted Turn on both sides of Jev
+
+The retained App rows include SDK entry and controller outcome settlement
+in all 15 cases. The median case logged five calls to each owner. SDK entry
+logged 108 SELECT tags and five full Turn decode and validation passes,
+with 434 ms in its inclusive envelopes. Outcome settlement logged 103
+SELECT tags and five full decode and validation passes, with 382 ms in its
+inclusive envelopes. Treat these as separate distributions and check
+overlap before using them in a foreground estimate.
+
+Both transactions call the same pending Turn loader. Earlier writer and
+direct-source slices already pass an acknowledged in-memory prefix through
+that loader under the current App pointer, locked root, append-only
+checkpoint, leaf, claim and access checks. SDK entry has a separate one-shot
+decision and validates the captured request. The outcome transaction checks
+the actual result and publishes a checkpoint for the next consumer. Keep
+both lifecycle records and the authorization checks. First compare reuse
+of the acknowledged retrieval authorization at SDK entry using the existing
+checkpoint guard. It should remove a full Turn decode on the eligible path
+and retain ordinary authorization when the prior receipt is unavailable or
+an intervening lease renewal advances the claim. A replayed SDK entry must
+still return non-fresh and must issue no second provider call.
+[SDK entry and outcome](../../src/application_state/agent_conversation/service.py#L4404)
+· [Guarded loader](../../src/application_state/agent_conversation/service.py#L3583)
+· [Existing checkpoint proof](../../src/application_state/agent_conversation/repository.py#L285)
+
 #### Reuse the scope already checked at ballot construction
 
 Q06 also exposes a second full Turn reconstruction before dispatch. The
