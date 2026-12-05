@@ -48,6 +48,7 @@ export type ContentsEntry = {
   bodyText?: string;
   groupTitle?: string;
   current?: boolean;
+  paths?: readonly { optionId: string; targetId: string; label: string; sceneId: string; sceneTitle: string }[];
 };
 
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
@@ -141,6 +142,13 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
               {scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
               {scene.current ? <span className="surface-contents__beat">Current scene</span> : null}
             </button>
+            {scene.paths?.length ? <ul className="surface-contents__paths" aria-label={`Paths from ${scene.title}`}>
+              {scene.paths.map(path => <li key={`${path.optionId}:${path.targetId}`}>
+                <button type="button" onClick={() => select(() => onSelect(path.sceneId))}>
+                  {path.label} → {path.sceneTitle}
+                </button>
+              </li>)}
+            </ul> : null}
           </li>;
         })}
       </ul>
