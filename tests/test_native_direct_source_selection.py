@@ -1,5 +1,6 @@
 """Direct source choices reuse Core admission and native body writer/citation owners."""
 import asyncio
+import json
 from contextlib import ExitStack
 from types import SimpleNamespace
 from uuid import uuid4
@@ -687,6 +688,11 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     assert requested and published
     execution = case.turn.graph_context_execution
     if after_direct:
+        from application_state.agent_conversation.native_execution import BuildSourceScopeAuthorizedV1
+
+        opening = json.loads(case.decisions.calls[0].content)
+        assert set(opening["questions"]) == {"requested_work", "source_need"}
+        assert not any(type(e) is BuildSourceScopeAuthorizedV1 for e in execution.events)
         direct = [e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1)]
         body_grants = [e for e in execution.events if e.kind == 'native_body_read_authorized_v1']
         assert direct and body_grants and direct[-1].sequence + 1 == body_grants[0].sequence

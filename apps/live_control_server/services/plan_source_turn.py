@@ -396,12 +396,18 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
     if not reviewed:
         if getattr(projection,'host_phase',None)!='select':
             raise ValueError('Fresh native Build requires semantic initial input')
-        from application_state.agent_conversation.build_intentional_response import semantic_routing_state, semantic_request_id, digest
+        from application_state.agent_conversation.build_intentional_response import (
+            digest, opening_discussion_source_question, semantic_request_id, semantic_routing_state,
+        )
         from .agent_turn_service import _turn_idempotency_key
+        questions = body["questions"]
+        intent_opening = set(questions) == {"requested_work"} or (
+            pending and set(questions) == {"requested_work", "source_need"}
+            and questions["source_need"] == opening_discussion_source_question()
+        )
         expected_state = semantic_routing_state(request.message, host, request.build_authored_references,
-                                                write_capability=request.build_write_capability,
-            include_paragraph_catalog=set(body["questions"]) != {"requested_work"},
-            include_surface=True, include_related_catalog=set(body["questions"]) != {"requested_work"})
+            write_capability=request.build_write_capability, include_paragraph_catalog=not intent_opening,
+            include_surface=True, include_related_catalog=not intent_opening)
         if action.image_move_capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY
 
@@ -410,7 +416,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
             move = BuildImageMoveDecision.from_saved(
                 action.image_move_capture, request.message, basis.markdown, basis.page_presentation,
             )
-            if set(body["questions"]) == {"requested_work"}:
+            if intent_opening:
                 expected_state["interaction"]["image_editor"] = move.intent_context()
             else:
                 move.require_opening_offer(body)

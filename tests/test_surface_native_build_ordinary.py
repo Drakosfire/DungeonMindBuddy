@@ -93,13 +93,16 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     if work == "discuss":
         assert case.response.status_code == 409, case.response.text
         assert case.response.json()["detail"]["code"] == "build_discussion_source_uncertain"
-        assert [set(call["questions"]) for call in calls] == [{"requested_work"}, {"source_need"}]
-        assert tuple(calls[1]["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup")
+        assert [set(call["questions"]) for call in calls] == [{"requested_work", "source_need"}]
+        assert tuple(calls[0]["questions"]["source_need"]["criteria"]) == ("anchored", "source_lookup")
+        intent, = [e for e in case.turn.graph_context_execution.events if type(e) is t.BuildOpeningIntentSelectedV1]
+        assert intent.discussion_scope == "unresolved"
+        assert not any(type(e) is t.BuildRequestedWorkResolutionV1 for e in case.turn.graph_context_execution.events)
         assert not case.writer.calls
         return
     assert case.response.status_code == 200, case.response.text
     opening, = calls
-    assert set(opening["questions"]) == {"requested_work"}
+    assert set(opening["questions"]) == {"requested_work", "source_need"}
     assert case.turn.status == "completed"
     assert case.turn.completion.collaboration.kind == "questions"
     intent, = [event for event in case.turn.graph_context_execution.events
@@ -107,6 +110,31 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert intent.requested_work == "clarify_request"
     trace, = AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)
     assert trace.native_assertion_steps is None
+
+
+def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import plan_source_turn
+
+    def unexpected_preparation(*args, **kwargs):
+        pytest.fail("An anchored Build discussion attempted preparation")
+
+    def send(client, _world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", unexpected_preparation)
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
+        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        source_need="anchored", dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    opening, = case.decisions.calls
+    assert set(json.loads(opening.content)["questions"]) == {"requested_work", "source_need"}
+    events = case.turn.graph_context_execution.events
+    intent, = [e for e in events if type(e) is t.BuildOpeningIntentSelectedV1]
+    resolution, = [e for e in events if type(e) is t.BuildRequestedWorkResolutionV1]
+    assert intent.controller_attempt_id == resolution.controller_attempt_id
+    assert intent.discussion_scope == "anchored"
+    assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
 
 
 @pytest.mark.parametrize('mode', ['legacy', 'pending', 'recover', 'cited-recover'])
@@ -181,7 +209,7 @@ def test_aw_edge_table_proposal_saves_and_reopens(lane, tmp_path, monkeypatch, m
         assert len(case.writer.calls) == 1
         if mode in {'pending', 'cited-recover'}:
             opening, followup = [json.loads(call.content) for call in case.decisions.calls[:2]]
-            assert set(opening["questions"]) == {"requested_work"}
+            assert set(opening["questions"]) == {"requested_work", "source_need"}
             assert set(followup["questions"]) == {"source_need"}
             assert followup["state"] == opening["state"] | {"selected_work": "write_current_page"}
             assert opening["state"]["interaction"]["surface"] == "build"
@@ -305,7 +333,7 @@ def test_pending_build_resolves_paragraph_after_intent(lane, tmp_path, monkeypat
     assert case.response.status_code == 200, case.response.text
     if work == "clarify_request":
         opening, = [json.loads(call.content) for call in case.decisions.calls]
-        assert set(opening["questions"]) == {"requested_work"}
+        assert set(opening["questions"]) == {"requested_work", "source_need"}
         assert opening["state"]["interaction"]["page_target"] == {"kind": "contextual_paragraph"}
         assert "paragraph_placement" not in opening["state"]["interaction"]
         assert case.turn.completion.collaboration.kind == "questions"
@@ -315,7 +343,7 @@ def test_pending_build_resolves_paragraph_after_intent(lane, tmp_path, monkeypat
         assert not BuildProposalService().list(case.world, case.turn.conversation_id)
         return
     opening, followup = [json.loads(call.content) for call in case.decisions.calls[:2]]
-    assert set(opening["questions"]) == {"requested_work"}
+    assert set(opening["questions"]) == {"requested_work", "source_need"}
     assert "paragraph_placement" not in opening["state"]["interaction"]
     assert opening["state"]["interaction"]["page_target"] == {"kind": "contextual_paragraph"}
     assert followup["state"]["interaction"]["paragraph_placement"]["existing_passages"]
@@ -1645,8 +1673,12 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     supporting_quotes=[related['markdown']]) for related in work['related_pages']]
             if current_work == "clarify_request":
                 candidate.update(answer_segments=[], collaboration={
-                    "kind": "questions", "questions": [{"text": "What should I change?"}],
+                    "kind": "questions", "questions": [{"text": "What should I change?", "options": None}],
                 })
+            if failure == "anchored_discussion":
+                assert not candidate["answer_segments"]
+                assert not frame["native_body_evidence"]["excerpts"]
+                candidate["answer_segments"] = [dict(kind="discussion", text="We could develop the premise in this draft.")]
             if placement_question:
                 assert "preserve any anchor, section, or before/after direction" in body["instructions"]
                 question = {
@@ -1711,7 +1743,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
                         candidate['answer_segments'].append(dict(kind='discussion',
                             text='The retrieved sources do not support a summary, and nothing was written to the page.'))
-            if using_prior_citations:
+            if using_prior_citations and failure != "anchored_discussion":
                 exposed = frame["native_body_evidence"]["excerpts"]
                 assert exposed
                 retained = next((event for event in self.adapter.turn.graph_context_execution.events
@@ -3469,7 +3501,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
         return client.post('/api/live/agent/turn', json=body)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
-        requested_work='discuss', dispatch=send, capture_pending=True, before_provider=before_provider)
+        requested_work='write_current_page', dispatch=send, capture_pending=True, before_provider=before_provider)
     assert case.response.status_code >= 400 and case.turn.status == 'interrupted'
     assert entered == ['typesafe', 'typesafe'] and not case.writer.calls
     trace, = [row for row in logs if row.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)]

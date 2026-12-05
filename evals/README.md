@@ -97,6 +97,10 @@ Erroneous context is unknown without semantic assessment.
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) defines when these benchmarks apply to ordinary turns.
 For Plan, verify the [opening scope controls](plan-authoring-benchmark.md#plan-authoring-and-conversation-only-cohort)
 before treating a corpus or Graph acquisition as justified.
+For Build opening changes, compare both an anchored and a source-required ordinary
+discussion. Keep the downstream selection and writer request exact, count opening
+Jev exchanges, and verify that the anchored control skips preparation.
+[Build opening checks](../tests/test_surface_native_build_ordinary.py)
 
 Use ordinary Jev as the control. The measured opening-batch cohort delivered
 15/15 eligible contexts with 72/72 required evidence items and a 6.54-second

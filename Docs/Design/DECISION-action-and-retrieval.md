@@ -47,6 +47,8 @@ Resolve the requested action before requiring an edit destination or paragraph p
 
 The surface owns intent, target and access policy, including Build's page-only scope and saved-page coverage decision. When admitted evidence is sufficient, exit before Core source resolution or Graph preparation. When lookup is authorized, pass the admitted World, scope, requested revision and evidence need to one shared preparation owner. That owner resolves and verifies the source and Graph bindings, prepares or reopens the query, and binds it to the turn. Reuse the recorded decision and verified immutable bindings wherever their identity and scope are proven. Enforce current access and claim checks at the acquisition and commit boundaries.
 
+Ordinary Build discussion can settle intent and source scope in one opening request. The ballot uses the existing Page and dialogue context. App records the scope against the acknowledged opening only when the chosen work is discussion. A tied scope asks the author before preparation. An edit still resolves placement after its intent. Explicit Graph references and contextual follow-ups can require another decision because their later ballots use newly resolved context. Preserve this dependency when applying the historical [single-opening result](../Plans/HANDOFF-RETRIEVAL-opening-batch.md). Compare a source-required and an anchored turn, hold the downstream evidence and writer request fixed, and count dispatched Jev calls alongside App work.
+
 Fresh source-required Build, Plan and Play can reuse the existing selective
 Core reader after intent when Core has activated the exact revision. Keep the one exact
 revision chosen before checking for activation. On a miss, release the
