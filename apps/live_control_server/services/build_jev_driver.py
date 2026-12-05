@@ -566,10 +566,17 @@ class BuildJevDriver:
         split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
         self.split_opening = fresh and (pending or split_reference or split_image)
         if fresh:
-            from application_state.agent_conversation.build_intentional_response import semantic_routing_state
+            from application_state.agent_conversation.build_intentional_response import contextual_opening_state, semantic_routing_state
+            from .build_contextual_reasoning import contextual_opening_eligible
+
             state = semantic_routing_state(a.request.message, self._interaction, a.request.build_authored_references,
                 write_capability=a.request.build_write_capability, include_paragraph_catalog=not self.split_opening,
                 include_surface=True, include_related_catalog=not self.split_opening)
+            if (pending and self.split_opening
+                    and getattr(getattr(a, "native_principal", None), "role", None) == "gm"
+                    and contextual_opening_eligible(a.request, self._interaction["history"])
+                    and contextual_opening_state(state)):
+                work_question = opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=True)
         questions = (DecisionQuestion(name='requested_work',kind='choice',question=work_question["instructions"],options=tuple(work_question["criteria"])),)
         if capture is not None:
             from application_state.build_proposal.image_move_decision import BuildImageMoveDecision, OPENING_STATE_KEY

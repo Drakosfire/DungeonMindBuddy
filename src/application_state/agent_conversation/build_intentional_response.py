@@ -388,20 +388,25 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     from .jev_retrieval_contract import MODEL, validated_choice_answers
 
     question = opening_wire.get("questions", {}).get("requested_work")
+    state = opening_wire.get("state")
+    if not isinstance(state, dict) or set(state) != {"user_question", "interaction"}:
+        raise ValueError("Build opening request requires the semantic routing state")
+    contextual = isinstance(question, dict) and RESOLVE_FROM_DIALOGUE in question.get("criteria", {})
+    if contextual and not contextual_opening_state(state):
+        raise ValueError("Contextual opening requires an eligible transcript-only follow-up")
+    expected = opening_work_question(menu_digest, contextual=contextual)
     if (
         set(opening_wire) != {"model", "state", "questions"}
         or opening_wire["model"] != MODEL
         or set(opening_wire["questions"]) != {"requested_work"}
-        or question != opening_work_question(menu_digest)
-        or tuple(question["criteria"]) != tuple(_menu_work(menu_digest))
+        or question != expected
+        or tuple(question["criteria"]) != tuple(expected["criteria"])
     ):
         raise ValueError("Build opening request differs from the intent-only ballot")
 
-    state = opening_wire["state"]
-    if not isinstance(state, dict) or set(state) != {"user_question", "interaction"}:
-        raise ValueError("Build opening request requires the semantic routing state")
     validated_choice_answers(DecisionResult.model_validate(opening_response), {"requested_work"})
-    return selected(opening_response, menu=menu_digest)
+    choice = _selected_choice(opening_response["answers"]["requested_work"], expected["criteria"])
+    return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
 
 
 def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None, contextual_search_text=None):
@@ -1281,7 +1286,9 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
     if (len(prior)!=1 or not providers or providers[-1]!=prior[0] or acknowledged[-1:]!=['response_received']
             or (prior[0].provider,prior[0].model,prior[0].api_mode)!=policy.provider_roles.controller.identity()):
         raise ValueError('Semantic selection lacks its exact acknowledged controller')
-    wire_question = opening_work_question(menu)
+    requested_question = request.get("questions", {}).get("requested_work", {})
+    contextual = split is not None and RESOLVE_FROM_DIALOGUE in requested_question.get("criteria", {})
+    wire_question = opening_work_question(menu, contextual=contextual)
     state = request.get("state", {})
     decision = state.get("decision", {})
     if semantic_input:
@@ -1366,13 +1373,38 @@ def decision_instructions(menu_digest=MENU_DIGEST):
     )
 
 
-def opening_work_question(menu_digest=MENU_DIGEST):
+RESOLVE_FROM_DIALOGUE = "resolve_from_dialogue"
+_CONTEXTUAL_OPENING_GUIDANCE = (
+    " resolve_from_dialogue: contextual follow-up. Select for a compact continuation that makes "
+    "sense only with prior dialogue and still needs interpretation before acting. A brief answer, "
+    "decline, correction, evidence recheck, or unconfirmed selection among previous choices may "
+    "need this route. Do not use it when the current utterance plus history already forms an "
+    "explicit unambiguous direction to draft, edit, make an image, create, or review a named object. "
+    "If no prior exchange supplies a plausible referent, request clarification."
+)
+
+
+def contextual_opening_state(state):
+    """Check the eligibility evidence visible in the captured opening."""
+    utterance = state.get("user_question")
+    interaction = state.get("interaction")
+    return (isinstance(utterance, str) and 1 <= len(utterance.split()) <= 3 and len(utterance) <= 80
+            and isinstance(interaction, dict) and isinstance(interaction.get("history"), list)
+            and bool(interaction["history"])
+            and interaction.get("surface") == "build"
+            and not {"author_selected_references", "image_editor"}.intersection(interaction))
+
+
+def opening_work_question(menu_digest=MENU_DIGEST, *, contextual=False):
     """Exact provider-facing choice for the frozen Build menu."""
-    return {
-        "type": "choice",
-        "instructions": decision_instructions(menu_digest),
-        "criteria": dict.fromkeys(_menu_work(menu_digest)),
-    }
+    instructions = decision_instructions(menu_digest)
+    criteria = dict.fromkeys(_menu_work(menu_digest))
+    if contextual:
+        if menu_digest != SCOPED_BUILD_MENU_DIGEST:
+            raise ValueError("Contextual opening requires the current scoped Build menu")
+        instructions += _CONTEXTUAL_OPENING_GUIDANCE
+        criteria[RESOLVE_FROM_DIALOGUE] = None
+    return {"type": "choice", "instructions": instructions, "criteria": criteria}
 
 
 def output_schema(packet):
