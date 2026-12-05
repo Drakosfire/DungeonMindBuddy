@@ -1230,6 +1230,7 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
         if winner is None:
             return None
         cached_winner = winner if winner in reusable else None
+        direct_fallback = None
         if cached_winner is not None and isinstance(reserve_transfer, NativeRecapTransferBudget):
             catalog, _ = reusable[cached_winner]
             section, = catalog.sections
@@ -1261,7 +1262,7 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                         winner = next_pin.evidence_ref_id
                         pins[winner] = next_pin
         elif pending_section_handles and reusable and isinstance(reserve_transfer, NativeRecapTransferBudget):
-            # The same ballot will settle these captured sections. Prefer an
+            # The same ballot already selected these captured sections. Prefer an
             # equally matched, shorter passage that extends one of them.
             edges = {edge for catalog, _ in reusable.values()
                      if native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id)
@@ -1273,13 +1274,22 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                             and rank(key)[1] < incumbent_width
                             and (pins[key].start_byte in edges or pins[key].end_byte in edges)
                             and reserve_transfer.adjoins_covered_pin(pins[key])]
-            winner = min(alternatives, key=lambda key: (rank(key)[1], pins[key].start_byte), default=winner)
+            if alternatives:
+                direct_fallback = winner
+                winner = min(alternatives, key=lambda key: (rank(key)[1], pins[key].start_byte))
 
         passage = None
         if winner not in reusable:
             passage, = open_admitted_native_evidence_spans(
                 fresh.access, (pins[winner].evidence_ref_id,), reserve_transfer=reserve_transfer,
             ).passages
+            if passage is None and direct_fallback is not None and reserve_transfer.allows_pin(pins[direct_fallback]):
+                # A failed open may have reserved bytes. The original
+                # nomination can still serve if it fits the remaining budget.
+                winner = direct_fallback
+                passage, = open_admitted_native_evidence_spans(
+                    fresh.access, (pins[winner].evidence_ref_id,), reserve_transfer=reserve_transfer,
+                ).passages
             if passage is None:
                 winner = cached_winner
         if winner in reusable:

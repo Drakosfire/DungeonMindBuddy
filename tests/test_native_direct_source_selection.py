@@ -55,7 +55,8 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     ('uncached-no-selected-neighbor', 'cached'),
     ('uncached-overlap', 'cached'),
     ('uncached-cap', 'cached'),
-    ('uncached-unavailable', None),
+    ('uncached-unavailable', 'cached'),
+    ('uncached-failed-open-exhausts-budget', None),
 ])
 def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypatch, condition, expected):
     from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
@@ -80,9 +81,9 @@ def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypa
     adjacent = pin('adjacent', adjacent_start, adjacent_start + 834)
     pins = {p.evidence_ref_id: p for p in (cached, peer, adjacent)}
     source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
-    for p in (cached, peer):
+    for p in ((peer,) if condition == 'uncached-failed-open-exhausts-budget' else (cached, peer)):
         assert budget.reserve(artifact, revision, p, 6500)
-    if condition in ('cap', 'uncached-cap'):
+    if condition in ('cap', 'uncached-cap', 'uncached-failed-open-exhausts-budget'):
         assert budget.reserve(artifact, revision, pin('prior', 4500, 6350), 6500)
     uncached = condition.startswith('uncached-')
     captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
@@ -105,9 +106,11 @@ def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypa
         ref, = refs
         calls.append(ref)
         p = pins[ref]
-        if condition in ('unavailable-alternative', 'unavailable-prefix', 'uncached-unavailable'):
+        if ref == 'adjacent' and condition in ('unavailable-alternative', 'unavailable-prefix', 'uncached-unavailable'):
             return SimpleNamespace(passages=(None,))
         assert reserve_transfer(artifact, revision, p, 6500)
+        if ref == 'adjacent' and condition == 'uncached-failed-open-exhausts-budget':
+            return SimpleNamespace(passages=(None,))
         return SimpleNamespace(passages=(SimpleNamespace(pin=p),))
 
     monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
@@ -124,8 +127,10 @@ def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypa
     assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
         reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending) == expected
     if condition in ('pending-exact-section', 'unavailable-alternative', 'earlier-prefix', 'unavailable-prefix',
-                     'uncached-equal-terms', 'uncached-unavailable'):
+                     'uncached-equal-terms', 'uncached-failed-open-exhausts-budget'):
         assert calls == ['terms', 'adjacent']
+    elif condition == 'uncached-unavailable':
+        assert calls == ['terms', 'adjacent', 'cached']
     elif uncached or condition == 'stale-cache':
         assert calls == ['terms', 'cached']
     else:
