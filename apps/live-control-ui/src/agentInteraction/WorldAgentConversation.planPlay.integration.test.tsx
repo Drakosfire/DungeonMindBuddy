@@ -3790,7 +3790,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.insert).not.toHaveBeenCalled();
   });
 
-  it('recovers a rejected ordinary contextual query and keeps its question after reopening', async () => {
+  it.each([true, false])('recovers a rejected ordinary contextual query (response received %s)', async confirmed => {
     const prompt = 'Which source should Buddy check, and what should it verify? No sources were searched.';
     const original = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
     const bridge = retryBridge();
@@ -3800,15 +3800,24 @@ describe("one App-level World conversation host across Plan and Play", () => {
         ...rejectedTurn, turn_id: request.turn_id, lifecycle_status: 'interrupted',
         user_text: request.message, assistant_text: null,
         provenance:{...rejectedTurn.provenance, surface_id:'build',
-          primary_work:{...rejectedTurn.provenance.primary_work, kind:'build', object_id:'source-one'}},
+          primary_work:{...rejectedTurn.provenance.primary_work, kind:'build', object_id:'source-one',
+            revision:String(request.primary_work.expected_revision),content_sha256:request.primary_work.expected_content_sha256}},
       }]);
-      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(interrupted);
+      const saved = interrupted.turns[0];
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+        ...interrupted, schema:'dmb_agent_conversation_history_v3', turns:[{
+          ...saved, turn_id:request.turn_id, idempotency_key:'11111111-1111-4111-8111-000000000001',
+          retry_context:{...saved.retry_context!, turn_id:request.turn_id, root_id:request.turn_id,
+            author_interaction:'clarify_query'},
+        }],
+      });
       vi.mocked(readActiveConversationMessages).mockImplementation(async (...args) => {
         const page = await original(...args);
-        return {...page, messages:page.messages.map(row => row.turn_id === interrupted.turns[0].turn_id
+        return {...page, messages:page.messages.map(row => row.turn_id === request.turn_id
           ? {...row, author_interaction:'clarify_query' as const} : row)};
       });
-      throw new LiveApiError(prompt, 409, {code:'build_contextual_query_uncertain'});
+      if (confirmed) throw new LiveApiError(prompt, 409, {code:'build_contextual_query_uncertain'});
+      throw new TypeError('The terminal response was lost');
     });
     onTestFinished(() => vi.mocked(readActiveConversationMessages).mockImplementation(original));
     const view = render(<Harness initial="build" buildBridge={bridge} />);
@@ -3820,11 +3829,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const sent = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
     expect(sent.clarification_choice).toBeUndefined();
     await waitFor(() => expect(screen.getAllByText(prompt).length).toBeGreaterThan(0));
-    expect(localStorage.getItem(canonicalPendingKey(WORLD,sent.turn_id))).toBeNull();
+    await waitFor(() => expect(localStorage.getItem(canonicalPendingKey(WORLD,sent.turn_id))).toBeNull());
     view.unmount();
     render(<Harness initial="build" buildBridge={bridge} />);
     fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
-    expect(await screen.findByText(prompt)).toBeVisible();
+    await waitFor(() => expect(screen.getByText(prompt)).toBeVisible());
     expect(screen.queryByRole('button', {name:'Retry', exact:true})).toBeNull();
     expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${sent.turn_id}`)).toBeNull();
     fireEvent.change(screen.getByRole('textbox', {name:'Message DungeonBuddy'}), {target:{value:'Check Session 6 only.'}});

@@ -3908,7 +3908,9 @@ export function WorldPlanAgentConversation({
         const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn);
         if (!active || generation !== historyGenerationRef.current) return;
         if (pendingPlayTurn && readOnlyConfirmed) {
-          const cleared=await clearSavedPlayTurn(pendingPlayTurn,true,readOnlyConfirmed.lifecycle_status !== 'completed');
+          const clarifyQuery = needsContextualQueryClarification(readOnlyConfirmed);
+          const cleared = await clearSavedPlayTurn(pendingPlayTurn, true,
+            readOnlyConfirmed.lifecycle_status !== 'completed' && !clarifyQuery, clarifyQuery);
           if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
           if(cleared){
             if (buildReplyAwaitingHistory.current === pendingPlayTurn.request.turn_id) buildReplyAwaitingHistory.current = null;
@@ -3919,7 +3921,14 @@ export function WorldPlanAgentConversation({
         }
         const settled = new Set<(typeof worldReadOnlyRecoveries)[number]>();
         for (const item of worldReadOnlyRecoveries) {
-          if (await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
+          const terminal = await confirmedReadOnlyTurn(page, item.stored);
+          if (!active || generation !== historyGenerationRef.current) return;
+          if (!terminal) continue;
+          if (needsContextualQueryClarification(terminal)) {
+            const cleared = await clearSavedPlayTurn(item.stored, true, false, true);
+            if (!cleared) continue;
+          }
+          settled.add(item);
         }
         if (!active || generation !== historyGenerationRef.current) return;
         if (settled.size) {
@@ -4986,12 +4995,27 @@ export function WorldPlanAgentConversation({
   }
 
 
-  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): Promise<boolean> {
+  function needsContextualQueryClarification(turn: WorldAgentConversationHistoryTurn) {
+    return turn.retry_context?.author_interaction === 'clarify_query'
+      || messagePageRef.current?.messages.some(message =>
+        message.turn_id === turn.turn_id && message.author_interaction === 'clarify_query');
+  }
+
+  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): Promise<boolean> {
     try {
       return await withPendingTurnSlot(stored.request.owner_scope.world_id, () => {
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)
           throw new Error('The World changed. The saved request was retained.');
-        return clearSavedPlayTurnUnlocked(stored,confirmedTerminal,retainTerminalFailure);
+        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure);
+        if (cleared && retireClarificationCopy) {
+          // A disconnect can park the local envelope before its saved clarification arrives.
+          const key = keptTurnKey(stored);
+          if (localStorage.getItem(key) === stored.serialized) {
+            localStorage.removeItem(key);
+            refreshKeptTurns(stored.request.owner_scope.world_id);
+          }
+        }
+        return cleared;
       });
     } catch(reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)
@@ -5363,7 +5387,9 @@ export function WorldPlanAgentConversation({
         && reason instanceof LiveApiError && reason.code === "build_contextual_query_uncertain";
       if (terminalMatches && sharedConversation) {
         if (buildTargetUnavailable || contextualQueryUnclear) setError(reason.message);
-        const cleared=await clearSavedPlayTurn(stored,true,!contextualQueryUnclear && terminalMatches.lifecycle_status !== 'completed');
+        const clarifyQuery = contextualQueryUnclear || needsContextualQueryClarification(terminalMatches);
+        const cleared = await clearSavedPlayTurn(stored, true,
+          terminalMatches.lifecycle_status !== 'completed' && !clarifyQuery, clarifyQuery);
         if(!requestOwner.owns(token)||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
