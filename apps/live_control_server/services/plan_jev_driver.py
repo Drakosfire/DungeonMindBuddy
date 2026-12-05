@@ -915,15 +915,12 @@ class PlanJevDriver:
             known |= pages.keys()
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
-            from .build_pending_app_pages import _commit
-            from .build_related_pages import materialize
+            from .build_pending_app_pages import acquire_selected_app_pages
 
-            for handle in selected.selected_handles:
-                if handle in pages and handle not in read_pages:
-                    _commit(adapter, 'read_pending_app_page', event_id=uuid4(), read_id=uuid4(),
-                        document_id=pages[handle].document_id, materialize_page=materialize,
-                        authorize_current_access=adapter.pending_build_access)
-                    read_pages.add(handle)
+            unread_pages = tuple(handle for handle in selected.selected_handles
+                                 if handle in pages and handle not in read_pages)
+            acquire_selected_app_pages(adapter, (pages[handle].document_id for handle in unread_pages))
+            read_pages.update(unread_pages)
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.

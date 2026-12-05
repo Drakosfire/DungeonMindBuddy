@@ -1743,9 +1743,12 @@ def pending_page_read_harness(monkeypatch):
     monkeypatch.setattr(public_owner, 'get_committed_page_snapshot', snapshot)
     event_id, read_id = uuid4(), uuid4()
     def read(*, revision=7, event=event_id, identity=read_id, document=page.document_id, materializer=public_owner.materialize):
-        return state.service.read_pending_app_page(state.turn.world_id, state.turn.conversation_id, state.turn.turn_id,
-            expected_revision=revision, expected_attempt=1, document_id=document, event_id=event, read_id=identity,
+        updated, fresh, failure = state.service.read_pending_app_pages(
+            state.turn.world_id, state.turn.conversation_id, state.turn.turn_id,
+            expected_revision=revision, expected_attempt=1, requests=((document, event, identity),),
             materialize_page=materializer, authorize_current_access=state.authorize)
+        assert failure is None
+        return updated, fresh
     return state, read, page
 
 

@@ -4556,7 +4556,7 @@ class AgentConversationService:
                 raise ApplicationStateConflictError("Build reasoning claim expired before completion")
         return updated, True
 
-    def _append_pending_checked(self, conn, turn, event, expected_revision, *,
+    def _append_pending_checked(self, conn, turn, event, expected_revision, *additional_events,
                                 authorize_current_access, allow_native_build_intent=False,
                                 start_checkpoint=False):
         """Append only after the caller's locked claim and proof checks."""
@@ -4567,7 +4567,7 @@ class AgentConversationService:
                     and not (allow_native_build_intent and type(prior) is SurfaceNativeExecutionV1)):
                 raise ValueError('Observed Build append requires its exact execution owner')
             execution = self._bind_execution_append(turn.graph_context_receipt,
-                prior.model_copy(update={'events': [*prior.events, event]}))
+                prior.model_copy(update={'events': [*prior.events, event, *additional_events]}))
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):
@@ -4691,20 +4691,23 @@ class AgentConversationService:
             return self._append_pending_checked(conn, turn, selection, expected_revision,
                 authorize_current_access=authorize_current_access)
 
-    def read_pending_app_page(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, document_id, event_id, read_id,
-                              materialize_page, authorize_current_access):
-        """Materialize one selected exact App page without holding App row locks.
+    def read_pending_app_pages(self, world_id, conversation_id, turn_id, *,
+                               expected_revision, expected_attempt, requests,
+                               materialize_page, authorize_current_access):
+        """Open one admitted ballot's exact pages outside App row locks.
 
-        The materializer is the existing public App snapshot owner, not a model
-        selector or Core grant. Repeated reads never silently refresh the pointer.
+        Settle the completed prefix before reporting a materialization failure to
+        the claim owner. Replay uses the original read identities and pointers.
         """
         from . import types as t
         from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
             shared_build_page_selection)
         world_id = _world_id(world_id)
-        if (any(type(value) is not UUID for value in (document_id, event_id, read_id))
+        if (type(requests) is not tuple or not requests
+                or any(type(row) is not tuple or len(row) != 3 or any(type(value) is not UUID for value in row)
+                       for row in requests)
+                or any(len(set(column)) != len(requests) for column in zip(*requests))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(materialize_page) or not callable(authorize_current_access)):
@@ -4715,47 +4718,65 @@ class AgentConversationService:
             events = before.graph_context_execution.events
             if shared_build_page_catalog(events) is not None:
                 try:
-                    pointer, selection = shared_build_page_selection(events, document_id)
+                    pages = tuple(shared_build_page_selection(events, document_id) for document_id, _, _ in requests)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
             else:
                 catalogs = [event for event in before.graph_context_execution.events
                             if type(event) is BuildAppPageCatalogObservedV1]
                 selections = [event for event in before.graph_context_execution.events if type(event) is RelatedPagesSelection]
-                pointers = [page for catalog in catalogs for page in catalog.pages if page.document_id == document_id]
-                if len(selections) != 1 or len(pointers) != 1 or document_id not in selections[0].document_ids:
+                offered = {page.document_id: page for catalog in catalogs for page in catalog.pages}
+                if (len(catalogs) != 1 or len(selections) != 1
+                        or any(document_id not in offered or document_id not in selections[0].document_ids
+                               for document_id, _, _ in requests)):
                     raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
-                pointer, = pointers
-                selection, = selections
-            if authorize_current_access(conn, before, (pointer,)) is not True:
+                pages = tuple((offered[document_id], selections[0]) for document_id, _, _ in requests)
+            if authorize_current_access(conn, before, tuple(pointer for pointer, _ in pages)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the selected saved page')
             if before.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending saved-page claim expired before materialization')
-            prior = [event for event in before.graph_context_execution.events if type(event) is RelatedPageRead
-                     and (event.page.document_id == document_id or event.event_id == event_id or event.read_id == read_id)]
-            if prior:
-                if (len(prior) == 1 and prior[0].event_id == event_id and prior[0].read_id == read_id
-                        and prior[0].page.document_id == document_id):
-                    return before, False
-                raise ApplicationStateConflictError('Pending saved page was already read or read identity was reused')
-            if any(event.event_id == event_id for event in before.graph_context_execution.events):
-                raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
-            selection_id, sequence = selection.event_id, len(events)
+            by_document = {event.page.document_id: event for event in events if type(event) is RelatedPageRead}
+            event_ids = {event.event_id for event in events}
+            read_ids = {event.read_id for event in by_document.values()}
+            pending = []
+            for (document_id, event_id, read_id), (pointer, selection) in zip(requests, pages):
+                prior = by_document.get(document_id)
+                if prior is not None:
+                    if (pending or prior.event_id != event_id or prior.read_id != read_id
+                            or prior.selection_event_id != selection.event_id):
+                        raise ApplicationStateConflictError('Pending saved page was already read or read identity was reused')
+                    continue
+                if event_id in event_ids or read_id in read_ids:
+                    raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
+                pending.append((pointer, selection.event_id, event_id, read_id))
+            if not pending:
+                return before, False, None
+            sequence = len(events)
             frozen = (before.graph_context_receipt.context_receipt_sha256,
                       before.graph_context_execution.execution_policy_sha256,
                       t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
-        try:
-            materialized = materialize_page(pointer)
-            if type(materialized) is not dict or set(materialized) != set(PageReference.model_fields) | {'markdown'}:
-                raise ValueError('Pending page materialization must return the exact public App snapshot')
-            read = RelatedPageRead.model_validate_json(json.dumps({
-                'event_id': str(event_id), 'sequence': sequence, 'read_id': str(read_id),
-                'selection_event_id': str(selection_id), 'markdown': materialized['markdown'],
-                'page': {key: value for key, value in materialized.items() if key != 'markdown'}}))
-            if any(getattr(read.page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
-                raise ValueError('Pending page materialization changed the selected saved pointer')
-        except (ValueError, TypeError, KeyError, AttributeError) as exc:
-            raise ApplicationStateValidationError(str(exc)) from exc
+        reads = []
+        failure = None
+        for pointer, selection_id, event_id, read_id in pending:
+            try:
+                materialized = materialize_page(pointer)
+                if type(materialized) is not dict or set(materialized) != set(PageReference.model_fields) | {'markdown'}:
+                    raise ValueError('Pending page materialization must return the exact public App snapshot')
+                read = RelatedPageRead(event_id=event_id, sequence=sequence + len(reads), read_id=read_id,
+                    selection_event_id=selection_id, markdown=materialized['markdown'],
+                    page=PageReference.model_validate({key: value for key, value in materialized.items() if key != 'markdown'}))
+                if any(getattr(read.page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
+                    raise ValueError('Pending page materialization changed the selected saved pointer')
+                reads.append(read)
+            except Exception as exc:
+                if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):
+                    failure = ApplicationStateValidationError(str(exc))
+                    failure.__cause__ = exc
+                else:
+                    failure = exc
+                if not reads:
+                    raise failure
+                break
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt)
@@ -4764,10 +4785,11 @@ class AgentConversationService:
                       t.canonical_sha256(current.graph_context_execution), current.submitted_intent_fingerprint_v2)
             if actual != frozen:
                 raise ApplicationStateConflictError('Pending request or execution changed during saved-page materialization')
-            if authorize_current_access(conn, current, (read.page,)) is not True:
+            if authorize_current_access(conn, current, tuple(read.page for read in reads)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
-            return self._append_pending_checked(conn, current, read, expected_revision,
+            updated, fresh = self._append_pending_checked(conn, current, reads[0], expected_revision, *reads[1:],
                 authorize_current_access=authorize_current_access)
+        return updated, fresh, failure
 
     def authorize_pending_build_opening_with_prompt(self, world_id, conversation_id, turn_id, *,
                                                     expected_revision, expected_attempt,
