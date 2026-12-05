@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOpeningSceneToSingleBeat, insertPlanStructure, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addOpeningSceneToSingleBeat, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -342,4 +342,36 @@ it.each(['choice','option'] as const)('preserves every existing Play body throug
  for(const [id,slice] of before)expect(after.get(id),id).toEqual(slice);
  const source=tiptapJsonToSemanticMarkdown(editor.getJSON());expect(source.indexOf(`id=${inserted}`)).toBeGreaterThan(source.indexOf('Trailing cue.'));expect(source.indexOf(`id=${inserted}`)).toBeLessThan(source.indexOf('### Next scene'));const parsed=editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc).toJSON();
  for(const [id,slice] of before)expect(slicePlayableBodies(parsed).get(id),id).toEqual(slice);
+});
+
+it('splits just one destination and keeps the original option through save and reopen', () => {
+ const source = [
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','',
+  '<!-- dmb-playable-element:v2 kind=option id=option:key activates=scene:hall,scene:tower suppresses=scene:cellar -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->','### Hall','','Keep that cue.','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:tower -->','### Tower','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:cellar -->','### Cellar',
+ ].join('\n');
+ mount(source);
+ const sceneId = insertSceneOnPlanPath(editor, 'option:key', 'scene:hall', 'The locked gate');
+ const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toContain('- If the key fits');
+ expect(saved).toContain('Keep this cue.');
+ expect(saved).toContain('Keep that cue.');
+ editor.destroy();
+ mount(saved);
+ const reopened = indexPlayableStructureV2(editor.getJSON());
+ expect(reopened.status).toBe('ready');
+ if (reopened.status !== 'ready') throw new Error('Expected a playable Plan');
+ const inserted = reopened.index.scenes.find(scene => scene.sceneId === sceneId)!;
+ expect(reopened.index.options.find(option => option.optionId === 'option:key')).toMatchObject({
+  activates: [inserted.beatId, 'scene:tower'], suppresses: ['scene:cellar'], choiceId: 'choice:door',
+ });
+ const onward = reopened.index.choices.find(choice => choice.sceneId === sceneId)!;
+ expect(reopened.index.options.find(option => option.choiceId === onward.choiceId)?.activates).toEqual(['scene:hall']);
+ const before = editor.state.doc;
+ expect(() => insertSceneOnPlanPath(editor, 'option:key', 'scene:hall', 'Duplicate')).toThrow('This path changed');
+ expect(editor.state.doc).toBe(before);
 });

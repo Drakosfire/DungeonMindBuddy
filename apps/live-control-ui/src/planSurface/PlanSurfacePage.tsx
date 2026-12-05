@@ -26,7 +26,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addOpeningSceneToSingleBeat, insertPlanStructure, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addOpeningSceneToSingleBeat, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -2640,7 +2640,19 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {sceneEncounterContext && <div className="plan-scene-encounter-entry"><SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/></div>}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} visible={true} scenes={navigationScenes} nodes={navigationNodes}
-            sceneId={navigationSceneId} onSelect={navigatePlanScene} /> : null}
+            sceneId={navigationSceneId} onSelect={navigatePlanScene}
+            onInsertOnPath={!cardsViewActive && !sourceEditing && editor && !structureProtectionRef.current
+              ? (optionId, targetId, title) => {
+                const active = editorRef.current;
+                if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
+                  || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
+                const issues = getLiveFidelityWarnings(active.getJSON());
+                if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+                const sceneId = insertSceneOnPlanPath(active, optionId, targetId, title);
+                setSceneNavigation({ identity: navigationIdentity, sceneId });
+                writePlanScenePosition(worldId, documentId, sceneId);
+                setDocumentSceneJump({ identity: editorIdentity, sceneId });
+              } : undefined} /> : null}
         <div
           className="world-plan-document-view"
           data-testid="world-plan-document-view"

@@ -22,3 +22,12 @@
 .plan-cards-workspace .world-owned-plan__canvas { margin: 0; width: 100%; }
 .plan-cards-workspace .plan-surface-kicker:empty { display: none; }
 .plan-card-title { cursor: default; }
+
+.plan-card-path-insert {
+  grid-column: 1 / -1;
+  padding: .75rem;
+  border: 1px solid currentColor;
+  border-radius: .5rem;
+}
+.plan-card-path-insert label { margin-inline-end: .5rem; }
+.plan-card-path-insert button + button { margin-inline-start: .5rem; }

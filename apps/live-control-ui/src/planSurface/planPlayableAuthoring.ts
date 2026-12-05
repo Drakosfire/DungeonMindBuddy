@@ -465,3 +465,61 @@ export function setPlanOptionDestinations(editor: Editor, optionId: string, targ
   editor.view.dispatch(closeHistory(tr));
   if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused this destination change.");
 }
+
+
+/** Replace one authored activation with a detour and an explicit onward choice. */
+export function insertSceneOnPlanPath(editor: Editor, optionId: string, targetId: string, title: string) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("Open the editable Plan Document to insert a scene.");
+  }
+  const label = title.trim().replace(/\s+/g, " ");
+  if (!label) throw new Error("Give the new scene a title.");
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== "ready") throw new Error("Fix the playable structure first.");
+  const option = before.index.options.find(entry => entry.optionId === optionId);
+  if (!option?.activates.includes(targetId)) throw new Error("This path changed. Choose it again.");
+
+  const beatId = generatePlayableElementId("beat");
+  const sceneId = generatePlayableElementId("scene");
+  const choiceId = generatePlayableElementId("choice");
+  const onwardId = generatePlayableElementId("option");
+  const destinations = option.activates.map(id => id === targetId ? beatId : id);
+  const { schema, state } = editor;
+  const tr = state.tr;
+  state.doc.descendants((node, pos) => {
+    if (node.type.name !== "listItem" || node.attrs.playableElementId !== optionId) return;
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, playableActivates: destinations });
+    return false;
+  });
+  if (!tr.docChanged) throw new Error("This path could not be found in the editor.");
+
+  const heading = (level: number, kind: string, id: string, text: string, attrs = {}) =>
+    schema.nodes.heading.create({ level, playableElementKind: kind, playableElementId: id,
+      playableElementVersion: "v2", ...attrs }, schema.text(text));
+  tr.insert(tr.doc.content.size, [
+    heading(2, "beat", beatId, label, { playableBeatKind: "optional" }),
+    heading(3, "scene", sceneId, label),
+    heading(3, "choice", choiceId, "Continue the route", { playableSceneId: sceneId }),
+    schema.nodes.bulletList.create(null, schema.nodes.listItem.create({
+      playableElementKind: "option", playableElementId: onwardId, playableElementVersion: "v2",
+      playableActivates: [targetId],
+    }, schema.nodes.paragraph.create(null, schema.text("Continue to the prepared scene")))),
+  ]);
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== "ready"
+    || !after.index.scenes.some(entry => entry.sceneId === sceneId && entry.beatId === beatId)
+    || !after.index.choices.some(entry => entry.choiceId === choiceId && entry.sceneId === sceneId)
+    || !after.index.options.some(entry => entry.optionId === onwardId && entry.choiceId === choiceId && entry.activates[0] === targetId)) {
+    throw new Error("The new scene could not be connected to the existing route.");
+  }
+  const next = ownership(after.index);
+  for (const [id, relation] of ownership(before.index)) {
+    const expected = id === optionId
+      ? JSON.stringify(["option", option.choiceId, destinations, option.suppresses]) : relation;
+    if (next.get(id) !== expected) throw new Error("Inserting this scene would change another route.");
+  }
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused this path change.");
+  return sceneId;
+}

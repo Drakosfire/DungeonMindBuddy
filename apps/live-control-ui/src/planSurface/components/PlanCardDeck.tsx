@@ -1,20 +1,42 @@
-import { Contents } from "../../shared/Contents";
+import { useState } from "react";
+import { Contents, type ContentsEntry } from "../../shared/Contents";
 import type { WorldPlanCardNode } from "./WorldPlanCardProjection";
 import "./PlanCardDeck.css";
 
-export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible }: {
+export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInsertOnPath }: {
   visible: boolean;
+  onInsertOnPath?: (optionId: string, targetId: string, title: string) => void;
   scenes: readonly WorldPlanCardNode[];
   nodes: readonly WorldPlanCardNode[];
   sceneId: string | null;
   onSelect: (id: string | null) => void;
 }) {
+  const [pending, setPending] = useState<NonNullable<ContentsEntry["paths"]>[number] | null>(null);
+  const [error, setError] = useState("");
   const scenesById = new Map(scenes.map(scene => [scene.id, scene]));
   const beats = nodes.filter(node => node.kind === "beat");
   const firstSceneByBeat = new Map(beats.map(beat => [beat.id, scenes.find(scene => scene.parentId === beat.id)]));
   const choices = nodes.filter(node => node.kind === "choice");
 
-  return <Contents visible={visible} selectedId={sceneId} onSelect={onSelect}
+  return <>
+    {pending && onInsertOnPath && <form className="plan-card-path-insert" aria-label="Insert scene on path" onSubmit={event => {
+      event.preventDefault();
+      const title = String(new FormData(event.currentTarget).get("sceneTitle") ?? "");
+      try {
+        onInsertOnPath(pending.optionId, pending.targetId, title);
+        setPending(null);
+      } catch (cause) {
+        setError(cause instanceof Error ? cause.message : "Could not insert the scene.");
+      }
+    }}>
+      <p>{pending.label} → {pending.sceneTitle}</p>
+      <label>New scene title <input name="sceneTitle" required maxLength={120} autoFocus /></label>
+      <button type="submit">Insert scene</button>
+      <button type="button" onClick={() => setPending(null)}>Cancel</button>
+      {error && <p role="alert">{error}</p>}
+    </form>}
+    <Contents visible={visible} selectedId={sceneId} onSelect={onSelect}
+    onInsertOnPath={onInsertOnPath ? path => { setError(""); setPending(path); } : undefined}
     entries={scenes.map(scene => ({
       ...scene,
       paths: choices.filter(choice => choice.sceneId === scene.id ||
@@ -27,5 +49,6 @@ export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible }: {
             sceneTitle: beatTitle ? `${beatTitle} (opens ${destination.title})` : destination.title }];
         }))),
       groupTitle: beats.find(beat => beat.id === scene.parentId)?.title,
-    }))} />;
+    }))} />
+  </>;
 }
