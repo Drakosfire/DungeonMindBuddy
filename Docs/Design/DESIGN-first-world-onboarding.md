@@ -57,7 +57,7 @@ For a returning user, make it easy to continue their last relevant World or sele
 2. **See what Buddy found.** From the saved source, start extraction. Show suggested people, places and relationships in readable language with supporting excerpts. The user can reject or correct mistakes and explicitly confirm what enters the World.
 3. **Explore the result.** Open Graph with the accepted objects visible and legible. Select a node, follow a named relationship and check its source. Offer a direct supported path to add or revise an object or connection, then show the saved change.
 4. **Ask for useful help.** Offer an example creative request and a separate question connecting two sources. Distinguish a proposed edit from an answer; show citations and uncertainty, let the creator accept or reject changes, and make saving and reopening clear.
-5. **Bring it to the table.** From the creator's own material, make a playable Plan, open it in Play and prepare an encounter. Explain Beats and Scenes where they are needed. Show the creator how to deliver the agreed artifact only after its sharing or export path is verified.
+5. **Bring it to the table.** From the creator's own material, make a playable Plan, open it in Play and prepare an encounter. Teach beats by grouping scenes the GM expects to run together. Carry the saved opening into Play in the same World.
 
 Use **demonstrate → guided attempt → independent action** throughout. The first demonstration is brief and dismissible; the written guide and short captioned video remain available. The learner should be able to skip guidance, move between surfaces and return to it without losing their place or work. The tutorial should never claim completion based on a button click alone: a saved page, reviewed graph item or playable scene is the visible outcome.
 
@@ -77,6 +77,12 @@ They write a scene in which a ferryman offers the party a crossing if they retur
 | Run the scene in Play | In the same World, start the saved Plan, run the decision and record the party’s choice in the scene notes. Reopen the session and check that the choice persisted. |
 
 The [desktop guide](../Guides/GUIDE-desktop-one-shot.md) records the production walkthrough from Build through Play in one World. The ferryman example is original teaching material for the writer’s World.
+
+### For the GM who thinks in outlines
+
+Let the writer start with names. In the proposed Plan outline, three scene titles and one decision make a useful first draft. Zoom from the whole evening to a beat, open its scene card, add a clue or an encounter, and return to the same spot. Use the authored scene names throughout Plan and Play. The ordinary Build-to-Plan guide remains the reference for today’s controls.
+
+Teach this in three passes. Demonstrate the celebration and fire routes in Hempholm, invite the writer to outline what happens if Guz captures the sheep, then let them build a fork for their own adventure unaided. Pair a one-page reference with a short captioned recording of that same zoom, edit, launch and return sequence once it ships. The recording should show the cursor selecting a prepared encounter and the GM deciding when it starts. [Worked outlines and proposed interaction](DESIGN-outline-first-plan.md)
 
 ### Learn from Sizzek, then create something original
 
