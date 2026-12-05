@@ -3703,12 +3703,10 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each(['active', 'superseded', 'rejected', 'contextual', 'unclear'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+  it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
-    const rejected = state === 'rejected' || state === 'unclear';
-    const rejection = state === 'unclear'
-      ? new LiveApiError('Which source should Buddy check, and what should it verify? No sources were searched.', 409, {code:'build_contextual_query_uncertain'})
-      : new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'});
+    const rejected = state === 'rejected';
+    const rejection = new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'});
     const continuations = state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
     const context = await buildGraphContext();
     const authority = context.receipt.graph_authority;
@@ -3790,6 +3788,46 @@ describe("one App-level World conversation host across Plan and Play", () => {
     }
     if (!rejected) expect(composer).toHaveValue('');
     expect(bridge.insert).not.toHaveBeenCalled();
+  });
+
+  it('recovers a rejected ordinary contextual query and keeps its question after reopening', async () => {
+    const prompt = 'Which source should Buddy check, and what should it verify? No sources were searched.';
+    const original = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    const bridge = retryBridge();
+    vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(async request => {
+      const rejectedTurn = turn('plan', 1, '');
+      const interrupted = history([{
+        ...rejectedTurn, turn_id: request.turn_id, lifecycle_status: 'interrupted',
+        user_text: request.message, assistant_text: null,
+        provenance:{...rejectedTurn.provenance, surface_id:'build',
+          primary_work:{...rejectedTurn.provenance.primary_work, kind:'build', object_id:'source-one'}},
+      }]);
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(interrupted);
+      vi.mocked(readActiveConversationMessages).mockImplementation(async (...args) => {
+        const page = await original(...args);
+        return {...page, messages:page.messages.map(row => row.turn_id === interrupted.turns[0].turn_id
+          ? {...row, author_interaction:'clarify_query' as const} : row)};
+      });
+      throw new LiveApiError(prompt, 409, {code:'build_contextual_query_uncertain'});
+    });
+    onTestFinished(() => vi.mocked(readActiveConversationMessages).mockImplementation(original));
+    const view = render(<Harness initial="build" buildBridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
+    const composer = await screen.findByRole('textbox', {name:'Message DungeonBuddy'});
+    fireEvent.change(composer, {target:{value:'Check again'}});
+    fireEvent.click(screen.getByRole('button', {name:'Send message'}));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+    expect(sent.clarification_choice).toBeUndefined();
+    await waitFor(() => expect(screen.getAllByText(prompt).length).toBeGreaterThan(0));
+    expect(localStorage.getItem(canonicalPendingKey(WORLD,sent.turn_id))).toBeNull();
+    view.unmount();
+    render(<Harness initial="build" buildBridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
+    expect(await screen.findByText(prompt)).toBeVisible();
+    expect(screen.queryByRole('button', {name:'Retry', exact:true})).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', {name:'Message DungeonBuddy'}), {target:{value:'Check Session 6 only.'}});
+    expect(screen.getByRole('button', {name:'Send message'})).toBeEnabled();
   });
 
   it('opens a named related saved-page citation inline without technical details through the mounted Build conversation',async()=>{

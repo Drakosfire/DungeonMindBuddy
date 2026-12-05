@@ -7795,6 +7795,8 @@ export function WorldPlanAgentConversation({
     </div>);
     const turnReferences=turn.authored_references??(turn.retry_context?.schema==='dmb_turn_retry_context_row_v2'?turn.retry_context.authored_references:null)??savedMessage?.authored_references;
     const selectPassage = isBuild && (turn.retry_context?.author_interaction ?? savedMessage?.author_interaction)==='select_passage';
+    const clarifyContextualQuery = (turn.retry_context?.author_interaction ?? savedMessage?.author_interaction)==='clarify_query';
+    const contextualQueryPrompt = <p>Which source should Buddy check, and what should it verify? No sources were searched.</p>;
     const onOriginalPage = buildMode?.savedSource?.documentId===turn.provenance.primary_work.object_id && !!buildMode?.composeBridge;
     const passagePrompt = (onContinue:()=>Promise<void>) => <div className="world-plan-agent-conversation__turn-status">
       <p>{onOriginalPage ? 'Select the passage on this page that you want Buddy to revise.' : 'Open the original page to select the passage you want Buddy to revise.'}</p>
@@ -7840,13 +7842,13 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {clarifyContextualQuery ? contextualQueryPrompt : choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
           {choiceWorkbook}
-          {!historicalAttempt && (isBuild || !isReadOnly) && !turn.assistant_text
+          {!historicalAttempt && !clarifyContextualQuery && (isBuild || !isReadOnly) && !turn.assistant_text
             && ['failed','interrupted'].includes(turn.lifecycle_status)
             && (isBuild ? turn.provenance.surface_id === 'build'
               : turn.provenance.surface_id === 'plan' && turn.provenance.primary_work.object_id === documentId)
@@ -8049,7 +8051,8 @@ export function WorldPlanAgentConversation({
           </div>
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status" ref={node => observeSavedReply(node, turn)}>
-          {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
+          {clarifyContextualQuery ? contextualQueryPrompt
+            : !historicalAttempt && isBuild && turn.provenance.surface_id==='build'
             ? retryAvailability === "unavailable" || (!turn.retry_context?.eligible && turn.retry_context?.reason !== "send_again")
               ? retryUnavailableNotice : <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>

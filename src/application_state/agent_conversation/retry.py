@@ -42,7 +42,7 @@ class RetryContext(StrictModel):
     successor_id: UUID | None
     ordinal: int = Field(strict=True, ge=0)
     eligible: bool
-    author_interaction: Literal["select_passage"] | None = None
+    author_interaction: Literal["select_passage", "clarify_query"] | None = None
     reference_image_id: UUID | None = None
     reason: Literal[
         "ready",
@@ -371,11 +371,12 @@ def _settled(conn, turn, *, lock=False):
 
 def author_interaction(surface_id, work_kind, status, failure_code):
     """Project a saved host decision, never provider text or an edit grant."""
-    if (surface_id, work_kind, status, failure_code) == (
-        "build", "build", "interrupted", "build_compose_target_unavailable"
-    ):
-        return "select_passage"
-    return None
+    if (surface_id, work_kind, status) != ("build", "build", "interrupted"):
+        return None
+    return {
+        "build_compose_target_unavailable": "select_passage",
+        "build_contextual_query_uncertain": "clarify_query",
+    }.get(failure_code)
 
 
 def _supports_context(meta):

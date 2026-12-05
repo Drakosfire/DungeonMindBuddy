@@ -2,7 +2,7 @@ import type {AuthoredReferenceInput} from './types';
 import {isAuthoredReferences} from '../agentInteraction/authoredGraphReferences';
 import {authenticatedApiFetch,historyRequestHeader,LiveApiError} from './liveApi';
 import type {ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
-export type AuthorInteraction = 'select_passage';
+export type AuthorInteraction = 'select_passage' | 'clarify_query';
 interface TurnRetryContextBase {
  author_interaction?: AuthorInteraction;
  reference_image_id?: string;
@@ -16,7 +16,7 @@ const exact=(v:unknown,keys:string[]):v is Record<string,any>=>!!v&&typeof v==='
 export function decodeRetryContext(value:unknown,world:string,conversation:string,turn:string):TurnRetryContext|null {
  if(value===null)return null;
  if(!exact(value,['world_id','conversation_id','turn_id','revision','root_id','predecessor_id','successor_id','ordinal','eligible','reason',...(value&&typeof value==='object'&&'schema' in value?['schema','authored_references']:[]),...(value&&typeof value==='object'&&'author_interaction' in value?['author_interaction']:[]),...(value&&typeof value==='object'&&'reference_image_id' in value?['reference_image_id']:[])])
-  ||('author_interaction' in value&&value.author_interaction!=='select_passage')
+  ||('author_interaction' in value&&!['select_passage','clarify_query'].includes(value.author_interaction))
   ||('reference_image_id' in value&&!retryUuid(value.reference_image_id))
   ||('schema' in value&&(value.schema!=='dmb_turn_retry_context_row_v2'||!isAuthoredReferences(value.authored_references,world)))
   ||value.world_id!==world||value.conversation_id!==conversation||value.turn_id!==turn

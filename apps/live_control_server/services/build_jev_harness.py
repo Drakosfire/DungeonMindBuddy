@@ -175,14 +175,17 @@ class BuildJevHarness:
             if adapter.turn is None and not self.calls:
                 logging.getLogger(__name__).exception("Build preparation failed before durable admission or provider dispatch")
             from .build_failure_diagnostic import failure_code
-            target_unavailable = failure_code(exc) == "build_compose_target_unavailable"
+            recorded_failure = (exc.code if isinstance(exc, AgentTurnServiceError)
+                                and exc.code == "build_contextual_query_uncertain" else failure_code(exc))
+            target_unavailable = recorded_failure == "build_compose_target_unavailable"
+            preserve_failure = recorded_failure in {"build_compose_target_unavailable", "build_contextual_query_uncertain"}
             trace.complete_phase(span, status="error")
             try:
                 if adapter.turn is not None and not isinstance(adapter.turn, MixedCompletedTurnV1) and adapter.turn.status == "running":
                     _interrupt_policy_delivery(adapter.service, adapter.turn,
                         trace=trace,
                         output_limit_exceeded=self.output_limit_exceeded,
-                        failure_code_override="build_compose_target_unavailable" if target_unavailable else None)
+                        failure_code_override=recorded_failure if preserve_failure else None)
             finally:
                 trace.finalize_and_log(
                     status="error",
