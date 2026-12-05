@@ -1014,7 +1014,8 @@ Build, Plan and Play preparation. It carries out verified source membership
 and retained Graph facts after closing the Core scope. If the activation is
 absent, ordinary preparation opens the same resolved revision after the
 probe closes. App's current access, claim and settlement checks still own
-admission. The opt-in starts off. Source-only and anchored paths need no
+admission. The production image attempts the reader by default and the
+exact Core revision's published proof is the opt-in. Source-only and anchored paths need no
 selective probe. Existing author-selected references and recovery paths
 retain their original authority.
 
@@ -1035,6 +1036,12 @@ at that pin. The existing Core publisher's preparation function derived
 the expected ordinary proof digest without writing an activation. Obtain
 the WorldGraph owner's publication receipt for that exact record, or repeat
 the preflight if the head advances. [Serving preflight](evidence/elderwyld-selective-serving-preflight.json)
+
+The serving database had zero selective activations across 148 Graph heads
+in the follow-up read-only check. Three lookups for the inactive Elderwyld
+pin on one open connection took 0.236–0.520 ms. This measures the lookup
+alone. The ordinary path still consumes the observed revision after the
+selective scope closes.
 
 Standalone checks on `9e719255d3f` used fixed transports and in-memory
 Core. The source-required controls reached shared preparation only after
