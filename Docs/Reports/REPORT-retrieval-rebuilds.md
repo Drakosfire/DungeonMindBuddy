@@ -2537,8 +2537,8 @@ selected, and reopened through the ordinary route.
 
 ###### Preserve literal order after an explicit session cutoff
 
-With exact term results and source scopes held, fetched main
-`10ca216a82dc` opened lexical evidence for 42 required items and moved
+With exact term results and source scopes held, the main lexical owner at
+`982d6e524dd` opened evidence for 42 required items and moved
 580,785 bytes. The substantive cap draft opened evidence for 58 and moved
 472,587 bytes. Main's physical-only rule let 23 case/source pairs exceed
 the draft's substantive ceiling. Removing just that ceiling while keeping
@@ -2558,8 +2558,44 @@ The runtime replay retained the exact open order in the 12 unscoped cases.
 The three scoped cases changed order. Q15 improved from six to seven
 lexically covered items and transferred 2,707 fewer bytes. Q14 and Q16
 held their required lexical coverage. They transferred 440 and 2,007
-additional bytes respectively. The ordinary result and all serving gates
-remain to verify. [Matched order, transfer and coverage receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+additional bytes respectively. [Matched order, transfer and coverage receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
+###### Ordinary Q15 recovered the passage and lost coverage at selection
+
+Ordinary writer-off Build at `eedc2b0f643b` admitted the exact 616-byte pin
+at position 26 among 30 published recap passages. Jev selected it and its
+citation reopened in the writer packet. The registered run and this run
+bound lexical search to the same original query. The published catalogs
+shared 24 pins. Counts from the mixed source matches include nonrecap
+sections and cannot establish a change in Core term candidates.
+
+The exact packet join retained five of the prior six required items and
+added none. The one prior item that dropped was coverable by a catalogued
+match that Jev did not select. Of the three other missing items, two were
+coverable by acquired evidence left out of the final packet and one was
+missing upstream. The change qualified the specific passage recovery.
+Q15 still missed its ordinary coverage gate.
+
+| Writer-off ordinary Build Q15 | Registered | Cutoff order |
+|---|---:|---:|
+| Required evidence | 6/9 | 5/9 |
+| Citations reopened exactly | 471 | 488 |
+| Recap transfer bytes | 159,643 | 156,085 |
+| Whole recap reads or substantive violations | 0 | 0 |
+| Jev calls / source grant groups | 8 / 5 | 6 / 4 |
+| App SELECT / mutation / commit tags before ready | 1,353 / 121 / 127 | 1,011 / 91 / 97 |
+| Writer packet bytes | 185,516 | 191,989 |
+| Dispatch to first Jev | 0.239 s | 0.340 s |
+| Dispatch to verified writer-ready | 17.456 s | 13.253 s |
+| Dispatch to local writer transport | 18.228 s | 13.533 s |
+
+Both runs used the same frozen Core projection and returned Jev model.
+Fresh decisions changed call and grant counts. The 4.203 s difference is
+observational. Disjoint App storage accounted for 9.118 s and 6.878 s.
+The local transport marker is downstream of writer-ready. Browser Send
+and saved reply were outside this isolated check. No writer provider call
+ran. The test conversation returned 404 after deletion, and both owned
+fixtures were removed. [Ordinary Q15 receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### Distinguish whole-article offer timing from writer selection
 

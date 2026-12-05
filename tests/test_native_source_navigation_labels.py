@@ -106,7 +106,10 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
     opened = []
     observed = []
-    def nominate(_context, _access, recap_sources, _text, *, reserve_transfer=None):
+    def nominate(_context, _access, recap_sources, text, *, source_scope_text,
+                 recap_session_cutoff, reserve_transfer=None):
+        assert text == source_scope_text == question
+        assert recap_session_cutoff == (None if keep_later else 9)
         opened.extend(recap_sources)
         return (), True
 

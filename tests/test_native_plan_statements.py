@@ -233,7 +233,7 @@ def test_selected_recap_statement_and_second_passage_share_reservation(applicati
         decisions.append(allowed)
         return allowed
     combined = _bounded_assertion_passages(access, (second,), nullcontext, reserve_transfer=reserve)
-    assert decisions == [False] and combined[second] is None
+    assert decisions == [False] and second not in combined
     reopened, unavailable = selected(lane, ctx, reserve_transfer=NativeRecapTransferBudget(lambda: access).reserve)
     assert not unavailable and reopened == first
 
