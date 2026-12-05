@@ -1999,7 +1999,7 @@ def test_pending_append_binding_returns_validated_execution_after_source_settlem
         AgentConversationService()._bind_execution_append(receipt, changed)
 
 
-def pending_runtime_freeze_case():
+def pending_runtime_freeze_case(*, contextual=False):
     from types import SimpleNamespace
     from hashlib import sha256
     from application_state.agent_conversation.build_source_free import BuildSourceObservationV1, BuildConversationObservationV1
@@ -2013,6 +2013,8 @@ def pending_runtime_freeze_case():
     from tests.test_build_jev_estimated_continuations import counter
     _, policy = pending_execution_pair()
     intent = policy.action.intent
+    if contextual:
+        intent = intent.model_copy(update={"message": "Which one?"})
     markdown = '# Current page\nCaptured saved authoring context.'
     digest = sha256(markdown.encode()).hexdigest()
     intent = intent.model_copy(update={'primary_work': intent.primary_work.model_copy(update={'expected_content_sha256': digest})})
@@ -2033,7 +2035,7 @@ def pending_runtime_freeze_case():
         'capability_sha256': None, 'conversation_id': str(conversation.conversation_id),
         'pointer_revision': conversation.pointer_revision, 'history': history, 'working_draft': None, 'page_target': None}
     state = semantic_routing_state(request.message, host, None, include_surface=True, include_paragraph_catalog=False)
-    questions = {'requested_work': opening_work_question(SCOPED_BUILD_MENU_DIGEST)}
+    questions = {'requested_work': opening_work_question(SCOPED_BUILD_MENU_DIGEST, contextual=contextual)}
     body = {'model': 'jev-1.14.0', 'state': state, 'questions': questions}
     raw = json.dumps(body)
     projection = DriverDecisionProjection(state_json=json.dumps(state), questions_json=json.dumps(questions),
@@ -2053,12 +2055,13 @@ def pending_runtime_freeze_case():
             requested_revision_id=None, observed_head_revision_id=None), conversation_observation=conversation)
 
 
-def test_real_build_runtime_freezer_emits_pending_input_without_source_or_catalog():
+@pytest.mark.parametrize("contextual", [False, True])
+def test_real_build_runtime_freezer_emits_pending_input_without_source_or_catalog(contextual):
     from apps.live_control_server.services.plan_source_turn import freeze_build
     from application_state.agent_conversation.native_context import (
         NativeBuildPendingProviderInputV3, NativeBuildRequestQueryV1, SurfaceNativeContextReceiptV1,
     )
-    kwargs = pending_runtime_freeze_case()
+    kwargs = pending_runtime_freeze_case(contextual=contextual)
     receipt, execution, membership = freeze_build(**kwargs)
     assert type(receipt) is SurfaceNativeContextReceiptV1 and type(receipt.assembled_input) is NativeBuildPendingProviderInputV3
     assert type(receipt.native_query) is NativeBuildRequestQueryV1 and receipt.source_authority.binding is None
@@ -2067,6 +2070,11 @@ def test_real_build_runtime_freezer_emits_pending_input_without_source_or_catalo
     wire = kwargs['view']['payloadJson']
     assert str(receipt.native_query.conversation_observation.conversation_id) not in wire
     assert receipt.context_receipt_sha256 not in wire
+    assert ("resolve_from_dialogue" in wire) == contextual
+    if contextual:
+        kwargs["request"].selected_knowledge = object()
+        with pytest.raises(ValueError, match="requires fresh transcript-only Build"):
+            freeze_build(**kwargs)
 
 
 def test_real_build_runtime_freezer_admits_only_its_bound_contextual_query():
