@@ -343,7 +343,7 @@ class NativeCheckpointHandoff:
 
     committed: tuple[Turn, repo.RetrievalCheckpointImage] | None = None
 
-    def take(self, world_id, conversation_id, turn_id, revision, attempt, *, final_event_type=None):
+    def take(self, world_id, conversation_id, turn_id, revision, attempt, *, final_event_types=()):
         owned, self.committed = self.committed, None
         if owned is None:
             return None
@@ -352,9 +352,9 @@ class NativeCheckpointHandoff:
             world_id, conversation_id, turn_id, revision, attempt,
         ):
             return None
-        if final_event_type is not None:
+        if final_event_types:
             events = turn.graph_context_execution.events
-            if not events or type(events[-1]) is not final_event_type:
+            if not events or type(events[-1]) not in final_event_types:
                 return None
         return owned
 
@@ -4123,6 +4123,8 @@ class AgentConversationService:
         from .build_pending_app_coverage import pending_writer_access_pages
         from .native_corpus import NativeBodyReadAuthorizedV1, NativeBodySearchAuthorizedV1, NativeDirectSourceAuthorizedV1
         from .native_execution import SurfaceNativeExecutionV1
+        from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1
+        from .native_plan_statements import NativePlanStatementReadAuthorizedV1
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
                              authorize_direct_sources_locked, observe_direct_sources_locked,
@@ -4138,21 +4140,22 @@ class AgentConversationService:
         access_metric = f"native_{family}_access" if family else None
         closed_access = type(authorize_current_access) is PendingBuildWorldAccess
         reuse_locked_owner = closed_access and producer in (
-            authorize_direct_sources_locked, observe_direct_sources_locked, observe_selected_read_locked,
+            authorize_read, observe_selected_read_locked, authorize_direct_sources_locked, observe_direct_sources_locked,
             authorize_body_search_locked, observe_body_search_locked,
             authorize_body_reads_locked, observe_body_reads_locked,
         )
         guarded_prefix = None
         owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
         if owns_handoff:
-            grant_type = {
-                observe_direct_sources_locked: NativeDirectSourceAuthorizedV1,
-                observe_body_reads_locked: NativeBodyReadAuthorizedV1,
-                observe_body_search_locked: NativeBodySearchAuthorizedV1,
+            grant_types = {
+                observe_selected_read_locked: (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1),
+                observe_direct_sources_locked: (NativeDirectSourceAuthorizedV1,),
+                observe_body_reads_locked: (NativeBodyReadAuthorizedV1,),
+                observe_body_search_locked: (NativeBodySearchAuthorizedV1,),
             }.get(producer)
-            if closed_access and grant_type is not None:
+            if closed_access and grant_types:
                 guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
-                    expected_revision, expected_attempt, final_event_type=grant_type)
+                    expected_revision, expected_attempt, final_event_types=grant_types)
             else:
                 checkpoint_handoff.committed = None
         with unit_of_work(_ready_dsn()) as conn:
@@ -4205,9 +4208,10 @@ class AgentConversationService:
                 return turn, False
             grant_view = None
             if (owns_handoff and closed_access and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                    and producer in (authorize_direct_sources_locked, authorize_body_reads_locked, authorize_body_search_locked)
+                    and producer in (authorize_read, authorize_direct_sources_locked, authorize_body_reads_locked,
+                                     authorize_body_search_locked)
                     and type(runtime_view) is Turn and runtime_view is not turn):
-                with storage_phase("native_source_handoff_view_check"):
+                with storage_phase("native_graph_handoff_view_check" if family == "graph" else "native_source_handoff_view_check"):
                     if runtime_view == turn:
                         grant_view = runtime_view
             if grant_view is not None:
@@ -4265,22 +4269,25 @@ class AgentConversationService:
 
     def authorize_pending_native_read(self, world_id, conversation_id, turn_id, *,
                                       expected_revision, expected_attempt, event_id,
-                                      record_kind, record_ids, authorize_current_access):
+                                      record_kind, record_ids, authorize_current_access,
+                                      checkpoint_handoff=None, runtime_view=None):
         from .native_reads import authorize_read
         return self._pending_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=authorize_read, event_id=event_id, record_kind=record_kind, record_ids=record_ids,
-            authorize_current_access=authorize_current_access)
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
+            runtime_view=runtime_view)
 
     def observe_pending_native_read(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, event_id,
-                                    authorization_event_id, reads, unavailable_ids, authorize_current_access):
+                                    authorization_event_id, reads, unavailable_ids, authorize_current_access,
+                                    checkpoint_handoff=None):
         from .native_reads import observe_selected_read_locked
         return self._pending_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=observe_selected_read_locked, event_id=event_id,
             authorization_event_id=authorization_event_id, reads=reads, unavailable_ids=unavailable_ids,
-            authorize_current_access=authorize_current_access)
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff)
 
     def authorize_pending_native_retrieval(self, world_id, conversation_id, turn_id, *,
                                            expected_revision, expected_attempt, authorization,
@@ -4345,7 +4352,7 @@ class AgentConversationService:
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
             owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
-                final_event_type=ProviderOutcomeEventV1)
+                final_event_types=(ProviderOutcomeEventV1,))
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 guarded_prefix = owned
         with _execution_append_transaction(lambda _name: nullcontext()) as conn:
