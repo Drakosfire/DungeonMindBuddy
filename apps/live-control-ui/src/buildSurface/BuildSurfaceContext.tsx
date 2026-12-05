@@ -2,6 +2,8 @@ import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { createPortal } from "react-dom";
 import {useTourNavigationOwner,useTourNavigationGuard} from '../guidedTour/Navigation';
 import { useOptionalAgentInteraction } from "../agentInteraction/AgentInteractionProvider";
+import { RULES_LOOKUP_TOOL } from "../rulesLookup/rulesLookupProjection";
+import { STATBLOCK_WORKBENCH_TOOL } from "../statblocks/statblockWorkbenchProjection";
 import { BUILD_FIND_EXISTING_TOOL_ID } from "./reference/buildReferenceIds";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
@@ -251,6 +253,12 @@ export function BuildSurfaceContext({
               markdown={savedPage.committed_markdown}
               disabled={documentMutationBusy || !session || session.dirty || buildSaveStateFor(session) !== "saved"}
             /> : null}
+          {[RULES_LOOKUP_TOOL, STATBLOCK_WORKBENCH_TOOL].map(tool =>
+            agentInteraction?.surfaceInteractionPublication?.surfaceId === "build"
+            && agentInteraction.surfaceInteractionPublication.tools.some(item => item.id === tool.id && item.availability.status === "enabled")
+              ? <SurfaceContextAction key={tool.id} className="build-navbar-tool"
+                  onClick={() => openReferenceTool?.(tool.id)}>{tool.label}</SurfaceContextAction>
+              : null)}
           {activeDocumentId ? <>
             <SurfaceContextAction className="build-navbar-tool" aria-label="Link existing node" title={guest ? "Node linking in Build is not yet available to guests" : "Link an existing graph node"} disabled={guest || !linkAvailable || !renameAdmitted || documentMutationBusy}
               onClick={() => { if (linkAvailable) openReferenceTool?.(BUILD_FIND_EXISTING_TOOL_ID); }}>Link node</SurfaceContextAction>
