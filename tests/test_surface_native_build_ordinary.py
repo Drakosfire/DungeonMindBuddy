@@ -3684,9 +3684,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
         @contextmanager
         def lose_rules_ack(dsn):
+            before = len(reopened)
             with original_uow(dsn) as conn:
                 yield conn
-            if reopened and reopened[-1][0] is conn:
+            if len(reopened) > before and reopened[-1][0] is conn:
                 raise RuntimeError("lost Rules open acknowledgement")
 
         def check_rules_ack(service, scope, **kwargs):
@@ -3698,12 +3699,25 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 stored = conn.execute("SELECT revision, payload FROM agent.turn_rules_execution "
                     "WHERE turn_id=%s AND product_attempt=%s", (turn_id, scope.product_attempt)).fetchone()
             assert stored == (opened.revision, opened.execution.model_dump(mode="json", by_alias=True))
+            recovered = original_begin_rules(service, scope.model_copy(update={"execution_id": uuid4()}), **kwargs)
+            assert recovered == opened and kwargs["checkpoint_handoff"].committed is None
             raise ApplicationStateConflictError("Rules open acknowledgement was lost")
+
+        def check_guarded_rules_reopen(service, scope, **kwargs):
+            opened = original_begin_rules(service, scope, **kwargs)
+            handoff = kwargs["checkpoint_handoff"]
+            before = handoff.committed
+            assert before is not None and before[1].storage[2] is not None
+            recovered = original_begin_rules(service, scope.model_copy(update={"execution_id": uuid4()}), **kwargs)
+            assert recovered == opened and handoff.committed == before
+            return recovered
 
         monkeypatch.setattr(repository, "capture_retrieval_checkpoint_after_rules_open", compare_rules_checkpoint)
         if interrupt_after == "rules_open_ack":
             monkeypatch.setattr(conversation_service, "unit_of_work", lose_rules_ack)
             monkeypatch.setattr(AgentConversationService, "begin_pending_rules_execution", check_rules_ack)
+        else:
+            monkeypatch.setattr(AgentConversationService, "begin_pending_rules_execution", check_guarded_rules_reopen)
     if interrupt_after == "source_preparation_callback":
         authorize_preparation = PendingBuildSourcePreparation._authorize
 
