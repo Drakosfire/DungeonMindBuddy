@@ -1575,7 +1575,9 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
     assert grant_snapshot(case) == corrupted
 
 
-@pytest.mark.parametrize('outcome', ['complete', 'unavailable', 'epoch-changed', 'integrity-error'])
+@pytest.mark.parametrize('outcome', [
+    'complete', 'unavailable', 'epoch-changed', 'wide-passage', 'integrity-error', 'nomination-error',
+])
 def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     publication_lane, tmp_path, monkeypatch, outcome,
 ):
@@ -1590,9 +1592,11 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    detail = (' The repairs were careful and durable, and the group examined the work afterward.'
+              if outcome == 'wide-passage' else '')
     bodies = (
-        '---\ntitle: First recap\n---\n\nÉphanna repaired the bridge.\n\nUnrelated first detail.\n',
-        '---\ntitle: Second recap\n---\n\nThe guard repaired the bridge.\n\nUnrelated second detail.\n',
+        f'---\ntitle: First recap\n---\n\nÉphanna repaired the bridge.{detail}\n\nUnrelated first detail.\n',
+        f'---\ntitle: Second recap\n---\n\nThe guard repaired the bridge.{detail}\n\nUnrelated second detail.\n',
     )
     second_digest = sha256(bodies[1].encode()).hexdigest()
     published = {}
@@ -1645,6 +1649,17 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
     install_recap_passage_reader(monkeypatch, view_type, requested)
     original_spans = core.open_admitted_native_evidence_spans
+    nominations = []
+    original_nominate = core._nominate_direct_recap
+
+    def nominate(fresh, source, query, refs):
+        artifact_id = source.source_artifact.source_artifact_id
+        nominations.append(artifact_id)
+        if outcome == 'nomination-error' and len(nominations) >= 2 and artifact_id == nominations[1]:
+            raise PersistenceIntegrityError('Fixture second source nomination error')
+        return original_nominate(fresh, source, query, refs)
+
+    monkeypatch.setattr(core, '_nominate_direct_recap', nominate)
 
     def open_spans(access, evidence_ids, **kwargs):
         nonlocal advance_epoch
@@ -1662,16 +1677,18 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                            and e.authorization_event_id in {g.event_id for g in grants}
                            for e in turn.graph_context_execution.events)
             passage_batches.append(tuple(evidence_ids))
-            if outcome == 'integrity-error':
-                raise PersistenceIntegrityError('Fixture group integrity error')
         elif passage_batches and evidence_ids[0] in passage_batches[0]:
             retries.append(evidence_ids[0])
             if outcome == 'integrity-error' and evidence_ids[0] == passage_batches[0][1]:
                 raise PersistenceIntegrityError('Fixture second source integrity error')
         opened = original_spans(access, evidence_ids, **kwargs)
         if len(evidence_ids) == 2:
+            if outcome == 'integrity-error':
+                raise PersistenceIntegrityError('Fixture group integrity error after transfer')
             if outcome == 'epoch-changed':
                 advance_epoch = True
+            if outcome == 'wide-passage':
+                assert opened.passages == (None, None)
             if outcome == 'unavailable':
                 return replace(opened, passages=(opened.passages[0], None), complete=False)
         return opened
@@ -1706,8 +1723,16 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1
                 and e.authorization_event_id in {g.event_id for g in grants}]
     assert len(published) == len(grants) == 2
+    if outcome == 'nomination-error':
+        assert not passage_batches
+        assert nominations == [g.source_artifact_id for g in grants] * 2
+        first, = observed
+        assert first.authorization_event_id == grants[0].event_id and first.excerpt is not None
+        assert case.turn.status == 'interrupted' and case.turn.completion is None
+        return
     assert len(passage_batches) == 1
-    assert retries == (list(passage_batches[0]) if outcome in {'epoch-changed', 'integrity-error'} else [])
+    assert retries == (list(passage_batches[0])
+                       if outcome in {'epoch-changed', 'wide-passage', 'integrity-error'} else [])
     if outcome == 'integrity-error':
         first, = observed
         assert first.authorization_event_id == grants[0].event_id
@@ -1717,6 +1742,8 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     assert [e.authorization_event_id for e in observed] == [g.event_id for g in grants]
     assert [e.excerpt is not None for e in observed] == [True, outcome != 'unavailable']
     available = [e for e in observed if e.excerpt is not None]
+    if outcome == 'wide-passage':
+        assert all(2 * len(e.excerpt.text.encode()) >= e.catalog.body_bytes for e in available)
     assert passage_batches[0][:len(available)] == tuple(e.catalog.span_pin.evidence_ref_id for e in available)
     assert case.turn.status == 'completed'
     citations = case.turn.completion.native_body_citations

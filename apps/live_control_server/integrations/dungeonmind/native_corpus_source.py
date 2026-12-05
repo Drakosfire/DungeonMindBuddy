@@ -572,14 +572,14 @@ class NativeRecapTransferBudget:
         self._charged = {}
         self._lock = Lock()
 
-    def reserve(self, artifact, revision, proof, body_size):
+    def reserve(self, artifact, revision, proof, body_size, *, allow_replay=False):
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
         with self._lock:
             total = self._charged.get(key, 0) + width
-            if total >= body_size:
+            if total + (width if allow_replay else 0) >= body_size:
                 return False
             self._charged[key] = total
             return True
@@ -901,10 +901,11 @@ class DirectNativeSourceBatch:
     published_group_limit = min(MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
                                 MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES // MAX_NATIVE_TEXT_PASSAGE_BYTES)
 
-    def __init__(self, prepared, authority, scope, *, reserve_transfer=None):
+    def __init__(self, prepared, authority, scope, *, reserve_transfer=None, transfer_budget=None):
         self.prepared = prepared
         self.authority = authority
         self.reserve_transfer = reserve_transfer
+        self.transfer_budget = transfer_budget
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -931,17 +932,35 @@ class DirectNativeSourceBatch:
         return self.fresh_index.get(key)
 
     def published_choice(self, key):
+        if self.reserve_transfer is not None and self.transfer_budget is None:
+            return False
         source = self.prepared.direct_source_index.get(key)
         return source is not None and is_registered_recap(source)
 
     def read_published_group(self, keys, *, user_text):
-        """Return ordered verified results, or leave the group to single-source reads."""
-        from application_state.agent_conversation.corpus_source_search import terms
-
+        """Return verified slots by index, leaving deferred slots to single reads."""
         if not 2 <= len(keys) <= self.published_group_limit:
             raise ValueError("Direct recap group exceeds its single-wave limit")
+        try:
+            return self._read_published_group(keys, user_text)
+        except (PersistenceIntegrityError, PersistenceUnavailableError, ValueError):
+            # Replay in source order so earlier sources can settle even when
+            # a later nomination or passage read fails.
+            return None
+
+    def _read_published_group(self, keys, user_text):
+        from application_state.agent_conversation.corpus_source_search import terms
+
         query = set(terms(user_text))
-        result = [None] * len(keys)
+        result = dict.fromkeys(range(len(keys)))
+        deferred = set()
+
+        def reserve_replayable(artifact, revision, proof, body_size):
+            if self.transfer_budget.reserve(artifact, revision, proof, body_size, allow_replay=True):
+                return True
+            deferred.add(proof.evidence_ref_id)
+            return False
+
         with ExitStack() as scope:
             fresh = _refresh_native_context(
                 self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
@@ -964,16 +983,14 @@ class DirectNativeSourceBatch:
             if len(set(refs)) != len(refs):
                 return None
             if refs:
-                try:
-                    passages = open_admitted_native_evidence_spans(
-                        fresh.access, refs, reserve_transfer=self.reserve_transfer,
-                    ).passages
-                except (PersistenceIntegrityError, PersistenceUnavailableError):
-                    # Core returned no verified slots. Replay in source order so
-                    # earlier sources can settle before an individual failure.
-                    return None
+                passages = open_admitted_native_evidence_spans(
+                    fresh.access, refs,
+                    reserve_transfer=reserve_replayable if self.transfer_budget is not None else None,
+                ).passages
                 for (index, source, selected_context, pin), passage in zip(selected, passages, strict=True):
-                    if passage is not None:
+                    if pin.evidence_ref_id in deferred:
+                        del result[index]
+                    elif passage is not None:
                         if passage.pin != pin:
                             raise ValueError('Direct recap passage differs from its exact nomination')
                         result[index] = _registered_recap_passage(selected_context, source, passage)
@@ -987,7 +1004,7 @@ class DirectNativeSourceBatch:
         if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
             raise ValueError('Native source ownership changed during the selected recap read')
         _guest_access(self.prepared.principal, self.authority.managed_world_id)
-        return tuple(result)
+        return result
 
     def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
         from application_state.agent_conversation.native_corpus import build_native_full_document

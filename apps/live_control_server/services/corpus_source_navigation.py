@@ -1048,6 +1048,7 @@ class NativeBodyNavigation:
                         batch = DirectNativeSourceBatch(
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
+                            transfer_budget=getattr(a, 'recap_transfer_budget', None),
                         )
                         def source_key(row):
                             grant = row[1]
@@ -1058,23 +1059,21 @@ class NativeBodyNavigation:
                         ):
                             for chunk in batched(selected_group, batch.published_group_limit):
                                 issued = observed_native_source_reads(chunk)
+                                results = {}
                                 if published and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
                                         results = batch.read_published_group(
                                             tuple(source_key(row) for row in chunk), user_text=user_text,
-                                        )
-                                    if results is not None:
-                                        reads.extend(
-                                            dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result)
-                                            for (_, grant, _), result in zip(issued, results, strict=True)
-                                        )
-                                        continue
-                                for _, grant, _ in issued:
-                                    with measure('native_source_materialization'):
-                                        result = batch.read(source_artifact_id=grant.source_artifact_id,
-                                            source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
-                                            user_text=user_text)
+                                        ) or {}
+                                for index, (_, grant, _) in enumerate(issued):
+                                    if index in results:
+                                        result = results[index]
+                                    else:
+                                        with measure('native_source_materialization'):
+                                            result = batch.read(source_artifact_id=grant.source_artifact_id,
+                                                source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
+                                                user_text=user_text)
                                     reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
