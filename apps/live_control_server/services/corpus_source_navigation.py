@@ -384,10 +384,10 @@ class NativeBodyNavigation:
 
     def _keyword_catalog(self, view=None):
         from application_state.agent_conversation.native_retrieval import scope_digest
-        from application_state.agent_conversation.native_source_keywords import keyword_catalog
+        from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
         turn = view.turn if view is not None else self.adapter.fence.turn
         scope = view.scope_sha256 if view is not None else None
-        return keyword_catalog(turn.user_text, scope if scope is not None else scope_digest(turn))
+        return keyword_catalog_for_turn(turn, scope if scope is not None else scope_digest(turn))
 
     def _keyword_offers(self, view):
         from application_state.agent_conversation.native_retrieval import native_selection_types
@@ -428,13 +428,16 @@ class NativeBodyNavigation:
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, lexical_session_cutoff, request_source_discovery_enabled,
+            NativeAuthoredSourceReadV1, contextual_source_request, lexical_session_cutoff, request_source_discovery_enabled,
         )
+        contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
+        scope_text = contextual.query if contextual is not None else turn.user_text
+        lexical_text = contextual.lexical_query if contextual is not None else turn.user_text
         references = set()
-        if search is None or opening_session_end(turn.user_text) is not None:
+        if search is None or opening_session_end(scope_text) is not None:
             references = {(read.catalog.source.artifact.source_artifact_id, read.catalog.source.revision.source_revision_id)
                 for read in turn.graph_context_execution.events if isinstance(read, NativeAuthoredSourceReadV1)}
-        pairs = preferred_source_pairs(turn.user_text, self._source_display, opened_reference_pairs=references)
+        pairs = preferred_source_pairs(scope_text, self._source_display, opened_reference_pairs=references)
         keywords = self._selected_keywords(view) if search is not None else set()
         # An unfiltered catalogue is presentation, not an acknowledged action.
         # Require execution ownership only when a hint can actually affect it.
@@ -480,7 +483,7 @@ class NativeBodyNavigation:
             hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
                 for hit in search.matches}
             if not keywords:
-                as_of = as_of_passage_handles(turn.user_text, hits, addresses, self._source_display)
+                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display)
                 if as_of:
                     as_of_pairs = {addresses[handle] for handle in as_of}
                     preferred = {row.handle for row in narrowed}
@@ -492,8 +495,8 @@ class NativeBodyNavigation:
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
             if keywords and any(keywords & hits.get(row.handle, set()) for row in narrowed):
-                explicit = (explicit_source_pairs(turn.user_text,self._source_display,references)
-                    if opening_session_end(turn.user_text) is not None else set())
+                explicit = (explicit_source_pairs(scope_text,self._source_display,references)
+                    if opening_session_end(scope_text) is not None else set())
                 narrowed = [row for row in narrowed if row.handle not in hits
                     or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
         if rank_opening:
@@ -515,7 +518,7 @@ class NativeBodyNavigation:
                 # A locally distinctive query pair can identify another episode
                 # that is diluted in the full-question overlap score.
                 import re
-                words = re.findall(r"[^\W\d_]+", turn.user_text.casefold())
+                words = re.findall(r"[^\W\d_]+", lexical_text.casefold())
                 pair_matches = []
                 for first, second in zip(words, words[1:]):
                     if min(len(first), len(second)) < 4 or first == second:
@@ -535,7 +538,7 @@ class NativeBodyNavigation:
                     chronological_passage_handles, preceding_recap_passage_handles, rare_named_section_handles,
                 )
                 chronology = chronological_passage_handles(
-                    turn.user_text, {row.handle: hits[row.handle] for row in sections},
+                    scope_text, {row.handle: hits[row.handle] for row in sections},
                     addresses, self._source_display)
                 if chronology:
                     section_handles = chronology
@@ -547,9 +550,9 @@ class NativeBodyNavigation:
                     )
                 if not chronology:
                     section_handles.update(rare_named_section_handles(
-                        turn.user_text, {row.handle: hits[row.handle] for row in sections}))
+                        lexical_text, {row.handle: hits[row.handle] for row in sections}))
                 section_handles.update(preceding_recap_passage_handles(
-                    turn.user_text, section_handles,
+                    scope_text, section_handles,
                     {row.handle: hits[row.handle] for row in sections}, addresses, self._source_display))
                 # Discovery already limits published passages. Keep the eligible
                 # matches on the opening ballot alongside ranked legacy sections.
@@ -566,8 +569,8 @@ class NativeBodyNavigation:
         # Explicitly named or already-opened sources survive every heuristic
         # narrowing stage. `rows` has already passed the hard cutoff above, so
         # this cannot reintroduce an excluded or unadmitted candidate.
-        if opening_session_end(turn.user_text) is not None:
-            explicit = explicit_source_pairs(turn.user_text,self._source_display,references)
+        if opening_session_end(scope_text) is not None:
+            explicit = explicit_source_pairs(scope_text,self._source_display,references)
             retained_handles = {row.handle for row in narrowed}
             narrowed = [row for row in rows if row.handle in retained_handles or addresses.get(row.handle) in explicit]
         if (sum(row.handle not in event_nominations for row in narrowed)
@@ -636,10 +639,11 @@ class NativeBodyNavigation:
 
     def _capture_search(self, grant, world_id, context):
         from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
-        from application_state.agent_conversation.native_corpus import lexical_query_text, lexical_session_cutoff
+        from application_state.agent_conversation.native_corpus import contextual_source_request, lexical_session_cutoff
 
         turn = self.adapter.fence.turn
-        query = lexical_query_text(turn.graph_context_execution, turn.user_text)
+        contextual = contextual_source_request(turn.graph_context_execution, turn.user_text)
+        query = contextual.lexical_query if contextual is not None else turn.user_text
         if sha256(query.encode()).hexdigest() != grant.query_sha256:
             raise ValueError("Native source capture query differs from its grant")
         cutoff = None
@@ -649,6 +653,7 @@ class NativeBodyNavigation:
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             capture = capture_native_sources(managed_world_id=world_id,
                 principal=context.principal, prepared=context, user_text=query,
+                source_scope_text=contextual.query if contextual is not None else query,
                 recap_session_cutoff=cutoff,
                 reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),

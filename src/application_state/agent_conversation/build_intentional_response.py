@@ -305,7 +305,7 @@ def has_explicit_build_graph_reference(references):
     return references is not None and any(isinstance(ref, AuthoredGraphReferenceV1) for ref in references.references)
 
 
-def build_source_followup_wire(state, requested_work, *, menu_digest, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None):
+def build_source_followup_wire(state, requested_work, *, menu_digest, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None, contextual_search_text=None):
     """Offer source scope for an already selected action, without offering reads."""
     from .jev_retrieval_contract import MODEL
 
@@ -324,6 +324,8 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
             raise ValueError("A contextual query can advise only the Build discussion ballot")
         followup_state["original_followup"] = state["user_question"]
         followup_state["user_question"] = contextual_query
+        if contextual_search_text is not None:
+            followup_state["search_text"] = contextual_search_text
     questions = {"source_need": source_need_question(contextual=contextual_query is not None)}
     if contextual_query is not None:
         questions["contextual_query_fit"] = {
@@ -332,6 +334,8 @@ def build_source_followup_wire(state, requested_work, *, menu_digest, write_capa
                 "Does user_question preserve the request, entities, and source limits implied by "
                 "original_followup and the retained dialogue? Choose needs_clarification if it widens "
                 "an explicit source restriction, introduces a new task, or guesses an unresolved choice."
+                + (" Check that search_text retains the entities or exact wording needed to find the evidence."
+                   if contextual_search_text is not None else "")
             ),
             "criteria": dict.fromkeys(("preserves_request", "needs_clarification")),
         }
@@ -400,13 +404,14 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     return selected(opening_response, menu=menu_digest)
 
 
-def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None):
+def verify_build_source_followup(opening_wire, opening_response, *, menu_digest, wire, response, policy, write_capability=None, graph_reference=False, related_pages=None, image_move=None, contextual_query=None, contextual_search_text=None):
     from generationengine.types import DecisionResult
     from .jev_retrieval_contract import validated_choice_answers
 
     requested_work = verify_build_intent_opening(opening_wire, opening_response, menu_digest=menu_digest)
     expected = build_source_followup_wire(opening_wire["state"], requested_work, menu_digest=menu_digest,
-        write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move, contextual_query=contextual_query)
+        write_capability=write_capability, graph_reference=graph_reference, related_pages=related_pages, image_move=image_move, contextual_query=contextual_query,
+        contextual_search_text=contextual_search_text)
     # An already authorized ballot can finish with its captured guidance. New
     # authorizations still compare the exact current wire at their App boundary.
     offered_question = wire.get("questions", {}).get("source_need")
@@ -1171,14 +1176,15 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             if len(source_auth) != 1 or source_auth[0].opening_intent_event_id != split.event_id:
                 raise ValueError("Build resolution requires its authorized source ballot")
             from .build_contextual_execution import source_scope_opening
-            _, contextual_query = source_scope_opening(execution.events[:source_auth[0].sequence])
+            _, contextual = source_scope_opening(execution.events[:source_auth[0].sequence])
             source_scope = verify_build_source_followup(request, raw_response, menu_digest=menu,
                 wire=produced_request, response=produced_response, policy=policy,
                 write_capability=policy.action.write_capability,
                 graph_reference=has_explicit_build_graph_reference(getattr(policy.action.intent, "authored_references", None)),
                 related_pages=(source_auth[0].discovered_pages if source_auth[0].discovered_pages is not None
                                else policy.action.related_page_catalog), image_move=image_move,
-                contextual_query=contextual_query)
+                contextual_query=contextual.query if contextual is not None else None,
+                contextual_search_text=contextual.search_text if contextual is not None else None)
         elif label in {"clarify_request", "clarify_creation"}:
             source_scope = "anchored"
         else:

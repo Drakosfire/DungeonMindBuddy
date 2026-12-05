@@ -336,7 +336,7 @@ def _capture_event_passages(prepared, sources, source_order=()):
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
-                           recap_session_cutoff=None, reserve_transfer=None):
+                           source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -375,7 +375,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
             for (artifact, revision, _), (_, session, _) in prepared.source_presentation.items():
                 if isinstance(session, int) and session > recap_session_cutoff:
                     pairs.pop((artifact, revision), None)
-        recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, user_text)
+        selection_text = source_scope_text if source_scope_text is not None else user_text
+        recaps, named_recaps, published_sources = _recap_search_sources(prepared, pairs, selection_text)
         published_recaps_incomplete = bool(recaps.keys() - named_recaps.keys() - published_sources.keys())
         for pair in recaps:
             del pairs[pair]
@@ -392,7 +393,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 if published_sources:
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
-                        reserve_transfer=reserve_transfer,
+                        source_scope_text=selection_text, reserve_transfer=reserve_transfer,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
@@ -618,7 +619,7 @@ def _recap_search_sources(prepared, pairs, user_text):
     return recaps, {pair: sources[pair] for pair in sorted(named)}, published
 
 
-def _search_published_recaps(prepared, scoped_access, sources, user_text, *, reserve_transfer=None):
+def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from itertools import zip_longest
     from dungeonmind.contracts.vnext.native_source import (
@@ -655,7 +656,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
                  for match in result.matches}
-    priority = chronological_passage_handles(user_text, hits, addresses, displays)
+    priority = chronological_passage_handles(source_scope_text or user_text, hits, addresses, displays)
     if not priority and len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
         priority = rare_named_section_handles(user_text, hits)
     prioritized = result.matches

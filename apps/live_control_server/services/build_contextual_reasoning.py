@@ -55,7 +55,7 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
     )
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     from application_state.agent_conversation.rules_authority_types import canonical_sha256
-    from .agent_turn_service import _require_fresh_execution_append
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
 
     execution = adapter._broker_execution()
     message = adapter.request.message
@@ -115,6 +115,11 @@ async def resolve_admitted_build_search(adapter, *, transport=None, api_key=None
     proposal, observation = await reason_about_followup(
         captured, authorize=authorize, record=record, transport=transport, api_key=api_key,
     )
+    if isinstance(proposal.result, ContextualHandoffV1) and proposal.result.search_text is None:
+        raise AgentTurnServiceError(
+            "Which source should Buddy check, and what should it verify? No sources were searched.",
+            code="build_contextual_query_uncertain", status_code=409,
+        )
     search = (ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=turn.idempotency_key)
               if isinstance(proposal.result, ContextualHandoffV1) else None)
     append(BuildReasoningSettledV1(

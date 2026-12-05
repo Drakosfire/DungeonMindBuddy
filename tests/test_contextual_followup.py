@@ -164,14 +164,25 @@ def test_replay_rechecks_result_even_with_correct_input_hash(result):
         replayed.require_input(captured)
 
 
+
+@pytest.mark.parametrize("search_text", ["unrelated name", "and the", "x" * 241])
+def test_contextual_search_text_must_be_bounded_and_grounded_in_the_handoff(search_text):
+    with pytest.raises(ValueError):
+        decode_contextual_followup(json.dumps({
+            "route": "return_to_jev", "request": "Find the Exchange name in the played record.",
+            "basis": [1], "search_text": search_text,
+        }), message_count=3)
+
+
 def test_contextual_search_capture_uses_granted_query_and_keeps_original(monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 
     captured = _build_capture()
-    query = "Verify the company name used in the played records."
+    query = "Verify the company name Tower Salvage Exchange in the played records."
+    search_text = "Tower Salvage Exchange"
     proposal = captured.bind_result(json.dumps({
-        "route": "return_to_jev", "request": query, "basis": [1, 5],
+        "route": "return_to_jev", "request": query, "basis": [1, 5], "search_text": search_text,
     }))
     search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
     with pytest.raises(ValueError, match="differs from the admitted Build request"):
@@ -188,21 +199,54 @@ def test_contextual_search_capture_uses_granted_query_and_keeps_original(monkeyp
     observations = []
 
     def capture(**fields):
-        searches.append(fields["user_text"])
+        searches.append((fields["user_text"], fields["source_scope_text"]))
         return SimpleNamespace(published_recaps=())
 
     monkeypatch.setattr(native_corpus_source, "capture_native_sources", capture)
     monkeypatch.setattr(navigation, "_commit", lambda method, **kw: observations.append((method, kw)))
-    grant = SimpleNamespace(event_id=UUID(int=7), query_sha256=sha256(query.encode()).hexdigest())
+    grant = SimpleNamespace(event_id=UUID(int=7), query_sha256=sha256(search_text.encode()).hexdigest())
     navigation._capture_search(grant, captured.world_id, SimpleNamespace(principal=None))
-    assert searches == [query]
+    assert searches == [(search_text, query)]
     assert turn.user_text == "Check again"
     assert observations[0][1]["authorization_event_id"] == grant.event_id
 
-    literal_grant = SimpleNamespace(event_id=grant.event_id, query_sha256=sha256(turn.user_text.encode()).hexdigest())
-    with pytest.raises(ValueError, match="differs from its grant"):
-        navigation._capture_search(literal_grant, captured.world_id, SimpleNamespace(principal=None))
-    assert searches == [query]
+    for wrong_query in (turn.user_text, query):
+        wrong_grant = SimpleNamespace(event_id=grant.event_id, query_sha256=sha256(wrong_query.encode()).hexdigest())
+        with pytest.raises(ValueError, match="differs from its grant"):
+            navigation._capture_search(wrong_grant, captured.world_id, SimpleNamespace(principal=None))
+    assert searches == [(search_text, query)]
+
+
+def test_contextual_keyword_selection_uses_the_same_compact_search_text():
+    from application_state.agent_conversation.native_retrieval import native_selection_types
+    from application_state.agent_conversation.native_source_keywords import (
+        acknowledged_keyword_catalog, keyword_catalog, retained_keyword_candidates,
+    )
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    captured = _build_capture()
+    proposal = captured.bind_result(json.dumps({
+        "route": "return_to_jev", "request": "Verify Tower Salvage Exchange in played records.",
+        "basis": [1], "search_text": "Tower Salvage Exchange",
+    }))
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    execution = SimpleNamespace(events=(), policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id),
+    )))
+    turn = SimpleNamespace(user_text="Check again", graph_context_execution=execution)
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    scope = "a" * 64
+    view = SimpleNamespace(turn=turn, scope_sha256=scope)
+    offered = navigation._keyword_catalog(view)
+    assert set(offered.values()) == {"tower", "salvage", "exchange"}
+
+    generic = next(iter(keyword_catalog(turn.user_text, scope)))
+    relevant = next(key for key, word in offered.items() if word == "salvage")
+    execution.events = (native_selection_types()[0].model_construct(
+        operation="select_candidates", selected_handles=[generic, relevant],
+    ),)
+    assert acknowledged_keyword_catalog(turn, scope_sha256=scope) == {relevant: "salvage"}
+    assert [row.label for row in retained_keyword_candidates(turn, scope_sha256=scope)] == ["salvage"]
 
 
 def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(monkeypatch):
@@ -211,7 +255,7 @@ def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(
 
     captured = _build_capture()
     proposal = captured.bind_result(
-        '{"route":"return_to_jev","request":"By the end of Session 9, what name was used?","basis":[1]}'
+        '{"route":"return_to_jev","request":"By the end of Session 9, what name was used?","basis":[1],"search_text":"name"}'
     )
     search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
     execution = SimpleNamespace(events=(), policy=SimpleNamespace(action=SimpleNamespace(
@@ -242,7 +286,7 @@ def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch,
 
     captured = _build_capture(original_message=original)
     proposal = captured.bind_result(
-        '{"route":"return_to_jev","request":"By the end of Session 9, which name was used?","basis":[1]}'
+        '{"route":"return_to_jev","request":"By the end of Session 9, which name was used?","basis":[1],"search_text":"name"}'
     )
     search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
     execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
@@ -324,7 +368,9 @@ def test_contextual_search_consumes_only_the_acknowledged_turn_handoff():
 
     captured = _build_capture()
     query = "Find the Exchange name in the played record."
-    proposal = captured.bind_result(json.dumps({"route": "return_to_jev", "request": query, "basis": [1]}))
+    proposal = captured.bind_result(json.dumps({
+        "route": "return_to_jev", "request": query, "basis": [1], "search_text": "Exchange name",
+    }))
     search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
     work = t.BuildRequestedWorkResolutionV1.model_construct(
         event_id=UUID(int=7), requested_work="discuss", resolution={"source_scope": "source_lookup"},
@@ -345,8 +391,13 @@ def test_contextual_search_consumes_only_the_acknowledged_turn_handoff():
     )), events=[work, admission, sending, received, settled])
     validate_reasoning_history(execution)
     require_search_receipt(execution, captured)
-    assert lexical_query_text(execution, "Check again") == query
+    assert lexical_query_text(execution, "Check again") == "Exchange name"
 
+    with pytest.raises(ValueError, match="changed its acknowledged handoff"):
+        validate_reasoning_history(SimpleNamespace(policy=execution.policy, events=[
+            work, admission, sending, received,
+            settled.model_copy(update={"search": search.model_copy(update={"search_text": "played record"})}),
+        ]))
     with pytest.raises(ValueError, match="captured Build conversation"):
         require_search_receipt(execution, _build_capture(pointer_revision=3))
     with pytest.raises(ValueError, match="admitted Build request"):
