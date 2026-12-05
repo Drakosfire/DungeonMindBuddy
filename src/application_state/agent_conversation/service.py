@@ -3012,11 +3012,12 @@ class AgentConversationService:
 
     def _append_native_read_operation(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, producer, authorize_current_access=None,
-            checkpoint_handoff=None, **arguments):
+            checkpoint_handoff=None, runtime_view=None, **arguments):
         if authorize_current_access is not None:
             return self._pending_native_read_operation(world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, producer=producer,
-                authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff, **arguments)
+                authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
+                runtime_view=runtime_view, **arguments)
         from .native_reads import _NativeReadOperation
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
@@ -3418,21 +3419,24 @@ class AgentConversationService:
             authorization_event_id=authorization_event_id, capture=capture)
 
     def authorize_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, grants, authorize_current_access=None):
+            expected_revision, expected_attempt, grants, authorize_current_access=None,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_reads import authorize_body_reads_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
+            runtime_view=runtime_view,
             producer=authorize_body_reads_locked, grants=grants)
 
     def observe_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None):
+            expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None,
+            checkpoint_handoff=None):
         from .native_reads import observe_body_reads_locked
         if authorize_current_access is not None and read is not None:
             raise ApplicationStateValidationError('Build body observations require detached source captures')
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             producer=observe_body_reads_locked, reads=reads, read=read, capture=capture)
 
     def authorize_native_source_section(
@@ -4100,7 +4104,7 @@ class AgentConversationService:
 
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
-                                       authorize_current_access, checkpoint_handoff=None, **arguments):
+                                       authorize_current_access, checkpoint_handoff=None, runtime_view=None, **arguments):
         """Guard a closed native producer with current pending App ownership.
 
         Core callbacks receive only their detached selected grants and retain
@@ -4113,7 +4117,7 @@ class AgentConversationService:
         from .build_app_access import PendingBuildWorldAccess
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
-        from .native_corpus import NativeDirectSourceAuthorizedV1
+        from .native_corpus import NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1
         from .native_execution import SurfaceNativeExecutionV1
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
@@ -4135,10 +4139,15 @@ class AgentConversationService:
             authorize_body_reads_locked, observe_body_reads_locked,
         )
         guarded_prefix = None
-        if type(checkpoint_handoff) is NativeCheckpointHandoff:
-            if closed_access and producer is observe_direct_sources_locked:
+        owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
+        if owns_handoff:
+            grant_type = {
+                observe_direct_sources_locked: NativeDirectSourceAuthorizedV1,
+                observe_body_reads_locked: NativeBodyReadAuthorizedV1,
+            }.get(producer)
+            if closed_access and grant_type is not None:
                 guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
-                    expected_revision, expected_attempt, final_event_type=NativeDirectSourceAuthorizedV1)
+                    expected_revision, expected_attempt, final_event_type=grant_type)
             else:
                 checkpoint_handoff.committed = None
         with unit_of_work(_ready_dsn()) as conn:
@@ -4189,18 +4198,24 @@ class AgentConversationService:
                 if not all(known) or any(old != new for old, new in zip(known, events)):
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
-            if (type(checkpoint_handoff) is NativeCheckpointHandoff and producer is authorize_direct_sources_locked
-                    and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                    and closed_access):
+            body_view = None
+            if (owns_handoff and closed_access and producer is authorize_body_reads_locked
+                    and type(runtime_view) is Turn and runtime_view is not turn):
+                with storage_phase("native_body_handoff_view_check"):
+                    if runtime_view == turn:
+                        body_view = runtime_view
+            if (owns_handoff and closed_access and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
+                    and (producer is authorize_direct_sources_locked or body_view is not None)):
                 updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, events,
-                    retain_checkpoint=True)
+                    retain_checkpoint=True, runtime_view=body_view)
             else:
                 return self._append_pending_retrieval_suffix(conn, turn, events,
                     guarded_image=guarded_prefix[1] if guarded_prefix is not None else None)
         checkpoint_handoff.committed = committed
         return updated, fresh
 
-    def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False):
+    def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False,
+                                         runtime_view=None):
         """Advance the shared checkpoint from a locked, verified Build prefix."""
         execution = self._validate_pending_retrieval_suffix(conn, turn, events)
         if guarded_image is None and not retain_checkpoint:
@@ -4215,6 +4230,18 @@ class AgentConversationService:
         if retain_checkpoint:
             if checkpoint is None:
                 raise ApplicationStateIntegrityError('Pending append has no committed checkpoint image')
+            if runtime_view is not None:
+                # The runtime already owns a detached prefix matching the locked input.
+                # Only the grant delta needs another copy. Keep the storage Turn private.
+                view_execution = runtime_view.graph_context_execution
+                suffix = execution.events[len(view_execution.events):]
+                exposed = runtime_view.model_copy(update={
+                    'revision': updated.revision, 'updated_at': updated.updated_at,
+                    'graph_context_execution': view_execution.model_copy(update={
+                        'events': [*view_execution.events, *(event.model_copy(deep=True) for event in suffix)],
+                    }),
+                })
+                return exposed, True, (updated, checkpoint)
             return updated, True, (updated.model_copy(deep=True), checkpoint)
         return updated, True
 
