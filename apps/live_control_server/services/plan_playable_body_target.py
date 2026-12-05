@@ -198,7 +198,22 @@ def _root_markers(tokens: list[object], blocks: list[_Block], lines: list[str]) 
 
 def _heading_text(tokens: list[object], block: _Block) -> str:
     token = tokens[block.token_index + 1] if block.token_index + 1 < len(tokens) else None
-    return str(getattr(token, "content", "")) if getattr(token, "type", "") == "inline" else ""
+    if getattr(token, "type", "") != "inline":
+        return ""
+
+    def inline_text(children: list[object]) -> str:
+        parts = []
+        for child in children:
+            kind = getattr(child, "type", "")
+            if kind in {"text", "code_inline"}:
+                parts.append(str(getattr(child, "content", "")))
+            elif kind == "image":
+                parts.append(inline_text(getattr(child, "children", None) or []))
+            elif kind in {"softbreak", "hardbreak"}:
+                parts.append(" ")
+        return "".join(parts)
+
+    return inline_text(getattr(token, "children", None) or [])
 
 
 def _attached_heading(

@@ -328,7 +328,7 @@ def test_preparation_default_and_display_follow_authored_order_with_canonical_ca
     from application_state.play.session_encounter_types import WorldSessionSourceRequest
     p = scene_case
     pin = template_for(p)
-    later = "\n<!-- dmb-playable-element:v2 kind=beat id=beat:aftermath -->\n## Aftermath\n<!-- dmb-playable-element:v2 kind=scene id=scene:alpha -->\n### Later scene\n"
+    later = "\n<!-- dmb-playable-element:v2 kind=beat id=beat:aftermath -->\n## Aftermath\n<!-- dmb-playable-element:v2 kind=scene id=scene:alpha -->\n### **Later scene** \\#\n"
     markdown = V2_SOURCE_MARKDOWN + later
     obj, revision = commit_plan(str(p.obj.work_object_id), markdown,
         expected_world_id='elderwyld', expected_revision=p.obj.object_revision)
@@ -340,7 +340,7 @@ def test_preparation_default_and_display_follow_authored_order_with_canonical_ca
     assert canonical_ids == ['scene:alpha', 'scene:gate']
     preview = service.preparation_preview(world_id='elderwyld', request=source)
     assert [scene['scene_id'] for scene in preview['scenes']] == ['scene:gate', 'scene:alpha']
-    assert [scene['name'] for scene in preview['scenes']] == ['The Gate', 'Later scene']
+    assert [scene['name'] for scene in preview['scenes']] == ['The Gate', 'Later scene #']
     assert preview['scenes'][0]['template'] == {**pin, 'encounter_id': str(pin['encounter_id'])}
     assert [scene['scene_id'] for scene in preview['request']['encounters']] == canonical_ids
     assert preview['request']['entry_scene_id'] == 'scene:gate'
