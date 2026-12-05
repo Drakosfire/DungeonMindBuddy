@@ -30,6 +30,8 @@ import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
+import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
@@ -2528,6 +2530,24 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     };
     return find(savedCardProjection.roots);
   })();
+  const citationScope = cardScopeEpoch.current;
+  const sceneCitationTarget = navigationSceneId && editor?.isEditable && !composing && !sourceEditing
+    && !structureProtectionRef.current && playableStructure.status === "ready"
+    && playableStructure.index.scenes.some(scene => scene.sceneId === navigationSceneId)
+    ? {
+      identity: cardScopeKey,
+      label: navigationSceneTitle,
+      attach: (refId: string, label: string) => {
+        const active = editorRef.current;
+        if (cardScopeEpoch.current !== citationScope || !active || active !== editor || !isCurrentEditTarget()
+          || structureProtectionRef.current || authoringHoldRef.current !== null || sourceEditingRef.current) {
+          throw new Error("Reopen the intended editable Plan scene before adding a passage.");
+        }
+        const issues = getLiveFidelityWarnings(active.getJSON());
+        if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+        return attachSavedSceneCitation(active, navigationSceneId, refId, label);
+      },
+    } : undefined;
   return (
     <WorldPlanGraphReferenceActivationProvider worldId={worldId} ownerKey={editorIdentity} editor={editor} enabled={status==='ready'}>
     <TourImageProvider worldId={worldId} documentId={documentId} blockedReason={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict ? "Open a ready Plan and resolve its recovery or fidelity block before using Image Studio." : null} verified={currentTourPlan?{pin:planPin(worldId,currentTourPlan.documentId,currentTourPlan.pin),assetIds:currentTourPlan.assetIds}:null}><AppChrome activeRoute="plan" editorTools={editorToolsGeneration} editToolboxLayout="dock" workspaceLayout="bounded">
@@ -2718,6 +2738,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
             setPaneOpen(true);
           }}>Ask Buddy for sources</button>}
+          {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={`sources:${cardScopeKey}`}
+            worldId={worldId} target={sceneCitationTarget} />}
           {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
             && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
             <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
@@ -2915,22 +2937,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       )}>
       {(presentationHosts) => <WorldPlanConversationRegistration
         presentationHosts={presentationHosts}
-        sceneCitationTarget={navigationSceneId && editor?.isEditable && !composing && !structureProtectionRef.current
-          && playableStructure.status === "ready" && playableStructure.index.scenes.some(scene => scene.sceneId === navigationSceneId)
-          ? {
-            identity: cardScopeKey,
-            label: navigationSceneTitle,
-            attach: (refId, label) => {
-              const active = editorRef.current;
-              if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
-                || authoringHoldRef.current !== null || sourceEditingRef.current) {
-                throw new Error("Reopen the intended editable Plan scene before adding a passage.");
-              }
-              const issues = getLiveFidelityWarnings(active.getJSON());
-              if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-              return attachSavedSceneCitation(active, navigationSceneId, refId, label);
-            },
-          } : undefined}
+        sceneCitationTarget={sceneCitationTarget}
         worldId={worldId}
         worldName={worldName}
         documentId={documentId}

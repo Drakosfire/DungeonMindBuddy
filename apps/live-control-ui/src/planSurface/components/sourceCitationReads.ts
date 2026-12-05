@@ -2,6 +2,7 @@ import { assertionPdfCitationId, parseAssertionPdfCitationId, parseSavedTextCita
 import {getNativeRelatedRecaps, readNativeRecapPage} from "../../api/liveApi";
 import {sameInspectionPin, type InspectionPin} from "../../api/nativeGraphInspection";
 import {getAgentSavedSection} from '../../api/liveApi';
+import {readSavedSourcePage, savedSourceSections} from './savedSourceSections';
 import {isSavedSectionTargets} from './BuildSavedSectionEvidence';
 import {getAgentNativeAssertionSource,getAgentNativeSourceClause,getAgentSourcePassage,getAgentNativeSourceSection,getAgentNativeBodyExcerpt,getAgentRelatedPage} from '../../api/liveApi';
 import type {WorldBuildSourceCompletion,SurfaceSourceCompletionV1,SurfaceEvidenceCompletion,SurfaceEvidenceCompletionV3,SurfaceEvidenceCompletionV5,SurfaceEvidenceCompletionV6,SurfaceEvidenceCompletionV7,SurfaceNativeCompletionV1} from '../../api/types';
@@ -21,6 +22,15 @@ function savedTextReference(kind:'passage'|'excerpt',turnId:string,index:number)
 export async function readSavedTextCitation(worldId:string, refId:string) {
   const target = parseSavedTextCitationId(refId);
   if (!target) throw new Error('Invalid saved passage reference');
+  if (target.kind === 'section') {
+    const source = await readSavedSourcePage(worldId, target.documentId);
+    if (source.sha256 !== target.sha256 || await hash(source.markdown) !== target.sha256) {
+      throw new Error('This source changed after the passage was attached. Open the saved document to find the current text.');
+    }
+    const section = savedSourceSections(source.markdown, source.title)[target.index];
+    if (!section) throw new Error('Saved source section is unavailable');
+    return section;
+  }
   const {turnId,citationIndex} = target;
   if (target.kind === 'related') {
     const result = await getAgentRelatedPage(worldId, turnId, target.readId, citationIndex);

@@ -312,6 +312,7 @@
       "apps/live-control-ui/src/planSurface/components/PlanDocumentSelector.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanEditReview.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanSurfaceContext.test.tsx",
+      "apps/live-control-ui/src/planSurface/components/PlanSavedSourcePicker.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlayAnswerEvidence.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PreparedRequestInspector.test.tsx",
       "apps/live-control-ui/src/planSurface/components/RetrievalFreshnessPanel.test.tsx",

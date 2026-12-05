@@ -55,7 +55,13 @@ and **Find source passages** opens Buddy for that scene. The review lists which
 scenes contain saved passage links. A title or page number in the notes requires
 the GM to look up the source separately.
 
-In scene prep, choose **Ask Buddy for sources**, type a question about the
+If you know the source, open **Browse saved sources** in scene prep. Load the
+World’s saved documents, choose a document and section, check the preview, and
+choose **Add passage to** the named scene. The link opens that section in Plan
+and Play. If the saved source changes, the link reports that the passage needs
+to be checked and attached again.
+
+To search with Buddy, choose **Ask Buddy for sources**, type a question about the
 adventure, then choose **Find source passages**. When Buddy answers with a
 verified passage, open the citation and choose **Add passage to** the named
 scene. For a different position, choose **Copy Plan citation** and paste the
