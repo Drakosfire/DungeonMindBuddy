@@ -312,6 +312,34 @@ def guard_retrieval_checkpoint(conn, turn, checkpoint):
     _verify_plan_checkpoint(conn, turn, checkpoint.base_count, marker_version=checkpoint.marker_version)
 
 
+def capture_retrieval_checkpoint_after_rules_open(conn, turn, checkpoint, opened):
+    """Carry a guarded prefix across creation or reopening of its Rules row."""
+    from .rules_authority_events import RulesExecutionV1
+
+    after = capture_retrieval_checkpoint(conn, turn)
+    prior = checkpoint.storage
+    if (after is None or after.base_count != checkpoint.base_count
+            or after.marker_version != checkpoint.marker_version or after.storage[:2] != prior[:2]):
+        raise ApplicationStateIntegrityError('Rules open changed its guarded retrieval prefix')
+    if prior[2] is not None:
+        if after.storage[2] != prior[2]:
+            raise ApplicationStateIntegrityError('Rules reopen changed its stored ledger')
+        return after
+    rules = dict(after.storage[2] or ())
+    raw = rules.get('payload', b'')
+    if (rules.get('revision') != opened.revision
+            or rules.get('accepted_binding') is not None or rules.get('accepted_binding_sha256') is not None
+            or raw[:1] != b'\x01'):
+        raise ApplicationStateIntegrityError('Rules open did not acknowledge the admitted ledger')
+    try:
+        persisted = RulesExecutionV1.model_validate_json(raw[1:])
+    except ValueError as exc:
+        raise ApplicationStateIntegrityError('Rules open acknowledged an invalid ledger') from exc
+    if persisted != opened.execution:
+        raise ApplicationStateIntegrityError('Rules open acknowledged a different ledger')
+    return after
+
+
 def renew_retrieval_checkpoint(conn, turn, checkpoint, *, lease_seconds):
     """Advance the lease on an exact locked prefix without reconstructing it."""
     guard_retrieval_checkpoint(conn, turn, checkpoint)
