@@ -92,6 +92,15 @@ ranges. When the ordinary published shortlist would exceed 32 ranges, use
 the existing rare-name priority on the matched terms before opening text.
 Preserve any established chronological ordering and keep the same read limit.
 [Held shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#use-named-evidence-before-the-published-passage-cutoff)
+
+Qualify shortlist admission after a publication change even when source
+digests and existing term matches remain identical. The #5939 repair
+exposed useful new evidence and displaced earlier passages at the 32-slot
+shortlist. Keep the verified ranges and preserve earlier required
+evidence through nomination, grant and the writer packet. Pin the publisher
+and the indexed passage inventory with the Graph and source epoch.
+[Fixed 464-to-498 comparison](../Reports/REPORT-retrieval-rebuilds.md#the-repaired-catalogue-exposed-a-shortlist-regression)
+
 On the held recap-cap candidate, when an acknowledged ballot selects both a
 fresh corpus search and fresh native Graph records, settle that search before
 issuing the first Graph grant. Both reads keep their own grant and observation.

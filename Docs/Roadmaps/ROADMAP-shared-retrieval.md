@@ -244,14 +244,16 @@ the adjacent 834-byte passage through the direct grant and admitting the
 cached 938-byte section through Jev's exact body choice in the same ballot.
 Both citations reopened. Q06 kept its existing 5/8 and spent 25.033 s to
 writer-ready after nine Jev calls. Both runs used the older 464-passage
-publication. Production's 498-passage catalogue repairs one Q06 publication
-gap. Verify nomination and ordinary writer admission on the repaired basis
-before changing ranking. Pin the publisher, Graph, epoch and passage
-inventory in the serving qualification. Keep the full serving gates open.
+publication. The fixed 498-passage replay kept every old literal match and
+dropped two Q06 and three Q10 required items at the shortlist. Q03
+gained two. Keep the additional exact passages and fix the shortlist before
+another model trial. Pin the publisher, Graph, epoch and passage inventory
+in the serving qualification. Keep the full serving gates open.
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
 [Q06 publication basis and extra decision](../Reports/REPORT-retrieval-rebuilds.md#q06-qualification-reused-the-catalogue-before-the-production-repair)
+[Repaired catalogue shortlist comparison](../Reports/REPORT-retrieval-rebuilds.md#the-repaired-catalogue-exposed-a-shortlist-regression)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
@@ -302,7 +304,7 @@ construction and dispatch authorization. The replay of Q06's six held
 prefixes reduced CPU time by about 257 ms. Keep locked App authorization and
 prove the unchanged request and refusal boundaries before editing this
 shared dispatch owner. Check Plan and Play for the same duplicate first.
-[Q06 dispatch evidence](../Reports/REPORT-retrieval-rebuilds.md#q06-qualification-reused-the-catalogue-before-the-production-repair)
+[Q06 dispatch evidence](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-scope-already-checked-at-ballot-construction)
 
 **Restore proven removals first.** Start from the retained performance wins and follow the ordinary serving callers. Prioritize any returned JSON round trip, full-prefix reload, or duplicate proof, catalog construction, or storage operation that a previous slice already removed. Confirm the present caller and the earlier ownership proof, then delete the duplicate at the shared owner. Carry typed state within the active claim when that same proof still holds. Record which prior change supplied the proof and how the current regression check reaches the route. [Retained work removals](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
 
