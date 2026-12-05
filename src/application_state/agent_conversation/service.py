@@ -3417,21 +3417,22 @@ class AgentConversationService:
             authorization_event_id=authorization_event_id, capture=capture)
 
     def authorize_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, grants, authorize_current_access=None):
+            expected_revision, expected_attempt, grants, authorize_current_access=None, checkpoint_handoff=None):
         from .native_reads import authorize_body_reads_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             producer=authorize_body_reads_locked, grants=grants)
 
     def observe_native_body_reads(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None):
+            expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None,
+            checkpoint_handoff=None):
         from .native_reads import observe_body_reads_locked
         if authorize_current_access is not None and read is not None:
             raise ApplicationStateValidationError('Build body observations require detached source captures')
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            authorize_current_access=authorize_current_access,
+            authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             producer=observe_body_reads_locked, reads=reads, read=read, capture=capture)
 
     def authorize_native_source_section(
@@ -4112,7 +4113,7 @@ class AgentConversationService:
         from .build_app_access import PendingBuildWorldAccess
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
-        from .native_corpus import NativeDirectSourceAuthorizedV1
+        from .native_corpus import NativeBodyReadAuthorizedV1, NativeDirectSourceAuthorizedV1
         from .native_execution import SurfaceNativeExecutionV1
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
@@ -4135,9 +4136,13 @@ class AgentConversationService:
         )
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
-            if closed_access and producer is observe_direct_sources_locked:
+            grant_type = {
+                observe_direct_sources_locked: NativeDirectSourceAuthorizedV1,
+                observe_body_reads_locked: NativeBodyReadAuthorizedV1,
+            }.get(producer)
+            if closed_access and grant_type is not None:
                 guarded_prefix = checkpoint_handoff.take(world_id, conversation_id, turn_id,
-                    expected_revision, expected_attempt, final_event_type=NativeDirectSourceAuthorizedV1)
+                    expected_revision, expected_attempt, final_event_type=grant_type)
             else:
                 checkpoint_handoff.committed = None
         with unit_of_work(_ready_dsn()) as conn:
@@ -4188,7 +4193,8 @@ class AgentConversationService:
                 if not all(known) or any(old != new for old, new in zip(known, events)):
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
-            if (type(checkpoint_handoff) is NativeCheckpointHandoff and producer is authorize_direct_sources_locked
+            if (type(checkpoint_handoff) is NativeCheckpointHandoff
+                    and producer in (authorize_direct_sources_locked, authorize_body_reads_locked)
                     and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                     and closed_access):
                 updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, events,

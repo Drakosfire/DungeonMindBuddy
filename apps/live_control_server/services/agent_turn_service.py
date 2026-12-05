@@ -1943,6 +1943,7 @@ class _ClaimFence:
                             "record_pending_app_controller_outcome", "record_pending_native_selection",
                             "record_pending_build_writer_selection", "authorize_pending_build_writer",
                             "authorize_native_direct_sources", "observe_native_direct_sources",
+                            "authorize_native_body_reads", "observe_native_body_reads",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:

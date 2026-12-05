@@ -1098,6 +1098,91 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert (len(case.decisions.calls), len(case.writer.calls)) == calls
 
 
+@pytest.mark.parametrize('path', ['guarded', 'fallback', 'guarded-replay'])
+def test_ordinary_published_body_observation_uses_guarded_or_fallback_prefix(
+    publication_lane, tmp_path, monkeypatch, path,
+):
+    from contextvars import ContextVar
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+    from application_state.errors import ApplicationStateIntegrityError
+    from apps.live_control_server.services import agent_turn_trace
+
+    withhold_handoff = path == 'fallback'
+    verify_replay = path == 'guarded-replay'
+    observing = ContextVar('test_body_observation', default=False)
+    guard = repository.guard_retrieval_checkpoint
+    loader = AgentConversationService._pending_source_turn_locked
+    observe = AgentConversationService.observe_native_body_reads
+    guarded, loaded = [], []
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
+
+    def check_guard(conn, turn, checkpoint):
+        if observing.get():
+            assert type(turn.graph_context_execution.events[-1]) is NativeBodyReadAuthorizedV1
+            guarded.append(len(turn.graph_context_execution.events))
+            if verify_replay:
+                with conn.transaction(force_rollback=True):
+                    conn.execute('UPDATE agent.plan_execution_checkpoint SET event_count=event_count+1 WHERE turn_id=%s',
+                                 (turn.turn_id,))
+                    with pytest.raises(ApplicationStateIntegrityError, match='current event checkpoint'):
+                        guard(conn, turn, checkpoint)
+        return guard(conn, turn, checkpoint)
+
+    def record_loader(service, *args, **kwargs):
+        if observing.get():
+            loaded.append(kwargs.get('guarded_prefix') is not None)
+        return loader(service, *args, **kwargs)
+
+    def observe_body(service, *args, **kwargs):
+        if withhold_handoff:
+            kwargs['checkpoint_handoff'] = None
+        token = observing.set(True)
+        try:
+            updated, fresh = observe(service, *args, **kwargs)
+            if verify_replay:
+                assert fresh
+                replay = observe(service, *args, **(kwargs | {'expected_revision': updated.revision}))
+                assert replay == (updated, False)
+            return updated, fresh
+        finally:
+            observing.reset(token)
+
+    if withhold_handoff:
+        authorize = AgentConversationService.authorize_native_body_reads
+
+        def authorize_without_handoff(service, *args, **kwargs):
+            return authorize(service, *args, **(kwargs | {'checkpoint_handoff': None}))
+
+        monkeypatch.setattr(AgentConversationService, 'authorize_native_body_reads', authorize_without_handoff)
+    monkeypatch.setattr(repository, 'guard_retrieval_checkpoint', check_guard)
+    monkeypatch.setattr(AgentConversationService, '_pending_source_turn_locked', record_loader)
+    monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', observe_body)
+    # The broad fixture checks two exact grants, observations and reopened citations.
+    test_ordinary_build_registered_recap_reopens_exact_published_passage(
+        publication_lane, tmp_path, monkeypatch, 'broad', False,
+    )
+    assert loaded == ([True, False] if verify_replay else [not withhold_handoff])
+    assert len(guarded) == (0 if withhold_handoff else 1)
+    if verify_replay:
+        return
+    grant, = (row for trace in traces for row in trace.get('app_storage', ())
+              if row['operation'] == 'authorize_native_body_reads')
+    observation, = (row for trace in traces for row in trace.get('app_storage', ())
+                    if row['operation'] == 'observe_native_body_reads')
+    assert ('turn_decode_validation' in observation['metrics']) is withhold_handoff
+    assert grant['metrics']['commit']['count'] == observation['metrics']['commit']['count'] == 1
+    print({
+        'body_handoff': not withhold_handoff,
+        'grant_selects': grant['metrics']['sql_select']['count'],
+        'observation_selects': observation['metrics']['sql_select']['count'],
+        'grant_ms': round(grant['end_offset_ms'] - grant['start_offset_ms'], 3),
+        'observation_ms': round(observation['end_offset_ms'] - observation['start_offset_ms'], 3),
+    })
+
+
 @pytest.mark.parametrize('outcome',['unavailable','integrity','binding'])
 def test_direct_read_preserves_core_failures_and_rechecks_binding_after_io(lane,monkeypatch,outcome):
     from dungeonmind.application.vnext.errors import NativeTextSourceAccessIntegrityError
