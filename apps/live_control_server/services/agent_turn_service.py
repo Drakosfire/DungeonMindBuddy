@@ -1647,11 +1647,11 @@ class AgentTurnExecutionPersistencePort(Protocol):
         producer_proof: dict, authorize_current_access: Callable[..., bool],
     ) -> tuple[Turn, bool]: ...
 
-    def read_pending_app_page(
+    def read_pending_app_pages(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, expected_attempt: int, document_id: UUID, event_id: UUID, read_id: UUID,
+        expected_revision: int, expected_attempt: int, requests: tuple[tuple[UUID, UUID, UUID], ...],
         materialize_page: Callable[..., Any], authorize_current_access: Callable[..., bool],
-    ) -> tuple[Turn, bool]: ...
+    ) -> tuple[Turn, bool, Exception | None]: ...
 
     def authorize_pending_build_opening_with_prompt(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
@@ -1881,7 +1881,7 @@ class _ClaimFence:
             return self._commit(method_name, source_events_only=True, **fields)
 
     def commit(self, method_name: str, **fields: Any
-               ) -> tuple[Turn, bool] | tuple[Turn, bool, TurnContextTraceV1]:
+               ) -> tuple[Turn, bool] | tuple[Turn, bool, TurnContextTraceV1 | Exception | None]:
         """One moving claim owner for controller and source-navigation writes."""
         return self._commit(method_name, **fields)
 
@@ -1980,7 +1980,8 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt"}:
+                if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                                   "read_pending_app_pages"}:
                     updated, fresh, _ = result
                 else:
                     updated, fresh = result

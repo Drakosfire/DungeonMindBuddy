@@ -24,6 +24,19 @@ def _commit(adapter, method, **fields):
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit(method, **fields))
 
 
+def acquire_selected_app_pages(adapter, document_ids):
+    from .agent_turn_service import _require_fresh_execution_append
+    from .build_related_pages import materialize
+
+    requests = tuple((document_id, uuid4(), uuid4()) for document_id in document_ids)
+    if requests:
+        updated, fresh, failure = adapter.fence.commit('read_pending_app_pages', requests=requests,
+            materialize_page=materialize, authorize_current_access=adapter.pending_build_access)
+        adapter.turn = _require_fresh_execution_append((updated, fresh))
+        if failure is not None:
+            raise failure
+
+
 def _initial_request(adapter):
     """Read the original captured request; never reconstruct today's history."""
     from .agent_prompt_evidence import read_prompt
@@ -75,7 +88,7 @@ async def acquire_pending_app_pages(adapter, harness):
         selections = [event for event in adapter._broker_execution().events if type(event) is RelatedPagesSelection]
     if len(selections) != 1:
         raise ValueError('Pending App navigation has no unique admitted selection')
-    from .build_related_pages import materialize
+    unread = []
     for document_id in selections[0].document_ids:
         reads = [event for event in adapter._broker_execution().events if type(event) is RelatedPageRead
                  and event.page.document_id == document_id]
@@ -83,9 +96,8 @@ async def acquire_pending_app_pages(adapter, harness):
             if len(reads) != 1 or reads[0].selection_event_id != selections[0].event_id:
                 raise ValueError('Pending App page read differs from its unique selection')
             continue
-        _commit(adapter, 'read_pending_app_page', document_id=document_id,
-            event_id=uuid4(), read_id=uuid4(), materialize_page=materialize,
-            authorize_current_access=adapter.pending_build_access)
+        unread.append(document_id)
+    acquire_selected_app_pages(adapter, unread)
 
 
 class PendingAppPageDriver:

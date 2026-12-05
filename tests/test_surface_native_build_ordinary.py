@@ -927,7 +927,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,extra_optional_pages=()):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1270,13 +1270,17 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         raise AssertionError('Fresh Build used classic Graph broker instead of shared native access')
     monkeypatch.setattr('apps.live_control_server.integrations.dungeonmind.world_graph_reads.direct_services_from_config', classic)
 
+    optional_contents = {}
     if read_optional_page:
         monkeypatch.setattr("apps.live_control_server.services.build_related_pages.root", lambda: tmp_path)
-        optional_page = create_page_fixture(tmp_path, world_id=world, campaign_id=world,
-            title="Optional lore", kind="worldbuilding_source", source_domain="worldbuilding",
-            document_class="lore", authority_state="draft", visibility_state="internal")
-        save_page(tmp_path, optional_page.document_id, "The linen inventory lists six towels."
-                  if cite_optional_page else "This unrelated lore should remain unread.")
+        optional_contents = {"Optional lore": "The linen inventory lists six towels."
+                             if cite_optional_page else "This unrelated lore should remain unread.",
+                             **dict(extra_optional_pages)}
+        for title, markdown in optional_contents.items():
+            optional_page = create_page_fixture(tmp_path, world_id=world, campaign_id=world,
+                title=title, kind="worldbuilding_source", source_domain="worldbuilding",
+                document_class="lore", authority_state="draft", visibility_state="internal")
+            save_page(tmp_path, optional_page.document_id, markdown)
 
     class Decisions(httpx2.AsyncBaseTransport):
         def __init__(self):
@@ -1298,7 +1302,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             if read_optional_page:
                 selected.update(i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == 'Saved authored Worldbuilding page'
-                    and candidate['label'] == 'Optional lore')
+                    and candidate['label'] in optional_contents)
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
                     if c["kind"] in {"Exact source section", "Select passage from inspected source"}
@@ -1337,7 +1341,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                         chosen = future_app_verdict or "saved_pages_sufficient"
                     else:
                         title = next(row["title"] for row in body["state"]["saved_pages"] if row["choice"] == name)
-                        chosen = "read" if title == "Optional lore" else "skip"
+                        chosen = "read" if title in optional_contents else "skip"
                     answers[name] = dict(type="choice", choice=chosen, confidence=1,
                         probabilities={key: float(key == chosen) for key in choices})
                     continue
@@ -1629,10 +1633,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
                 limitations=[], requested_detail_gaps=[], collaboration=self.review)
             if future_app_verdict == 'saved_pages_sufficient' or (cite_optional_page and current_work == 'discuss'):
-                related, = work['related_pages']
+                assert len(work['related_pages']) == len(optional_contents)
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
                     text='The saved source contains the relevant note.', read_id=related['selection'],
-                    supporting_quotes=[related['markdown']])]
+                    supporting_quotes=[related['markdown']]) for related in work['related_pages']]
             if current_work == "clarify_request":
                 candidate.update(answer_segments=[], collaboration={
                     "kind": "questions", "questions": [{"text": "What should I change?"}],
@@ -4320,6 +4324,7 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
         cite_optional_page=True, finish_after_reads=True, capture_pending=True,
+        extra_optional_pages=(("Optional inventory", "The supply cupboard lists two plates."),),
         dispatch=send, future_app_verdict=None if enabled else "saved_pages_sufficient",
     )
     assert case.response.status_code == 200, case.response.text
@@ -4338,12 +4343,53 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
         assert "native_read_batch_concluded_v1" in kinds
         monkeypatch.delenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES")
 
-    claim, = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
-    opened = case.client.get(
-        f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claim.read_id}"
+    reads = [event for event in events if isinstance(event, t.RelatedPageRead)]
+    assert len(reads) == 2 and reads[0].selection_event_id == reads[1].selection_event_id
+    assert reads[1].sequence == reads[0].sequence + 1
+    claims = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
+    assert [claim.read_id for claim in claims] == [read.read_id for read in reads]
+    for claim, read in zip(claims, reads):
+        opened = case.client.get(
+            f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claim.read_id}"
+        )
+        assert opened.status_code == 200, opened.text
+        assert opened.json()["page"] == read.page.model_dump(mode="json")
+        assert opened.json()["markdown"] == read.markdown
+    assert {read.markdown for read in reads} == {
+        "The linen inventory lists six towels.", "The supply cupboard lists two plates.",
+    }
+
+
+def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, tmp_path, monkeypatch):
+    from apps.live_control_server.services import build_related_pages
+
+    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
+    public_materialize = build_related_pages.materialize
+    attempted = []
+
+    def materialize(pointer):
+        attempted.append(pointer)
+        if len(attempted) == 2:
+            raise ValueError("The second saved page no longer matches its observed revision")
+        return public_materialize(pointer)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    monkeypatch.setattr(build_related_pages, "materialize", materialize)
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        finish_after_reads=True, capture_pending=True, dispatch=send,
+        extra_optional_pages=(("Optional inventory", "The supply cupboard lists two plates."),),
     )
-    assert opened.status_code == 200, opened.text
-    assert opened.json()["markdown"] == "The linen inventory lists six towels."
+    assert case.response.status_code == 503, case.response.text
+    assert case.turn.status == "interrupted" and not case.writer.calls
+    events = case.turn.graph_context_execution.events
+    read, = [event for event in events if isinstance(event, t.RelatedPageRead)]
+    assert len(attempted) == 2 and read.page.document_id == attempted[0].document_id
+    assert not any(event.kind == "native_read_batch_concluded_v1" for event in events)
 
 
 def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, tmp_path, monkeypatch):
