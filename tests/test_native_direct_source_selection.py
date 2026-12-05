@@ -912,6 +912,62 @@ def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(
     assert case.turn.status == 'completed' and case.turn.completion.native_assertion_citations
 
 
+def test_expired_build_mixed_read_refuses_fresh_acquisition(
+        publication_lane, tmp_path, monkeypatch, application_state_dsn):
+    import psycopg
+    from apps.live_control_server.services import native_object_navigation
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
+    passage_batches = []
+    install_recap_passage_reader(monkeypatch, type(view), passage_batches)
+    observe = native_object_navigation.observe_graph_read
+    settled = []
+
+    def stop_after_observation(adapter, *args):
+        observe(adapter, *args)
+        settled.append(adapter.fence.turn)
+        raise SystemExit('Synthetic worker exit after committed Graph support')
+
+    monkeypatch.setattr(native_object_navigation, 'observe_graph_read', stop_after_observation)
+
+    def resubmit(client, _world, body, decisions):
+        with pytest.raises(SystemExit, match='Synthetic worker exit'):
+            client.post('/api/live/agent/turn', json=body)
+        prior, = settled
+        assert prior.status == 'running'
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute(
+                "UPDATE agent.turn SET claim_expires_at = clock_timestamp() - interval '1 second' "
+                "WHERE world_id = %s AND turn_id = %s",
+                (prior.world_id, prior.turn_id),
+            )
+        before = (len(decisions.calls), len(passage_batches))
+        with monkeypatch.context() as recovery:
+            recovery.setattr(NativeBodyNavigation, '_capture_search',
+                lambda *_args: pytest.fail('Expired mixed read repeated corpus search'))
+            recovery.setattr(native_object_navigation, 'observe_graph_read',
+                lambda *_args: pytest.fail('Expired mixed read reopened Graph support'))
+            response = client.post('/api/live/agent/turn', json=body)
+        assert response.status_code == 409, response.text
+        assert response.json()['detail']['code'] == 'turn_receipt_unverifiable'
+        assert (len(decisions.calls), len(passage_batches)) == before
+        return response
+
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+        native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
+        dispatch=resubmit, capture_pending=True)
+    prior, = settled
+    kinds = [event.kind for event in prior.graph_context_execution.events]
+    assert 'native_body_search_observed_v1' in kinds
+    assert 'native_plan_assertion_read_observed_v2' in kinds
+    assert 'native_direct_source_authorized_v1' not in kinds
+    assert case.turn.attempt == prior.attempt
+    assert case.turn.graph_context_execution.events == prior.graph_context_execution.events
+    assert not case.writer.calls
+
+
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
     from threading import RLock
 
