@@ -7,7 +7,46 @@ import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {readSavedCitationPreview} from '../../api/savedCitationPreview';
 import {savedCitationPreviewFixture} from '../../test/savedCitationPreviewFixture';
 import * as api from '../../api/liveApi';
+import {ReadOnlyBodyContent} from '../../markdownReader/ReadOnlyBodyContent';
+import {markdownToTiptapDoc} from '../../tiptap/markdown/markdownToTiptap';
+import {SceneCard} from '../../shared/SceneCard';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
+
+it('copies a verified text citation and reopens the exact saved excerpt from a World card',async()=>{
+  const {preview,answer,body,citation}=await savedCitationPreviewFixture();
+  const turnId='00000000-0000-4000-8000-000000000001';
+  const writeText=vi.fn().mockResolvedValue(undefined);
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  const read=vi.spyOn(api,'getAgentNativeBodyExcerpt').mockResolvedValue({schema:'dmb_agent_native_body_excerpt_read_v2',world_id:'world',turn_id:turnId,citation_index:0,citation,content:body,display_label:'Bridge recap'});
+  try {
+    const conversation=render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>);
+    expect(screen.queryByRole('button',{name:'Copy Plan citation'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Read source · Full document'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Copy Plan citation'}));
+    await screen.findByText('Citation copied');
+    expect(writeText).toHaveBeenCalledWith(`[Read supporting passage](#dmb-ref:citation:excerpt_${turnId}_0)`);
+    conversation.unmount();
+    const content=markdownToTiptapDoc(writeText.mock.calls[0]![0]).doc.content;
+    const card=render(<SceneCard identity={{worldId:'world',documentId:'run',sceneId:'scene:crossing',revision:1,
+      contentSha256:null,sourceState:'run-pin'}} variant="play-current" kicker="Current scene"
+      scene={{id:'scene:crossing',title:'Crossing',bodyText:'A narrow bridge.'}}
+      choices={[{id:'choice:route',title:'Which route?',bodyText:'',selectedOptionId:'option:bridge',
+        options:[{id:'option:bridge',title:'Cross the bridge',bodyText:'',bodyContent:content}]}]}/>);
+    const consequence=await screen.findByTestId('play-decision-consequence');
+    fireEvent.click(consequence.querySelector('button')!);
+    await screen.findByText(body);
+    card.unmount();
+    render(<ReadOnlyBodyContent content={content} sceneWorldId="other-world"/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Read supporting passage'}));
+    await screen.findByText(/exact cited passage is unavailable/);
+    expect(screen.queryByText(body)).not.toBeInTheDocument();
+    expect(read.mock.calls).toEqual([['world',turnId,0],['world',turnId,0],['other-world',turnId,0]]);
+  } finally {
+    if(clipboard) Object.defineProperty(navigator,'clipboard',clipboard);
+    else Reflect.deleteProperty(navigator,'clipboard');
+  }
+});
 
 it('renders saved markers without detail or source reads and opens one exact native GET',async()=>{
   const {preview,answer,body,citation}=await savedCitationPreviewFixture();
@@ -83,13 +122,13 @@ it.each(['build','plan'] as const)('opens a saved authored citation on %s withou
   const details=vi.spyOn(api,'getWorldAgentConversationHistory');
   const view=render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
   expect(source).not.toHaveBeenCalled();expect(details).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'Read Edge · saved revision 3'}));
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'}));
   expect(await screen.findByText(body)).toBeInTheDocument();
   expect(source).toHaveBeenCalledExactlyOnceWith('world','turn',claim.read_id);
   expect(details).not.toHaveBeenCalled();
   view.unmount();
   render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
-  expect(screen.getByRole('button',{name:'Read Edge · saved revision 3'})).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'})).toBeInTheDocument();
   expect(source).toHaveBeenCalledTimes(1);
 });
 
@@ -102,9 +141,33 @@ it.each(['world','turn','read','page','hash'])('refuses a changed related-page %
   if(change==='hash')result.markdown='Changed source';
   vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue(result);
   render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId="turn"/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read Edge · saved revision 3'}));
-  expect(await screen.findByText(/exact cited section is unavailable/)).toBeInTheDocument();
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'}));
+  expect(await screen.findByText(/exact cited document is unavailable/)).toBeInTheDocument();
   expect(screen.queryByText('Changed source')).toBeNull();
+});
+
+it.each([true,false])('opens only the pinned saved passage when its digest is valid (%s)',async valid=>{
+  const {preview,answer,claim,result}=await relatedFixture();
+  const before='Préface\n\n', passage='The old bath house stands by the river.';
+  const markdown=before+passage+'\n\nUnrelated notes.';
+  const encoder=new TextEncoder();
+  async function digest(text:string) {
+    const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(text));
+    return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  const page={...claim.page,content_sha256:await digest(markdown)};
+  preview.answer_segments=[{...claim,page,passages:[{
+    start_byte:encoder.encode(before).length,end_byte:encoder.encode(before+passage).length,
+    content_sha256:await digest(valid ? passage : 'wrong passage'),
+  }]}];
+  const parsed=readSavedCitationPreview(preview,'world','plan',answer);
+  expect(parsed?.status).toBe('ready');
+  vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue({...result,page,markdown});
+  render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
+  fireEvent.click(screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'}));
+  if (valid) expect(await screen.findByText(passage)).toBeVisible();
+  else expect(await screen.findByText(/exact cited passage is unavailable/)).toBeVisible();
+  expect(screen.queryByText('Unrelated notes.')).toBeNull();
 });
 
 it.each(['world','surface','read','digest','extra'])('rejects malformed saved-page preview %s before showing a marker',async change=>{
@@ -123,10 +186,10 @@ it('discards a delayed saved-page result after changing turns',async()=>{
   let resolve!:(v:typeof result)=>void;
   vi.spyOn(api,'getAgentRelatedPage').mockReturnValue(new Promise(r=>{resolve=r;}));
   const view=render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId="turn"/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read Edge · saved revision 3'}));
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Edge · saved revision 3'}));
   view.rerender(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId="next"/>);
   resolve(result);
-  await waitFor(()=>expect(screen.queryByRole('region',{name:'Opened source section'})).toBeNull());
+  await waitFor(()=>expect(screen.queryByRole('region',{name:'Opened source document'})).toBeNull());
   expect(screen.queryByText(body)).toBeNull();
 });
 

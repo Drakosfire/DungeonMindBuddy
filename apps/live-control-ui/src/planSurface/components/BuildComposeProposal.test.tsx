@@ -40,7 +40,7 @@ it('reopens only the exact proposal quotation from its bound saved revision', as
     vi.mocked(live.getAgentRelatedPage).mockResolvedValue({schema: 'dmb_agent_related_page_read_v1',
       world_id: 'world', turn_id: 'durable-turn', read_id: 'read', page, markdown});
     render(<BuildComposeProposal record={record}/>);
-    fireEvent.click(screen.getByRole('button', {name: 'Read Linen inventory · saved revision 2'}));
+    fireEvent.click(screen.getByRole('button', {name: 'Read full document · Linen inventory · saved revision 2'}));
     expect(await screen.findByText(quote)).toBeTruthy();
     expect(screen.queryByText('Unrelated footer.')).toBeNull();
     expect(live.getAgentRelatedPage).toHaveBeenCalledWith('world', 'durable-turn', 'read');

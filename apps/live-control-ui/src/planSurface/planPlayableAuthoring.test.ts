@@ -4,11 +4,99 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addOpeningSceneToSingleBeat, insertPlanStructure, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, canInsertAfterSceneCue, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
 function insert(kind:'scene'|'beat') {return insertPlanStructure(editor,kind,editor.state);}
+it('round-trips a connected scene choice and rejects a missing destination without mutating the draft', () => {
+  mount([
+    '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->', '## Act one', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->', '### Arrival', '', 'Keep this cue.', '',
+    '<!-- dmb-playable-element:v2 kind=scene id=scene:yard -->', '### Yard', '', 'Keep that cue.',
+  ].join('\n'));
+  const before = editor.getJSON();
+  const outcomes = [{label: 'Take the stairs', sceneId: 'scene:yard'}, {label: 'Wait at the gate', sceneId: 'scene:arrival'}];
+  expect(() => addConnectedSceneChoice(editor, editor.state, 'scene:arrival', 'How do we enter?', [
+    outcomes[0], {...outcomes[1], sceneId: 'scene:missing'},
+  ])).toThrow('existing scene');
+  expect(editor.getJSON()).toEqual(before);
+  addConnectedSceneChoice(editor, editor.state, 'scene:arrival', 'How do we enter?', outcomes);
+  const markdown = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(markdown).toContain('Keep this cue.');
+  expect(markdown).toContain('Keep that cue.');
+  expect(indexPlayableStructureV2(markdownToTiptapDoc(markdown).doc)).toMatchObject({status: 'ready', index: {
+    choices: [{sceneId: 'scene:arrival'}], options: [{activates: ['scene:yard']}, {activates: ['scene:arrival']}],
+  }});
+  editor.commands.undo();
+  expect(editor.getJSON()).toEqual(before);
+});
+
+it("keeps a played fork as one optional route with its original departure and rejoin",()=>{
+ mount([
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','',
+  '<!-- dmb-playable-element:v2 kind=option id=option:secret activates=scene:secret -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:secret -->','### Secret room','','Keep that cue.',
+ ].join('\n'));
+ const suffix='a'.repeat(32);
+ const fork={fork_id:`fork:${suffix}`,from_scene_id:'scene:arrival',rejoin_scene_id:'scene:secret',
+   title:'Follow the runner',cue:'The runner drops a key.',visited:true};
+ const original=editor.getJSON().content!;
+ expect(()=>keepPlayedFork(editor,{...fork,rejoin_scene_id:'scene:missing'})).toThrow('missing from the current Plan');
+ expect(editor.getJSON().content).toEqual(original);
+ expect(keepPlayedFork(editor,fork)).toBe('added');
+ const saved=tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toContain('Keep this cue.');
+ expect(saved).toContain('Keep that cue.');
+ expect(saved).toContain('The runner drops a key.');
+ const index=indexPlayableStructureV2(markdownToTiptapDoc(saved).doc);
+ expect(index).toMatchObject({status:'ready',index:{
+   beats:[{beatId:'beat:one',beatKind:'spine'},{beatId:`beat:fork-${suffix}`,beatKind:'optional'}],
+   choices:expect.arrayContaining([
+     expect.objectContaining({choiceId:`choice:fork-enter-${suffix}`,sceneId:'scene:arrival',beatId:'beat:one'}),
+     expect.objectContaining({choiceId:`choice:fork-exit-${suffix}`,sceneId:`scene:fork-${suffix}`,beatId:`beat:fork-${suffix}`}),
+   ]),
+   options:expect.arrayContaining([
+     expect.objectContaining({optionId:'option:secret',activates:['scene:secret']}),
+     expect.objectContaining({optionId:`option:fork-enter-${suffix}`,activates:[`beat:fork-${suffix}`]}),
+     expect.objectContaining({optionId:`option:fork-exit-${suffix}`,activates:['scene:secret']}),
+   ]),
+ }});
+ expect(keepPlayedFork(editor,fork)).toBe('already');
+ expect(tiptapJsonToSemanticMarkdown(editor.getJSON())).toBe(saved);
+});
+it('inserts before the selected first Scene and retains the authored branch on reopen',()=>{
+ const source=[
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','',
+  '<!-- dmb-playable-element:v2 kind=option id=option:secret activates=scene:secret -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:secret -->','### Secret room','','Keep that cue.',
+ ].join('\n');
+ mount(source);
+ selectHeading('Arrival');
+ const before=editor.getJSON().content!;
+ expect(planStructureActions(editor)).toContainEqual(expect.objectContaining({operation:'insert-before',disabledReason:null}));
+ const id=insertPlanStructure(editor,'scene',editor.state,'before-scene');
+ expect(editor.getJSON().content!.filter(node=>node.attrs?.playableElementId!==id)).toEqual(before);
+ const reopened=markdownToTiptapDoc(tiptapJsonToSemanticMarkdown(editor.getJSON())).doc;
+ expect(indexPlayableStructureV2(reopened)).toMatchObject({status:'ready',index:{
+   scenes:[{sceneId:id},{sceneId:'scene:arrival'},{sceneId:'scene:secret'}],
+   options:[{optionId:'option:secret',activates:['scene:secret']}],
+ }});
+});
+it('rejects a moved Scene selection before inserting',()=>{
+ mount('<!-- dmb-playable-element:v2 kind=beat id=beat:one -->\n## One\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->\n### Arrival');
+ selectHeading('Arrival');
+ const stale=editor.state;
+ selectHeading('One');
+ const current=editor.getJSON();
+ expect(()=>insertPlanStructure(editor,'scene',stale,'before-scene')).toThrow('cursor changed');
+ expect(()=>insertPlanStructure(editor,'scene',editor.state,'before-scene')).toThrow('Scene heading');
+ expect(editor.getJSON()).toEqual(current);
+});
 it('prepares plain one-shot notes for Play without losing or moving them',()=>{
  mount('The Lantern at Hollow Bridge\n\nHook: A ferryman asks for help.\n\nScenes: Investigate the bridge; bargain with the spirit.\n\nTwist: The lantern keeps the spirits asleep.');
  const before=editor.getJSON().content!;
@@ -277,4 +365,84 @@ it.each(['choice','option'] as const)('preserves every existing Play body throug
  for(const [id,slice] of before)expect(after.get(id),id).toEqual(slice);
  const source=tiptapJsonToSemanticMarkdown(editor.getJSON());expect(source.indexOf(`id=${inserted}`)).toBeGreaterThan(source.indexOf('Trailing cue.'));expect(source.indexOf(`id=${inserted}`)).toBeLessThan(source.indexOf('### Next scene'));const parsed=editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc).toJSON();
  for(const [id,slice] of before)expect(slicePlayableBodies(parsed).get(id),id).toEqual(slice);
+});
+
+it('splits just one destination and keeps the original option through save and reopen', () => {
+ const source = [
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','',
+  '<!-- dmb-playable-element:v2 kind=option id=option:key activates=scene:hall,scene:tower suppresses=scene:cellar -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->','### Hall','','Keep that cue.','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:tower -->','### Tower','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:cellar -->','### Cellar',
+ ].join('\n');
+ mount(source);
+ const sceneId = insertSceneOnPlanPath(editor, 'option:key', 'scene:hall', 'The locked gate');
+ const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toContain('- If the key fits');
+ expect(saved).toContain('Keep this cue.');
+ expect(saved).toContain('Keep that cue.');
+ editor.destroy();
+ mount(saved);
+ const reopened = indexPlayableStructureV2(editor.getJSON());
+ expect(reopened.status).toBe('ready');
+ if (reopened.status !== 'ready') throw new Error('Expected a playable Plan');
+ const inserted = reopened.index.scenes.find(scene => scene.sceneId === sceneId)!;
+ expect(reopened.index.options.find(option => option.optionId === 'option:key')).toMatchObject({
+  activates: [inserted.beatId, 'scene:tower'], suppresses: ['scene:cellar'], choiceId: 'choice:door',
+ });
+ const onward = reopened.index.choices.find(choice => choice.sceneId === sceneId)!;
+ expect(reopened.index.options.find(option => option.choiceId === onward.choiceId)?.activates).toEqual(['scene:hall']);
+ const before = editor.state.doc;
+ expect(() => insertSceneOnPlanPath(editor, 'option:key', 'scene:hall', 'Duplicate')).toThrow('This path changed');
+ expect(editor.state.doc).toBe(before);
+});
+
+it('inserts a prepared roll table after the intended scene paragraph without touching neighbors', () => {
+ mount([
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','Look for smoke.','','Keep this cue.','',
+  '<!-- dmb-playable-element:v2 kind=choice id=choice:door -->','### Which door?','', 'Decide here.', '',
+  '<!-- dmb-playable-element:v2 kind=option id=option:key -->','- If the key fits','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->','### Hall','','Keep that cue.',
+ ].join('\n'));
+ const cursor = (text: string) => editor.state.doc.descendants((node, pos) => {
+  if (node.type.name === 'paragraph' && node.textContent === text) editor.commands.setTextSelection(pos + 2);
+ });
+ cursor('Look for smoke.');
+ expect(canInsertAfterSceneCue(editor)).toBe(true);
+ const selected = editor.state;
+ const draft = { title: 'Houses lost', sides: 4, rows: [
+  { through: 2, outcome: 'One house' }, { through: 4, outcome: 'Two houses' },
+ ] };
+ expect(() => insertPreparedRollTable(editor, selected, { ...draft, sides: 6 })).toThrow('cover every roll');
+ expect(editor.state.doc).toBe(selected.doc);
+ cursor('Decide here.');
+ expect(canInsertAfterSceneCue(editor)).toBe(false);
+ expect(() => insertPreparedRollTable(editor, selected, draft)).toThrow('cursor changed');
+ cursor('Look for smoke.');
+ insertPreparedRollTable(editor, editor.state, draft);
+ const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toMatch(/Look for smoke\.\n\n```dmb-roll-table-v1[\s\S]+?"title":"Houses lost"[\s\S]+?```\n\nKeep this cue/);
+ expect(saved).toContain('Keep that cue.');
+ expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
+});
+
+it('inserts a same-World statblock revision as a single portable scene reference', () => {
+ mount([
+  '<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->','## Act one','',
+  '<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->','### Arrival','','A twig cracks.','','Keep this cue.',
+ ].join('\n'));
+ editor.state.doc.descendants((node,pos) => {
+  if (node.type.name === 'paragraph' && node.textContent === 'A twig cracks.') editor.commands.setTextSelection(pos + 3);
+ });
+ const chosen = editor.state;
+ const target = { worldId: 'hempholm', draftId: 'draft-a', revisionId: 'rev-exact' };
+ expect(() => insertSavedSceneStatblock(editor, chosen, 'other-world', 'Caretaker', target)).toThrow('this World');
+ expect(editor.state.doc).toBe(chosen.doc);
+ insertSavedSceneStatblock(editor, chosen, target.worldId, 'Caretaker', target);
+ const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+ expect(saved).toContain('A twig cracks.\n\n[Caretaker](/statblock?world=hempholm&draft=draft-a&revision=rev-exact)\n\nKeep this cue.');
+ expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
 });

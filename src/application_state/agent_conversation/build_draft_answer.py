@@ -259,7 +259,7 @@ def validate_packet(packet, turn, auth):
         raise ValueError("Writer working draft was not included in its producing envelope")
 
 
-def normalize_native_segment(row, *, draft_record, saved_sections, related_pages, source_basis, index):
+def normalize_native_segment(row, *, draft_record, saved_sections, related_pages, source_basis, index, locate_related_passages=False):
     """Build work output through actual saved/draft owners, without a legacy packet."""
     from .source_writer_output import project_saved_claim
     from .source_quote_binding import validate_selected_quotes, CURRENT_POLICY
@@ -276,7 +276,7 @@ def normalize_native_segment(row, *, draft_record, saved_sections, related_pages
         quotes=segment.pop('supporting_quotes',None)
         validate_selected_quotes([segment.get('read_id')],quotes,
             {str(read.read_id):read.markdown for read in related_pages},policy=CURRENT_POLICY,multiple=True)
-        return project_claim(segment,related_pages),None
+        return project_claim(segment, related_pages, passage_quotes=quotes if locate_related_passages else ()), None
     if kind=='saved_source_claim':
         segment=dict(row)
         quotes=segment.pop('supporting_quotes',None)

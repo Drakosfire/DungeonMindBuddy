@@ -4538,6 +4538,7 @@ class AgentConversationService:
             completion = conversation_completion(turn.graph_context_receipt, turn.graph_context_execution)
             if completion is None:
                 raise ApplicationStateValidationError("Build reasoning has no acknowledged conversation reply")
+            repo.finish_retrieval_checkpoint(conn, turn)
             updated = repo.complete_claimed_turn(conn, world_id=turn.world_id, turn_id=turn.turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 assistant_text=completion.answer_segments[0].text, completion=completion,

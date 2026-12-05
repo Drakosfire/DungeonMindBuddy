@@ -20,6 +20,16 @@ export function buildSavedStatblockHref(target: SavedStatblockTarget): string {
  return "/build?" + new URLSearchParams({world: target.worldId, draft: target.draftId, revision: target.revisionId, ...(target.sourceReviewId ? {sourceReview: target.sourceReviewId} : {})});
 }
 
+/** Only the exact first-party, revision-pinned statblock route is an embeddable link. */
+export function admittedSavedStatblockTarget(value: string): SavedStatblockTarget | null {
+ if (!value.startsWith("/statblock?") || /[\\#\s]/u.test(value)) return null;
+ const target = readSavedStatblockTarget(value);
+ if (!target) return null;
+ const params = new URL(value, "http://localhost").searchParams;
+ const identifiers = [target.worldId, target.draftId, target.revisionId, ...(target.sourceReviewId ? [target.sourceReviewId] : [])];
+ return [...params].length === identifiers.length && identifiers.every(id => /^[A-Za-z0-9._:-]+$/.test(id)) ? target : null;
+}
+
 export interface SavedConversationVariantTarget extends ConversationDraftScope {
  reviewId: string;
  portraitOperationId?: string;

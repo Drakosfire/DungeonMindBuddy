@@ -1,0 +1,11 @@
+.inline-prepared-roll {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: .5rem;
+  margin-block: .5rem;
+}
+[data-prepared-table] tr[data-roll-result] > :is(th, td) {
+  background: color-mix(in srgb, #d9ac48 25%, transparent);
+  box-shadow: inset 0 -2px #a17420;
+}

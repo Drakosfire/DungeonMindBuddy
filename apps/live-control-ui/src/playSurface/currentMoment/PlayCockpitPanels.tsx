@@ -42,12 +42,25 @@ export function PlaySceneOutline({
   returnFocusRef: RefObject<HTMLButtonElement | null>;
   fallbackFocusRef: RefObject<HTMLButtonElement | null>;
 }) {
-  const entries = deck.beats.flatMap(beat => beat.scenes.map(scene => ({
+  const destinations = new Map(deck.beats.flatMap(beat => [
+    ...beat.scenes.map(scene => [scene.id, { sceneId: scene.id, sceneTitle: scene.title }] as const),
+    ...(beat.scenes[0] ? [[beat.id, {
+      sceneId: beat.scenes[0].id, sceneTitle: `${beat.title} (opens ${beat.scenes[0].title})`,
+    }] as const] : []),
+  ]));
+  const targetsByOption = new Map(deck.structure.options.map(option => [option.optionId, option.activates]));
+  const entries = deck.beats.flatMap(beat => beat.scenes.map((scene, index) => ({
     ...scene, groupTitle: beat.title, current: scene.id === currentSceneId,
+    paths: beat.choices.filter(choice => choice.sceneId === scene.id || (!choice.sceneId && index === 0))
+      .flatMap(choice => choice.options.flatMap(option => (targetsByOption.get(option.id) ?? []).flatMap(targetId => {
+        const target = destinations.get(targetId);
+        return target ? [{ ...target, optionId: option.id, targetId, label: option.title }] : [];
+      }))),
   })));
+  const owner = "world_id" in deck.run ? deck.run.world_id : "local";
   return <aside className={`play-cockpit-rail play-outline${collapsed ? " is-collapsed" : ""}`}
     data-testid="play-beat-context">
-    <Contents entries={entries} selectedId={inspectedSceneId ?? currentSceneId}
+    <Contents showPathsInList={false} flowMemoryKey={`adventure-flow:${owner}:${deck.run.playable_artifact_id}`} entries={entries} selectedId={inspectedSceneId ?? currentSceneId}
       visible={!collapsed} expanded={!collapsed} onExpandedChange={() => onToggle()}
       toggleRef={toggleRef} toggleTestId="play-beat-context-toggle"
       bodyId="play-outline-body" bodyTestId="play-outline-body" compact={compact}

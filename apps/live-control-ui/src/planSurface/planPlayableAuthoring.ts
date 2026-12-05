@@ -9,10 +9,13 @@ import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
 import { planCardScopeKey } from './planCardEditing';
+import type { PlaySessionFork } from '../api/types';
+import { parseTableJson, TABLE_LANGUAGE } from '../preparedTables/tableGrammar';
+import { admittedSavedStatblockTarget, savedStatblockHref, type SavedStatblockTarget } from '../statblocks/savedStatblockLocation';
 
 type Kind = 'scene' | 'beat' | 'choice' | 'option';
 type Version = 'v1' | 'v2';
-export type PlanStructureAction = {kind: Kind; operation: 'insert' | 'promote'; label: string; disabledReason: string | null};
+export type PlanStructureAction = {kind: Kind; operation: 'insert' | 'promote' | 'insert-before'; label: string; disabledReason: string | null};
 type Outline = {version: Version; marked: boolean; parentEnd: number | null; error: string | null};
 
 function outline(state: EditorState): Outline {
@@ -53,6 +56,14 @@ function ordinaryHeading(state: EditorState) {
   return {node:$from.parent,position:$from.before(1)};
 }
 
+function sceneHeadingPosition(state: EditorState) {
+  if (!(state.selection instanceof TextSelection)) return null;
+  const {$from,$to}=state.selection;
+  if ($from.depth!==1 || $to.depth!==1 || $from.parent!==$to.parent || $from.parent.type.name!=='heading') return null;
+  const marker=validatePlayableHeadingAttrs($from.parent.attrs);
+  return marker.status==='canonical' && marker.identity.kind==='scene' ? $from.before(1) : null;
+}
+
 export function planStructureActions(editor: Editor | null): PlanStructureAction[] {
   const info = editor && !editor.isDestroyed ? outline(editor.state) : null;
   const heading=editor && !editor.isDestroyed ? ordinaryHeading(editor.state) : null;
@@ -69,6 +80,10 @@ export function planStructureActions(editor: Editor | null): PlanStructureAction
     };
   });
   if (version === 'v2') {
+    if (editor && sceneHeadingPosition(editor.state)!==null) {
+      actions.push({kind:'scene',operation:'insert-before',label:'Insert Scene before this one',
+        disabledReason:actions[0].disabledReason});
+    }
     const context = editor ? decisionContext(editor.state, info ?? undefined) : null;
     for (const kind of ['choice', 'option'] as const) {
       actions.push({kind, operation:'insert', label:kind === 'choice' ? 'Add Choice' : 'Add Option',
@@ -131,15 +146,17 @@ function verifyRoundtrip(editor: Editor, doc: PMNode) {
 }
 
 /** One synchronous Plan-owned insertion; no conversion, Save, Graph call or Run mutation. */
-export function insertPlanStructure(editor: Editor, kind: Kind, expectedState: EditorState) {
+export function insertPlanStructure(editor: Editor, kind: Kind, expectedState: EditorState, placement: 'default' | 'before-scene' = 'default') {
   if (kind === 'choice' || kind === 'option') return insertDecisionStructure(editor, kind, expectedState);
   if (editor.isDestroyed || !editor.isEditable) throw new Error('This Plan is not editable.');
   if (!editor.state.doc.eq(expectedState.doc) || !editor.state.selection.eq(expectedState.selection)) throw new Error('The Plan or cursor changed. Choose the structure action again.');
   const info = outline(editor.state);
-  const action = planStructureActions(editor).find(item => item.kind === kind)!;
+  const before = placement==='before-scene';
+  const action = planStructureActions(editor).find(item => item.kind === kind && (item.operation==='insert-before')===before);
+  if (!action) throw new Error('Place the cursor in the Scene heading you want to insert before.');
   if (action.disabledReason) throw new Error(action.disabledReason);
   const rootKind = info.version === 'v2' ? 'beat' : 'scene';
-  const position = kind === rootKind ? editor.state.doc.content.size : info.parentEnd!;
+  const position = before ? sceneHeadingPosition(editor.state)! : kind === rootKind ? editor.state.doc.content.size : info.parentEnd!;
   const id = generatePlayableElementId(kind);
   const heading = editor.schema.nodes.heading.create({
     level:kind === rootKind ? 2 : 3,
@@ -311,6 +328,122 @@ function decisionInsertionEnd(state:EditorState,ownerId:string):number {
   return end??state.doc.content.size;
 }
 
+export function keepPlayedFork(editor: Editor, fork: PlaySessionFork): "added" | "already" {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("Open the editable Plan Document to keep the session fork.");
+  }
+  if (!/^fork:[0-9a-f]{32}$/.test(fork.fork_id) || !fork.visited || !fork.rejoin_scene_id) {
+    throw new Error("Play the fork and choose where it rejoins before keeping it.");
+  }
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== "ready") throw new Error("Fix the playable structure before keeping the fork.");
+  const from = before.index.scenes.find(scene => scene.sceneId === fork.from_scene_id);
+  const to = before.index.scenes.find(scene => scene.sceneId === fork.rejoin_scene_id);
+  if (!from || !to) throw new Error("The starting or rejoin scene is missing from the current Plan.");
+  const suffix = fork.fork_id.slice("fork:".length);
+  const beatId = `beat:fork-${suffix}`, sceneId = `scene:fork-${suffix}`;
+  const enterChoice = `choice:fork-enter-${suffix}`, exitChoice = `choice:fork-exit-${suffix}`;
+  const enterOption = `option:fork-enter-${suffix}`, exitOption = `option:fork-exit-${suffix}`;
+  const samePath = (index: PlayableStructureIndexV2) =>
+    index.beats.some(entry => entry.beatId === beatId && entry.beatKind === "optional")
+    && index.scenes.some(entry => entry.sceneId === sceneId && entry.beatId === beatId)
+    && index.choices.some(entry => entry.choiceId === enterChoice && entry.sceneId === from.sceneId)
+    && index.choices.some(entry => entry.choiceId === exitChoice && entry.sceneId === sceneId)
+    && index.options.some(entry => entry.optionId === enterOption && entry.choiceId === enterChoice && entry.activates.includes(beatId))
+    && index.options.some(entry => entry.optionId === exitOption && entry.choiceId === exitChoice && entry.activates.includes(to.sceneId));
+  if (samePath(before.index)) return "already";
+  const ids = [beatId, sceneId, enterChoice, exitChoice, enterOption, exitOption];
+  if (before.index.elements.some(entry => ids.includes(entry.id))) {
+    throw new Error("Part of this fork is already in the Plan. Review the existing cards before changing them.");
+  }
+
+  const { schema, state } = editor;
+  const heading = (kind: "beat" | "scene" | "choice", id: string, title: string, attrs = {}) =>
+    schema.nodes.heading.create({level:kind === "beat" ? 2 : 3,playableElementKind:kind,
+      playableElementId:id,playableElementVersion:"v2",...attrs},schema.text(title));
+  const option = (id: string, label: string, target: string) => schema.nodes.bulletList.create(null,
+    schema.nodes.listItem.create({playableElementKind:"option",playableElementId:id,
+      playableElementVersion:"v2",playableActivates:[target]},
+      schema.nodes.paragraph.create(null,schema.text(label))));
+  const title = fork.title.trim().replace(/\s+/g, " ");
+  if (!title) throw new Error("Give the fork a title before keeping it.");
+  const cue = fork.cue.split(/\r?\n/).map(line=>line.trim()).filter(Boolean)
+    .map(line=>schema.nodes.paragraph.create(null,schema.text(line)));
+  const tr = state.tr.insert(decisionInsertionEnd(state, from.sceneId), [
+    heading("choice",enterChoice,"Take a detour",{playableSceneId:from.sceneId}),
+    option(enterOption,title,beatId),
+  ]);
+  tr.insert(tr.doc.content.size, [
+    heading("beat",beatId,title,{playableBeatKind:"optional"}),
+    heading("scene",sceneId,title),
+    ...cue,
+    heading("choice",exitChoice,"Return to the adventure",{playableSceneId:sceneId}),
+    option(exitOption,"Rejoin the prepared scene",to.sceneId),
+  ]);
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== "ready" || !samePath(after.index)) {
+    throw new Error("The fork could not be connected to the prepared route.");
+  }
+  const next = ownership(after.index);
+  for (const [id, relation] of ownership(before.index)) {
+    if (next.get(id) !== relation) throw new Error("Keeping this fork would change an existing playable link.");
+  }
+  verifyRoundtrip(editor,tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the fork change. Open Document.");
+  return "added";
+}
+
+function optionList(editor: Editor, label: string, targetId?: string, id = generatePlayableElementId('option')) {
+  const {schema} = editor;
+  return schema.nodes.bulletList.create(null, schema.nodes.listItem.create({
+    playableElementKind: 'option', playableElementId: id, playableElementVersion: 'v2',
+    ...(targetId ? {playableActivates: [targetId]} : {}),
+  }, schema.nodes.paragraph.create(null, schema.text(label))));
+}
+
+function choiceHeading(editor: Editor, id: string, label: string, sceneId: string | null) {
+  return editor.schema.nodes.heading.create({level: 3, playableElementKind: 'choice',
+    playableElementId: id, playableElementVersion: 'v2', playableSceneId: sceneId}, editor.schema.text(label));
+}
+
+/** Save a named decision and both destinations as one undoable structural edit. */
+export function addConnectedSceneChoice(editor: Editor, expectedState: EditorState, sceneId: string, title: string,
+  outcomes: readonly { label: string; sceneId: string }[]) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error('Open the editable Plan Document to add a choice.');
+  }
+  if (!editor.state.doc.eq(expectedState.doc)) throw new Error('The Plan changed. Open the choice form again.');
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== 'ready' || !before.index.scenes.some(scene => scene.sceneId === sceneId)) {
+    throw new Error('Select a scene in a valid Beat-first Plan.');
+  }
+  const name = title.trim();
+  const labels = outcomes.map(outcome => outcome.label.trim());
+  if (!name || outcomes.length !== 2 || labels.some(label => !label) || labels[0].toLowerCase() === labels[1].toLowerCase()) {
+    throw new Error('Name the choice and give its two outcomes different labels.');
+  }
+  if (outcomes.some(outcome => !before.index.scenes.some(scene => scene.sceneId === outcome.sceneId))) {
+    throw new Error('Choose an existing scene for each outcome.');
+  }
+  const id = generatePlayableElementId('choice');
+  const tr = editor.state.tr.insert(decisionInsertionEnd(editor.state, sceneId), [
+    choiceHeading(editor, id, name, sceneId),
+    ...outcomes.map((outcome, index) => optionList(editor, labels[index], outcome.sceneId)),
+  ]);
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== 'ready' || !after.index.choices.some(choice => choice.choiceId === id && choice.sceneId === sceneId)) {
+    throw new Error('The choice could not be attached to this scene.');
+  }
+  const next = ownership(after.index);
+  for (const [existing, relation] of ownership(before.index)) {
+    if (next.get(existing) !== relation) throw new Error('This would change an existing playable relationship.');
+  }
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error('The editor refused the choice. Open Document.');
+}
+
 function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedState:EditorState){
   if(editor.isDestroyed||!editor.isEditable)throw new Error('This Plan is not editable.');
   if(!editor.state.doc.eq(expectedState.doc)||!editor.state.selection.eq(expectedState.selection))
@@ -325,17 +458,13 @@ function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedSt
     throw new Error('The Scene does not belong to this Beat.');
   const insertionEnd=decisionInsertionEnd(editor.state,context.ownerId);
   const id=generatePlayableElementId(kind);
-  const option=(optionId:string,label:string)=>editor.schema.nodes.listItem.create({
-    playableElementKind:'option',playableElementId:optionId,playableElementVersion:'v2',
-  },editor.schema.nodes.paragraph.create(null,editor.schema.text(label)));
   let tr=editor.state.tr;
   if(kind==='choice'){
-    const heading=editor.schema.nodes.heading.create({level:3,playableElementKind:'choice',playableElementId:id,
-      playableElementVersion:'v2',playableSceneId:context.sceneId},editor.schema.text('New Choice'));
-    const options=['First option','Second option'].map(label=>editor.schema.nodes.bulletList.create(null,option(generatePlayableElementId('option'),label)));
+    const heading=choiceHeading(editor,id,'New Choice',context.sceneId);
+    const options=['First option','Second option'].map(label=>optionList(editor,label));
     tr=tr.insert(insertionEnd,[heading,...options]);
   }else{
-    tr=tr.insert(insertionEnd,editor.schema.nodes.bulletList.create(null,option(id,'New option')));
+    tr=tr.insert(insertionEnd,optionList(editor,'New option',undefined,id));
   }
   const after=indexPlayableStructureV2(tr.doc.toJSON());
   if(after.status!=='ready')throw new Error('The new decision would invalidate this Plan.');
@@ -351,4 +480,162 @@ function insertDecisionStructure(editor:Editor,kind:'choice'|'option',expectedSt
   if(!editor.state.doc.eq(tr.doc))throw new Error('The current editor scope refused this structure change. Open Document.');
   editor.view.focus();
   return id;
+}
+
+/** Update the authored destinations without replacing the choice or its option text. */
+export function setPlanOptionDestinations(editor: Editor, optionId: string, targetIds: readonly string[]) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("Open the editable Plan Document to change an option’s destinations.");
+  }
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== "ready") throw new Error("Fix the playable structure first.");
+  const option = before.index.options.find(entry => entry.optionId === optionId);
+  if (!option) throw new Error("This option is no longer in the Plan.");
+
+  const destinations = [...new Set(targetIds)];
+  if (destinations.some(id => option.suppresses.includes(id))) {
+    throw new Error("An option cannot activate and suppress the same destination.");
+  }
+  if (destinations.length === option.activates.length &&
+      destinations.every((id, index) => option.activates[index] === id)) return;
+
+  const { tr } = editor.state;
+  editor.state.doc.descendants((node, pos) => {
+    if (node.type.name !== "listItem" || node.attrs.playableElementId !== optionId) return;
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, playableActivates: destinations.length ? destinations : null });
+    return false;
+  });
+  if (!tr.docChanged) throw new Error("The option could not be found in the editor.");
+
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== "ready") throw new Error("Choose destinations that exist in this Plan.");
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused this destination change.");
+}
+
+
+/** Replace one authored activation with a detour and an explicit onward choice. */
+export function insertSceneOnPlanPath(editor: Editor, optionId: string, targetId: string, title: string) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error("Open the editable Plan Document to insert a scene.");
+  }
+  const label = title.trim().replace(/\s+/g, " ");
+  if (!label) throw new Error("Give the new scene a title.");
+  const before = indexPlayableStructureV2(editor.getJSON());
+  if (before.status !== "ready") throw new Error("Fix the playable structure first.");
+  const option = before.index.options.find(entry => entry.optionId === optionId);
+  if (!option?.activates.includes(targetId)) throw new Error("This path changed. Choose it again.");
+
+  const beatId = generatePlayableElementId("beat");
+  const sceneId = generatePlayableElementId("scene");
+  const choiceId = generatePlayableElementId("choice");
+  const onwardId = generatePlayableElementId("option");
+  const destinations = option.activates.map(id => id === targetId ? beatId : id);
+  const { schema, state } = editor;
+  const tr = state.tr;
+  state.doc.descendants((node, pos) => {
+    if (node.type.name !== "listItem" || node.attrs.playableElementId !== optionId) return;
+    tr.setNodeMarkup(pos, undefined, { ...node.attrs, playableActivates: destinations });
+    return false;
+  });
+  if (!tr.docChanged) throw new Error("This path could not be found in the editor.");
+
+  const heading = (level: number, kind: string, id: string, text: string, attrs = {}) =>
+    schema.nodes.heading.create({ level, playableElementKind: kind, playableElementId: id,
+      playableElementVersion: "v2", ...attrs }, schema.text(text));
+  tr.insert(tr.doc.content.size, [
+    heading(2, "beat", beatId, label, { playableBeatKind: "optional" }),
+    heading(3, "scene", sceneId, label),
+    heading(3, "choice", choiceId, "Continue the route", { playableSceneId: sceneId }),
+    schema.nodes.bulletList.create(null, schema.nodes.listItem.create({
+      playableElementKind: "option", playableElementId: onwardId, playableElementVersion: "v2",
+      playableActivates: [targetId],
+    }, schema.nodes.paragraph.create(null, schema.text("Continue to the prepared scene")))),
+  ]);
+  const after = indexPlayableStructureV2(tr.doc.toJSON());
+  if (after.status !== "ready"
+    || !after.index.scenes.some(entry => entry.sceneId === sceneId && entry.beatId === beatId)
+    || !after.index.choices.some(entry => entry.choiceId === choiceId && entry.sceneId === sceneId)
+    || !after.index.options.some(entry => entry.optionId === onwardId && entry.choiceId === choiceId && entry.activates[0] === targetId)) {
+    throw new Error("The new scene could not be connected to the existing route.");
+  }
+  const next = ownership(after.index);
+  for (const [id, relation] of ownership(before.index)) {
+    const expected = id === optionId
+      ? JSON.stringify(["option", option.choiceId, destinations, option.suppresses]) : relation;
+    if (next.get(id) !== expected) throw new Error("Inserting this scene would change another route.");
+  }
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused this path change.");
+  return sceneId;
+}
+
+
+function sceneCuePlacement(state: EditorState) {
+  const { $from, $to } = state.selection;
+  if ($from.depth < 1 || $to.depth < 1 || $from.before(1) !== $to.before(1) || $to.node(1).type.name !== "paragraph") return null;
+  const placement = $to.after(1);
+  let owner: string | null = null;
+  state.doc.forEach((node, pos) => {
+    if (pos >= placement || node.type.name !== "heading") return;
+    const result = validatePlayableHeadingAttrs(node.attrs);
+    if (result.status === "canonical") {
+      owner = result.identity.kind === "scene" ? result.identity.id : null;
+    } else if (node.attrs.level <= 2) {
+      owner = null;
+    }
+  });
+  return owner ? { sceneId: owner, placement } : null;
+}
+
+export function canInsertAfterSceneCue(editor: Editor | null) {
+  return Boolean(editor?.isEditable && sceneCuePlacement(editor.state));
+}
+
+export function insertPreparedRollTable(editor: Editor, expected: EditorState, draft: {
+  title: string; sides: number; rows: readonly { through: number; outcome: string }[];
+}) {
+  let next = 1;
+  const rows = draft.rows.map(({ through, outcome }, index) => {
+    const min = next;
+    next = through + 1;
+    return { row_id: `row:${index + 1}`, min, max: through, outcome: outcome.trim() };
+  });
+  const definition = JSON.stringify({
+    schema_version: "dmb_roll_table_v1",
+    table_id: `table:${crypto.randomUUID()}`,
+    title: draft.title.trim(), die_sides: draft.sides, rows,
+  });
+  try { parseTableJson(definition); }
+  catch { throw new Error("Give the table a name and cover every roll in order with a nonempty outcome."); }
+  const source = ['```' + TABLE_LANGUAGE, definition, '```'].join("\n");
+  insertAfterSceneCue(editor, expected, editor.schema.nodes.preparedTable.create({ source }));
+}
+
+export function insertSavedSceneStatblock(editor: Editor, expected: EditorState, worldId: string,
+  label: string, target: SavedStatblockTarget) {
+  const href = savedStatblockHref(target);
+  const title = label.trim().replace(/\s+/g, " ");
+  if (!title || target.worldId !== worldId || !admittedSavedStatblockTarget(href)) {
+    throw new Error("Choose a saved statblock from this World.");
+  }
+  const { schema } = editor;
+  const link = schema.marks.link.create({ href });
+  const paragraph = schema.nodes.paragraph.create(null, schema.text(title, [link]));
+  insertAfterSceneCue(editor, expected, paragraph);
+}
+
+function insertAfterSceneCue(editor: Editor, expected: EditorState, node: PMNode) {
+  const state = editor.state;
+  if (editor.isDestroyed || !editor.isEditable || !state.doc.eq(expected.doc) || !state.selection.eq(expected.selection)) {
+    throw new Error("The Plan or cursor changed. Choose the scene insert action again.");
+  }
+  const location = sceneCuePlacement(state);
+  if (!location) throw new Error("Place the cursor in a paragraph on the intended scene.");
+  const tr = state.tr.insert(location.placement, node);
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr).scrollIntoView());
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the insert at this position.");
 }

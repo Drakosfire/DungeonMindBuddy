@@ -3,6 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import type { ReactNode, Ref } from "react";
 
 import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
+import { SavedCitationWorld } from "../markdownReader/SavedPdfCitation";
 import "./sceneCard.css";
 
 export type SceneCardIdentity = {
@@ -169,8 +170,9 @@ export function SceneCardChoices({ choices, variant, actions = {}, onActivateGra
 /** Shared Scene paper/card. Each surface supplies its own existing action slots. */
 export function SceneCard({ identity, scene, choices, variant, kicker, titlePrefix, headingId, headingRef,
   headerRef, className = "", testId, context, status, sceneActions, footer, choiceActions,
-  onActivateGraphNode, unsupportedMessage, compactHeader = false }: {
+  onActivateGraphNode, unsupportedMessage, rollRunId, compactHeader = false }: {
   compactHeader?: boolean;
+  rollRunId?: string;
   identity: SceneCardIdentity;
   scene: SceneCardElement;
   choices: readonly SceneCardChoice[];
@@ -217,11 +219,15 @@ export function SceneCard({ identity, scene, choices, variant, kicker, titlePref
         {context}{status}{sceneActions}
       </header>
       <div className={`shared-scene-card__content${plan ? " world-plan-scene-reader__content" : ""}`}>
-        <ReadOnlyBodyContent content={scene.bodyContent} fallbackText={scene.bodyText}
+        <ReadOnlyBodyContent content={scene.bodyContent} fallbackText={scene.bodyText} sceneWorldId={identity.worldId}
+          preparedRollScope={plan || rollRunId ? JSON.stringify([identity.worldId, identity.campaignId,
+            identity.documentId, identity.sceneId, rollRunId ?? "plan"]) : undefined}
           className={plan ? "shared-scene-card__body world-plan-card__content" : "shared-scene-card__body play-body play-scene-board-body"}
           onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
-        <SceneCardChoices choices={choices} variant={plan ? "plan" : "play"} actions={choiceActions}
-          onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
+        <SavedCitationWorld.Provider value={identity.worldId}>
+          <SceneCardChoices choices={choices} variant={plan ? "plan" : "play"} actions={choiceActions}
+            onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
+        </SavedCitationWorld.Provider>
         {footer}
       </div>
     </SurfaceCardLayout>

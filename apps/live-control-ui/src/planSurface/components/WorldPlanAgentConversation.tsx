@@ -1,3 +1,4 @@
+import { isSceneRulingSubmit, sceneRulingRequest } from "../../rulesLookup/sceneRulingRequest";
 import { useConversationRequestOwner } from '../../agentInteraction/useConversationRequestOwner';
 import { removeConversationRequest, saveConversationRequest } from '../../agentInteraction/conversationRequestStorage';
 import { BrowserReplyTiming, type HistoryPublicationTiming, type ObserveHistoryStep, type ReplyRecoveryCandidate, type ReplySendCheckpoint } from "../../agentInteraction/browserReplyTiming";
@@ -399,9 +400,13 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
       || typeof value.request.primary_work.expected_content_sha256 !== "string"
       || !/^[0-9a-f]{64}$/.test(value.request.primary_work.expected_content_sha256)))
     || (value.request.surface.surface_id === "play" && (!isSavedPlayContentBasis(value.request.primary_work.play_content_basis) || !isRecord(value.request.graph_request) || !["none", "world"].includes(String(value.request.graph_request.mode))))
-    || (value.request.surface.surface_id === "play" && isRecord(value.request.graph_request) && (!hasExactKeys(value.request.play_target, ["beat_id", "scene_id", "marker_grammar_version"])
+    || (value.request.surface.surface_id === "play" && isRecord(value.request.graph_request) && (!hasExactKeys(value.request.play_target, ["beat_id", "scene_id", "marker_grammar_version",
+      ...(isRecord(value.request.play_target) && "inspected_scene_id" in value.request.play_target ? ["inspected_scene_id"] : [])])
       || typeof value.request.play_target.beat_id !== "string" || !/^beat:[a-z0-9][a-z0-9._-]{0,127}$/.test(value.request.play_target.beat_id)
       || !(value.request.play_target.scene_id === null || typeof value.request.play_target.scene_id === "string" && /^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(value.request.play_target.scene_id))
+      || ("inspected_scene_id" in value.request.play_target && (typeof value.request.play_target.inspected_scene_id !== "string"
+        || !/^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(value.request.play_target.inspected_scene_id)
+        || value.request.play_target.inspected_scene_id === value.request.play_target.scene_id))
       || value.request.play_target.marker_grammar_version !== "v2"))
     || !isSavedPlayGraphRequest(value.request.graph_request, worldId)
     || ("build_draft_context" in value.request && (value.request.surface.surface_id!=="build"
@@ -4710,12 +4715,13 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function submit(event: Pick<FormEvent<HTMLFormElement>, "preventDefault">, intent = composerIntent, questionOverride?: string, retryReferences?: import("../../api/types").AuthoredReferencesV2 | null, planOperation?: WorldPlanAgentTurnRequestV1["plan_requested_operation"]) {
+  async function submit(event: Pick<FormEvent<HTMLFormElement>, "preventDefault">, intent = composerIntent, questionOverride?: string, retryReferences?: import("../../api/types").AuthoredReferencesV2 | null, planOperation?: WorldPlanAgentTurnRequestV1["plan_requested_operation"], ruling = false) {
     const sendStartedAt = performance.now();
     event.preventDefault();
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const composerSnapshotAtSubmit = questionOverride ?? composerMessage;
-    const message = composerSnapshotAtSubmit.trim();
+    const question = composerSnapshotAtSubmit.trim();
+    const message = ruling && question ? sceneRulingRequest(question) : question;
     let pointerSnapshot = historySnapshotRef.current;
     const targetAtSubmit = playableTarget;
     const targetBasisAtSubmit = playableTargetBasis;
@@ -5524,7 +5530,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
+  async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault"> & Partial<Pick<FormEvent<HTMLFormElement>, "nativeEvent">>, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
     freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext,
     clarificationChoice?: WorldBuildAgentTurnRequestV1["clarification_choice"]) {
     event?.preventDefault();
@@ -5534,7 +5540,10 @@ export function WorldPlanAgentConversation({
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const admittedRun = playMode?.admittedRun;
     const source = buildMode?.savedSource;
-    const message = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
+    const question = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
+    const ruling = !isBuild && isSceneRulingSubmit(event);
+    if (ruling && (playEditMode || guestBuildActive())) return;
+    const message = ruling && question ? sceneRulingRequest(question) : question;
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     if (!isBuild && playMode && playEditMode && questionOverride === undefined) {
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
@@ -5742,7 +5751,8 @@ export function WorldPlanAgentConversation({
       owner_scope: { kind: "world", world_id: admittedRun.worldId },
       primary_work: { kind: "run", object_id: admittedRun.runId, expected_revision: admittedRun.runRevision,
         play_content_basis: admittedRun.contentBasis },
-      play_target: { beat_id: admittedRun.beatId, scene_id: admittedRun.sceneId, marker_grammar_version: "v2" },
+      play_target: { beat_id: admittedRun.beatId, scene_id: admittedRun.sceneId, marker_grammar_version: "v2",
+        ...(admittedRun.inspectedSceneId ? { inspected_scene_id: admittedRun.inspectedSceneId } : {}) },
       client_work_state: "saved_clean",
       graph_request: useWorldGraphForAsk ? { mode: "world", world_id: admittedRun.worldId, campaign_id: null,
         revision_pin: null, focus: { kind: "none", session_id: null, campaign_id: null } } : {mode:"none"},
@@ -5787,7 +5797,7 @@ export function WorldPlanAgentConversation({
         try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id,'play');setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
         catch(reason){setError(String(reason));}
       }
-      setComposerMessage((current) => current.trim() === message ? "" : current);
+      setComposerMessage((current) => current.trim() === question ? "" : current);
     }
     await dispatchSavedPlayTurn(stored,tourDispatch,sendStartedAt,token);
     } finally {
@@ -5810,6 +5820,14 @@ export function WorldPlanAgentConversation({
   }
 
   function submitComposer(event: FormEvent<HTMLFormElement>) {
+    if (isSceneRulingSubmit(event)) {
+      event.preventDefault();
+      if (guestBuildActive()) return;
+      setError(null);
+      setEditError(null);
+      void submit(event, "discuss", undefined, undefined, useWorldGraphForAsk ? "discuss" : undefined, true);
+      return;
+    }
     const intent = detectedComposerIntent;
     setComposerIntent(intent);
     setError(null);
@@ -8912,6 +8930,13 @@ export function WorldPlanAgentConversation({
           >
             {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
+          {!isBuild && !guestBuildActive() && !playEditMode && (
+            <button type="submit" value="scene-ruling"
+              title="Ask Buddy for a cited ruling on this card"
+              disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
+              Ask for a ruling
+            </button>
+          )}
         </div>
         {error && !authorizationBlocked && !hasUncertainPlanNotice && !hasUncertainPlayNotice
           ? <p role="alert" ref={node => observeReplyFailure(node, error)}>{error}</p> : null}

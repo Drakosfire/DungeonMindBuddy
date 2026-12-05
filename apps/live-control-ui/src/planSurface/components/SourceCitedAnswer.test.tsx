@@ -2,6 +2,7 @@ import {act,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {beforeEach,it,expect,vi} from 'vitest';
 import {createHash,webcrypto} from 'node:crypto';
 import {SourceCitedAnswer} from './SourceCitedAnswer';
+import {readSavedTextCitation} from './sourceCitationReads';
 import {getAgentSavedSection,getAgentRelatedPage,getAgentSourcePassage} from '../../api/liveApi';
 import type {WorldBuildConnectedPageReviewCompletionV1,SavedBuildSectionTargetV1} from '../../api/types';
 vi.mock('../../api/liveApi',()=>({getAgentSavedSection:vi.fn(),getAgentRelatedPage:vi.fn(),getAgentSourcePassage:vi.fn()}));
@@ -24,6 +25,16 @@ beforeEach(()=>{vi.clearAllMocks();vi.stubGlobal('crypto',webcrypto);const {comp
  vi.mocked(getAgentRelatedPage).mockResolvedValue({schema:'dmb_agent_related_page_read_v1',world_id:'world',turn_id:id,read_id:read,page:s.page,markdown:related});
  vi.mocked(getAgentSourcePassage).mockResolvedValue({schema:'dmb_agent_source_passage_read_v1',target:{schema:'dmb_agent_source_passage_open_target_v1',kind:'source_passage',world_id:'world',turn_id:id,citation_index:0},citation:completion.source_citations[0]!,content:world});
 });
+it('reopens a recorded passage only when the World, index, and returned bytes match',async()=>{
+ const ref=`passage_${id}_0`;
+ await expect(readSavedTextCitation('world',ref)).resolves.toEqual({content:world,title:'World record'});
+ const valid=await vi.mocked(getAgentSourcePassage)('world',id,0);
+ vi.mocked(getAgentSourcePassage).mockResolvedValue({...valid,content:'A different passage'});
+ await expect(readSavedTextCitation('world',ref)).rejects.toThrow('binding differs');
+ vi.mocked(getAgentSourcePassage).mockResolvedValue(valid);
+ await expect(readSavedTextCitation('other',ref)).rejects.toThrow('binding differs');
+ await expect(readSavedTextCitation('world',`passage_${id}_16384`)).rejects.toThrow('Invalid saved passage reference');
+});
 it('renders each statement once and numbers all source families in reply order without passive reads',async()=>{
  const {props}=fixture();render(<SourceCitedAnswer {...props}/>);
  const buttons=screen.getAllByRole('button');expect(buttons.map(b=>b.textContent)).toEqual(['1','2','3']);
@@ -31,7 +42,7 @@ it('renders each statement once and numbers all source families in reply order w
  fireEvent.mouseEnter(buttons[0]!);fireEvent.focus(buttons[0]!);expect(getAgentSavedSection).not.toHaveBeenCalled();expect(getAgentRelatedPage).not.toHaveBeenCalled();expect(getAgentSourcePassage).not.toHaveBeenCalled();
  expect(buttons[0]).toHaveAttribute('title','Current page · saved revision 2 · lines 1–1');
  fireEvent.click(buttons[0]!);await screen.findByText('orchids');expect(getAgentSavedSection).toHaveBeenCalledTimes(1);
- fireEvent.click(screen.getByRole('button',{name:'Read Workshop · saved revision 3'}));await screen.findByText(related);expect(screen.queryByText('orchids')).toBeNull();
+ fireEvent.click(screen.getByRole('button',{name:'Read full document · Workshop · saved revision 3'}));await screen.findByText(related);expect(screen.getByRole('region',{name:'Opened source document'})).toBeVisible();expect(screen.queryByText('orchids')).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Read World record · lines 1–1'}));await screen.findByText(world);expect(screen.queryByText(related)).toBeNull();
  fireEvent.click(screen.getByRole('button',{name:'Close passage'}));expect(screen.queryByLabelText('Opened source passage')).toBeNull();
 });
@@ -47,9 +58,9 @@ it.each(['saved','related','passage'])('refuses changed %s bytes without newer-s
 it('retires late reads across a World and turn round trip',async()=>{
  const result=await vi.mocked(getAgentRelatedPage)('world',id,read);vi.mocked(getAgentRelatedPage).mockClear();
  let resolve!:(value:typeof result)=>void;vi.mocked(getAgentRelatedPage).mockImplementation(()=>new Promise(r=>{resolve=r}));
- const {props}=fixture(),view=render(<SourceCitedAnswer {...props}/>);fireEvent.click(screen.getByRole('button',{name:'Read Workshop · saved revision 3'}));
+ const {props}=fixture(),view=render(<SourceCitedAnswer {...props}/>);fireEvent.click(screen.getByRole('button',{name:'Read full document · Workshop · saved revision 3'}));
  await waitFor(()=>expect(getAgentRelatedPage).toHaveBeenCalledTimes(1));view.rerender(<SourceCitedAnswer {...props} worldId='other' turnId={read}/>);view.rerender(<SourceCitedAnswer {...props}/>);
- await act(async()=>resolve(result));expect(screen.queryByText(related)).toBeNull();expect(screen.queryByLabelText('Opened source section')).toBeNull();
+ await act(async()=>resolve(result));expect(screen.queryByText(related)).toBeNull();expect(screen.queryByLabelText('Opened source document')).toBeNull();
 });
 it('preserves an unaligned historical reply and exposes sources without false inline placement',()=>{
  const {props}=fixture();render(<SourceCitedAnswer {...props} answer='A differently formatted retained reply.'/>);

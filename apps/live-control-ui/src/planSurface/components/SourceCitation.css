@@ -1,4 +1,5 @@
 .source-citation { position: relative; display: inline; margin-inline: .18em; white-space: nowrap; }
+[data-md-ref-type="citation"]:has(> .source-citation-evidence) > .saved-citation-fallback { display: none; }
 .source-citation .source-citation__button {
   display: inline-flex; align-items: center; justify-content: center;
   width: 1.5em; min-width: 1.5em; height: 1.5em; min-height: 0;

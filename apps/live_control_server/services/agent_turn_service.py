@@ -5994,8 +5994,9 @@ def _require_play_run_receipt_matches_request(
             code="turn_receipt_unverifiable", status_code=409,
         )
     target = request.play_target
-    if target is None or (target.beat_id, target.scene_id, target.marker_grammar_version) != (
-            receipt.beat_id, receipt.scene_id, receipt.marker_grammar_version):
+    if target is None or (target.beat_id, target.scene_id, target.marker_grammar_version, target.inspected_scene_id) != (
+            receipt.beat_id, receipt.scene_id, receipt.marker_grammar_version,
+            session_receipt.inspected_scene_id if session_receipt else None):
         raise AgentTurnServiceError("The saved Play target differs from the submitted request.",
             code="turn_receipt_unverifiable", status_code=409, provider_dispatched=False)
     basis = request.primary_work.play_content_basis

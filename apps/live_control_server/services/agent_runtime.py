@@ -96,6 +96,7 @@ class AgentPlayCurrentMomentContext:
     current_scene: AgentPlayCurrentElementContext | None = None
     edition_revision: int | None = None
     saved_scene_note: str | None = None
+    inspected_scene: AgentPlayCurrentElementContext | None = None
 
 
 @dataclass(frozen=True, slots=True)

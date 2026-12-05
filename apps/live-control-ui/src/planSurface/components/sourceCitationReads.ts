@@ -1,4 +1,4 @@
-import { assertionPdfCitationId, parseAssertionPdfCitationId } from "../../tiptap/references/runbookReferences";
+import { assertionPdfCitationId, parseAssertionPdfCitationId, parseSavedTextCitationId } from "../../tiptap/references/runbookReferences";
 import {getNativeRelatedRecaps, readNativeRecapPage} from "../../api/liveApi";
 import {sameInspectionPin, type InspectionPin} from "../../api/nativeGraphInspection";
 import {getAgentSavedSection} from '../../api/liveApi';
@@ -12,6 +12,40 @@ async function hash(content:string){
   const digest=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(content));
   return Array.from(new Uint8Array(digest),b=>b.toString(16).padStart(2,'0')).join('');
 }
+
+function savedTextReference(kind:'passage'|'excerpt',turnId:string,index:number) {
+  const id = `${kind}_${turnId}_${index}`;
+  return parseSavedTextCitationId(id) ? `[Read supporting passage](#dmb-ref:citation:${id})` : undefined;
+}
+
+export async function readSavedTextCitation(worldId:string, refId:string) {
+  const target = parseSavedTextCitationId(refId);
+  if (!target) throw new Error('Invalid saved passage reference');
+  const {turnId,citationIndex} = target;
+  if (target.kind === 'passage') {
+    const result = await getAgentSourcePassage(worldId,turnId,citationIndex);
+    const receipt = result.citation?.receipt;
+    if (result.schema !== 'dmb_agent_source_passage_read_v1' || result.target?.schema !== 'dmb_agent_source_passage_open_target_v1'
+      || result.target.kind !== 'source_passage' || result.target.world_id !== worldId || result.target.turn_id !== turnId
+      || result.target.citation_index !== citationIndex || receipt?.outcome !== 'enough'
+      || receipt.evidence_sufficiency_status !== 'sufficient' || receipt.truncated !== false || typeof result.content !== 'string'
+      || !result.content || [...result.content].length !== receipt.returned_chars || await hash(result.content) !== receipt.content_sha256) {
+      throw new Error('Saved passage binding differs');
+    }
+    const title = 'source_name' in result.citation && typeof result.citation.source_name === 'string'
+      ? result.citation.source_name : 'Supporting passage';
+    return {content:result.content,title};
+  }
+  const result = await getAgentNativeBodyExcerpt(worldId,turnId,citationIndex);
+  if (result.schema !== 'dmb_agent_native_body_excerpt_read_v2' || result.world_id !== worldId
+    || result.turn_id !== turnId || result.citation_index !== citationIndex || typeof result.content !== 'string'
+    || !result.content || await hash(result.content) !== result.citation?.excerpt_sha256) {
+    throw new Error('Saved excerpt binding differs');
+  }
+  const title = typeof result.display_label === 'string' && result.display_label.trim()
+    ? result.display_label : 'Supporting passage';
+  return {content:result.content,title};
+}
 export function passageChoices(completion:PassageCompletion,worldId:string,turnId:string,segmentIndex?:number):CitationChoice[] {
   const seen=new Set<string>();
   const passages: CitationChoice[]=('source_citations' in completion ? completion.source_citations : []).flatMap((citation,index)=>{
@@ -20,7 +54,8 @@ export function passageChoices(completion:PassageCompletion,worldId:string,turnI
     const key=canonical([citation.segment_index,r.source_artifact_id,r.source_revision_id,r.content_sha256,r.line_start,r.line_end]);
     if(seen.has(key))return [];seen.add(key);
     const title='source_name' in citation ? `${citation.source_name} · ${r.line_start===null ? 'passage' : `lines ${r.line_start}–${r.line_end}`}` : `Passage ${index+1}`;
-    return [{key:`passage:${index}`,number:index+1,segmentIndex:citation.segment_index,title,label:'source_name' in citation ? `Read ${title}` : `Read passage ${index+1}`,kind:'passage' as const,load:async()=>{
+    return [{key:`passage:${index}`,number:index+1,segmentIndex:citation.segment_index,title,label:'source_name' in citation ? `Read ${title}` : `Read passage ${index+1}`,kind:'passage' as const,
+      savedReferenceMarkdown:savedTextReference('passage',turnId,index),load:async()=>{
       const result=await getAgentSourcePassage(worldId,turnId,index);
       if(!exact(result,['schema','target','citation','content']) || result.schema!=='dmb_agent_source_passage_read_v1'
         || !exact(result.target,['schema','kind','world_id','turn_id','citation_index'])
@@ -41,14 +76,25 @@ export function passageChoices(completion:PassageCompletion,worldId:string,turnI
 export function relatedPageChoice(segment:Extract<import('../../api/types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>,worldId:string,turnId:string,index:number):CitationChoice {
     const page=segment.page;
     const title=`${page.title} · saved revision ${page.registry_revision}`;
+    const passages=segment.passages ?? [];
     return {key:`related:${segment.read_id}:${index}`,number:index+1,segmentIndex:index,
-      title,label:`Read ${title}`,kind:'section' as const,load:async()=>{
+      title,label:`${passages.length ? 'Read supporting passage' : 'Read full document'} · ${title}`,
+      kind:passages.length ? 'passage' : 'document',load:async()=>{
         const result=await getAgentRelatedPage(worldId,turnId,segment.read_id);
         if(page.world_id!==worldId || !exact(result,['schema','world_id','turn_id','read_id','page','markdown'])
           || result.schema!=='dmb_agent_related_page_read_v1' || result.world_id!==worldId || result.turn_id!==turnId
           || result.read_id!==segment.read_id || canonical(result.page)!==canonical(page)
           || typeof result.markdown!=='string' || await hash(result.markdown)!==page.content_sha256)throw new Error('Related page binding differs');
-        return result.markdown;
+        if (!passages.length) return result.markdown;
+        const bytes=new TextEncoder().encode(result.markdown);
+        const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+        const excerpts=await Promise.all(passages.map(async passage=>{
+          if (passage.end_byte>bytes.length) throw new Error('Related page passage is outside the saved document');
+          const excerpt=decoder.decode(bytes.subarray(passage.start_byte,passage.end_byte));
+          if (await hash(excerpt)!==passage.content_sha256) throw new Error('Related page passage binding differs');
+          return excerpt;
+        }));
+        return excerpts.join('\n\n');
       }};
 }
 
@@ -66,7 +112,8 @@ export function nativeChoices(completion:Partial<Pick<SurfaceEvidenceCompletionV
   }]);
   return [...sections,...(completion.native_body_citations??[]).flatMap((citation,index)=>citation.segment_index!==segmentIndex?[]:[{
     key:`body:${index}`,number:sections.length+index+1,resolveTitle:true,title:`Source · ${citation.section_title}`,
-    label:`Read source · ${citation.section_title}`,kind:'section' as const,load:async()=>{
+      label:`Read source · ${citation.section_title}`,kind:'section' as const,
+      savedReferenceMarkdown:savedTextReference('excerpt',turnId,index),load:async()=>{
       const result=await getAgentNativeBodyExcerpt(worldId,turnId,index);
       if(!exact(result,['schema','world_id','turn_id','citation_index','citation','content','display_label'])
         || result.schema!=='dmb_agent_native_body_excerpt_read_v2' || result.world_id!==worldId

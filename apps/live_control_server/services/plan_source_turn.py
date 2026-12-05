@@ -295,7 +295,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
     from application_state.agent_conversation.native_execution import NativeBuildActionV1
     from application_state.agent_conversation.build_intentional_response import (
         MENU_DIGEST, RESOLVER_DIGEST, SCOPED_BUILD_MENU_DIGEST,
-        SCOPED_BUILD_RESOLVER_DIGEST, opening_work_question,
+        SCOPED_BUILD_RESOLVER_DIGEST, RESOLVE_FROM_DIALOGUE, contextual_opening_state, opening_work_question,
     )
     basis = work.build_source
     if request.surface.surface_id!='build' or basis is None or accounting is None:
@@ -322,9 +322,17 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
             raise ValueError('Native semantic Build requires its actual prepared projection')
         body=json.loads(view['payloadJson'])
         raw=view['payloadJson'].encode()
+        contextual = RESOLVE_FROM_DIALOGUE in body['questions'].get('requested_work', {}).get('criteria', {})
+        if contextual:
+            from .build_contextual_reasoning import contextual_opening_eligible
+
+            if (not pending or set(body["questions"]) != {"requested_work"}
+                    or not contextual_opening_state(body["state"])
+                    or not contextual_opening_eligible(request, body["state"]["interaction"]["history"])):
+                raise ValueError("Contextual ballot requires fresh transcript-only Build")
         if (len(raw)!=view['payloadUtf8Bytes'] or sha256(raw).hexdigest()!=view['payloadSha256']
                 or body['state']!=projection.state() or body['questions']!=projection.questions()
-                or body['questions'].get('requested_work') != opening_work_question(menu)
+                or body['questions'].get('requested_work') != opening_work_question(menu, contextual=contextual)
                 or (view['provider'],view['model'],view['apiMode'])!=('typesafe','jev-1.14.0','typesafe_decision')):
             raise ValueError('Native Build initial prepared request changed before capture')
         accounting.validate(body,raw,context_mode=view['contextMode'],host_phase=getattr(projection,'host_phase',None))

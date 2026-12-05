@@ -3,6 +3,7 @@ import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { useSavedMediaImage } from "../media/useSavedMediaImage";
+import { AdventureFlow } from "./AdventureFlow";
 import "./Contents.css";
 
 function textOf(nodes: readonly JSONContent[]): string {
@@ -48,15 +49,20 @@ export type ContentsEntry = {
   bodyText?: string;
   groupTitle?: string;
   current?: boolean;
+  paths?: readonly { optionId: string; targetId: string; label: string; sceneId: string; sceneTitle: string }[];
 };
 
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
-  onExpandedChange, toggleRef: externalToggleRef,
+  onInsertOnPath, onOpenFlowScene, flowMemoryKey, showPathsInList = true, onExpandedChange, toggleRef: externalToggleRef,
   toggleTestId, bodyId, bodyTestId, compact, dismissFocusRef, fallbackDismissFocusRef }: {
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   visible: boolean;
+  flowMemoryKey?: string;
+  showPathsInList?: boolean;
+  onOpenFlowScene?: (id: string) => void;
+  onInsertOnPath?: (path: NonNullable<ContentsEntry["paths"]>[number]) => void;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   toggleRef?: RefObject<HTMLButtonElement | null>;
@@ -119,6 +125,8 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
     }}>
     <ContentsToggle buttonRef={toggleRef} expanded={expanded}
       controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />
+    {expanded && visible && flowMemoryKey && <AdventureFlow entries={entries} selectedId={selectedId}
+      memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
     <div id={contentsId} data-testid={bodyTestId} hidden={!expanded} className="surface-contents__contents">
       {entries.length === 0 ? <p>No scenes</p> : null}
       <ul ref={listRef} className="surface-contents__list">
@@ -141,6 +149,15 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
               {scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
               {scene.current ? <span className="surface-contents__beat">Current scene</span> : null}
             </button>
+            {showPathsInList && scene.paths?.length ? <ul className="surface-contents__paths" aria-label={`Paths from ${scene.title}`}>
+              {scene.paths.map(path => <li key={`${path.optionId}:${path.targetId}`}>
+                <button type="button" onClick={() => select(() => onSelect(path.sceneId))}>
+                  {path.label} → {path.sceneTitle}
+                </button>
+                {onInsertOnPath && <button type="button" aria-label={`Insert scene on ${path.label} to ${path.sceneTitle}`}
+                  onClick={() => onInsertOnPath(path)}>Insert scene</button>}
+              </li>)}
+            </ul> : null}
           </li>;
         })}
       </ul>

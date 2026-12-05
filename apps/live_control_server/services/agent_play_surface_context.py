@@ -706,6 +706,7 @@ def resolve_world_play_turn_snapshot(
 def resolve_world_play_session_turn_snapshot(
     *, root: Path, world_id: str, run_id: str, run_revision: int,
     content_basis: PlayContentBasis,
+    inspected_scene_id: str | None = None,
 ) -> tuple[AgentSurfaceContext, PlayRunTurnContextReceiptV2]:
     """Admit exact saved session content and current-scene note atomically."""
     from apps.live_control_server.services.world_container_registry import (
@@ -756,6 +757,8 @@ def resolve_world_play_session_turn_snapshot(
         raise WorldPlaySurfaceContextError(
             "Saved session copy origin does not match the Run pin"
         )
+    if run.progress.get("active_fork_id") is not None:
+        raise WorldPlaySurfaceContextError("Rejoin a prepared Scene to ask Buddy about this Run")
     try:
         manifest = get_world_play_run_reference_manifest(
             world_id=world_id, run_id=run_id
@@ -844,6 +847,7 @@ def resolve_world_play_session_turn_snapshot(
         "edition_revision_id": content.edition_revision_id,
         "content_sha256": content.content_sha256,
         "scene_note": scene_note,
+        "inspected_scene_id": inspected_scene_id,
         "scene_note_sha256": (
             None if scene_note is None
             else hashlib.sha256(scene_note.encode("utf-8")).hexdigest()
@@ -852,6 +856,7 @@ def resolve_world_play_session_turn_snapshot(
     context = _world_play_turn_context(
         world_id, world.name, receipt, beat, scene,
         edition_revision=content.edition_revision, scene_note=scene_note,
+        inspected_scene=resolve_inspected_play_scene(slices, receipt),
     )
     # Fail closed here, before any runtime can dispatch the provider.
     from apps.live_control_server.services.agent_surface_context import render_agent_surface_context
@@ -1003,6 +1008,7 @@ def _resolve_historical_world_play_session_turn_snapshot(
         world_id, world.name, receipt, beat, scene,
         edition_revision=receipt.edition_revision,
         scene_note=receipt.scene_note,
+        inspected_scene=resolve_inspected_play_scene(slices, receipt),
     )
     from apps.live_control_server.services.agent_surface_context import render_agent_surface_context
 
@@ -1073,6 +1079,7 @@ def _resolve_historical_world_play_origin_turn_snapshot(
     context = _world_play_turn_context(
         world_id, world.name, receipt, beat, scene,
         edition_revision=0, scene_note=receipt.scene_note,
+        inspected_scene=resolve_inspected_play_scene(slices, receipt),
     )
     from apps.live_control_server.services.agent_surface_context import render_agent_surface_context
 
@@ -1080,11 +1087,23 @@ def _resolve_historical_world_play_origin_turn_snapshot(
     return context
 
 
+def resolve_inspected_play_scene(slices, receipt: PlayRunTurnContextReceiptV2):
+    if receipt.inspected_scene_id is None:
+        return None
+    inspected = slices.get(receipt.inspected_scene_id)
+    if inspected is None or inspected.kind != "scene":
+        raise WorldPlaySurfaceContextError("Inspected Scene is absent from the exact saved session copy")
+    if inspected.element_id == receipt.scene_id:
+        raise WorldPlaySurfaceContextError("Inspected Scene must differ from the current Scene")
+    return inspected
+
+
 def _world_play_turn_context(
     world_id: str, world_name: str,
     receipt: PlayRunTurnContextReceiptV1 | PlayRunTurnContextReceiptV2,
     beat: _PlayAuthoredSlice, scene: _PlayAuthoredSlice | None,
     *, edition_revision: int | None = None, scene_note: str | None = None,
+    inspected_scene: _PlayAuthoredSlice | None = None,
 ) -> AgentSurfaceContext:
     return AgentSurfaceContext(
         surface_id="play",
@@ -1105,6 +1124,10 @@ def _world_play_turn_context(
             ),
             edition_revision=edition_revision,
             saved_scene_note=scene_note,
+            inspected_scene=None if inspected_scene is None else AgentPlayCurrentElementContext(
+                kind="scene", element_id=inspected_scene.element_id, title=inspected_scene.title,
+                body_text=inspected_scene.body_text, body_markdown=inspected_scene.body_markdown,
+            ),
         ),
     )
 
@@ -1215,6 +1238,12 @@ def render_agent_play_surface_context(context: AgentSurfaceContext, *, include_e
             ])
             if play.saved_scene_note is not None:
                 lines.extend(["", "Current saved Scene note (GM note):", play.saved_scene_note])
+        if play.inspected_scene is not None:
+            lines.extend([
+                "",
+                f'Card the GM is currently inspecting (look-ahead only) — {json.dumps(play.inspected_scene.title, ensure_ascii=False)}',
+                play.inspected_scene.body_markdown or "",
+            ])
         block = "\n".join(lines).strip()
         if len(block.encode("utf-8")) > PLAY_SESSION_CONTEXT_MAX_UTF8_BYTES:
             raise WorldPlaySurfaceContextError(

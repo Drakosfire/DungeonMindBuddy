@@ -39,7 +39,9 @@ Try this if you want a starting point.
    passage starts with `#` and that line is your scene prose, remove the
    heading marker from that line so the words stay in the scene body.
 3. Return to **Document**. Choose **Prepare Plan for Play** or **Add opening
-   Scene** if offered. Wait for **Saved**. Use **Start Play**, then choose
+   Scene** if offered. Wait for **Saved**. Open **Review for Play** to check
+   which choices lead to scenes and which encounters will be captured. Use
+   **Review scene** or **Prepare encounter** to return to prep, then choose
    **Start session from Plan** to check the opening scene. Reopen the original
    Build page to confirm the source is intact.
 
@@ -47,6 +49,11 @@ Try this if you want a starting point.
 separate. If Buddy says the first Plan creation response was lost, choose
 **Refresh Saved Plans**. Open the candidate and explicitly choose **Restore
 recovered draft into this Plan** after checking it is the intended Plan.
+
+When Buddy answers with a verified passage, open the citation and choose
+**Copy Plan citation**. Paste the Markdown link beside the cue in Plan's
+**Markdown** view. In Cards or Play, open the link to read the recorded
+passage. Keep the source conversation available while the Plan uses it.
 
 ## Run the opening and pick up where you left off
 

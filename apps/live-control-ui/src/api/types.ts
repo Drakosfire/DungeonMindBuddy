@@ -824,6 +824,7 @@ export interface WorldPlayContentBasis {
 export interface WorldPlayTarget {
   beat_id: string;
   scene_id: string | null;
+  inspected_scene_id?: string;
   marker_grammar_version: "v2";
 }
 
@@ -1386,7 +1387,8 @@ export interface WorldBuildDraftContextCompletionV1 extends Omit<WorldBuildNamed
 export interface WorldBuildRelatedPageCompletionV1 extends Omit<WorldBuildDraftContextCompletionV1,'schema'|'answer_segments'> {
   schema:'dmb_build_related_page_completion_v1';
   answer_segments:(WorldBuildDraftContextCompletionV1['answer_segments'][number]
-    | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string}})[];
+    | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string};
+        passages?: {start_byte:number;end_byte:number;content_sha256:string}[]})[];
 }
 export type ConversationQuestions = {kind:'questions';questions:{text:string;options?:string[]|null}[]};
 export type ConversationCollaborationV1 = {kind:"plan";steps:{text:string;kind:"discuss"|"prepare_insertion"}[]} | ConversationQuestions;
@@ -2921,12 +2923,23 @@ export type PlayRunReferenceManifestSchema =
 export type PlayActiveRunSchema = "dmb_play_active_run_v1";
 export type PlayableReferenceKind = "scene" | "beat" | "choice" | "option";
 
+export interface PlaySessionFork {
+  fork_id: string;
+  from_scene_id: string;
+  rejoin_scene_id: string | null;
+  title: string;
+  cue: string;
+  visited: boolean;
+}
+
 export interface PlayRunProgress {
   current_scene_id: string | null;
   current_beat_id: string | null;
   resolved_beat_ids: string[];
   selections: Record<string, string>;
   notes_by_element_id: Record<string, string>;
+  session_forks?: PlaySessionFork[];
+  active_fork_id?: string;
 }
 
 export interface PlayRunRecord {

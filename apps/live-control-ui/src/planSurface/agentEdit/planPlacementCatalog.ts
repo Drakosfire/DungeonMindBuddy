@@ -154,6 +154,22 @@ export function planRootBoundaryPosition(editor:Editor,index:number):number {
   if(position===undefined)throw new PlanPlacementError('The page boundary is unavailable.');
   return position;
 }
+/** A first draft belongs below its existing title, at a reviewable root boundary. */
+export function firstPlanSuggestionPlacement(editor: Editor, capture: PlanAuthoringCapture): PlanAuthoringCapture {
+  if (capture.schema !== "dmb_plan_authoring_capture_v1" || capture.target_kind !== "insert_at_caret"
+    || capture.from !== capture.to || JSON.stringify(editor.getJSON()) !== capture.editor_json) return capture;
+  const doc = editor.state.doc;
+  const title = doc.firstChild;
+  if (!title || title.type.name !== "heading" || title.attrs.level !== 1 || !title.textContent.trim()
+    || capture.from < 1 || capture.from >= title.nodeSize) return capture;
+  for (let index = 1; index < doc.childCount; index++) {
+    const sibling = doc.child(index);
+    if (sibling.type.name !== "paragraph" || sibling.childCount > 0) return capture;
+  }
+  const at = planRootBoundaryPosition(editor, 1);
+  return { ...capture, schema: "dmb_plan_authoring_boundary_capture_v1", target_kind: "insert_at_boundary",
+    root_boundary: 1, from: at, to: at };
+}
 async function digest(value:unknown) {
   const hash=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(canonical(value)));
   return Array.from(new Uint8Array(hash),byte=>byte.toString(16).padStart(2,'0')).join('');

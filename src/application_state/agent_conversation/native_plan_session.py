@@ -450,7 +450,7 @@ class NativePlanSession:
                 with self._transaction(_ready_dsn()) as conn:
                     self._guard_locked(conn)
                     turn = self._committed
-                    repo._finish_plan_checkpoint(conn, turn)
+                    repo.finish_retrieval_checkpoint(conn, turn)
                     return repo.lock_turn(conn, turn.world_id, turn.turn_id)
             finally:
                 self._seal()

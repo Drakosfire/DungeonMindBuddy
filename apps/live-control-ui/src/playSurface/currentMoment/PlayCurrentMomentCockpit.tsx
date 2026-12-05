@@ -1,3 +1,4 @@
+import { InspectedSceneEncounter } from "../../combat/InspectedSceneEncounter";
 import {useTourNavigationOwner} from '../../guidedTour/Navigation';
 import {runPins as guidedRunPins} from '../../guidedTour/ownerPins';
 import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour';
@@ -16,6 +17,8 @@ import {
 import type { AnyPlayRunRecord, PlayRunProgress, WorldPlayRunRecordV2 } from "../../api/types";
 import { ReadOnlyBodyContent } from "../../markdownReader/ReadOnlyBodyContent";
 import { FloatingSceneNotes } from "./FloatingSceneNotes";
+import { SessionForkControls, SessionForkRejoin } from "./SessionForkControls";
+import { keepSessionForkHref } from "../playRunbookAuthoringHref";
 import { SceneCard, type SceneCardChoice, type SceneCardChoiceActions, type SceneCardIdentity } from "../../shared/SceneCard";
 import {
   canonicalizePlayRunProgress,
@@ -47,6 +50,7 @@ export interface PlayCurrentMomentCockpitProps {
   onMutationStatus: (status: RunbookMutationStatus) => void;
   onAuthoritativeRun: (run: AnyPlayRunRecord, tourDispatch?:TourDispatchScope|null) => void;
   onNoteUnsubmittedChange?: (hasUnsubmitted: boolean) => void;
+  onInspectedSceneChange?: (sceneId: string | null) => void;
 }
 
 type SceneNoteFailure = "conflict" | "unknown" | "rejected" | "unconfirmed" | "recovered";
@@ -219,6 +223,37 @@ function playSceneCardChoices(decisions: readonly NativeRunbookChoiceV2[], selec
   }));
 }
 
+function DecisionBranches({ deck, choice, selectedOptionId, locked, onFollow }: {
+  deck: NativeRunbookReadyV2;
+  choice: NativeRunbookChoiceV2;
+  selectedOptionId: string;
+  locked: boolean;
+  onFollow?: (scene: NativeRunbookSceneV2) => void;
+}) {
+  const branch = choiceBranchRelevance(deck, choice);
+  const activatedTargets = new Set(deck.manifest.edges.filter(edge =>
+    edge.option_id === selectedOptionId && edge.effect === "activate").map(edge => edge.target_id));
+  const shown = new Set<string>();
+  return branch.length ? (
+    <ul className="play-decision-relevance" data-testid="play-decision-relevance">
+      {branch.map(row => {
+        const destination = onFollow && activatedTargets.has(row.targetId)
+          ? sceneInAnyBeat(deck, row.targetId) ?? deck.beats.find(beat => beat.id === row.targetId)?.scenes[0]
+          : null;
+        const follow = destination && destination.id !== deck.currentSceneId && !shown.has(destination.id);
+        if (follow) shown.add(destination.id);
+        return <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>
+          {row.title} — {row.relevance}
+          {follow && <button className="play-decision-clear play-decision-follow" type="button" disabled={locked}
+            onClick={() => onFollow?.(destination)}>
+            Continue to {destination.title}
+          </button>}
+        </li>;
+      })}
+    </ul>
+  ) : null;
+}
+
 function DecisionBlock({
   deck,
   decisions,
@@ -226,6 +261,7 @@ function DecisionBlock({
   mutationsOpen,
   onSelect,
   onClear,
+  onFollow,
 }: {
   deck: NativeRunbookReadyV2;
   decisions: NativeRunbookChoiceV2[];
@@ -233,6 +269,7 @@ function DecisionBlock({
   mutationsOpen: boolean;
   onSelect: (choice: NativeRunbookChoiceV2, optionId: string) => void;
   onClear: (choice: NativeRunbookChoiceV2) => void;
+  onFollow: (scene: NativeRunbookSceneV2) => void;
 }) {
   if (decisions.length === 0) return null;
   const selections = deck.run.progress.selections;
@@ -241,7 +278,6 @@ function DecisionBlock({
     <div className="play-decisions" data-testid="play-decisions">
       {decisions.map((choice) => {
         const selected = selectedOptionForChoice(choice, selections);
-        const branch = selected == null ? [] : choiceBranchRelevance(deck, choice);
         const groupId = `play-decision-${choice.id}`;
         return (
           <section
@@ -289,15 +325,8 @@ function DecisionBlock({
                   className="play-body play-decision-consequence"
                   testId="play-decision-consequence"
                 />
-                {branch.length > 0 ? (
-                  <ul className="play-decision-relevance" data-testid="play-decision-relevance">
-                    {branch.map((row) => (
-                      <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>
-                        {row.title} — {row.relevance}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                <DecisionBranches deck={deck} choice={choice} selectedOptionId={selected.id}
+                  locked={locked} onFollow={onFollow} />
                 {mutationsOpen ? (
                   <button
                     type="button"
@@ -358,6 +387,7 @@ export function PlayCurrentMomentCockpit({
   onMutationStatus,
   onAuthoritativeRun,
   onNoteUnsubmittedChange,
+  onInspectedSceneChange,
 }: PlayCurrentMomentCockpitProps) {
   const guidance=useGuidedTour();
   const run = deck.run;
@@ -401,6 +431,7 @@ export function PlayCurrentMomentCockpit({
   const moreNavbarToggleRef = useRef<HTMLButtonElement | null>(null);
   const compactPanelFocusRef = useRef<"scenes" | "outcomes">("scenes");
   const workspaceHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusAfterFollowRef = useRef(false);
   const returnInspectionToMoreRef = useRef(false);
   sceneNoteDraftsRef.current = sceneNoteDrafts;
 
@@ -456,7 +487,8 @@ export function PlayCurrentMomentCockpit({
     if (returnInspectionToMoreRef.current) {
       returnInspectionToMoreRef.current = false;
       queueMicrotask(() => moreNavbarToggleRef.current?.focus());
-    } else if (workspace.kind === "scene-inspect") {
+    } else if (workspace.kind === "scene-inspect" || focusAfterFollowRef.current) {
+      focusAfterFollowRef.current = false;
       queueMicrotask(() => workspaceHeadingRef.current?.focus());
     }
   }, [workspace]);
@@ -464,6 +496,8 @@ export function PlayCurrentMomentCockpit({
   const moment = resolveCurrentMoment(deck);
   const currentBeat = moment.status === "ok" ? moment.beat : null;
   const currentScene = moment.status === "ok" ? moment.scene : null;
+  const activeFork = run.progress.session_forks?.find(fork => fork.fork_id === run.progress.active_fork_id);
+  const preparedScenes = deck.beats.flatMap(beat => beat.scenes);
   const surfaceIdentity = playSurfaceContextIdentity(run, run.run_id);
   const inspectedScene = workspace.kind === "scene-inspect"
     ? sceneInAnyBeat(deck, workspace.sceneId)
@@ -471,12 +505,20 @@ export function PlayCurrentMomentCockpit({
   const inspectedBeat = workspace.kind === "scene-inspect"
     ? beatForScene(deck, workspace.sceneId)
     : null;
+  const inspectedSceneId = inspectedScene?.id ?? null;
+  useEffect(() => {
+    onInspectedSceneChange?.(inspectedSceneId);
+    return () => onInspectedSceneChange?.(null);
+  }, [inspectedSceneId, onInspectedSceneChange]);
   const worldOwnedRun = run.schema_version === "dmb_world_play_run_record_v2";
+  const planSource = "kind" in deck.snapshot ? deck.snapshot.kind === "plan"
+    : "record" in deck.snapshot && deck.snapshot.record.kind === "plan";
   useTourNavigationOwner(worldOwnedRun?{role:'panel',worldId:run.world_id,surface:'play',objectId:run.run_id,parent:guidedRunPins(run).parent,inspections:[{
     id:'play-scene-notes',step:'progress',label:'Open current scene notes',target:guidedRunPins(run).target,impact:'projection',unavailable:!currentScene?'Select a current scene through the ordinary controls.':undefined,
     perform:request=>{if(request.isCurrent())setNotesOpen(true);},
   }]}:null);
-  const sceneNoteId = worldOwnedRun ? currentScene?.id ?? null : null;
+  const currentTitle = activeFork?.title ?? currentScene?.title;
+  const sceneNoteId = worldOwnedRun ? activeFork?.fork_id ?? currentScene?.id ?? null : null;
   const sceneNoteScope = sceneNoteId && worldOwnedRun
     ? sceneNoteScopeKey(run, sceneNoteId)
     : null;
@@ -733,13 +775,15 @@ export function PlayCurrentMomentCockpit({
   }, [sceneNoteScope, activeSceneNoteDraft?.state, activeSceneNoteDraft?.text,
     sceneNoteChangedOnServer, externalMutationBlocked, mutationStatus, run.run_revision]);
 
-  const makeSceneCurrent = (scene: NativeRunbookSceneV2) => {
+  const makeSceneCurrent = (scene: NativeRunbookSceneV2, focusAfterSave = false) => {
     void replaceProgress({
       ...run.progress,
       current_beat_id: scene.beatId,
       current_scene_id: scene.id,
-    });
+    }, focusAfterSave ? { onSaved: () => { focusAfterFollowRef.current = true; } } : undefined);
   };
+
+  const followScene = (scene: NativeRunbookSceneV2) => makeSceneCurrent(scene, true);
 
   const selectOption = (choice: NativeRunbookChoiceV2, optionId: string) => {
     const planned = planSelectOption(run.progress.selections, choice, optionId);
@@ -811,7 +855,7 @@ export function PlayCurrentMomentCockpit({
       setGlanceCollapsed(true);
     }
     setMoreOpen(false);
-    setWorkspace(scene.id === currentScene?.id ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
+    setWorkspace(!activeFork && scene.id === currentScene?.id ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
   };
 
   const browseAdjacentScene = (direction: -1 | 1) => {
@@ -867,17 +911,9 @@ export function PlayCurrentMomentCockpit({
     } : undefined,
     renderSelectedContext: ({ id }) => {
       const choice = source.find((entry) => entry.id === id);
-      if (!choice) return null;
-      const branch = choiceBranchRelevance(deck, choice);
-      return branch.length ? (
-        <ul className="play-decision-relevance" data-testid="play-decision-relevance">
-          {branch.map((row) => (
-            <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>
-              {row.title} — {row.relevance}
-            </li>
-          ))}
-        </ul>
-      ) : null;
+      const selected = choice && selectedOptionForChoice(choice, run.progress.selections);
+      return choice && selected ? <DecisionBranches deck={deck} choice={choice} selectedOptionId={selected.id}
+        locked={saving || !mutationsOpen} onFollow={writable ? followScene : undefined} /> : null;
     },
   });
 
@@ -940,10 +976,10 @@ export function PlayCurrentMomentCockpit({
         <SurfaceContextSelect data-guided-control="progress" className="play-surface-context__scene" aria-label="Inspect scene" value={inspectedScene?.id ?? currentScene?.id ?? ""}
           onChange={event => { const scene = sceneInAnyBeat(deck, event.target.value); if (scene) openInspect(scene); }}>
           {!currentScene ? <option value="">Choose scene</option> : null}
-          {deck.beats.map(beat => <optgroup key={beat.id} label={beat.title}>{beat.scenes.map(scene => <option key={scene.id} value={scene.id}>{scene.id === currentScene?.id ? "Current: " : ""}{scene.title}</option>)}</optgroup>)}
+          {deck.beats.map(beat => <optgroup key={beat.id} label={beat.title}>{beat.scenes.map(scene => <option key={scene.id} value={scene.id}>{!activeFork && scene.id === currentScene?.id ? "Current: " : ""}{scene.title}</option>)}</optgroup>)}
         </SurfaceContextSelect>
-        {workspace.kind === "scene-inspect" ? <SurfaceContextAction className="play-surface-context__return" type="button" aria-label="Return to current" title={`Return to current scene: ${currentScene?.title ?? "none"}`} onClick={closeToCurrent}>Current</SurfaceContextAction> : null}
-        <button ref={notesNavbarToggleRef} className="surface-context-action play-surface-context__notes" type="button" aria-expanded={notesOpen} aria-label={`Notes · ${workspace.kind === "scene-inspect" ? "current scene " : ""}${currentScene?.title ?? "no current scene"}`} title={`Notes for current scene: ${currentScene?.title ?? "none"}`} onClick={() => setNotesOpen(value => !value)} disabled={!worldOwnedRun || !currentScene}>
+        {workspace.kind === "scene-inspect" ? <SurfaceContextAction className="play-surface-context__return" type="button" aria-label="Return to current" title={`Return to current scene: ${currentTitle ?? "none"}`} onClick={closeToCurrent}>Current</SurfaceContextAction> : null}
+        <button ref={notesNavbarToggleRef} className="surface-context-action play-surface-context__notes" type="button" aria-expanded={notesOpen} aria-label={`Notes · ${workspace.kind === "scene-inspect" ? "current scene " : ""}${currentTitle ?? "no current scene"}`} title={`Notes for current scene: ${currentTitle ?? "none"}`} onClick={() => setNotesOpen(value => !value)} disabled={!sceneNoteId}>
           Notes{workspace.kind === "scene-inspect" ? " (current)" : ""}
         </button>
         <div className="play-surface-context__more" onKeyDownCapture={event => {
@@ -969,7 +1005,7 @@ export function PlayCurrentMomentCockpit({
             Created from saved {originKind === "plan" ? "Plan" : originKind === "runbook" ? "Runbook" : originKind === "worldbuilding_source" ? "Worldbuilding source" : "source"} version {run.playable_revision}
           </p>
           {currentBeat && inspectedScene ? <>
-            <p className="play-inspect-position" data-testid="play-inspect-current">Run position: {currentBeat.title} · {currentScene?.title ?? "No current Scene"}</p>
+            <p className="play-inspect-position" data-testid="play-inspect-current">Run position: {activeFork ? activeFork.title : `${currentBeat.title} · ${currentScene?.title ?? "No current Scene"}`}</p>
             <p className="play-inspect-position" data-testid="play-inspect-scene">Viewing: {inspectedBeat?.title ?? "Unknown Beat"} · {inspectedScene.title}</p>
           </> : null}
           {(inspectedBeat ?? currentBeat) ? <BeatContext beat={(inspectedBeat ?? currentBeat)!}
@@ -995,14 +1031,30 @@ export function PlayCurrentMomentCockpit({
           <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
-          {workspaceKind === "current" && currentBeat && currentScene ? (
+          {workspaceKind === "current" && activeFork ? (
+            <SceneCard identity={sceneCardIdentity(activeFork.fork_id)}
+              scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}
+              choices={[]} variant="play-current" kicker="Session fork" headingId="play-workspace-heading"
+              headingRef={workspaceHeadingRef}
+              footer={<SessionForkRejoin key={activeFork.fork_id} fork={activeFork} scenes={preparedScenes}
+                disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
+                onRejoin={rejoinScene => void replaceProgress({
+                  ...run.progress,
+                  active_fork_id: undefined,
+                  session_forks: run.progress.session_forks?.map(fork => fork.fork_id === activeFork.fork_id
+                    ? {...fork,rejoin_scene_id:rejoinScene.id} : fork),
+                  current_beat_id: rejoinScene.beatId,
+                  current_scene_id: rejoinScene.id,
+                })} />} />
+          ) : null}
+          {workspaceKind === "current" && currentBeat && currentScene && !activeFork ? (
             <article
               className="play-scene-board"
               data-testid="play-workspace-current"
               aria-labelledby="play-workspace-heading"
             >
               <SceneCard
-                identity={sceneCardIdentity(currentScene.id)}
+                identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 choices={playSceneCardChoices(decisions, run.progress.selections)}
                 variant="play-current"
@@ -1013,6 +1065,19 @@ export function PlayCurrentMomentCockpit({
                 choiceActions={choiceActions(decisions, true)}
 
               />
+              {worldOwnedRun ? <SessionForkControls key={currentScene.id} currentScene={currentScene}
+                forks={run.progress.session_forks ?? []} scenes={preparedScenes}
+                disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
+                keepHref={planSource ? fork=>keepSessionForkHref(run.world_id, run.playable_artifact_id, run.run_id, fork.fork_id) : undefined}
+                onSave={(fork, enter, onSaved) => void replaceProgress({
+                  ...run.progress, session_forks: [...(run.progress.session_forks ?? []), fork],
+                  active_fork_id: enter ? fork.fork_id : undefined,
+                }, { onSaved })}
+                onEnter={fork => void replaceProgress({
+                  ...run.progress, active_fork_id: fork.fork_id,
+                  session_forks: run.progress.session_forks?.map(entry =>
+                    entry.fork_id === fork.fork_id ? {...entry, visited:true} : entry),
+                })} /> : null}
             </article>
           ) : null}
 
@@ -1057,6 +1122,7 @@ export function PlayCurrentMomentCockpit({
                 mutationsOpen={mutationsOpen}
                 onSelect={selectOption}
                 onClear={clearSelection}
+                onFollow={followScene}
               />
             </article>
           ) : null}
@@ -1068,7 +1134,7 @@ export function PlayCurrentMomentCockpit({
               aria-labelledby="play-workspace-heading"
             >
               <SceneCard
-                identity={sceneCardIdentity(inspectedScene.id)}
+                identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 choices={playSceneCardChoices(inspectedDecisions, run.progress.selections)}
                 variant="play-inspection"
@@ -1077,7 +1143,7 @@ export function PlayCurrentMomentCockpit({
                 headingRef={workspaceHeadingRef}
 
                 sceneActions={<div className="play-controls">
-                {mutationsOpen && inspectedScene.id !== currentScene?.id ? (
+                {mutationsOpen && !activeFork && inspectedScene.id !== currentScene?.id ? (
                   <button
                     type="button"
                     data-testid="play-make-current"
@@ -1092,6 +1158,10 @@ export function PlayCurrentMomentCockpit({
                 choiceActions={choiceActions(inspectedDecisions, false)}
                 footer={worldOwnedRun ? (
                   <section className="play-notes play-notes--readonly" data-testid="play-inspected-scene-note">
+                    {inspectedScene.id !== currentScene?.id ? <InspectedSceneEncounter
+                      key={JSON.stringify([run.world_id, run.run_id, inspectedScene.id])}
+                      worldId={run.world_id} runId={run.run_id} sceneId={inspectedScene.id}
+                    /> : null}
                     <h3>Scene note</h3>
                     <p>{Object.prototype.hasOwnProperty.call(run.progress.notes_by_element_id, inspectedScene.id)
                       ? run.progress.notes_by_element_id[inspectedScene.id]
@@ -1105,7 +1175,7 @@ export function PlayCurrentMomentCockpit({
 
         <PlaySceneOutline
           deck={deck}
-          currentSceneId={currentScene?.id ?? null}
+          currentSceneId={activeFork ? null : currentScene?.id ?? null}
           inspectedSceneId={workspaceKind === "scene-inspect" ? inspectedScene?.id ?? null : null}
           collapsed={beatCollapsed}
           compact={compactLayoutRef.current}
@@ -1124,7 +1194,7 @@ export function PlayCurrentMomentCockpit({
       </div>
 
       {worldOwnedRun ? (
-        <FloatingSceneNotes sceneTitle={currentScene?.title ?? null} open={notesOpen} onOpenChange={setNotesOpen} returnFocusRef={notesNavbarToggleRef} hideToggle
+        <FloatingSceneNotes sceneTitle={currentTitle ?? null} open={notesOpen} onOpenChange={setNotesOpen} returnFocusRef={notesNavbarToggleRef} hideToggle
           available={Boolean(sceneNoteScope && sceneNoteId)} suspended={compactOverlayOpen}
           status={activeSceneNoteStorageWarning || activeSceneNoteDraft?.failure || sceneNoteChangedOnServer
             ? "Needs attention" : activeSceneNoteDraft?.state === "saving" ? "Saving…"

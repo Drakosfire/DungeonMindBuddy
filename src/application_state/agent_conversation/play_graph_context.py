@@ -21,7 +21,8 @@ def validate_work_intent(basis: t.PlayRunTurnContextReceiptV2, intent: t.PlayGra
         edition_revision_id=basis.edition_revision_id, content_sha256=basis.content_sha256)
     if (intent.world_id != basis.world_id or ref.object_id != basis.run_id
             or ref.expected_revision != basis.run_revision or ref.play_content_basis != edition
-            or intent.play_target.beat_id != basis.beat_id or intent.play_target.scene_id != basis.scene_id):
+            or intent.play_target.beat_id != basis.beat_id or intent.play_target.scene_id != basis.scene_id
+            or intent.play_target.inspected_scene_id != basis.inspected_scene_id):
         raise ValueError("Submitted Play intent differs from its independently resolved Run")
 
 

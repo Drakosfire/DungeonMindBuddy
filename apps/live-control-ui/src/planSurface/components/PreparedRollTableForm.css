@@ -1,0 +1,13 @@
+.plan-prepared-roll-form {
+  margin-block: .75rem;
+  padding: 1rem;
+  border: 1px solid var(--surface-border, #626651);
+  border-radius: .65rem;
+  background: var(--surface-raised, #202722);
+}
+.plan-prepared-roll-form h2 { margin-block: 0 .5rem; }
+.plan-prepared-roll-form label { display: inline-flex; align-items: center; flex-wrap: wrap; gap: .4rem; margin: .15rem .75rem .15rem 0; }
+.plan-prepared-roll-form input[type="number"] { width: 5.5rem; }
+.plan-prepared-roll-form input[name^="outcome-"] { width: min(27rem, 55vw); }
+.plan-prepared-roll-form li { margin-block: .3rem; }
+.plan-prepared-roll-form > button { margin-inline-end: .5rem; }

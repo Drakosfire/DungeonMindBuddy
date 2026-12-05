@@ -183,6 +183,63 @@ it("keeps Session29 inspection read-only until Make Current sends the exact Run 
   }]);
 });
 
+it("rolls in independently disclosed Plan and Play tables and restores the Play result", async () => {
+  const data = fixture("Conks");
+  const table = (id: string, title: string, outcome: string) => [
+    "```dmb-roll-table-v1",
+    JSON.stringify({schema_version:"dmb_roll_table_v1",table_id:`table:${id}`,title,die_sides:4,
+      rows:[{row_id:"row:result",min:1,max:4,outcome}]}),
+    "```",
+  ].join("\n");
+  data.markdown = data.markdown.replace("Conks authored opening body.",
+    ["Conks authored opening body.", table("houses","Houses lost","One house"), table("weather","Weather","Still air")].join("\n\n")+"\n");
+  const imported = markdownToTiptapDoc(data.markdown);
+  expect(imported.diagnostics).toEqual([]);
+  const user = userEvent.setup();
+  async function checkDisclosure() {
+    const houses = screen.getByText("Houses lost · d4");
+    const weather = screen.getByText("Weather · d4");
+    expect(houses.closest("details")).not.toHaveAttribute("open");
+    expect(weather.closest("details")).not.toHaveAttribute("open");
+    await user.click(houses);
+    expect(houses.closest("details")).toHaveAttribute("open");
+    expect(within(houses.closest("details")!).getByText("One house")).toBeInTheDocument();
+    expect(weather.closest("details")).not.toHaveAttribute("open");
+    const table = houses.closest("details")!;
+    await user.click(within(table).getByRole("button", { name: "Roll d4" }));
+    expect(within(table).getByRole("status")).toHaveTextContent(/Rolled [1-4] · One house/);
+    expect(within(table).getByText("One house").closest("tr")).toHaveAttribute("data-roll-result");
+    await user.click(weather);
+    await user.click(houses);
+    expect(houses.closest("details")).not.toHaveAttribute("open");
+    expect(weather.closest("details")).toHaveAttribute("open");
+    await user.click(houses);
+    expect(within(table).getByRole("status")).toHaveTextContent("One house");
+    expect(within(weather.closest("details")!).getByRole("status")).toBeEmptyDOMElement();
+    expect(screen.queryByText(/edit in Markdown/i)).not.toBeInTheDocument();
+  }
+  const plan = render(<WorldPlanCardProjection worldId={data.run.world_id} documentId={documentId}
+    document={imported.doc} markdown={data.markdown} sourceWarnings={[]}
+    basis={{status:"verified",revision:9,contentSha256:sha}} isDirty={false} sceneId="scene:one" onReturnToDocument={() => {}} />);
+  await checkDisclosure();
+  plan.unmount();
+  const play = render(<PlayFixture data={data} />);
+  await checkDisclosure();
+  const result = within(screen.getByText("Houses lost · d4").closest("details")!).getByRole("status").textContent;
+  play.unmount();
+  const reopened = render(<PlayFixture data={data} />);
+  await user.click(screen.getByText("Houses lost · d4"));
+  expect(within(screen.getByText("Houses lost · d4").closest("details")!).getByRole("status")).toHaveTextContent(result!);
+  reopened.unmount();
+  const otherRun = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+  render(<PlayFixture data={{ ...data, run: { ...data.run, run_id: otherRun },
+    manifest: { ...data.manifest, run_id: otherRun } }} />);
+  await user.click(screen.getByText("Houses lost · d4"));
+  expect(within(screen.getByText("Houses lost · d4").closest("details")!).getByRole("status")).toBeEmptyDOMElement();
+  sessionStorage.clear();
+  expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+});
+
 it("retains inspected scene and original provenance across effective edition metadata changes", async () => {
   const data = fixture("Session29");
   const admission = admitNativeRunbook({ run: data.run, manifest: data.manifest, committed: {

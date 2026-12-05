@@ -4,7 +4,7 @@ import { isNativeAssertionCitationShape } from "../shared/nativeAssertionProtoco
 import { SourceCitationEvidence } from "../planSurface/components/SourceCitationEvidence";
 import { parseAssertionPdfCitationId } from "../tiptap/references/runbookReferences";
 
-export const SavedPdfCitationWorld = createContext<string | null>(null);
+export const SavedCitationWorld = createContext<string | null>(null);
 
 export function SavedPdfCitation({ worldId, refId, label }: {
   worldId: string;

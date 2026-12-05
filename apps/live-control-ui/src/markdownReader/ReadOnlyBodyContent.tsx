@@ -1,9 +1,13 @@
+import { InlineSavedStatblock } from "../statblocks/InlineSavedStatblock";
+import { admittedSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
+import { InlinePreparedRoll } from "../preparedTables/InlinePreparedRoll";
 import {PreparedTableNode} from "../preparedTables/PreparedTableNode";
 import {parseTableFence} from "../preparedTables/tableGrammar";
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import { createPortal } from "react-dom";
-import { SavedPdfCitation, SavedPdfCitationWorld } from "./SavedPdfCitation";
-import { parseAssertionPdfCitationId } from "../tiptap/references/runbookReferences";
+import { SavedPdfCitation, SavedCitationWorld } from "./SavedPdfCitation";
+import { SavedTextCitation } from './SavedTextCitation';
+import { parseAssertionPdfCitationId, parseSavedTextCitationId } from "../tiptap/references/runbookReferences";
 import { SavedMediaImage } from "../media/SavedMediaImage";
 import { imagePresentation, MEDIA_ASSET_ID, starterIllustrationMarkdown } from "../media/mediaReferences";
 import { generateHTML, mergeAttributes, Node, type AnyExtension, type JSONContent } from "@tiptap/core";
@@ -52,14 +56,16 @@ const READ_ONLY_RUNBOOK_REFERENCE = Node.create({
   renderHTML({ node, HTMLAttributes }) {
     const attrs = normalizeRunbookReferenceAttrs(node.attrs, { labelSource: "semantic" });
     const valid = (node.attrs.kind === "ref" || node.attrs.kind === "action") && isSupportedRunbookReference(attrs);
+    const citation = valid && attrs.kind === "ref" && attrs.refType === "citation";
     return ["span", mergeAttributes(HTMLAttributes, {
       class: valid ? runbookReferenceClasses(attrs) : "md-ref-invalid",
       "data-md-ref-kind": valid ? attrs.kind : "invalid",
       "data-md-ref-type": attrs.refType,
       "data-md-ref-id": attrs.refId,
+      "data-md-ref-label": citation ? attrs.label : undefined,
       contenteditable: "false",
       title: valid ? undefined : "Invalid runbook reference",
-    }), attrs.label];
+    }), citation ? ["span", {class: "saved-citation-fallback"}, attrs.label] : attrs.label];
   },
 });
 
@@ -82,7 +88,7 @@ function mediaImageExtension(): AnyExtension {
 }
 
 function readOnlyBodyExtensions(activatable: boolean): AnyExtension[] {
-  return [StarterKit, PreparedTableNode, WebSourceLink, PlayableElementHeadingAttributes, CalloutNode,
+  return [StarterKit, PreparedTableNode.configure({readOnly:true}), WebSourceLink, PlayableElementHeadingAttributes, CalloutNode,
     ...DECISION_CONSEQUENCE_EXTENSIONS, ...PLAN_TABLE_EXTENSIONS, READ_ONLY_RUNBOOK_REFERENCE,
     graphNodeReferenceExtension(activatable), mediaImageExtension(), StarterIllustration];
 }
@@ -191,6 +197,21 @@ export function isReadableBodyContent(content: readonly JSONContent[]): boolean 
   } catch { return false; }
 }
 
+function withSavedStatblockSlots(html: string) {
+  const template = document.createElement("template");
+  template.innerHTML = html;
+  for (const link of template.content.querySelectorAll<HTMLAnchorElement>("p > a[data-web-source-link]")) {
+    const paragraph = link.parentElement!;
+    const href = link.getAttribute("href") ?? "";
+    if (paragraph.childNodes.length !== 1 || !admittedSavedStatblockTarget(href)) continue;
+    const slot = document.createElement("div");
+    slot.dataset.savedStatblock = href;
+    slot.dataset.statblockLabel = link.textContent ?? "";
+    paragraph.replaceWith(slot);
+  }
+  return template.innerHTML;
+}
+
 export function ReadOnlyBodyContent({
   content,
   fallbackText,
@@ -198,37 +219,43 @@ export function ReadOnlyBodyContent({
   unsupportedMessage,
   testId,
   onActivateGraphNode,
+  preparedRollScope,
+  sceneWorldId,
 }: {
   content?: readonly JSONContent[];
   fallbackText?: string;
   className?: string;
   unsupportedMessage?: string;
   testId?: string;
+  preparedRollScope?: string;
+  sceneWorldId?: string | null;
   /** Opt-in only; callers without a World-scoped handler retain inert reference spans. */
   onActivateGraphNode?: (nodeId: string, trigger?: HTMLElement) => void;
 }) {
-  const citationWorld = useContext(SavedPdfCitationWorld);
+  const citationContextWorld = useContext(SavedCitationWorld);
+  const citationWorld = sceneWorldId ?? citationContextWorld;
   const activatable = typeof onActivateGraphNode === "function";
   const contentKey = useMemo(() => JSON.stringify(content), [content]);
   const html = useMemo(() => {
     if (!content?.length) return null;
     if (unsupportedBodyContentReason(content)) return "";
     try {
-      return generateHTML(
+      const rendered = generateHTML(
         { type: "doc", content: [...content] },
         activatable ? ACTIVATABLE_READ_ONLY_BODY_EXTENSIONS : READ_ONLY_BODY_EXTENSIONS,
       );
+      return sceneWorldId ? withSavedStatblockSlots(rendered) : rendered;
     } catch {
       return "";
     }
-  }, [activatable, contentKey]);
+  }, [activatable, contentKey, sceneWorldId]);
 
   const renderedHtml = useMemo(() => ({ __html: html ?? "" }), [html]);
   const body = useRef<HTMLDivElement>(null);
   const [slots, setSlots] = useState<{ html: string; elements: HTMLElement[] } | null>(null);
   useLayoutEffect(() => {
     if (!html || !body.current) { setSlots(null); return; }
-    setSlots({ html, elements: Array.from(body.current.querySelectorAll<HTMLElement>("span[data-media-asset-id],span[data-md-ref-type=citation]")) });
+    setSlots({ html, elements: Array.from(body.current.querySelectorAll<HTMLElement>("span[data-media-asset-id],span[data-md-ref-type=citation],div[data-prepared-roll-source],div[data-saved-statblock]")) });
   }, [html]);
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -265,11 +292,27 @@ export function ReadOnlyBodyContent({
       dangerouslySetInnerHTML={renderedHtml}
     />
     {slots?.html === html ? slots.elements.map((element, index) => {
+      if (element.dataset.savedStatblock && sceneWorldId) {
+        const target = admittedSavedStatblockTarget(element.dataset.savedStatblock);
+        return target ? createPortal(<InlineSavedStatblock target={target} worldId={sceneWorldId}
+          label={element.dataset.statblockLabel || "Saved statblock"} />, element,
+          JSON.stringify([sceneWorldId, element.dataset.savedStatblock, index])) : null;
+      }
+      const rollSource = element.dataset.preparedRollSource;
+      if (rollSource !== undefined) {
+        if (!preparedRollScope) return null;
+        const tableId = element.parentElement?.dataset.preparedTable;
+        const storageKey = `buddy.inline-roll:${JSON.stringify([preparedRollScope, tableId, index])}`;
+        return createPortal(<InlinePreparedRoll source={rollSource} storageKey={storageKey} slot={element} />,
+          element, JSON.stringify([storageKey, rollSource]));
+      }
       if (element.dataset.mdRefType === "citation") {
         const refId = element.dataset.mdRefId ?? "";
-        if (!citationWorld || !parseAssertionPdfCitationId(refId)) return null;
-        return createPortal(<SavedPdfCitation worldId={citationWorld} refId={refId}
-          label={element.textContent ?? "PDF source"} />, element, `${citationWorld}:${refId}:${index}`);
+        if (!citationWorld) return null;
+        const Citation = parseAssertionPdfCitationId(refId) ? SavedPdfCitation
+          : parseSavedTextCitationId(refId) ? SavedTextCitation : null;
+        return Citation ? createPortal(<Citation worldId={citationWorld} refId={refId}
+          label={element.dataset.mdRefLabel || "Supporting passage"} />, element, `${citationWorld}:${refId}:${index}`) : null;
       }
       const presentation = imagePresentation(element.dataset.mediaPresentation);
       return createPortal(<SavedMediaImage assetId={element.dataset.mediaAssetId ?? ""}

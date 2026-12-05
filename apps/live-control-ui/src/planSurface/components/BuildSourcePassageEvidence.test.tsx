@@ -153,7 +153,7 @@ describe('exact saved related page citations',()=>{
   expect(isBuildSourceCompletion(c,'a'.repeat(64),'b'.repeat(64),'world')).toBe(true);
   render(<BuildSourcePassageEvidence completion={c} worldId="world" turnId={id}/>);
   expect(getAgentRelatedPage).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByRole('button',{name:'Read Households · saved revision 9'}));
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Households · saved revision 9'}));
   await screen.findByText('Lantern before dusk');
   expect(getAgentRelatedPage).toHaveBeenCalledWith('world',id,id);
  });
@@ -163,8 +163,8 @@ describe('exact saved related page citations',()=>{
   if(mode==='world')result.world_id='other';if(mode==='read')result.read_id='other';if(mode==='body')result.markdown='Newer body';if(mode==='page')result.page={...segment.page,registry_revision:10};
   vi.mocked(getAgentRelatedPage).mockResolvedValue(result);
   render(<BuildSourcePassageEvidence completion={c} worldId="world" turnId={id}/>);
-  fireEvent.click(screen.getByRole('button',{name:'Read Households · saved revision 9'}));
-  await screen.findByText('The exact cited section is unavailable. No newer text has been substituted.');
+  fireEvent.click(screen.getByRole('button',{name:'Read full document · Households · saved revision 9'}));
+  await screen.findByText('The exact cited document is unavailable. No newer text has been substituted.');
  });
  it('does not admit a related claim under the historical draft completion schema',()=>{
   expect(isBuildSourceCompletion({...related(),schema:'dmb_build_draft_context_completion_v1'},'a'.repeat(64),'b'.repeat(64),'world')).toBe(false);

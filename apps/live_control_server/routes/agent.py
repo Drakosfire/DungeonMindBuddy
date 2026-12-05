@@ -245,6 +245,7 @@ def _work_resolver(
                 root=_managed_world_root(), world_id=str(owner["id"]),
                 run_id=locator.object_id, run_revision=locator.expected_revision,
                 content_basis=locator.play_content_basis,
+                inspected_scene_id=body.play_target.inspected_scene_id if body.play_target else None,
             )
         except (WorldPlaySurfaceContextError, WorkspaceDocumentRegistryError, WorldContainerRegistryError, ValueError) as exc:
             detail = str(exc) if isinstance(exc, WorldPlaySurfaceContextError) else "The exact saved Play session is unavailable"

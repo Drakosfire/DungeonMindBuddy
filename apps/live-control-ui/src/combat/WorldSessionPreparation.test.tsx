@@ -7,8 +7,21 @@ it('shows names and versions and requires explicit scene/encounter choices',asyn
  const template={encounter_id:'template-a',revision:3,digest:'sha256:a'};
  const request={...source,schema_version:'dmb_world_session_create_v1',entry_scene_id:'scene:z-gate',encounters:[{scene_id:'scene:a-landing',template:null},{scene_id:'scene:z-gate',template}]};
  api.preview.mockResolvedValue({request,scenes:[{scene_id:'scene:z-gate',name:'The Gate',encounter_name:'Gate guardians',enemies:['Keeper'],template},{scene_id:'scene:a-landing',name:'The Landing',encounter_name:null,enemies:[],template:null}],excluded_orphan_count:1});
- const changed=vi.fn();render(<WorldSessionPreparation worldId="elderwyld" source={source} entrySceneId="scene:z-gate" onChange={changed}/>);
+ const changed=vi.fn(), prepare=vi.fn(), review=vi.fn();
+ render(<WorldSessionPreparation worldId="elderwyld" source={source} entrySceneId="scene:z-gate" onChange={changed} onPrepareScene={prepare}
+   planReview={{routes:new Map([['scene:z-gate',[{optionId:'option:cross',targetId:'scene:a-landing',label:'Cross the gate',sceneTitle:'The Landing'}]],
+     ['scene:absent',[{optionId:'option:orphan',targetId:'scene:z-gate',label:'Orphan',sceneTitle:'The Gate'}]]]),onReviewScene:review}}/>);
  await screen.findByText(/Gate guardians · version 3 · Keeper/);expect(screen.getAllByRole('option').map(option=>(option as HTMLOptionElement).value)).toEqual(['scene:z-gate','scene:a-landing']);expect(screen.getByText(/links belong to scenes absent/)).toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button', {name:'Prepare encounter for The Landing'}));
+ expect(prepare).toHaveBeenCalledExactlyOnceWith('scene:a-landing');
+ expect(screen.getByText('1 connected path · 1 encounter selected')).toBeInTheDocument();
+ expect(screen.getByText('Cross the gate → The Landing')).toBeInTheDocument();
+ expect(screen.getByText('No connected paths')).toBeInTheDocument();
+ expect(screen.queryByText(/Orphan →/)).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button',{name:'Review The Gate in Plan'}));
+ expect(review).toHaveBeenCalledExactlyOnceWith('scene:z-gate');
+ expect(screen.queryByRole('button', {name:'Prepare encounter for The Gate'})).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('checkbox'));expect(changed).toHaveBeenLastCalledWith({...request,encounters:[{scene_id:'scene:a-landing',template:null},{scene_id:'scene:z-gate',template:null}]});
+ expect(screen.getByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
  fireEvent.change(screen.getByRole('combobox'),{target:{value:'scene:a-landing'}});expect(changed.mock.lastCall?.[0].entry_scene_id).toBe('scene:a-landing');
 });

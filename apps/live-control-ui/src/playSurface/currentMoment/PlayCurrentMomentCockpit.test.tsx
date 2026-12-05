@@ -197,7 +197,7 @@ function readyDeck(run: PlayRunRecord = runRecord(), markdown: string = MARKDOWN
   return admitted;
 }
 
-function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord()) {
+function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord(), kind: "runbook" | "plan" = "runbook") {
   const scenes = [
     { scene_id: "scene:tunnel", beat_id: "beat:survive" },
     { scene_id: "scene:north-gate", beat_id: "beat:survive" },
@@ -217,7 +217,7 @@ function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord()) {
       scope_mode: "world",
       world_id: run.world_id,
       document_id: run.playable_artifact_id,
-      kind: "runbook",
+      kind,
       campaign_id: null,
       title: "World Mireward Breach",
       status: "active",
@@ -239,15 +239,18 @@ function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord()) {
 function Harness({
   initialRun = runRecord(),
   markdown = MARKDOWN,
+  onInspectedSceneChange,
 }: {
   initialRun?: PlayRunRecord;
   markdown?: string;
+  onInspectedSceneChange?: (sceneId: string | null) => void;
 }) {
   const [deck, setDeck] = useState(() => readyDeck(initialRun, markdown));
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   return (
     <PlayCurrentMomentCockpit
       deck={deck}
+      onInspectedSceneChange={onInspectedSceneChange}
       mutationStatus={mutationStatus}
       onMutationStatus={setMutationStatus}
       onAuthoritativeRun={(run) =>
@@ -257,8 +260,8 @@ function Harness({
   );
 }
 
-function WorldHarness({ initialRun = worldRunRecord() }: { initialRun?: WorldPlayRunRecordV2 }) {
-  const [deck, setDeck] = useState(() => readyWorldDeck(initialRun));
+function WorldHarness({ initialRun = worldRunRecord(), kind }: { initialRun?: WorldPlayRunRecordV2; kind?: "runbook" | "plan" }) {
+  const [deck, setDeck] = useState(() => readyWorldDeck(initialRun,kind));
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   return (
     <PlayCurrentMomentCockpit
@@ -620,17 +623,20 @@ describe("PlayCurrentMomentCockpit", () => {
     const user = userEvent.setup();
     vi.stubGlobal("ResizeObserver", undefined);
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    render(<Harness initialRun={runRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) })} />);
+    const inspect = vi.fn();
+    render(<Harness onInspectedSceneChange={inspect} initialRun={runRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) })} />);
     const shell = screen.getByTestId("play-cockpit-shell");
     expect(shell).toHaveAttribute("data-glance-collapsed", "true");
     expect(screen.queryByTestId("play-recorded-outcomes-body")).not.toBeInTheDocument();
     expect(document.querySelectorAll('[data-guided-control="progress"]')).toHaveLength(1);
     expect(screen.getByRole("combobox", { name: "Inspect scene" })).toHaveAttribute("data-guided-control","progress");
     await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:courtyard");
+    expect(inspect).toHaveBeenLastCalledWith("scene:courtyard");
     await user.click(screen.getByRole("button", { name: "Previous scene" }));
     expect(screen.getByTestId("play-workspace-inspect")).toHaveTextContent("North Gate");
     await user.click(screen.getByRole("button", { name: "Previous scene" }));
     expect(screen.getByTestId("play-workspace-current")).toHaveTextContent("Tunnel Breach");
+    expect(inspect).toHaveBeenLastCalledWith(null);
     expect(screen.getByRole("button", { name: "Previous scene" })).toBeDisabled();
     expect(screen.getByRole("navigation", { name: "Card navigation" }).closest('[data-testid="play-central-workspace"]')).not.toBeNull();
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
@@ -730,6 +736,53 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(screen.getByTestId("play-workspace-current")).toHaveTextContent("Tunnel unique body.");
     expect(screen.queryByTestId("play-workspace-inspect")).not.toBeInTheDocument();
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("saves a session fork for later, enters it, reopens it, and rejoins the prepared scene", async () => {
+    const user = userEvent.setup();
+    const initialRun = worldRunRecord({progress:progress({current_scene_id:"scene:tunnel"})});
+    let saved = initialRun;
+    vi.mocked(liveApi.putWorldPlayRunProgress).mockImplementation(async (_id,_world,request) => {
+      expect(request.expected_run_revision).toBe(saved.run_revision);
+      saved = {...saved,run_revision:saved.run_revision+1,progress:request.progress};
+      return saved;
+    });
+    const view = render(<WorldHarness initialRun={initialRun}/>);
+    await user.click(screen.getByRole("button",{name:"Add session fork"}));
+    await user.type(screen.getByRole("textbox",{name:"Fork title"}),"Follow the runner");
+    await user.type(screen.getByRole("textbox",{name:"GM cue"}),"A runner drops the key.");
+    await user.click(screen.getByRole("button",{name:"Save for this session"}));
+    await waitFor(()=>expect(saved.progress.session_forks).toHaveLength(1));
+    expect(saved.progress.current_scene_id).toBe("scene:tunnel");
+    expect(saved.progress.active_fork_id).toBeUndefined();
+    expect(saved.progress.session_forks?.[0].visited).toBe(false);
+    expect(saved.progress.session_forks?.[0].rejoin_scene_id).toBeNull();
+    await user.click(screen.getByRole("button",{name:"Enter Follow the runner"}));
+    expect(await screen.findByRole("heading",{name:"Follow the runner"})).toBeInTheDocument();
+    expect(saved.progress.session_forks?.[0].visited).toBe(true);
+    const id = saved.progress.active_fork_id!;
+    await user.click(screen.getByRole("button",{name:"Notes · Follow the runner"}));
+    await user.type(screen.getByRole("textbox",{name:"Scene note"}),"The party grabbed the key.");
+    await waitFor(()=>expect(saved.progress.notes_by_element_id[id]).toBe("The party grabbed the key."));
+    const current = saved;
+    view.unmount();
+    render(<WorldHarness initialRun={current} kind="plan"/>);
+    expect(screen.getByText("A runner drops the key.")).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole("combobox",{name:"Rejoin prepared scene"}),"scene:courtyard");
+    await user.click(screen.getByRole("button",{name:"Rejoin Courtyard"}));
+    await waitFor(()=>expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
+    expect(saved.progress.active_fork_id).toBeUndefined();
+    expect(saved.progress.session_forks).toEqual([
+      {...current.progress.session_forks![0],rejoin_scene_id:"scene:courtyard"},
+    ]);
+    expect(saved.progress.notes_by_element_id[id]).toBe("The party grabbed the key.");
+    expect(await screen.findByRole("heading",{name:"Courtyard"})).toBeInTheDocument();
+    const keep = await screen.findByRole("link",{name:"Keep Follow the runner in adventure"});
+    const target = new URL(keep.getAttribute("href")!, window.location.origin);
+    expect(target.pathname).toBe("/plan");
+    expect(target.searchParams.get("documentId")).toBe(initialRun.playable_artifact_id);
+    expect(target.searchParams.get("fromRun")).toBe(initialRun.run_id);
+    expect(target.searchParams.get("keepFork")).toBe(id);
   });
 
   it("inspects another Scene without writing progress and labels inspection", async () => {
@@ -1594,7 +1647,7 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     expect(screen.queryByTestId("play-decision")).not.toBeInTheDocument();
   });
 
-  it("selects Follow it with one CAS and shows both emphasized branch rows after authority", async () => {
+  it("records an outcome and follows its destination with separate scoped progress writes", async () => {
     const user = userEvent.setup();
     vi.mocked(liveApi.putPlayRunProgress).mockResolvedValue(
       breachRun({
@@ -1638,6 +1691,59 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Lower Tunnels — emphasized");
     expect(screen.getByRole("navigation", { name: "Contents" }).querySelector('[data-current="true"]')).toHaveTextContent("North Gate");
     expect(screen.getByRole("heading", { name: "North Gate" })).toBeInTheDocument();
+    vi.mocked(liveApi.putPlayRunProgress).mockResolvedValue(breachRun({
+      run_revision: 6,
+      progress: breachProgress({
+        current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit",
+        resolved_beat_ids: ["beat:hold-breach"],
+        selections: { "choice:keep": "option:keep", "choice:surviving-brood": "option:follow-brood" },
+        notes_by_element_id: { "scene:north-gate": "keep me" },
+      }),
+    }));
+    await user.click(screen.getByRole("button", { name: "Continue to Tunnel Pursuit" }));
+    expect(liveApi.putPlayRunProgress).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(liveApi.putPlayRunProgress).mock.calls[1]?.[1]).toEqual({
+      expected_run_revision: 5,
+      progress: expect.objectContaining({
+        current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit",
+        resolved_beat_ids: ["beat:hold-breach"],
+        selections: { "choice:keep": "option:keep", "choice:surviving-brood": "option:follow-brood" },
+        notes_by_element_id: { "scene:north-gate": "keep me" },
+      }),
+    });
+    const destination = await screen.findByRole("heading", { name: "Tunnel Pursuit" });
+    await waitFor(() => expect(destination).toHaveFocus());
+  });
+
+  it("keeps an inspected outcome read-only and follows it through the World progress writer from the current card", async () => {
+    const user = userEvent.setup();
+    const selections = { "choice:surviving-brood": "option:follow-brood" };
+    const selectedProgress = breachProgress({ selections });
+    const run = worldRunRecord({ progress: selectedProgress });
+    const deck = { ...readyBreachDeck(breachRun({progress: selectedProgress})), run };
+    const updated = worldRunRecord({ run_revision: 5, progress: breachProgress({
+      current_scene_id: "scene:tunnel-pursuit", selections,
+    }) });
+    vi.mocked(liveApi.putWorldPlayRunProgress).mockResolvedValue(updated);
+    const onAuthoritativeRun = vi.fn();
+    const cockpit = (currentDeck: typeof deck) => <PlayCurrentMomentCockpit deck={currentDeck} mutationStatus="idle"
+      onMutationStatus={vi.fn()} onAuthoritativeRun={onAuthoritativeRun} />;
+    const view = render(cockpit({ ...readyBreachDeck(breachRun({progress: updated.progress})), run: updated }));
+    const contents = within(screen.getByRole("navigation", {name: "Contents"}));
+    await user.click(contents.getByRole("button", {name: /North Gate/}));
+    const inspection = screen.getByTestId("play-workspace-inspect");
+    expect(within(inspection).getByTestId("play-decision-relevance")).toHaveTextContent("Tunnel Pursuit");
+    expect(within(inspection).queryByRole("button", {name: /Continue to/})).not.toBeInTheDocument();
+    expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+    view.unmount();
+    render(cockpit(deck));
+    await user.click(screen.getByRole("button", {name: "Continue to Tunnel Pursuit"}));
+    expect(liveApi.putWorldPlayRunProgress).toHaveBeenCalledExactlyOnceWith(run.run_id, run.world_id, {
+      expected_run_revision: run.run_revision,
+      progress: expect.objectContaining({ current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit", selections }),
+    });
+    expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+    await waitFor(() => expect(onAuthoritativeRun).toHaveBeenCalledWith(updated, null));
   });
 
   it("does not show Follow as selected while the write is in flight", async () => {
@@ -1702,6 +1808,7 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     );
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Tunnel Pursuit — de-emphasized");
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Lower Tunnels — default");
+    expect(screen.queryByRole("button", { name: "Continue to Tunnel Pursuit" })).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Contents" }).querySelector('[data-current="true"]')).toHaveTextContent("North Gate");
   });
 

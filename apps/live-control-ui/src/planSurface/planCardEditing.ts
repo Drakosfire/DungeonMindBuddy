@@ -1,3 +1,4 @@
+import { sceneStatblockWidget } from "./sceneStatblockWidget";
 import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { parsePlayableHtmlComment } from "../tiptap/playable/playableElementIdentity";
@@ -60,10 +61,11 @@ export function setPlanCardScope(editor: Editor, scope: CardScope) {
   }
   editor.view.dispatch(tr);
 }
-export const PlanCardEditing = Extension.create<{ onBlocked: () => void }>({
+export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId: string | null }>({
   name: "planCardEditing",
-  addOptions: () => ({ onBlocked: () => {} }),
+  addOptions: () => ({ onBlocked: () => {}, worldId: null }),
   addProseMirrorPlugins() {
+    const worldId = this.options.worldId;
     return [new Plugin<CardScope>({
       key: planCardScopeKey,
       state: { init: () => unscoped, apply: (tr, state) => tr.getMeta(planCardScopeKey) ?? state },
@@ -85,6 +87,9 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void }>({
               decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: "plan-card-outside", "aria-hidden": "true" }));
             } else if (pos === range.heading) {
               decorations.push(Decoration.node(pos, pos + node.nodeSize, { contenteditable: "false", class: "plan-card-title" }));
+            } else if (worldId) {
+              const widget = sceneStatblockWidget(node, pos, worldId);
+              if (widget) decorations.push(widget);
             }
           });
           return DecorationSet.create(state.doc, decorations);

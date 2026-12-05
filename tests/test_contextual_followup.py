@@ -458,3 +458,37 @@ def test_conversation_reasoning_is_terminal_and_retains_choice_requests(route):
     execution.events.append(work)
     with pytest.raises(ValueError, match="cannot proceed"):
         validate_reasoning_history(execution)
+
+
+@pytest.mark.parametrize(("choice", "expected"), [
+    ("resolve_from_dialogue", "discuss"),
+    ("write_current_page", "write_current_page"),
+    ("clarify_request", "clarify_request"),
+])
+def test_contextual_opening_authenticates_the_vote_before_selecting_read_only_work(choice, expected):
+    from copy import deepcopy
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+    from application_state.agent_conversation.build_intentional_response import (
+        SCOPED_BUILD_MENU_DIGEST, opening_work_question, verify_build_intent_opening,
+    )
+
+    menu = SCOPED_BUILD_MENU_DIGEST
+    question = opening_work_question(menu, contextual=True)
+    state = {"user_question": "Which one?", "interaction": {"surface": "build", "history": [
+        {"user": "Compare the two expedition routes.", "assistant": "The north and west routes are both open."},
+    ]}}
+    wire = {"model": "jev-1.14.0", "state": state, "questions": {"requested_work": question}}
+    response = DecisionResult(
+        answers={"requested_work": ChoiceDecisionAnswer(selected=choice,
+            probabilities={label: float(label == choice) for label in question["criteria"]})},
+        observation=InferenceObservation(provider="typesafe", resolved_model="jev-1.14.0",
+            response_model="jev-1.14.0", latency_ms=1, retry_count=0, state="completed",
+            provider_attempt_count=1),
+    ).model_dump(mode="json")
+    assert verify_build_intent_opening(wire, response, menu_digest=menu) == expected
+
+    for context_change in ({"history": []}, {"image_editor": {}}, {"author_selected_references": []}):
+        tampered = deepcopy(wire)
+        tampered["state"]["interaction"].update(context_change)
+        with pytest.raises(ValueError, match="eligible transcript-only"):
+            verify_build_intent_opening(tampered, response, menu_digest=menu)
