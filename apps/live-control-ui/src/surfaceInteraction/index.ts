@@ -10,8 +10,6 @@ export type {
   SurfaceInteractionAgentContextContribution,
   SurfaceInteractionAvailability,
   SurfaceInteractionCanvasContribution,
-  SurfaceInteractionCommandTarget,
-  SurfaceInteractionEditCommandContribution,
   SurfaceInteractionIdentity,
   SurfaceInteractionInstancePart,
   SurfaceInteractionPlacement,

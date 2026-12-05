@@ -27,7 +27,7 @@ function Owner({ surface, onEditor }: {surface:string;onEditor:(editor:Editor|nu
     identity:surface==='plan'?buildWorldPlanSurfaceIdentity({worldId:'elderwyld',documentId:id,localDraftId:null})
       :buildSurfaceInteractionIdentity({surfaceId:surface,instanceParts:surface==='build'?['build',id]:['play',id]}),
     canvas:surface==='play'?null:{canvasId:'markdown-canvas',workObject:{kind:'document',id}},
-    agentContext:null,tools:[],editCommands:[],projections:[],projectionBindings:[],
+    agentContext:null,tools:[],projections:[],projectionBindings:[],
   }:null,[surface,id,view,ready]);
   usePublishSurfaceInteraction(publication);
   return <>

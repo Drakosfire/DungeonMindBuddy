@@ -52,7 +52,7 @@ function NativePublicationHost() {
   const publication = useMemo<SurfaceInteractionPublication>(() => ({
     surfaceId: "build", label: "Build",
     identity: buildSurfaceInteractionIdentity({ surfaceId: "build", instanceParts: ["projection-context-test"] }),
-    canvas: null, agentContext: null, tools: [], editCommands: [],
+    canvas: null, agentContext: null, tools: [],
     projections: declared ? [{ id: GRAPH_REFERENCE_PROJECTION_ID, kind: "content", preferredSize: "wide", bindingIds: [] }] : [],
     projectionBindings: [],
   }), [declared]);

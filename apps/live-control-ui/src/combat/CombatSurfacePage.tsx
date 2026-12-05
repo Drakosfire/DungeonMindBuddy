@@ -19,7 +19,7 @@ export function CombatSurfacePage(){
   const encounterId=target && target!=='invalid' && target.worldId===worldId ? target.encounterId : null;
   const publication=useMemo<SurfaceInteractionPublication>(()=>({surfaceId:'combat',label:'Combat',
     identity:buildSurfaceInteractionIdentity({surfaceId:'combat',instanceParts:encounterId?[worldId,encounterId]:[worldId]}),
-    canvas:null,agentContext:null,tools:[],editCommands:[],projections:[],projectionBindings:[]}),[worldId,encounterId]);
+    canvas:null,agentContext:null,tools:[],projections:[],projectionBindings:[]}),[worldId,encounterId]);
   usePublishSurfaceInteraction(publication);
   const encounterListHref=worldId ? '/combat?'+new URLSearchParams({world:worldId}) : '/combat';
   const admittedVariant=variant?.worldId===worldId&&!variant.portraitOperationId?variant:undefined;

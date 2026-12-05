@@ -7,7 +7,6 @@ import {
 import { buildSurfaceInteractionIdentity } from "./surfaceIdentity";
 import type {
   SurfaceInteractionAvailability,
-  SurfaceInteractionEditCommandContribution,
   SurfaceInteractionPlacement,
   SurfaceInteractionProjectionBinding,
   SurfaceInteractionProjectionDescriptor,
@@ -37,21 +36,6 @@ function makeTool(
   };
 }
 
-function makeEditCommand(
-  id: string,
-  overrides: Partial<SurfaceInteractionEditCommandContribution> = {},
-): SurfaceInteractionEditCommandContribution {
-  return {
-    id,
-    label: `${id} label`,
-    placement: makePlacement(),
-    availability: ENABLED,
-    target: { kind: "document", id: "doc-1" },
-    invoke: () => {},
-    ...overrides,
-  };
-}
-
 function makeProjection(
   id: string,
   overrides: Partial<SurfaceInteractionProjectionDescriptor> = {},
@@ -73,7 +57,6 @@ function makePublication(
     canvas: null,
     agentContext: null,
     tools: [],
-    editCommands: [],
     projections: [],
     projectionBindings: [],
     ...overrides,
@@ -120,7 +103,6 @@ describe("validateSurfaceInteractionPublication — valid publications", () => {
         }),
         makeTool("tool-action", { activation: { kind: "command", invoke } }),
       ],
-      editCommands: [makeEditCommand("edit-save")],
       projections: [makeProjection("proj-tool", { bindingIds: ["binding-graph"] })],
       projectionBindings: [makeBinding("binding-graph", bindingValue)],
     });
@@ -195,7 +177,7 @@ describe("validateSurfaceInteractionPublication — V13 untyped shape matrix", (
   });
 
   it("rejects each non-array collection independently", () => {
-    for (const field of ["editCommands", "projections", "projectionBindings"] as const) {
+    for (const field of ["projections", "projectionBindings"] as const) {
       const junk = makePublication({ [field]: {} as never });
       const result = validateSurfaceInteractionPublication(junk);
       expect(result.valid).toBe(false);
@@ -206,16 +188,6 @@ describe("validateSurfaceInteractionPublication — V13 untyped shape matrix", (
   it("rejects non-object collection entries and missing nested objects", () => {
     const publication = makePublication({
       tools: [null as unknown as SurfaceInteractionToolContribution, makeTool("ok")],
-      editCommands: [
-        {
-          id: "e1",
-          label: "Edit",
-          placement: makePlacement(),
-          availability: ENABLED,
-          target: null,
-          invoke: () => {},
-        } as unknown as SurfaceInteractionEditCommandContribution,
-      ],
       projections: [makeProjection("p1", { bindingIds: "not-array" as unknown as string[] })],
       projectionBindings: ["string-entry" as unknown as SurfaceInteractionProjectionBinding],
       canvas: { canvasId: "c1", workObject: null as unknown as { kind: string; id: string } },
@@ -317,14 +289,6 @@ describe("validateSurfaceInteractionPublication — contribution_label_blank", (
     }
   });
 
-  it("rejects blank Edit command labels (empty and whitespace-only)", () => {
-    for (const label of ["", "  \t"]) {
-      const result = validateSurfaceInteractionPublication(
-        makePublication({ editCommands: [makeEditCommand("e1", { label })] }),
-      );
-      expect(codesOf(result)).toEqual(["contribution_label_blank"]);
-    }
-  });
 });
 
 describe("validateSurfaceInteractionPublication — duplicate identifiers", () => {
@@ -352,10 +316,9 @@ describe("validateSurfaceInteractionPublication — duplicate identifiers", () =
     expect(secondInvoke).not.toHaveBeenCalled();
   });
 
-  it("reports duplicate edit command, projection, and binding IDs", () => {
+  it("reports duplicate projection and binding IDs", () => {
     const result = validateSurfaceInteractionPublication(
       makePublication({
-        editCommands: [makeEditCommand("e"), makeEditCommand("e")],
         projections: [makeProjection("p"), makeProjection("p")],
         projectionBindings: [makeBinding("b"), makeBinding("b")],
       }),
@@ -363,7 +326,6 @@ describe("validateSurfaceInteractionPublication — duplicate identifiers", () =
 
     expect(result.valid).toBe(false);
     expect(codesOf(result)).toEqual([
-      "duplicate_edit_command_id",
       "duplicate_projection_id",
       "duplicate_projection_binding_id",
     ]);
@@ -399,7 +361,7 @@ describe("validateSurfaceInteractionPublication — availability and placement",
       disabledReason: "stale reason",
     } as unknown as SurfaceInteractionAvailability;
     const result = validateSurfaceInteractionPublication(
-      makePublication({ editCommands: [makeEditCommand("e", { availability })] }),
+      makePublication({ tools: [makeTool("e", { availability })] }),
     );
 
     expect(codesOf(result)).toEqual(["enabled_has_disabled_reason"]);
@@ -452,15 +414,13 @@ describe("validateSurfaceInteractionPublication — availability and placement",
 });
 
 describe("validateSurfaceInteractionPublication — placement_group_conflict", () => {
-  it("rejects same groupId with different label across Tool and Edit (Tool canonical)", () => {
+  it("rejects same groupId with different labels across tool contributions", () => {
     const publication = makePublication({
       tools: [
         makeTool("a", {
           placement: makePlacement({ groupId: "graph", groupLabel: "Graph", groupOrder: 1, itemOrder: 0 }),
         }),
-      ],
-      editCommands: [
-        makeEditCommand("b", {
+        makeTool("b", {
           placement: makePlacement({ groupId: "graph", groupLabel: "World", groupOrder: 7, itemOrder: 0 }),
         }),
       ],
@@ -786,7 +746,7 @@ describe("validateSurfaceInteractionPublication — projection binding cross-ref
   });
 });
 
-describe("validateSurfaceInteractionPublication — canvas, agent context, edit commands", () => {
+describe("validateSurfaceInteractionPublication — canvas and agent context", () => {
   it("rejects blank canvas identity fields", () => {
     const cases = [
       { canvasId: " ", workObject: { kind: "document", id: "doc-1" } },
@@ -896,24 +856,6 @@ describe("validateSurfaceInteractionPublication — canvas, agent context, edit 
     expect(result.valid).toBe(true);
   });
 
-  it("rejects edit commands with blank targets or a missing invoke callback", () => {
-    const blankTarget = validateSurfaceInteractionPublication(
-      makePublication({
-        editCommands: [makeEditCommand("e", { target: { kind: "document", id: "" } })],
-      }),
-    );
-    expect(codesOf(blankTarget)).toEqual(["command_target_invalid"]);
-
-    const missingInvoke = validateSurfaceInteractionPublication(
-      makePublication({
-        editCommands: [
-          makeEditCommand("e", { invoke: undefined } as unknown as Partial<SurfaceInteractionEditCommandContribution>),
-        ],
-      }),
-    );
-    expect(codesOf(missingInvoke)).toEqual(["edit_command_invoke_invalid"]);
-  });
-
   it("rejects tool command activations missing their invoke callback", () => {
     const result = validateSurfaceInteractionPublication(
       makePublication({
@@ -951,7 +893,6 @@ describe("validateSurfaceInteractionPublication — purity and determinism", () 
           makeTool("tool-open", { activation: { kind: "projection", projectionId: "p" } }),
           makeTool("tool-command", { activation: { kind: "command", invoke } }),
         ],
-        editCommands: [makeEditCommand("e", { invoke })],
         projections: [makeProjection("p", { bindingIds: ["b"] })],
         projectionBindings: [makeBinding("b", bindingValue)],
       }),
@@ -972,7 +913,6 @@ describe("validateSurfaceInteractionPublication — purity and determinism", () 
       expect(
         commandActivation?.kind === "command" && commandActivation.invoke === invoke,
       ).toBe(true);
-      expect(first.publication.editCommands[0]?.invoke).toBe(invoke);
     }
     expect(invoke).not.toHaveBeenCalled();
   });
@@ -996,7 +936,6 @@ describe("validateSurfaceInteractionPublication — purity and determinism", () 
 describe("validateSurfaceInteractionPublication — whole-publication accumulation", () => {
   it("accumulates independent contradictions in one pass without enabling partial state", () => {
     const commandSpy = vi.fn();
-    const editSpy = vi.fn();
     const publication = makePublication({
       surfaceId: "build",
       identity: { surfaceId: "plan", instanceKey: '["plan","doc-1"]' },
@@ -1005,7 +944,6 @@ describe("validateSurfaceInteractionPublication — whole-publication accumulati
         makeTool("dup"),
         makeTool("tool-open", { activation: { kind: "projection", projectionId: "ghost" } }),
       ],
-      editCommands: [makeEditCommand("e", { invoke: editSpy })],
     });
 
     const result = validateSurfaceInteractionPublication(publication);
@@ -1017,7 +955,6 @@ describe("validateSurfaceInteractionPublication — whole-publication accumulati
       "tool_projection_missing",
     ]);
     expect(commandSpy).not.toHaveBeenCalled();
-    expect(editSpy).not.toHaveBeenCalled();
   });
 
   it("documents the deterministic issue order across every boundary", () => {
@@ -1047,12 +984,6 @@ describe("validateSurfaceInteractionPublication — whole-publication accumulati
         makeTool("t1"),
         makeTool("t2", { activation: { kind: "projection", projectionId: "ghost" } }),
       ],
-      editCommands: [
-        makeEditCommand("e1", {
-          target: { kind: "", id: "" },
-          invoke: undefined,
-        } as unknown as Partial<SurfaceInteractionEditCommandContribution>),
-      ],
       projections: [
         makeProjection("p1", {
           kind: "hologram",
@@ -1079,8 +1010,6 @@ describe("validateSurfaceInteractionPublication — whole-publication accumulati
       "placement_invalid",
       "enabled_has_disabled_reason",
       "tool_activation_invalid",
-      "command_target_invalid",
-      "edit_command_invoke_invalid",
       "projection_kind_unknown",
       "projection_size_unknown",
       "duplicate_tool_id",
@@ -1154,19 +1083,6 @@ describe("validateSurfaceInteractionPublication — availability discriminant an
       );
       expect(codesOf(result)).toEqual(["contribution_shape_invalid"]);
     }
-  });
-
-  it("rejects unrecognized Edit availability discriminants", () => {
-    const result = validateSurfaceInteractionPublication(
-      makePublication({
-        editCommands: [
-          makeEditCommand("e", {
-            availability: { status: "maybe" } as unknown as SurfaceInteractionAvailability,
-          }),
-        ],
-      }),
-    );
-    expect(codesOf(result)).toEqual(["contribution_shape_invalid"]);
   });
 
   it("rejects supplied non-string eyebrows and accepts absent or string eyebrows", () => {
@@ -1266,14 +1182,11 @@ describe("validateSurfaceInteractionPublication — sparse arrays fail closed", 
     const result = validateSurfaceInteractionPublication(
       makePublication({
         tools: new Array(1) as unknown as SurfaceInteractionToolContribution[],
-        editCommands: new Array(2) as unknown as SurfaceInteractionEditCommandContribution[],
         projections: new Array(1) as unknown as SurfaceInteractionProjectionDescriptor[],
         projectionBindings: new Array(3) as unknown as SurfaceInteractionProjectionBinding[],
       }),
     );
     expect(codesOf(result)).toEqual([
-      "contribution_shape_invalid",
-      "contribution_shape_invalid",
       "contribution_shape_invalid",
       "contribution_shape_invalid",
       "contribution_shape_invalid",
@@ -1668,54 +1581,18 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
     }
   });
 
-  it("rejects an explicit undefined eyebrow as a supplied non-string optional (Tool and Edit)", () => {
+  it("rejects an explicit undefined eyebrow as a supplied non-string optional", () => {
     const toolResult = validateSurfaceInteractionPublication(
       makePublication({ tools: [makeTool("t", { eyebrow: undefined })] }),
     );
     expect(codesOf(toolResult)).toEqual(["contribution_shape_invalid"]);
-
-    const editResult = validateSurfaceInteractionPublication(
-      makePublication({ editCommands: [makeEditCommand("e", { eyebrow: undefined })] }),
-    );
-    expect(codesOf(editResult)).toEqual(["contribution_shape_invalid"]);
-  });
-
-  it("rejects malformed pressed and retains proven boolean pressed on Edit commands", () => {
-    for (const pressed of [42, "true", null, undefined]) {
-      const result = validateSurfaceInteractionPublication(
-        makePublication({
-          editCommands: [
-            makeEditCommand("e", { pressed: pressed as unknown as boolean }),
-          ],
-        }),
-      );
-      expect(codesOf(result)).toEqual(["contribution_shape_invalid"]);
-    }
-
-    const accepted = validateSurfaceInteractionPublication(
-      makePublication({
-        editCommands: [makeEditCommand("e", { pressed: true })],
-      }),
-    );
-    expect(accepted.valid).toBe(true);
-    if (accepted.valid) {
-      expect(accepted.publication.editCommands[0]?.pressed).toBe(true);
-    }
-
-    const absent = validateSurfaceInteractionPublication(
-      makePublication({ editCommands: [makeEditCommand("e")] }),
-    );
-    expect(absent.valid).toBe(true);
-    if (absent.valid) {
-      expect(Object.hasOwn(absent.publication.editCommands[0] ?? {}, "pressed")).toBe(false);
-    }
   });
 
   it("rejects malformed groupDefaultOpen and pinned presence; retains proven values", () => {
     const nonBoolean = validateSurfaceInteractionPublication(
       makePublication({
-        editCommands: [
-          makeEditCommand("e", {
+        tools: [
+          makeTool("e", {
             placement: makePlacement({
               groupId: "g",
               groupLabel: "G",
@@ -1729,8 +1606,8 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
 
     const pinnedWithDefault = validateSurfaceInteractionPublication(
       makePublication({
-        editCommands: [
-          makeEditCommand("e", {
+        tools: [
+          makeTool("e", {
             placement: makePlacement({ groupDefaultOpen: true }),
           }),
         ],
@@ -1740,8 +1617,8 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
 
     const retained = validateSurfaceInteractionPublication(
       makePublication({
-        editCommands: [
-          makeEditCommand("e", {
+        tools: [
+          makeTool("e", {
             placement: makePlacement({
               groupId: "g",
               groupLabel: "G",
@@ -1753,15 +1630,15 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
     );
     expect(retained.valid).toBe(true);
     if (retained.valid) {
-      expect(retained.publication.editCommands[0]?.placement.groupDefaultOpen).toBe(true);
+      expect(retained.publication.tools[0]?.placement.groupDefaultOpen).toBe(true);
     }
   });
 
   it("rejects groupDefaultOpen presence/value conflicts under the same groupId", () => {
     const presenceConflict = validateSurfaceInteractionPublication(
       makePublication({
-        editCommands: [
-          makeEditCommand("a", {
+        tools: [
+          makeTool("a", {
             placement: makePlacement({
               groupId: "g",
               groupLabel: "G",
@@ -1770,7 +1647,7 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
               groupDefaultOpen: true,
             }),
           }),
-          makeEditCommand("b", {
+          makeTool("b", {
             placement: makePlacement({
               groupId: "g",
               groupLabel: "G",
@@ -1785,8 +1662,8 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
 
     const valueConflict = validateSurfaceInteractionPublication(
       makePublication({
-        editCommands: [
-          makeEditCommand("a", {
+        tools: [
+          makeTool("a", {
             placement: makePlacement({
               groupId: "g",
               groupLabel: "G",
@@ -1795,7 +1672,7 @@ describe("validateSurfaceInteractionPublication — canonical validated snapshot
               groupDefaultOpen: true,
             }),
           }),
-          makeEditCommand("b", {
+          makeTool("b", {
             placement: makePlacement({
               groupId: "g",
               groupLabel: "G",

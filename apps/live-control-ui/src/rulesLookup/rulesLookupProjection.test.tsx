@@ -10,7 +10,7 @@ vi.mock('./RulesLookupTool',()=>({default:()=> <section aria-label="Rules body">
 let staleOpen!:(id:string)=>boolean;
 function Publisher({id='A',surface='plan',enabled=true,registered=true}:{id?:string;surface?:string;enabled?:boolean;registered?:boolean}){
  const publication=useMemo(()=>({surfaceId:surface,label:surface,identity:buildSurfaceInteractionIdentity({surfaceId:surface,instanceParts:[id]}),canvas:null,agentContext:null,
-  tools:enabled?[RULES_LOOKUP_TOOL]:[],editCommands:[],projections:enabled?[RULES_LOOKUP_PROJECTION]:[],projectionBindings:[]}),[id,surface,enabled]);
+  tools:enabled?[RULES_LOOKUP_TOOL]:[],projections:enabled?[RULES_LOOKUP_PROJECTION]:[],projectionBindings:[]}),[id,surface,enabled]);
  usePublishSurfaceInteraction(publication);
  useRulesLookupProjection(surface,enabled&&registered);
  const {openTool}=useAgentInteraction();

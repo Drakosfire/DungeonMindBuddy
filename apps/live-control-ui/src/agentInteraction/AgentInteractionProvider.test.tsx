@@ -1212,7 +1212,6 @@ describe("AgentInteractionProvider projection lease semantics", () => {
           },
         },
       ],
-      editCommands: [],
       projections: [
         {
           id: BUILD_REFERENCE_SEARCH_PROJECTION_ID,
@@ -1247,7 +1246,6 @@ describe("AgentInteractionProvider projection lease semantics", () => {
       canvas: null,
       agentContext: null,
       tools: [],
-      editCommands: [],
       projections: [],
       projectionBindings: [],
     };
@@ -1923,7 +1921,6 @@ describe("AgentInteractionProvider projection catalog registration", () => {
         availability: { status: "enabled" as const },
         activation: { kind: "projection" as const, projectionId: "native-tool" },
       }],
-      editCommands: [],
       projections: [{
         id: "native-tool",
         kind: "tool" as const,
@@ -1967,7 +1964,6 @@ describe("AgentInteractionProvider projection catalog registration", () => {
           projectionId: "graph-reference-search",
         },
       }],
-      editCommands: [],
       projections: [{
         id: "graph-reference-search",
         kind: "tool" as const,
@@ -2015,7 +2011,6 @@ describe("AgentInteractionProvider projection catalog registration", () => {
           projectionId: "graph-reference-search",
         },
       }],
-      editCommands: [],
       projections: [{
         id: "graph-reference-search",
         kind: "tool" as const,

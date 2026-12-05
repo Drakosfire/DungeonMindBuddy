@@ -55,7 +55,6 @@ const nativeReferencePublication: SurfaceInteractionPublication = {
   canvas: null,
   agentContext: null,
   tools: [],
-  editCommands: [],
   projections: [{ id: GRAPH_REFERENCE_PROJECTION_ID, kind: "content", preferredSize: "wide", bindingIds: [] }],
   projectionBindings: [],
 };

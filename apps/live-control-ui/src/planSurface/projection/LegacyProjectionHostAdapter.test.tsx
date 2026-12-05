@@ -123,7 +123,6 @@ describe("LegacyProjectionHostAdapter content reference chrome", () => {
           },
         },
       ],
-      editCommands: [],
       projections: [
         {
           id: BUILD_REFERENCE_SEARCH_PROJECTION_ID,

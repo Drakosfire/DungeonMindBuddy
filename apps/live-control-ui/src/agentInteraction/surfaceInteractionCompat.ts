@@ -102,7 +102,6 @@ export function adaptProjectionSurfaceToNeutralBase(
     canvas: buildCanvasFromLegacy(validated.publication),
     agentContext: buildAgentContextFromLegacy(validated.publication),
     tools,
-    editCommands: [],
     projections: [
       ...config.tools.map((tool) => ({
         id: tool.id,
@@ -123,7 +122,6 @@ export function buildIndexRouteCompatibilityPublication(): SurfaceInteractionPub
     canvas: null,
     agentContext: null,
     tools: [],
-    editCommands: [],
     projections: [],
     projectionBindings: [],
   };
@@ -140,7 +138,6 @@ export function buildSurfaceRouteCompatibilityPublication(): SurfaceInteractionP
     canvas: null,
     agentContext: null,
     tools: [],
-    editCommands: [],
     projections: [],
     projectionBindings: [],
   };

@@ -25,7 +25,6 @@
 
 import type {
   SurfaceInteractionAvailability,
-  SurfaceInteractionEditCommandContribution,
   SurfaceInteractionPlacement,
   SurfaceInteractionProjectionBinding,
   SurfaceInteractionProjectionDescriptor,
@@ -55,18 +54,15 @@ const PUBLICATION_KEYS = [
   "canvas",
   "agentContext",
   "tools",
-  "editCommands",
   "projections",
   "projectionBindings",
 ] as const;
 const TOOL_KEYS = ["id", "label", "eyebrow", "placement", "availability", "activation"] as const;
-const EDIT_KEYS = ["id", "label", "eyebrow", "placement", "availability", "target", "pressed", "invoke"] as const;
 const PROJECTION_KEYS = ["id", "kind", "preferredSize", "bindingIds"] as const;
 const BINDING_KEYS = ["id", "value"] as const;
 const PLACEMENT_KEYS = ["groupId", "groupLabel", "groupOrder", "itemOrder", "groupDefaultOpen"] as const;
 const AVAILABILITY_KEYS = ["status", "disabledReason"] as const;
 const ACTIVATION_KEYS = ["kind", "invoke", "projectionId"] as const;
-const TARGET_KEYS = ["kind", "id"] as const;
 const IDENTITY_KEYS = ["surfaceId", "instanceKey"] as const;
 const CANVAS_KEYS = ["canvasId", "workObject"] as const;
 const WORK_OBJECT_KEYS = ["kind", "id"] as const;
@@ -346,16 +342,6 @@ type ToolSnapshot =
       readonly activation: RecordSnapshot;
     };
 
-type EditSnapshot =
-  | { readonly shapeValid: false; readonly fields: ReadonlyMap<string, unknown> }
-  | {
-      readonly shapeValid: true;
-      readonly fields: ReadonlyMap<string, unknown>;
-      readonly placement: RecordSnapshot;
-      readonly availability: RecordSnapshot;
-      readonly target: RecordSnapshot;
-    };
-
 type ProjectionSnapshot =
   | { readonly shapeValid: false; readonly fields: ReadonlyMap<string, unknown> }
   | {
@@ -432,24 +418,6 @@ function canonicalTool(
   };
 }
 
-function canonicalEdit(
-  snap: EditSnapshot & { shapeValid: true },
-): SurfaceInteractionEditCommandContribution {
-  return {
-    id: snap.fields.get("id") as string,
-    label: snap.fields.get("label") as string,
-    ...(snap.fields.has("eyebrow") ? { eyebrow: snap.fields.get("eyebrow") as string } : {}),
-    placement: canonicalPlacement(snap.placement),
-    availability: canonicalAvailability(snap.availability),
-    target: {
-      kind: snap.target.fields.get("kind") as string,
-      id: snap.target.fields.get("id") as string,
-    },
-    ...(snap.fields.has("pressed") ? { pressed: snap.fields.get("pressed") as boolean } : {}),
-    invoke: snap.fields.get("invoke") as () => void | Promise<void>,
-  };
-}
-
 function canonicalProjection(
   snap: ProjectionSnapshot & { shapeValid: true },
 ): SurfaceInteractionProjectionDescriptor {
@@ -498,10 +466,9 @@ export function validateSurfaceInteractionPublication(
     });
   }
 
-  const collectionFields = ["tools", "editCommands", "projections", "projectionBindings"] as const;
+  const collectionFields = ["tools", "projections", "projectionBindings"] as const;
   const collectionSnapshots: Record<(typeof collectionFields)[number], ArraySnapshot> = {
     tools: snapshotArray(pubSnap.fields.get("tools")),
-    editCommands: snapshotArray(pubSnap.fields.get("editCommands")),
     projections: snapshotArray(pubSnap.fields.get("projections")),
     projectionBindings: snapshotArray(pubSnap.fields.get("projectionBindings")),
   };
@@ -625,102 +592,6 @@ export function validateSurfaceInteractionPublication(
       continue;
     }
     toolSnaps.push({ shapeValid: true, fields: snap.fields, placement, availability, activation });
-  }
-
-  const editCommandsArr = collectionSnapshots.editCommands;
-  const editSnaps: EditSnapshot[] = [];
-  for (let index = 0; index < editCommandsArr.length; index += 1) {
-    if (editCommandsArr.nonDataIndices.has(index)) {
-      issues.push({
-        code: "contribution_shape_invalid",
-        message: `Edit command contribution at index ${index} is an accessor property or unreadable; only plain data elements are valid.`,
-        contributionIndex: index,
-      });
-      editSnaps.push({ shapeValid: false, fields: EMPTY_FIELDS });
-      continue;
-    }
-    if (!editCommandsArr.elements.has(index)) {
-      issues.push({
-        code: "contribution_shape_invalid",
-        message: `Edit command contribution at index ${index} is missing (sparse array).`,
-        contributionIndex: index,
-      });
-      editSnaps.push({ shapeValid: false, fields: EMPTY_FIELDS });
-      continue;
-    }
-    const snap = snapshotRecord(editCommandsArr.elements.get(index), EDIT_KEYS);
-    if (!snap.isRecord) {
-      issues.push({
-        code: "contribution_shape_invalid",
-        message: `Edit command contribution at index ${index} must be a non-null object, got ${describeType(editCommandsArr.elements.get(index))}.`,
-        contributionIndex: index,
-      });
-      editSnaps.push({ shapeValid: false, fields: EMPTY_FIELDS });
-      continue;
-    }
-    if (snap.nonDataFields.size > 0) {
-      issues.push({
-        code: "contribution_shape_invalid",
-        message:
-          `Edit command contribution at index ${index} has non-data fields (accessor or unreadable): ` +
-          `${describeNonDataFields(snap.nonDataFields)}.`,
-        contributionId: stringField(snap.fields, "id"),
-        contributionIndex: index,
-      });
-      editSnaps.push({ shapeValid: false, fields: snap.fields });
-      continue;
-    }
-    const placement = snapshotRecord(snap.fields.get("placement"), PLACEMENT_KEYS);
-    const availability = snapshotRecord(snap.fields.get("availability"), AVAILABILITY_KEYS);
-    const target = snapshotRecord(snap.fields.get("target"), TARGET_KEYS);
-    const nestedProblems: string[] = [];
-    if (!placement.isRecord) {
-      nestedProblems.push("placement");
-    } else if (placement.nonDataFields.size > 0) {
-      nestedProblems.push(`placement has non-data fields (accessor or unreadable): ${describeNonDataFields(placement.nonDataFields)}`);
-    }
-    if (!availability.isRecord) {
-      nestedProblems.push("availability");
-    } else if (availability.nonDataFields.size > 0) {
-      nestedProblems.push(`availability has non-data fields (accessor or unreadable): ${describeNonDataFields(availability.nonDataFields)}`);
-    } else {
-      const status = availability.fields.get("status");
-      if (status !== "enabled" && status !== "disabled") {
-        nestedProblems.push(`availability status discriminant is neither "enabled" nor "disabled" (got ${preview(status)})`);
-      }
-    }
-    if (!target.isRecord) {
-      nestedProblems.push("target");
-    } else if (target.nonDataFields.size > 0) {
-      nestedProblems.push(`target has non-data fields (accessor or unreadable): ${describeNonDataFields(target.nonDataFields)}`);
-    }
-    // "Supplied" means an own data property is present — an explicit
-    // undefined eyebrow is malformed exactly like a non-string one.
-    if (snap.fields.has("eyebrow")) {
-      const eyebrow = snap.fields.get("eyebrow");
-      if (typeof eyebrow !== "string") {
-        nestedProblems.push(`supplied eyebrow is not a string (got ${describeType(eyebrow)})`);
-      }
-    }
-    if (snap.fields.has("pressed")) {
-      const pressed = snap.fields.get("pressed");
-      if (typeof pressed !== "boolean") {
-        nestedProblems.push(`supplied pressed is not a boolean (got ${describeType(pressed)})`);
-      }
-    }
-    if (nestedProblems.length > 0) {
-      issues.push({
-        code: "contribution_shape_invalid",
-        message:
-          `Edit command contribution at index ${index} has malformed structure: ` +
-          `${nestedProblems.join("; ")}.`,
-        contributionId: stringField(snap.fields, "id"),
-        contributionIndex: index,
-      });
-      editSnaps.push({ shapeValid: false, fields: snap.fields });
-      continue;
-    }
-    editSnaps.push({ shapeValid: true, fields: snap.fields, placement, availability, target });
   }
 
   const projectionsArr = collectionSnapshots.projections;
@@ -1185,45 +1056,6 @@ export function validateSurfaceInteractionPublication(
     }
   }
 
-  // 7. Edit field checks in collection order.
-  for (let index = 0; index < editSnaps.length; index += 1) {
-    const snap = editSnaps[index];
-    if (!snap.shapeValid) continue;
-    const id = stringField(snap.fields, "id");
-    const owner = { contributionId: id, contributionIndex: index };
-    if (isBlank(snap.fields.get("id"))) {
-      issues.push({
-        code: "contribution_id_blank",
-        message: `Edit command contribution at index ${index} has a blank ID.`,
-        contributionId: "",
-        contributionIndex: index,
-      });
-    }
-    if (isBlank(snap.fields.get("label"))) {
-      issues.push({
-        code: "contribution_label_blank",
-        message: `Edit command contribution "${id}" has a blank label.`,
-        ...owner,
-      });
-    }
-    validatePlacementFields(snap.placement, owner, issues);
-    validateAvailability(snap.availability, owner, issues);
-    if (isBlank(snap.target.fields.get("kind")) || isBlank(snap.target.fields.get("id"))) {
-      issues.push({
-        code: "command_target_invalid",
-        message: `Edit command contribution "${id}" has a blank target kind or ID.`,
-        ...owner,
-      });
-    }
-    if (typeof snap.fields.get("invoke") !== "function") {
-      issues.push({
-        code: "edit_command_invoke_invalid",
-        message: `Edit command contribution "${id}" is missing its invoke callback.`,
-        ...owner,
-      });
-    }
-  }
-
   // 8. Projection field checks in collection order.
   for (let index = 0; index < projectionSnaps.length; index += 1) {
     const snap = projectionSnaps[index];
@@ -1272,7 +1104,6 @@ export function validateSurfaceInteractionPublication(
 
   // 10. Cross-reference checks over the snapshotted values.
   collectDuplicateIds(collectIds(toolSnaps.map((snap) => snap.fields)), "duplicate_tool_id", "Tool contribution", issues);
-  collectDuplicateIds(collectIds(editSnaps.map((snap) => snap.fields)), "duplicate_edit_command_id", "Edit command contribution", issues);
   collectDuplicateIds(collectIds(projectionSnaps.map((snap) => snap.fields)), "duplicate_projection_id", "Projection contribution", issues);
   collectDuplicateIds(collectIds(bindingSnaps.map((snap) => snap.fields)), "duplicate_projection_binding_id", "Projection binding", issues);
 
@@ -1418,12 +1249,6 @@ export function validateSurfaceInteractionPublication(
     if (!snap.shapeValid) continue;
     scanForGroupConflict(snap.placement, stringField(snap.fields, "id"));
   }
-  for (let index = 0; index < editSnaps.length; index += 1) {
-    const snap = editSnaps[index];
-    if (!snap.shapeValid) continue;
-    scanForGroupConflict(snap.placement, stringField(snap.fields, "id"));
-  }
-
   if (issues.length === 0) {
     // Every shape and field check passed, so every snapshot is shape-valid;
     // the narrowing guards below are unreachable but keep the types honest
@@ -1432,11 +1257,6 @@ export function validateSurfaceInteractionPublication(
     for (const snap of toolSnaps) {
       if (!snap.shapeValid) continue;
       tools.push(canonicalTool(snap));
-    }
-    const editCommands: SurfaceInteractionEditCommandContribution[] = [];
-    for (const snap of editSnaps) {
-      if (!snap.shapeValid) continue;
-      editCommands.push(canonicalEdit(snap));
     }
     const projections: SurfaceInteractionProjectionDescriptor[] = [];
     for (const snap of projectionSnaps) {
@@ -1482,7 +1302,6 @@ export function validateSurfaceInteractionPublication(
                 })),
             },
       tools,
-      editCommands,
       projections,
       projectionBindings,
     };

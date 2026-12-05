@@ -29,7 +29,7 @@ vi.mock("../buildSurface/BuildSurfacePage", () => ({
     const publication = useMemo<SurfaceInteractionPublication>(() => ({
       surfaceId: "build", label: "Build fixture",
       identity: buildSurfaceInteractionIdentity({ surfaceId: "build", instanceParts: ["landing-navigation-fixture"] }),
-      canvas: null, agentContext: null, editCommands: [], projectionBindings: [],
+      canvas: null, agentContext: null, projectionBindings: [],
       tools: [{ id: "fixture-tool", label: "Fixture tool",
         placement: { groupId: null, groupLabel: null, groupOrder: 0, itemOrder: 0 },
         availability: { status: "enabled" as const },

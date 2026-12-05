@@ -68,23 +68,6 @@ export interface SurfaceInteractionToolContribution {
   activation: SurfaceInteractionToolActivation;
 }
 
-export interface SurfaceInteractionCommandTarget {
-  kind: string;
-  id: string;
-}
-
-export interface SurfaceInteractionEditCommandContribution {
-  id: string;
-  label: string;
-  eyebrow?: string;
-  placement: SurfaceInteractionPlacement;
-  availability: SurfaceInteractionAvailability;
-  target: SurfaceInteractionCommandTarget;
-  /** Optional toggle/pressed presentation for Edit Host buttons. */
-  pressed?: boolean;
-  invoke: () => void | Promise<void>;
-}
-
 export type SurfaceInteractionProjectionKind = "tool" | "content";
 
 export type SurfaceInteractionProjectionSize = "compact" | "wide" | "fullscreen";
@@ -108,7 +91,6 @@ export interface SurfaceInteractionPublication {
   canvas: SurfaceInteractionCanvasContribution | null;
   agentContext: SurfaceInteractionAgentContextContribution | null;
   tools: readonly SurfaceInteractionToolContribution[];
-  editCommands: readonly SurfaceInteractionEditCommandContribution[];
   projections: readonly SurfaceInteractionProjectionDescriptor[];
   projectionBindings: readonly SurfaceInteractionProjectionBinding[];
 }
@@ -128,7 +110,6 @@ export type SurfaceInteractionValidationIssueCode =
   | "contribution_id_blank"
   | "contribution_label_blank"
   | "duplicate_tool_id"
-  | "duplicate_edit_command_id"
   | "duplicate_projection_id"
   | "duplicate_projection_binding_id"
   | "placement_invalid"
@@ -136,7 +117,6 @@ export type SurfaceInteractionValidationIssueCode =
   | "disabled_reason_missing"
   | "enabled_has_disabled_reason"
   | "tool_activation_invalid"
-  | "edit_command_invoke_invalid"
   | "tool_projection_missing"
   | "tool_projection_kind_mismatch"
   | "projection_kind_unknown"
@@ -144,7 +124,6 @@ export type SurfaceInteractionValidationIssueCode =
   | "projection_binding_missing"
   | "projection_binding_duplicate_reference"
   | "canvas_identity_invalid"
-  | "command_target_invalid"
   | "agent_context_invalid"
   | "agent_pointer_invalid"
   | "agent_context_bounds_exceeded";

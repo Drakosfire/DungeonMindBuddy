@@ -46,7 +46,6 @@ function buildDocumentIndependentPublication(documentId: string | null): Surface
     canvas: null,
     agentContext: null,
     tools: [RULES_LOOKUP_TOOL, STATBLOCK_WORKBENCH_TOOL],
-    editCommands: [],
     projections: [RULES_LOOKUP_PROJECTION, STATBLOCK_WORKBENCH_PROJECTION],
     projectionBindings: [],
   };
@@ -100,7 +99,6 @@ export function buildBuildSurfaceInteractionPublication(
       },
       STATBLOCK_WORKBENCH_TOOL,
     ],
-    editCommands: [],
     projections: [
       RULES_LOOKUP_PROJECTION,
       {

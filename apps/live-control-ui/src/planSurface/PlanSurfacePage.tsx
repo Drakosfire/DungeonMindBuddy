@@ -606,7 +606,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     },
     agentContext: null,
     tools: [RULES_LOOKUP_TOOL, COMBAT_TOOL,STATBLOCK_WORKBENCH_TOOL],
-    editCommands: [],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION,STATBLOCK_WORKBENCH_PROJECTION],
     projectionBindings: [],
   } : null, [status, surfaceIdentity, workObject]);

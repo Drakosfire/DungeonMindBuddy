@@ -30,7 +30,6 @@ function publication(
     canvas: null,
     agentContext,
     tools: [],
-    editCommands: [],
     projections: [],
     projectionBindings: [],
     ...rest,
