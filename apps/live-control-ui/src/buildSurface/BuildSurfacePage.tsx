@@ -102,7 +102,7 @@ export function BuildSurfacePage() {
   }
 
   return (
-    <AppChrome primaryActionsRef={setPrimaryActions} contextToolbarRef={pdfReviewId ? setReviewToolbar : undefined} activeRoute="build" editToolboxLayout="dock" workspaceLayout="bounded">
+    <AppChrome primaryActionsRef={setPrimaryActions} contextToolbarRef={pdfReviewId ? setReviewToolbar : undefined} activeRoute="build" workspaceLayout="bounded">
       <div style={{display: "contents"}} onDragOver={event => {
         if (!pdfReviewId && !statblock && event.dataTransfer.types.includes("Files")) event.preventDefault();
       }} onDropCapture={event => {

@@ -106,13 +106,6 @@ function renderPlan(selectedWorldId = worldId) {
   );
 }
 
-async function openPlanEditHost() {
-  const editHost = await screen.findByTestId("surface-edit-host");
-  const editToggle = within(editHost).queryByRole("button", { name: "Edit" });
-  if (editToggle) fireEvent.click(editToggle);
-  return editHost;
-}
-
 type FixtureContentStatus = WorldOwnedPlanRecordV2["content_status"] | "unknown";
 
 function installApiMocks(
@@ -258,7 +251,7 @@ async function openCards() {
 }
 function documentView() { fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards", exact: true })); }
 async function savePlan() {
-  const host = await openPlanEditHost(); const save = await within(host).findByRole("button", { name: "Save Plan" });
+  const host = await screen.findByTestId("markdown-editor-toolbar"); const save = await within(host).findByRole("button", { name: "Save Plan" });
   await waitFor(() => expect(save).toBeEnabled()); fireEvent.click(save);
   await screen.findByText("Saved to this World.");
 }
@@ -438,7 +431,7 @@ it("uses surface-owned card arrows and scrolls the selected scene into Document"
   await openCards(); const arrows = screen.getByRole("navigation", { name: "Card navigation" });
   expect(within(arrows).getByRole("button", { name: "Previous scene" })).toBeDisabled();
   fireEvent.click(within(arrows).getByRole("button", { name: "Next scene" }));
-  expect(screen.getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
   documentView(); expect(scrolled.at(-1)).toHaveAttribute("data-dmb-playable-id", "scene:regent");
   expect(apis.commit).not.toHaveBeenCalled();
 });
@@ -500,7 +493,7 @@ it("preserves an uncertain commit draft and fences Agent authority without retry
   const { apis } = await mountOwner(); let reject!: (error:Error)=>void;
   apis.commit.mockImplementationOnce(() => new Promise((_, rejection) => { reject = rejection; }));
   const editor = liveEditor(); act(() => { editor.commands.insertContentAt(2,"Pending witness "); }); const draft=editor.getJSON();
-  await openCards(); const host=await openPlanEditHost(); fireEvent.click(await within(host).findByRole("button",{name:"Save Plan"}));
+  await openCards(); const host=await screen.findByTestId("markdown-editor-toolbar"); fireEvent.click(await within(host).findByRole("button",{name:"Save Plan"}));
   await waitFor(()=>expect(apis.commit).toHaveBeenCalledTimes(1));
   expect(agentState().saveInFlight).toBe(true); documentView(); await openCards();
   expect(editor.getJSON()).toEqual(draft); expect(apis.prepare).toHaveBeenCalledTimes(1);
@@ -560,10 +553,10 @@ it.each([
 
 it("opens and exits raw source from Edit tools without a Plan write", async () => {
   const { apis } = await mountOwner(navigationMarkdown);
-  const editHost = await openPlanEditHost();
-  fireEvent.click(within(editHost).getByRole("button", { name: "Edit Markdown source" }));
+  const toolbar = await screen.findByTestId("markdown-editor-toolbar");
+  fireEvent.click(within(toolbar).getByRole("button", { name: "Edit Markdown source" }));
   expect(screen.getByRole("textbox", { name: "Plan Markdown" })).toHaveValue(navigationMarkdown);
-  fireEvent.click(within(editHost).getByRole("button", { name: "Return to editor" }));
+  fireEvent.click(within(toolbar).getByRole("button", { name: "Return to editor" }));
   expect(screen.queryByRole("textbox", { name: "Plan Markdown" })).not.toBeInTheDocument();
   expect(apis.prepare).not.toHaveBeenCalled();
   expect(apis.commit).not.toHaveBeenCalled();
@@ -571,15 +564,15 @@ it("opens and exits raw source from Edit tools without a Plan write", async () =
 
 it("authors an option destination through Edit and reopens it in saved Cards", async () => {
   const { apis, mounted } = await mountOwner(navigationMarkdown);
-  const editHost = await openPlanEditHost();
-  const option = within(editHost).getByText("Choose the crossing · Take the boat", { selector: "summary" }).closest("details")!;
-  fireEvent.click(within(editHost).getByText("Option destinations", { selector: "summary" }));
+  const toolbar = await screen.findByTestId("markdown-editor-toolbar");
+  const option = within(toolbar).getByText("Choose the crossing · Take the boat", { selector: "summary" }).closest("details")!;
+  fireEvent.click(within(toolbar).getByText("Option destinations", { selector: "summary" }));
   fireEvent.click(option.querySelector("summary")!);
   const target = within(option).getByRole("checkbox", { name: "Glass Regent (scene)" });
   fireEvent.click(target);
   await waitFor(() => expect(target).toBeChecked());
   await openCards();
-  expect(within(editHost).getByText("Turn off Cards to change option destinations.")).toBeVisible();
+  expect(within(toolbar).getByText("Turn off Cards to change option destinations.")).toBeVisible();
   expect(target).toBeDisabled();
   await savePlan();
   expect(apis.readServer().savedMarkdown).toContain("id=option:boat activates=scene:regent");

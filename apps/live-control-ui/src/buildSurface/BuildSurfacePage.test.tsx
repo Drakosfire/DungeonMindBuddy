@@ -618,7 +618,7 @@ describe("BuildSurfacePage", () => {
     let current!: MarkdownCanvasSessionValue;
     function Probe() { current = useMarkdownCanvasSession(); return null; }
     function Workspace() {
-      return <AppChrome activeRoute="build" editToolboxLayout="dock" workspaceLayout="bounded">
+      return <AppChrome activeRoute="build" workspaceLayout="bounded">
         <MarkdownCanvasSessionProvider documentId={DOC_ID} surface="build" kind="worldbuilding_source" saveConflictsWith={BUILD_SAVE_CONFLICTS_WITH}>
           <BuildReferenceCapability documentId={DOC_ID}><BuildSurfaceShell /><Probe /></BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>
