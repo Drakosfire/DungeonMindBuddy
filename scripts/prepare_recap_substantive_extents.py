@@ -68,18 +68,19 @@ def inspect_recaps(access):
         yield source, extent
 
 
-def _bounded_replacements(body, candidates, registered, searchable, limit):
+def _bounded_replacements(body, candidates, registered, searchable, limit, slots):
     oversized = tuple((start, end) for start, end in searchable if end - start > limit)
     replacements = []
     unresolved = 0
     for span in candidates:
         start, end = span.start_byte, span.end_byte
         planning = "planned" if span.domain_metadata[0].payload["planned"] else "outside_planning_section"
+        section_tail = span.domain_metadata[0].payload["context_type"] == SECTION_TAIL_RECAP_PASSAGE
         if (start, end) in searchable:
             unresolved += int(searchable[start, end] != planning)
             continue
         if (start, end) in registered:
-            if span.domain_metadata[0].payload["context_type"] == SECTION_TAIL_RECAP_PASSAGE:
+            if section_tail:
                 continue
             # Core cannot register the same interval twice. Keep the old proof
             # and publish a distinct extent containing the same prose.
@@ -96,8 +97,14 @@ def _bounded_replacements(body, candidates, registered, searchable, limit):
                 "expected_slice_sha256": sha256(content).hexdigest(),
             })
         elif not any(low <= start < end <= high for low, high in oversized):
-            continue
-        if len(replacements) < MAX_NATIVE_TEXT_SPANS:
+            # A prior bounded publisher may already prove both contiguous children.
+            if not section_tail or not any(
+                low == start and start < mid < end and child_planning == planning
+                and searchable.get((mid, end)) == planning
+                for (low, mid), child_planning in searchable.items()
+            ):
+                continue
+        if len(replacements) < slots:
             replacements.append(span.model_dump(mode="json"))
     return replacements, unresolved
 
@@ -147,15 +154,15 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None, ad
                 (record.proof.start_byte, record.proof.end_byte): _recap_passage_planning(access, record.proof)
                 for record in records if record.proof.evidence_ref_id in published_passages
             }
+            indexed = len(published_passages) + sum(
+                any(tag.get("context_type") == ADJACENT_RECAP_PASSAGE
+                    for tag in _recap_annotations(access, ref))
+                for ref in source.evidence_ref_ids if ref not in published_passages
+            )
+            slots = min(MAX_NATIVE_TEXT_SPANS, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS - indexed)
+            if slots <= 0:
+                return extent, None, 0
             if adjacent_passages:
-                indexed = len(published_passages) + sum(
-                    any(tag.get("context_type") == ADJACENT_RECAP_PASSAGE
-                        for tag in _recap_annotations(access, ref))
-                    for ref in source.evidence_ref_ids if ref not in published_passages
-                )
-                slots = min(MAX_NATIVE_TEXT_SPANS, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS - indexed)
-                if slots <= 0:
-                    return extent, None, 0
                 primary = tuple(_recap_passage_spans(opened.body_text, body, sections, start))
                 replacements = []
                 for span in _recap_adjacent_spans(body, primary):
@@ -174,7 +181,7 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None, ad
             primary = _recap_passage_spans(opened.body_text, body, sections, start, section_tails=section_tails)
             replacements, unresolved = _bounded_replacements(
                 body, chain(primary, section_tails),
-                intervals, searchable, recap_coverage_limit(len(body) - start),
+                intervals, searchable, recap_coverage_limit(len(body) - start), slots,
             )
             item = identity | {"spans": replacements} if replacements else None
             return extent, item, unresolved

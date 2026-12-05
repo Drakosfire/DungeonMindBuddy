@@ -22,7 +22,7 @@ RAW = BODY.encode()
 @pytest.fixture
 def lane(monkeypatch, request):
     mode = getattr(request, 'param', None)
-    bounded = mode in ('bounded', 'multi', 'adjacent', 'section-tail')
+    bounded = mode in ('bounded', 'multi', 'adjacent', 'section-tail', 'section-tail-normal', 'section-tail-conflict')
     legacy = mode in ('legacy-crlf', 'legacy-no-final-break', 'legacy-tag-conflict')
     body = ('---\ntitle: Épisode\n---\n\n' + 'The party ' + 'journeyed ' * 600 + '\n') if bounded else BODY
     if mode == 'multi':
@@ -31,7 +31,7 @@ def lane(monkeypatch, request):
     if mode == 'adjacent':
         paragraph = 'A' * 300 + '. ' + 'B' * 300 + '.\n\n'
         body = '---\ntitle: Épisode\n---\n\nThe party began.\n\n' + paragraph * 8
-    if mode == 'section-tail':
+    if mode in ('section-tail', 'section-tail-normal', 'section-tail-conflict'):
         body = '---\ntitle: Épisode\n---\n\n# First\n' + ('The party ' + 'x' * 820 + '\n\n') * 6 + '# Second\nEnd.\n'
     if legacy:
         body = '---\r\ntitle: Épisode\r\n---\r\n\r\n# First\r\nThe party met a dragon.\r\n# Second\r\nThey followed Élise.'
@@ -45,7 +45,7 @@ def lane(monkeypatch, request):
     def span(ref, start, end):
         return dict(client_ref=ref, evidence_role='context', start_byte=start, end_byte=end,
                     expected_slice_sha256=sha256(raw[start:end]).hexdigest())
-    content_start = raw.index(b'# First') if mode in ('multi', 'section-tail') or legacy else raw.index(b'The party')
+    content_start = raw.index(b'# First') if mode in ('multi', 'section-tail', 'section-tail-normal', 'section-tail-conflict') or legacy else raw.index(b'The party')
     root = publish_native_text_source_evidence(repository=repo, domain_contract=domain, semantic_profile=profile,
         request=NativeTextSourceAdmissionV1(space_id=SPACE, admission_id='recap-root',
             expected_parent_revision_id=genesis.published_revision_id, created_at=NOW, body_text=body,
@@ -58,6 +58,12 @@ def lane(monkeypatch, request):
     content_spans = ([span('first', content_start, raw.index(b'# Second')) | tags,
                       span('second', raw.index(b'# Second'), len(raw)) | tags] if mode == 'multi' or legacy
                      else [span('content', content_start, len(raw)) | tags])
+    if mode in ('section-tail-normal', 'section-tail-conflict'):
+        start, sections = backfill.recap_publication_sections(body, len(raw))
+        content_spans = [candidate.model_dump(mode='json') for candidate in
+            backfill._recap_passage_spans(body, raw, sections, start)]
+        if mode == 'section-tail-conflict':
+            content_spans[-2]['domain_metadata'][0]['payload']['planned'] = True
     if mode == 'legacy-tag-conflict':
         content_spans[0]['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
             payload={'context_type': 'recap_passage', 'planned': True})]
@@ -311,3 +317,65 @@ def test_bounded_backfill_reports_non_equivalent_searchable_passage(lane):
     backfill.apply(plan, repo, repo)
     remaining = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
     assert remaining['items'] == [] and remaining['unresolved_registered_passages'] == 1
+
+
+def _normal_publisher_add_adjacent(lane):
+    """Add one indexed adjacent proof so capacity counts more than primary pins."""
+    repo, raw = lane.repo, lane.raw
+    domain, profile = backfill.native.descriptors(repo, SPACE, repo.get_head(SPACE).head_revision_id)
+    start = raw.index(b'# Second')
+    end = start + len(b'# Second')
+    publish_native_source_evidence_extension(repository=repo, domain_contract=domain, semantic_profile=profile,
+        audience_labels=(GM_LABEL,), request=NativeSourceEvidenceExtensionV1(space_id=SPACE,
+            extension_id='existing-adjacent', original_admission_id=lane.root.admission_id,
+            source_artifact_id=lane.root.source_artifact_id, source_revision_id=lane.root.source_revision_id,
+            expected_body_sha256=sha256(raw).hexdigest(),
+            expected_parent_revision_id=repo.get_head(SPACE).head_revision_id,
+            expected_source_authority_epoch=repo.open_native_source_view(SPACE).epoch, created_at=NOW,
+            spans=[dict(client_ref='existing-adjacent', evidence_role='context', start_byte=start,
+                end_byte=end, expected_slice_sha256=sha256(raw[start:end]).hexdigest(),
+                domain_metadata=[dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                    payload={'context_type': backfill.ADJACENT_RECAP_PASSAGE, 'planned': False})])]))
+
+
+@pytest.mark.parametrize('lane', ['section-tail-normal'], indirect=True)
+def test_bounded_repair_publishes_tail_for_existing_bounded_children(lane):
+    repo, raw = lane.repo, lane.raw
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    item, = plan['items']
+    tail, = item['spans']
+    assert tail['domain_metadata'][0]['payload']['context_type'] == backfill.SECTION_TAIL_RECAP_PASSAGE
+    assert tail['end_byte'] == raw.index(b'# Second')
+    backfill.apply(plan, repo, repo)
+    _, access = backfill.native.access_context(repo, SPACE)
+    from scripts.prepare_published_recap_terms import published_pins
+    pins, = published_pins(access)
+    matching = [pin for pin in pins if pin.start_byte == tail['start_byte'] and pin.end_byte == tail['end_byte']]
+    proof, = matching
+    reopened = open_admitted_native_text(access, proof.evidence_ref_id)
+    assert reopened.status == 'available' and reopened.span_sha256 == tail['expected_slice_sha256']
+    assert backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)['items'] == []
+
+
+@pytest.mark.parametrize('lane', ['section-tail-normal'], indirect=True)
+def test_bounded_repair_counts_adjacent_pin_at_index_capacity(lane, monkeypatch):
+    repo = lane.repo
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    _normal_publisher_add_adjacent(lane)
+    _, access = backfill.native.access_context(repo, SPACE)
+    from scripts.prepare_published_recap_terms import published_pins
+    pins, = published_pins(access)
+    assert len(backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)['items']) == 1
+    monkeypatch.setattr(backfill, 'MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS', len(pins))
+    plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    assert plan['items'] == []
+
+
+@pytest.mark.parametrize('lane', ['section-tail-conflict'], indirect=True)
+def test_bounded_repair_rejects_children_with_mismatched_planning(lane):
+    repo = lane.repo
+    backfill.apply(backfill.prepare(repo, 'managed', lane.binding), repo, repo)
+    plan = backfill.prepare(repo, 'managed', lane.binding, bounded_passages=True)
+    assert all(span['domain_metadata'][0]['payload']['context_type'] != backfill.SECTION_TAIL_RECAP_PASSAGE
+        for item in plan['items'] for span in item['spans'])
