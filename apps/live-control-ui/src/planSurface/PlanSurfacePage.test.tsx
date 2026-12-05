@@ -3102,7 +3102,7 @@ it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan
   expect(commit.mock.calls[0][0].markdown).toContain("Hook: Find the stolen lantern.");
   await waitFor(() => expect(screen.getByTestId("world-plan-start-play")).toBeEnabled());
   fireEvent.click(screen.getByTestId("world-plan-start-play"));
-  await screen.findByRole("heading", {name:"Play this Plan"});
+  await screen.findByRole("heading", {name:"Review this Plan for Play"});
 });
 
 it("downloads the exact saved Plan Markdown for a separate GM account", async () => {
@@ -3131,7 +3131,22 @@ it("downloads the exact saved Plan Markdown for a separate GM account", async ()
 });
 
 it("opens shared session preparation from the exact saved Plan without unmounting its scene", async () => {
-  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  const markdown = currentTwoScenePlanMarkdown.replace('<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->', `
+<!-- dmb-playable-element:v2 kind=choice id=choice:gate scene=scene:arrival -->
+### Where to?
+
+<!-- dmb-playable-element:v2 kind=option id=option:warehouse activates=scene:warehouse -->
+- Follow the keeper
+
+<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->`);
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, markdown);
+  const sessionApi = await import('../combat/runEncountersApi');
+  vi.spyOn(sessionApi, 'previewSession').mockImplementation(async (_world, source, entry) => ({
+    request: {...source, schema_version:'dmb_world_session_create_v1', entry_scene_id:entry ?? null, encounters:[]},
+    scenes:[{scene_id:'scene:arrival',name:'Arrival',template:null,encounter_name:null,enemies:[]},
+      {scene_id:'scene:warehouse',name:'Warehouse',template:null,encounter_name:null,enemies:[]}],
+    excluded_orphan_count:0,
+  }));
   const committed = {
     schema_version: "dmb_workspace_committed_revision_v2" as const,
     scope_mode: "world" as const,
@@ -3144,7 +3159,7 @@ it("opens shared session preparation from the exact saved Plan without unmountin
     object_revision: 7,
     work_revision_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
     revision_n: 4,
-    markdown: currentTwoScenePlanMarkdown,
+    markdown,
     content_sha256: "b".repeat(64),
     has_divergent_working_copy: false,
     target_relpath: record.target_relpath,
@@ -3161,8 +3176,8 @@ it("opens shared session preparation from the exact saved Plan without unmountin
 
   const start = await screen.findByTestId("world-plan-start-play");
   await waitFor(() => expect(start).toBeEnabled());
-  expect(start).toHaveTextContent("Start Play");
-  expect(start).toHaveAccessibleName("Start Play from this Plan");
+  expect(start).toHaveTextContent("Review for Play");
+  expect(start).toHaveAccessibleName("Review this Plan for Play");
   const page = screen.getByTestId("world-owned-plan");
   const bar = screen.getByTestId("surface-context-host");
   expect(bar).toContainElement(start);
@@ -3183,13 +3198,21 @@ it("opens shared session preparation from the exact saved Plan without unmountin
   expect(start).toHaveTextContent("Verifying saved Plan…");
   await act(async () => { finishVerification(committed); });
 
-  await screen.findByRole('heading',{name:'Play this Plan'});
+  await screen.findByRole('heading',{name:'Review this Plan for Play'});
   expect(window.location.pathname).toBe('/plan');
   expect(new URLSearchParams(window.location.search).get('documentId')).toBe(record.document_id);
   expect(screen.getByTestId('world-owned-plan-markdown-editor')).toBe(mountedEditor);
   expect(mountedEditor.textContent).toBe(beforeText);
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
   expect(getCommitted).toHaveBeenCalledWith(record.document_id);
+  const review = within(await screen.findByRole('region',{name:'Session preparation'}));
+  expect(await review.findByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
+  expect(review.getByText('Follow the keeper → Warehouse')).toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Start session from Plan'})).toBeEnabled();
+  fireEvent.click(review.getByRole('button',{name:'Review Arrival in Plan'}));
+  expect(screen.queryByRole('region',{name:'Session preparation'})).not.toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
+  expect(within(screen.getByRole('region',{name:'Prepare Arrival'})).getByRole('button',{name:'Add a choice'})).toBeEnabled();
 });
 
 it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed-world", "changed-revision", "working-copy", "edit-during-check"] as const)(
@@ -3254,7 +3277,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
       await act(async () => { release(saved); });
     }
     if (mode === "lf" || mode === "crlf") {
-      await screen.findByRole("heading", { name: "Play this Plan" });
+      await screen.findByRole("heading", { name: "Review this Plan for Play" });
       expect(planEncounterCapture.context?.verifiedPlan).toEqual({revisionN:saved.revision_n,workRevisionId:saved.work_revision_id,contentSha256:saved.content_sha256});
       expect(screen.queryByTestId("world-plan-start-play-error")).not.toBeInTheDocument();
       expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(mounted);
@@ -3263,7 +3286,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
     } else {
       await screen.findByTestId("world-plan-start-play-error");
       expect(planEncounterCapture.context?.verifiedPlan).toBeNull();
-      expect(screen.queryByRole("heading", { name: "Play this Plan" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Review this Plan for Play" })).not.toBeInTheDocument();
     }
   },
 );
@@ -3301,7 +3324,7 @@ it("keeps Start Play disabled while the selected World Plan has unsaved edits", 
   act(() => capturedPlanControls().changeTitle({ target: { value: "Unsaved title" } }));
 
   expect(start).toBeDisabled();
-  expect(start).toHaveTextContent("Start Play");
+  expect(start).toHaveTextContent("Review for Play");
   expect(screen.getByTestId("world-plan-start-play-disabled")).toHaveTextContent(/clean, committed Plan/i);
   expect(screen.getByRole("button", { name: "Download Plan" })).toBeDisabled();
 });
@@ -4856,7 +4879,7 @@ it('reverifies a resumed clean Plan on mount/remount without opening Play or wri
   const first=mount();
   await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
   expect(read).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument();
   await waitFor(()=>expect(readWalkthrough(localStorage,worldId)?.record.steps.plan.state).toBe('existing'));
   expect(readWalkthrough(localStorage,worldId)?.record.steps.mechanics.evidence).toEqual([]);
   expect(readWalkthrough(localStorage,worldId)?.record.steps.adoption.evidence).toEqual([]);
@@ -4873,7 +4896,7 @@ it('does not verify paused guidance until Resume and does not open a Play dialog
   fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));
   fireEvent.click(screen.getByRole('button',{name:'Resume',exact:true}));
   await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
-  expect(read).toHaveBeenCalledOnce();expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledOnce();expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument();
 });
 
 it.each(['world','revision','hash','body','working-copy','inactive','campaign','work-id'] as const)(
@@ -4894,7 +4917,7 @@ it.each(['world','revision','hash','body','working-copy','inactive','campaign','
     await act(async()=>{});expect(read).toHaveBeenCalledOnce();
     expect(readWalkthrough(localStorage,worldId)?.record.steps.mechanics.evidence).toEqual([]);
     read.mockResolvedValue(committed);fireEvent.click(screen.getByTestId('world-plan-start-play'));
-    await screen.findByRole('heading',{name:'Play this Plan'});
+    await screen.findByRole('heading',{name:'Review this Plan for Play'});
     expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id);
     // Session preparation also performs its own read; no background retry happened before this explicit click.
   },
@@ -4928,13 +4951,13 @@ it('restarts pending verification for the new walkthrough and rejects the old re
 it('manual preview supersedes a pending background refusal and later refusal clears cached scope',async()=>{
  const {committed,read,mount}=await resumedPlanFixture();let reject!:(v:Error)=>void;
  read.mockImplementationOnce(()=>new Promise((_,r)=>{reject=r;}));mount();await waitFor(()=>expect(read).toHaveBeenCalledOnce());
- fireEvent.click(screen.getByTestId('world-plan-start-play'));await screen.findByRole('heading',{name:'Play this Plan'});
+ fireEvent.click(screen.getByTestId('world-plan-start-play'));await screen.findByRole('heading',{name:'Review this Plan for Play'});
  await act(async()=>reject(new Error('Earlier background failure')));
  expect(screen.queryByTestId('world-plan-start-play-error')).not.toBeInTheDocument();
  expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id);
  // Close the preview, then explicitly check again against a now-refused owner result.
  fireEvent.keyDown(document,{key:'Escape'});
- await waitFor(()=>expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument());
+ await waitFor(()=>expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument());
  read.mockResolvedValue({...committed,has_divergent_working_copy:true});fireEvent.click(screen.getByTestId('world-plan-start-play'));
  await screen.findByTestId('world-plan-start-play-error');
  expect(planEncounterCapture.context?.verifiedPlan).toBeNull();
@@ -4990,7 +5013,7 @@ it('opens the real saved Plan preview through guidance without starting a Run or
  mount();await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
  fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));
  fireEvent.click(await screen.findByRole('button',{name:'Open saved Plan preview'}));
- await screen.findByRole('heading',{name:'Play this Plan'});
+ await screen.findByRole('heading',{name:'Review this Plan for Play'});
  expect(screen.queryByRole('complementary',{name:'Guided journey'})).not.toBeInTheDocument();
  expect(window.location.pathname).toBe('/plan');expect(save).not.toHaveBeenCalled();
  expect(readWalkthrough(localStorage,worldId)?.record.bindings.run).toBeUndefined();
@@ -5005,7 +5028,7 @@ it('does not open a late guided Plan preview after guidance restarts',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));fireEvent.click(await screen.findByRole('button',{name:'Open saved Plan preview'}));
  await waitFor(()=>expect(release).toBeTypeOf('function'));
  fireEvent.click(screen.getByRole('button',{name:'Restart guidance'}));await waitFor(()=>expect(readWalkthrough(localStorage,worldId)?.record.id).not.toBe('resumed-plan-tour'));
- await act(async()=>{release(committed);});expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument();
+ await act(async()=>{release(committed);});expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument();
  expect(readWalkthrough(localStorage,worldId)?.record.bindings.run).toBeUndefined();
 });
 

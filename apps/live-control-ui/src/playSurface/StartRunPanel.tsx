@@ -1,7 +1,7 @@
 import {useGuidedTour,type TourDispatchScope} from '../guidedTour/GuidedTour';
 import {runPins} from '../guidedTour/ownerPins';
 import type {WorldPlayRunRecordV2} from '../api/types';
-import {WorldSessionPreparation} from '../combat/WorldSessionPreparation';
+import {WorldSessionPreparation, type PlanHandoffReview} from '../combat/WorldSessionPreparation';
 import {inspectSession,cancelSession,type WorldSessionRequest,type SessionSource} from '../combat/runEncountersApi';
 import {exactIntent,withIntentLock} from '../combat/exactIntent';
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -77,6 +77,7 @@ type StartRunPanelScope = {
 export function StartRunPanel({
   onStarted,
   onPrepareScene,
+  planReview,
   productCampaignId = null,
   verifiedWorldId = null,
   initialPlanId = null,
@@ -85,6 +86,7 @@ export function StartRunPanel({
 }: {
   onStarted: (runId: string) => void;
   onPrepareScene?: (sceneId: string) => void;
+  planReview?: PlanHandoffReview;
   productCampaignId?: string | null;
   verifiedWorldId?: string | null;
   initialPlanId?: string | null;
@@ -554,9 +556,9 @@ export function StartRunPanel({
 
   return (
     <section className="play-start-run" data-testid="play-start-run">
-      <h2>{planMode ? "Play this Plan" : "Choose your material"}</h2>
+      <h2>{planMode ? (planReview ? "Review this Plan for Play" : "Play this Plan") : "Choose your material"}</h2>
       {storageError&&<p role="alert">{storageError}</p>}
-      {verifiedWorldId&&sessionSource&&!retainedWorldAttempt&&<WorldSessionPreparation worldId={verifiedWorldId} source={sessionSource} entrySceneId={initialSceneId} onChange={setConfirmedRequest} onPrepareScene={onPrepareScene} disabled={attemptStatus==='starting'}/>}
+      {verifiedWorldId&&sessionSource&&!retainedWorldAttempt&&<WorldSessionPreparation worldId={verifiedWorldId} source={sessionSource} entrySceneId={initialSceneId} onChange={setConfirmedRequest} onPrepareScene={onPrepareScene} planReview={planReview} disabled={attemptStatus==='starting'}/>}
       {retainedWorldAttempt&&<section aria-label="Retained session creation"><p>A session creation is retained. Check, retry or cancel it before starting another.</p>
       <button disabled={attemptStatus==='starting'} onClick={()=>{selectDocument(retainedWorldAttempt.playableArtifactId);void runAttempt('replay_create',retainedWorldAttempt);}}>Retry retained session</button>
       <button disabled={attemptStatus==='starting'} onClick={async()=>{const tourScope=tour?.captureScope()??null;setAttemptStatus('starting');try{const result=await inspectSession(retainedWorldAttempt.worldId,retainedWorldAttempt.runId);if(!isCurrentScope(renderedScope))return;if(result?.state==='applied'){const {assertSessionOutcome}=await import('../combat/runEncountersApi');assertSessionOutcome(result,retainedWorldAttempt.worldId,retainedWorldAttempt.runId,retainedWorldAttempt.request);await clearRetainedSession(retainedWorldAttempt);if(!isCurrentScope(renderedScope))return;if(retainedWorldAttempt.playableKind==='plan')recordTourCreation(result.run,retainedWorldAttempt.request,tourScope);onStarted(result.run.run_id);}else if(result?.state==='canceled'){const {assertSessionOutcome}=await import('../combat/runEncountersApi');assertSessionOutcome(result,retainedWorldAttempt.worldId,retainedWorldAttempt.runId,retainedWorldAttempt.request);await clearRetainedSession(retainedWorldAttempt);if(!isCurrentScope(renderedScope))return;setAttemptStatus('idle');}else{setAttemptStatus('replay_create');setAttemptDetail('No terminal result yet. The exact creation intent remains retained.');}}catch(error){if(!isCurrentScope(renderedScope))return;setAttemptStatus('replay_create');setAttemptDetail(String(error));}}}>Check session creation</button>

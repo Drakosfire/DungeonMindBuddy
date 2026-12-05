@@ -3,6 +3,25 @@ import { Contents, type ContentsEntry } from "../../shared/Contents";
 import type { WorldPlanCardNode } from "./WorldPlanCardProjection";
 import "./PlanCardDeck.css";
 
+export function planScenePaths(scenes: readonly WorldPlanCardNode[], nodes: readonly WorldPlanCardNode[]) {
+  const scenesById = new Map(scenes.map(scene => [scene.id, scene]));
+  const beats = nodes.filter(node => node.kind === "beat");
+  const firstSceneByBeat = new Map(beats.map(beat => [beat.id, scenes.find(scene => scene.parentId === beat.id)]));
+  const choices = nodes.filter(node => node.kind === "choice");
+  return new Map(scenes.map(scene => {
+    const sceneChoices = choices.filter(choice => choice.sceneId === scene.id ||
+      (!choice.sceneId && firstSceneByBeat.get(choice.parentId ?? "")?.id === scene.id));
+    const paths = sceneChoices.flatMap(choice => choice.children.flatMap(option => (option.activates ?? []).flatMap(targetId => {
+      const destination = scenesById.get(targetId) ?? firstSceneByBeat.get(targetId);
+      if (!destination) return [];
+      const beatTitle = beats.find(beat => beat.id === targetId)?.title;
+      return [{ optionId: option.id, targetId, label: option.title, sceneId: destination.id,
+        sceneTitle: beatTitle ? `${beatTitle} (opens ${destination.title})` : destination.title }];
+    })));
+    return [scene.id, paths] as const;
+  }));
+}
+
 export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInsertOnPath, flowMemoryKey, onOpenFlowScene }: {
   visible: boolean;
   flowMemoryKey?: string;
@@ -15,10 +34,8 @@ export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInse
 }) {
   const [pending, setPending] = useState<NonNullable<ContentsEntry["paths"]>[number] | null>(null);
   const [error, setError] = useState("");
-  const scenesById = new Map(scenes.map(scene => [scene.id, scene]));
   const beats = nodes.filter(node => node.kind === "beat");
-  const firstSceneByBeat = new Map(beats.map(beat => [beat.id, scenes.find(scene => scene.parentId === beat.id)]));
-  const choices = nodes.filter(node => node.kind === "choice");
+  const paths = planScenePaths(scenes, nodes);
 
   return <>
     {pending && onInsertOnPath && <form className="plan-card-path-insert" aria-label="Insert scene on path" onSubmit={event => {
@@ -41,15 +58,7 @@ export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInse
     onInsertOnPath={onInsertOnPath ? path => { setError(""); setPending(path); } : undefined}
     entries={scenes.map(scene => ({
       ...scene,
-      paths: choices.filter(choice => choice.sceneId === scene.id ||
-        (!choice.sceneId && firstSceneByBeat.get(choice.parentId ?? "")?.id === scene.id))
-        .flatMap(choice => choice.children.flatMap(option => (option.activates ?? []).flatMap(targetId => {
-          const destination = scenesById.get(targetId) ?? firstSceneByBeat.get(targetId);
-          if (!destination) return [];
-          const beatTitle = beats.find(beat => beat.id === targetId)?.title;
-          return [{ optionId: option.id, targetId, label: option.title, sceneId: destination.id,
-            sceneTitle: beatTitle ? `${beatTitle} (opens ${destination.title})` : destination.title }];
-        }))),
+      paths: paths.get(scene.id),
       groupTitle: beats.find(beat => beat.id === scene.parentId)?.title,
     }))} />
   </>;
