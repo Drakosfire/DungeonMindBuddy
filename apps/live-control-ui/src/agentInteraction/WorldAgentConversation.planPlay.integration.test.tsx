@@ -3703,7 +3703,8 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
-  it.each([false,true])('grounds a saved clarification choice in its original Build turn (superseded %s)', async superseded => {
+  it.each(['active', 'superseded', 'rejected'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+    const superseded = state === 'superseded';
     const context = await buildGraphContext();
     const authority = context.receipt.graph_authority;
     const reference = (kind: string, object_id: string, revision: string) => ({
@@ -3756,6 +3757,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(option).toBeDisabled();
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
     } else {
+      if (state === 'rejected') {
+        vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(
+          new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'}),
+        );
+      }
       expect(option).toBeEnabled();
       fireEvent.click(option);
       fireEvent.click(option);
@@ -3767,8 +3773,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
           + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
           + 'Question: Which record should I use?\nMy answer: The played recap ',
       });
+      if (state === 'rejected') {
+        await screen.findByText('This question is no longer the latest reply.');
+        const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+        expect(localStorage.getItem(canonicalPendingKey(WORLD, request.turn_id))).toBeNull();
+        fireEvent.change(composer, {target: {value: 'A new independent question'}});
+        expect(screen.getByRole('button', {name:'Send message'})).toBeEnabled();
+      }
     }
-    expect(composer).toHaveValue('');
+    if (state !== 'rejected') expect(composer).toHaveValue('');
     expect(bridge.insert).not.toHaveBeenCalled();
   });
 
