@@ -1896,7 +1896,11 @@ class _ClaimFence:
                 and type(authorize_current_access) is PendingBuildWorldAccess
                 and type(current.graph_context_execution) is SurfaceNativeExecutionV1
                 and uses_build_source_observation(current.graph_context_execution)):
+            handoff = self._checkpoint_handoff
+            checkpoint = handoff.take(current.world_id, current.conversation_id, current.turn_id,
+                current.revision, current.attempt) if handoff is not None else None
             self.renewer._session = NativePlanSession(current, build_ballot=True,
+                build_checkpoint=checkpoint,
                 measure=self.trace.measure_host_work if self.trace is not None else None,
                 authorize_transaction=self.service._authorize_transaction,
                 validate_transaction=self.service._validate_transaction)
@@ -1914,8 +1918,6 @@ class _ClaimFence:
                 session.abort()
                 self.renewer._session = None
             if method_name == PlanSessionCommand.BUILD_BALLOT and self.renewer._session is None:
-                if self._checkpoint_handoff is not None:
-                    self._checkpoint_handoff.committed = None
                 self._begin_build_ballot(current, fields.get('authorize_current_access'))
             session_owned = self.renewer._session is not None
             detailed_writer = (method_name == "authorize_native_writer"
@@ -1973,17 +1975,16 @@ class _ClaimFence:
                 else:
                     if self._checkpoint_handoff is not None and type(self.service) is AgentConversationService:
                         if method_name in {
-                            "record_pending_app_controller_outcome", "record_pending_native_selection",
-                            "record_pending_build_writer_selection", "authorize_pending_build_writer",
                             "authorize_native_direct_sources", "observe_native_direct_sources",
                             "authorize_native_body_reads", "observe_native_body_reads",
                             "authorize_native_body_search", "observe_native_body_search",
                             "authorize_pending_native_read", "observe_pending_native_read",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
-                            if method_name in {"authorize_native_direct_sources", "authorize_native_body_reads",
-                                               "authorize_native_body_search", "authorize_pending_native_read"}:
-                                fields["runtime_view"] = current
+                            fields["runtime_view"] = current
+                        elif method_name in {"record_pending_app_controller_outcome", "record_pending_native_selection",
+                                             "record_pending_build_writer_selection", "authorize_pending_build_writer"}:
+                            fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:
                             self._checkpoint_handoff.committed = None
                     with measure("native_writer_authorization_persistence"):
