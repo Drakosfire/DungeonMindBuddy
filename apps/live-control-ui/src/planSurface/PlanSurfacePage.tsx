@@ -2202,7 +2202,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const requestedSceneId = sceneNavigation?.identity === navigationIdentity
     ? sceneNavigation.sceneId : rememberedSceneId;
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
-  const {activateProjectionTool:openSceneEncounterTool}=useAgentInteraction();
+  const {activateProjectionTool:openSceneEncounterTool,setPaneOpen}=useAgentInteraction();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
   const cardScopeEpoch = useRef({ key: "", generation: 0 });
@@ -2700,6 +2700,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
           <strong>Prepare {navigationSceneTitle}</strong>
           <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
+          <button type="button" onClick={() => setPaneOpen(true)}>Ask Buddy for sources</button>
           {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
             && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
             <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}

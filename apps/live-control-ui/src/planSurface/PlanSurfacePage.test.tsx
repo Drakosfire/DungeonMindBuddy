@@ -808,7 +808,8 @@ it("retains the mounted Plan and typed question across Cards, Document and dock 
   expect(input.isConnected).toBe(true);
   expect(screen.queryByRole("log")).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", {name:"Document",exact:true}));
-  fireEvent.click(screen.getByRole("button", {name:"Open",exact:true}));
+  fireEvent.click(within(screen.getByRole("region", {name:"Prepare Arrival"})).getByRole("button", {name:"Ask Buddy for sources"}));
+  expect(screen.getByRole("button", {name:"Find source passages"})).toBeInTheDocument();
   expect(screen.getByRole("region", {name:"Plan workspace"})).toBe(reader);
   expect(screen.getByLabelText("Message DungeonBuddy")).toBe(input);
   expect(screen.getByRole("log")).toBe(transcript);
