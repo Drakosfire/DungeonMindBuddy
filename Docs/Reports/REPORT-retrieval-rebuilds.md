@@ -3651,10 +3651,59 @@ Compare exact persisted observations, reconstruction counts and the paired
 trace append span under the same authorized input.
 [Append owner](../../src/application_state/agent_conversation/context_trace_store.py)
 
+On `8568e6f0a8d`, seven alternating pairs used a synthetic running Plan
+with a split execution checkpoint in one disposable App clone. The probe
+substituted only #5284's execution-read predicate into the actual append
+owner. Each arm began at the same trace revision and rolled back after
+readback. The saved observation matched in all seven pairs. SQL statements
+fell from five to four and reconstruction calls from one to zero. Median
+append time was 1.061 ms before and 0.774 ms after, with a 0.281 ms median
+paired saving. These are local component measurements on a synthetic
+prefix. The retained production snapshot count does not establish the
+latency savings for larger or concurrent turns.
+
+The restored predicate allowed an ordinary observation on a deliberately
+corrupt execution checkpoint. The execution reader still refused that
+same checkpoint. This moves the failure boundary to the owner consuming
+execution. The prior-turn reference, stale attempt, prompt authorization
+and authored-reference controls passed. The same-turn Build retry fixture
+stopped at GM authorization before it reached trace append. Keep that
+route unqualified. The App clone was removed and the runtime predicate
+was exercised only in the test process.
+
+#### Separate exact repeated recap reads from contained ranges
+
+The same 15-case cohort recorded 2,027 successful bounded recap transfers.
+Four repeated the exact recorded revision, range and slice digest, totaling
+4,984 bytes. Another 311 transferred ranges were wholly contained in one
+earlier range from the same revision, totaling 170,492 bytes across 11
+cases. Zero required joining earlier ranges for full coverage. Q13 had no
+exact repeat and five single-parent overlaps totaling 4,034 bytes.
+
+A geometry join found one candidate observation at both ends for 159 of
+the 311 contained ranges. The largest candidate pairs were Graph to Graph
+(123) and search to Graph (32). The transfer rows lack caller IDs and epoch,
+and the Graph observations do not establish both epochs. These are upper
+bounds on candidate work. They do not establish authorized cache hits or
+elapsed savings. Preserve the existing exact lexical capture reuse.
+
+Core checks the exact admitted span and then hashes the current stored body
+when transferring a bounded passage. Reusing text from an earlier snapshot
+can pass the child digest while hiding corruption elsewhere in the body.
+Returning a refusal from the existing reservation callback would also
+leave a reused range out of Core's wave and per-source accounting. Keep
+both integrity and schedule with the read owner. A fixed comparison should
+reuse one parent only in a verified snapshot, preserve the ordered proof
+inventory and refuse an altered body or changed authority. The retained
+ranges give no evidence for a general overlap-merging cache.
+[Core transfer and integrity owner](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/infrastructure/postgres/vnext_sources.py#L1597)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
 
+- Trace append parity: `out/trace-append-probe.F14DN4` holds the scoped test predicate, exact paired component measurements, named boundary runs and App cleanup receipt.
+- Recap range containment: `out/recap-final-cohort.lLiUhR/captures` and `out/recap-q13-companion.IzoyOy/captures` contain the storage-acquisition ledgers and durable observations. Match revision, interval and digest before inspecting the candidate event; retain missing and ambiguous associations.
 - Q10 shortlist parity: the Buddy checkout's `out/recap-cap-shortlist.AeRg4k/q10-exact-nomination-local.py` reads exact intervals from the retained local evaluator. It joins `out/recap-lexical-nomination.3TbuuHXK/indexed-replay.json` to the pinned original capture and emits aggregate results.
 - Q10 historical citation geometry: `out/recap-cap-shortlist.AeRg4k/q10-historical-geometry-local.py` verifies the original #5376 writer authorization and citation readback against the later pin inventory and digest. It scores the complete-line prefix locally without a database or provider.
 - Published prefix component replay: `out/recap-bounded-prefix-probe.0lk6wl8x` holds the owner receipt, private candidate orders, `prefix-probe.py` and `index-loss-local.py`. Only aggregate coverage and counts appear in the repository receipt.
