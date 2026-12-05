@@ -52,12 +52,13 @@ export type ContentsEntry = {
 };
 
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
-  onExpandedChange, toggleRef: externalToggleRef,
+  onInsertOnPath, onExpandedChange, toggleRef: externalToggleRef,
   toggleTestId, bodyId, bodyTestId, compact, dismissFocusRef, fallbackDismissFocusRef }: {
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   visible: boolean;
+  onInsertOnPath?: (path: NonNullable<ContentsEntry["paths"]>[number]) => void;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
   toggleRef?: RefObject<HTMLButtonElement | null>;
@@ -147,6 +148,8 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
                 <button type="button" onClick={() => select(() => onSelect(path.sceneId))}>
                   {path.label} → {path.sceneTitle}
                 </button>
+                {onInsertOnPath && <button type="button" aria-label={`Insert scene on ${path.label} to ${path.sceneTitle}`}
+                  onClick={() => onInsertOnPath(path)}>Insert scene</button>}
               </li>)}
             </ul> : null}
           </li>;
