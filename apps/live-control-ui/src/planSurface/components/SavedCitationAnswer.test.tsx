@@ -7,7 +7,46 @@ import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {readSavedCitationPreview} from '../../api/savedCitationPreview';
 import {savedCitationPreviewFixture} from '../../test/savedCitationPreviewFixture';
 import * as api from '../../api/liveApi';
+import {ReadOnlyBodyContent} from '../../markdownReader/ReadOnlyBodyContent';
+import {markdownToTiptapDoc} from '../../tiptap/markdown/markdownToTiptap';
+import {SceneCard} from '../../shared/SceneCard';
 afterEach(()=>{cleanup();vi.restoreAllMocks();});
+
+it('copies a verified text citation and reopens the exact saved excerpt from a World card',async()=>{
+  const {preview,answer,body,citation}=await savedCitationPreviewFixture();
+  const turnId='00000000-0000-4000-8000-000000000001';
+  const writeText=vi.fn().mockResolvedValue(undefined);
+  const clipboard=Object.getOwnPropertyDescriptor(navigator,'clipboard');
+  Object.defineProperty(navigator,'clipboard',{configurable:true,value:{writeText}});
+  const read=vi.spyOn(api,'getAgentNativeBodyExcerpt').mockResolvedValue({schema:'dmb_agent_native_body_excerpt_read_v2',world_id:'world',turn_id:turnId,citation_index:0,citation,content:body,display_label:'Bridge recap'});
+  try {
+    const conversation=render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>);
+    expect(screen.queryByRole('button',{name:'Copy Plan citation'})).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button',{name:'Read source · Full document'}));
+    fireEvent.click(await screen.findByRole('button',{name:'Copy Plan citation'}));
+    await screen.findByText('Citation copied');
+    expect(writeText).toHaveBeenCalledWith(`[Read supporting passage](#dmb-ref:citation:excerpt_${turnId}_0)`);
+    conversation.unmount();
+    const content=markdownToTiptapDoc(writeText.mock.calls[0]![0]).doc.content;
+    const card=render(<SceneCard identity={{worldId:'world',documentId:'run',sceneId:'scene:crossing',revision:1,
+      contentSha256:null,sourceState:'run-pin'}} variant="play-current" kicker="Current scene"
+      scene={{id:'scene:crossing',title:'Crossing',bodyText:'A narrow bridge.'}}
+      choices={[{id:'choice:route',title:'Which route?',bodyText:'',selectedOptionId:'option:bridge',
+        options:[{id:'option:bridge',title:'Cross the bridge',bodyText:'',bodyContent:content}]}]}/>);
+    const consequence=await screen.findByTestId('play-decision-consequence');
+    fireEvent.click(consequence.querySelector('button')!);
+    await screen.findByText(body);
+    card.unmount();
+    render(<ReadOnlyBodyContent content={content} sceneWorldId="other-world"/>);
+    fireEvent.click(await screen.findByRole('button',{name:'Read supporting passage'}));
+    await screen.findByText(/exact cited passage is unavailable/);
+    expect(screen.queryByText(body)).not.toBeInTheDocument();
+    expect(read.mock.calls).toEqual([['world',turnId,0],['world',turnId,0],['other-world',turnId,0]]);
+  } finally {
+    if(clipboard) Object.defineProperty(navigator,'clipboard',clipboard);
+    else Reflect.deleteProperty(navigator,'clipboard');
+  }
+});
 
 it('renders saved markers without detail or source reads and opens one exact native GET',async()=>{
   const {preview,answer,body,citation}=await savedCitationPreviewFixture();

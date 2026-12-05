@@ -50,6 +50,11 @@ separate. If Buddy says the first Plan creation response was lost, choose
 **Refresh Saved Plans**. Open the candidate and explicitly choose **Restore
 recovered draft into this Plan** after checking it is the intended Plan.
 
+When Buddy answers with a verified passage, open the citation and choose
+**Copy Plan citation**. Paste the Markdown link beside the cue in Plan's
+**Markdown** view. In Cards or Play, open the link to read the recorded
+passage. Keep the source conversation available while the Plan uses it.
+
 ## Run the opening and pick up where you left off
 
 Stay in the World where you wrote and planned the adventure. In Play, read
