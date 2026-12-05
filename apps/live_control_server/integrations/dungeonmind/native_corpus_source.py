@@ -561,6 +561,11 @@ def is_recap_artifact(artifact):
     return artifact.source_classification == 'dungeonbuddy.source:session_recap'
 
 
+def _adjoins_covered_range(start, end, covered):
+    return (any(start == high or end == low for low, high in covered)
+            and not any(low < end and start < high for low, high in covered))
+
+
 class NativeRecapTransferBudget:
     """Reserve substantive coverage and physical bytes for one ordinary attempt."""
 
@@ -686,8 +691,7 @@ class NativeRecapTransferBudget:
                     if (candidate.evidence_ref_id in priority) != priority_slot:
                         continue
                     start, end = candidate.start_byte, candidate.end_byte
-                    if (not any(start == high or end == low for low, high in covered)
-                            or any(low < end and start < high for low, high in covered)):
+                    if not _adjoins_covered_range(start, end, covered):
                         continue
                     reservation = self._reservation(key, ((start, end),), prior=prior)
                     if reservation is not None:
@@ -704,6 +708,12 @@ class NativeRecapTransferBudget:
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
             return any(lo <= pin.start_byte < pin.end_byte <= hi for lo, hi in self._covered.get(key, ()))
+
+    def adjoins_covered_pin(self, pin):
+        """Test adjacency to the attempt's existing coverage of this exact revision."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return _adjoins_covered_range(pin.start_byte, pin.end_byte, self._covered.get(key, ()))
 
     def reserve(self, artifact, revision, proof, body_size):
         if not is_recap_artifact(artifact):
@@ -976,7 +986,7 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
             return None
         candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
         pins = {}
-        scores = Counter()
+        matched_terms = {}
         for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
             for match in search_admitted_native_spans(
                 fresh.access, candidates, token_batch, max_matches=len(candidates),
@@ -984,13 +994,13 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                 key = match.pin.evidence_ref_id
                 if pins.setdefault(key, match.pin) != match.pin:
                     raise ValueError('Direct recap nomination changed between term batches')
-                scores[key] += len(match.matched_terms)
-        if not scores:
+                matched_terms.setdefault(key, set()).update(match.matched_terms)
+        if not matched_terms:
             return None
         allows_pin = getattr(reserve_transfer, 'allows_pin', None)
         covers_pin = getattr(reserve_transfer, 'covers_pin', None)
         reusable, eligible = {}, []
-        for key in scores:
+        for key in matched_terms:
             pin = pins[key]
             captured = captured_passages.get(key) if captured_passages else None
             if (covers_pin is not None and captured is not None
@@ -1001,21 +1011,39 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
             elif allows_pin is None or allows_pin(pin):
                 eligible.append(key)
         winner = max(eligible, key=lambda key: (
-            scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
+            len(matched_terms[key]), pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
         ), default=None)
         if winner is None:
             return None
-        pin = pins[winner]
+        cached_winner = winner if winner in reusable else None
+        if cached_winner is not None and isinstance(reserve_transfer, NativeRecapTransferBudget):
+            peer_terms = set().union(*(matched_terms[key] for key in reusable if key != cached_winner))
+            cached_terms = peer_terms | matched_terms[cached_winner]
+            unique_winner_terms = len(matched_terms[cached_winner] - peer_terms)
+            alternatives = []
+            for key in eligible:
+                pin = pins[key]
+                new_terms = len(matched_terms[key] - cached_terms)
+                if (new_terms and new_terms >= unique_winner_terms
+                        and reserve_transfer.adjoins_covered_pin(pin)):
+                    alternatives.append((new_terms, len(matched_terms[key]),
+                                         pin.start_byte - pin.end_byte, -pin.start_byte, key))
+            if alternatives:
+                winner = max(alternatives)[-1]
+
+        passage = None
+        if winner not in reusable:
+            passage, = open_admitted_native_evidence_spans(
+                fresh.access, (pins[winner].evidence_ref_id,), reserve_transfer=reserve_transfer,
+            ).passages
+            if passage is None:
+                winner = cached_winner
         if winner in reusable:
             catalog, text = reusable[winner]
-            passage = NativeTextPassage(pin, text, catalog.source.proof_epoch, catalog.body_bytes)
-        else:
-            passage, = open_admitted_native_evidence_spans(
-                fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
-            ).passages
+            passage = NativeTextPassage(pins[winner], text, catalog.source.proof_epoch, catalog.body_bytes)
         if passage is None:
             return None
-        if passage.pin != pin:
+        if passage.pin != pins[winner]:
             raise ValueError('Direct recap passage differs from its exact nomination')
         return _registered_recap_passage(fresh, source, passage)
 

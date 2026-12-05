@@ -36,6 +36,76 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     monkeypatch.setattr(view_type, 'get_native_text_span', reopen, raising=False)
 
 
+@pytest.mark.parametrize('condition,expected', [
+    ('balanced', 'adjacent'),
+    ('unique-winner', 'cached'),
+    ('no-novel-term', 'cached'),
+    ('overlap', 'cached'),
+    ('gap', 'cached'),
+    ('cap', 'cached'),
+    ('unavailable-alternative', 'cached'),
+    ('stale-cache', 'cached'),
+])
+def test_direct_recap_only_trades_a_reusable_winner_for_adjacent_term_coverage(monkeypatch, condition, expected):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    cached, peer = pin('cached', 250, 1188), pin('peer', 1900, 2450)
+    adjacent_start = {'overlap': 2449, 'gap': 2451}.get(condition, 2450)
+    adjacent = pin('adjacent', adjacent_start, adjacent_start + 834)
+    pins = {p.evidence_ref_id: p for p in (cached, peer, adjacent)}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
+    for p in (cached, peer):
+        assert budget.reserve(artifact, revision, p, 6500)
+    if condition == 'cap':
+        assert budget.reserve(artifact, revision, pin('prior', 4500, 6350), 6500)
+    captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
+        body_bytes=6500, authority=object() if condition == 'stale-cache' else authority), '')
+        for p in (cached, peer)}
+    hits = {'cached': ('gate', 'wall'), 'peer': ('river',) if condition == 'unique-winner' else ('gate',),
+            'adjacent': ('gate',) if condition == 'no-novel-term' else ('signal',)}
+    calls = []
+
+    def search(_access, refs, tokens, *, max_matches):
+        calls.append('terms')
+        assert set(tokens) >= set(term for match in hits.values() for term in match)
+        return SimpleNamespace(matches=tuple(SimpleNamespace(pin=pins[ref], matched_terms=hits[ref]) for ref in refs))
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        calls.append(ref)
+        p = pins[ref]
+        if condition == 'unavailable-alternative':
+            return SimpleNamespace(passages=(None,))
+        assert reserve_transfer(artifact, revision, p, 6500)
+        return SimpleNamespace(passages=(SimpleNamespace(pin=p),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
+        reserve_transfer=budget, captured_passages=captured) == expected
+    if condition in ('balanced', 'unavailable-alternative'):
+        assert calls == ['terms', 'adjacent']
+    elif condition == 'stale-cache':
+        assert calls == ['terms', 'cached']
+    else:
+        assert calls == ['terms']
+
+
 @pytest.mark.parametrize('match', [True, False], ids=['published-support', 'no-match'])
 @pytest.mark.parametrize('registered', [True, False])
 def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, match, registered):
