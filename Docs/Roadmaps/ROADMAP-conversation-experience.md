@@ -1,14 +1,15 @@
 # Conversation experience roadmap
 
-**Current milestone.** Verify that Buddy recovers the original turn after switching surfaces, reloading, or losing connection across Build, Plan, and Play. The dock should show one saved reply or a recovery status that explains what Buddy knows and what the GM can do next.
+**Current milestone.** Make short follow-ups work in context. Buddy should answer from the exchange, carry a grounded request into research, or ask a focused question with choices the GM can select.
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
 
 ## Stopping point — December 4, 2026
 
-The cross-surface recovery goal is active. Hosted acceptance remains incomplete.
-The Jev and `clarify_llm` work has a registered goal and plan, with execution
-waiting at the full 54-case reasoning baseline. [Recovery goal checkpoint](../Design/GOALS-conversation-experience.md#cross-surface-recovery-goal-checkpoint) · [Jev and clarification plan](../../evals/jev-clarify-hill-climb.md#stopping-point)
+Cross-surface recovery is complete. The live Play transport-drop check and
+spoken screen-reader verification were waived. The full 54-case reasoning
+baseline is recorded and the unseen holdouts are frozen. Tuning and hosted
+joined-workflow verification are next. [Recovery evidence](#cross-surface-recovery-acceptance) · [Jev and clarification baseline](../../evals/jev-clarify-hill-climb.md#full-context-baseline)
 
 - **Recovery UI.** While uncertain recovery runs, Send and Trace remain accessible. When Buddy has a verified browser recovery copy and the reply outcome is uncertain, the notice now identifies the copy as kept on the device. [Composer and Trace](https://github.com/Drakosfire/DungeonMindBuddy/pull/5948) · [Recovery wording](https://github.com/Drakosfire/DungeonMindBuddy/pull/5966)
 - **Reply presentation.** Saved cards fit their content. Send reveals the new turn, and later scrollback is respected. Preview updates combine text that arrives in the same paint interval. Signed-in Build verified an in-viewport preview growing in one card and settling to one saved reply. [Compact cards](https://github.com/Drakosfire/DungeonMindBuddy/pull/5949) · [Send position](https://github.com/Drakosfire/DungeonMindBuddy/pull/5955) · [Stream rendering](https://github.com/Drakosfire/DungeonMindBuddy/pull/5957)
@@ -43,7 +44,7 @@ Each row is an independently reviewable outcome. Build, Plan, and Play share the
 - Signed-in hosted Play recovered one saved answer after a reload during the reply. A follow-up stayed in the original run, and a separate hosted replay kept the older exchange in view through completion. Hosted keyboard checks moved focus into the dock and back to its launcher. [Reload recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/5934) · [Keyboard focus](https://github.com/Drakosfire/DungeonMindBuddy/pull/5935) · [Scrollback](https://github.com/Drakosfire/DungeonMindBuddy/pull/5936)
 - Focused checks cover both terminal and history arrival orders, failure after partial prose, and recovery without resending. When checking pauses, the dock explains the state and offers a history-only check. Broader exact-retry and reference checks also reproduced failures on the pre-milestone baseline. [Interrupted replies](https://github.com/Drakosfire/DungeonMindBuddy/pull/5932) · [Paused recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/5937)
 - A keyboard-only smoke test in the disposable signed-in Build World kept focus in the composer from pending through reply. One request and one answer remained after reloading and reopening the dock. The tested production revision was `6f78751ec109ebcb4c72cf8927bca5b7329e1f6a`. [Production activation](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47467687856)
-- Remaining hosted checks are a transport drop after visible prose with saved-history recovery on the same page and screen-reader playback for pending, interrupted, and saved states. Focused checks exercised the complete-only Index control.
+- The operator waived two hosted checks when closing the goal. They were a transport drop after visible Play prose with saved-history recovery on the same page, and screen-reader playback for pending, interrupted, and saved states. Focused checks exercised the complete-only Index control.
 
 ## Play milestone acceptance
 

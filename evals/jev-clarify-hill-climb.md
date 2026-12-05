@@ -1,8 +1,8 @@
 # Jev and clarify_llm hill-climb plan
 
-**Status.** Registered for execution. The Jev decision baselines and the
-18-case reasoning pilot exist. The 54-case reasoning baseline, independent
-holdout, and joined workflow are pending.
+**Status.** The 54-case decision and reasoning baselines are recorded. The
+independently labeled holdouts are frozen and undispatched. Tuning and joined
+workflow verification are pending.
 
 ## Goal — Improve Buddy’s contextual routing without losing action precision
 
@@ -49,11 +49,43 @@ last verified Jev baseline is 46/54 with full dialogue. The initial
 Relace responses exhausted the shared output budget. The benchmark captures
 decisions only. The joined Buddy workflow has yet to run.
 
-Resume at step 1. Freeze the evaluator-only outcome key for all 54 dialogues,
-then run the full-context baseline with both providers pinned and retain the
-18-case pilot separately. The 48-ballot regression blend is pinned. The
-independent holdouts, prompt tuning, and ordinary joined workflow are still
-pending. [Conversation roadmap checkpoint](../Docs/Roadmaps/ROADMAP-conversation-experience.md#stopping-point--december-4-2026)
+The 54-case reasoning baseline and fresh Jev control are complete. Holdout
+qualification has yet to run. Proceed with single-change tuning against the
+development misses and the registered 48-ballot blend.
+[Conversation roadmap checkpoint](../Docs/Roadmaps/ROADMAP-conversation-experience.md#stopping-point--december-4-2026)
+
+## Full-context baseline
+
+The pinned Jev 1.14.0 control returned 54 valid decisions and reproduced
+**46/54** exact routes. It again forwarded SFX-08 and SFX-14 despite an
+unresolved choice. Score this decision separately from the reasoning output.
+
+Both reasoning providers received each of the 54 complete dialogues in the
+same format, with the pilot instruction and 1,000-token completion budget.
+Neither case IDs nor evaluator notes entered the request. Two blind reviewers
+agreed on 51 primary routes. The three disagreements were adjudicated before
+dispatch. All 108 final gateway receipts confirmed the requested providers.
+
+| Pinned route | Exact primary route and valid format | Semantically acceptable and valid format | Median inference | Uncached / cached input / output tokens | Reported gateway cost |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| GPT-6 Luna via OpenAI | 46/54 | 46/54 | 1.48 s | 18,651 / 0 / 6,181 | $0.00496 |
+| GLM 5.3 Flash via Relace | 43/54 | 43/54 | 4.81 s | 4,864 / 13,952 / 25,860 | $0.00270 |
+
+The exact-route and semantic columns have the same totals within each arm
+but credit different cases. Luna had one invalid plain-text response and
+seven content failures. Relace had six empty length terminations and five
+content failures. Errors included a Luna choice that invented an entrance
+and a Relace choice that switched research from played records to a saved
+page. Both routed the synthetic Exchange recheck to a faithful research
+handoff. The hosted source acquisition and citation still need verification.
+
+The sealed Jev holdout has 120 cases in 40 matched-ending triples. The
+separate reasoning panel has 54 cases with 18 per outcome. Two independent
+reviews covered the inputs and subsequent replacements. Both sets remain
+undispatched, with evaluator files kept local. Their input SHA-256 pins are
+`00b7cd1263b73870dbfabe3f98619e4b887d0b11c1eb0f1973aec998b7b68fb0`
+and `505dca584ba29afef67fe83e3fd5d9e85dff2b92b3165dc6145009815e8edc4d`,
+respectively.
 
 ## Registered work and frozen inputs
 
