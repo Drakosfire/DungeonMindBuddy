@@ -15,7 +15,7 @@ from uuid import UUID
 
 from pydantic import ConfigDict, Field
 from . import types as t
-from .jev_retrieval_contract import parse_native_retrieval_input
+from .jev_retrieval_contract import FINISH_WITH_EXAMINED_RECAPS, PostReadPlan, parse_native_retrieval_input
 
 
 class NativeBuildDecisionContextV1(t.StrictModel):
@@ -62,7 +62,7 @@ class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
     kind: Literal['native_retrieval_selected_v2'] = 'native_retrieval_selected_v2'
-    post_read_plan: Literal['review_after_reads', 'finish_if_selected_reads_succeed']
+    post_read_plan: PostReadPlan
     exhausted_continuation_offer: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
@@ -604,9 +604,9 @@ def validate_decision_phases(execution):
                     or (event.exhausted_continuation is True and (
                         type(selected) is not NativeRetrievalSelectedV2
                         or selected.exhausted_continuation_offer is not True))
-                    or selected.post_read_plan != (
-                        'review_after_reads' if event.exhausted_continuation
-                        else 'finish_if_selected_reads_succeed')):
+                    or selected.post_read_plan not in (
+                        ('review_after_reads',) if event.exhausted_continuation
+                        else ('finish_if_selected_reads_succeed', FINISH_WITH_EXAMINED_RECAPS))):
                 raise ValueError('Read batch conclusion lacks its active prospective plan')
             retrieval_finished = True
             continue

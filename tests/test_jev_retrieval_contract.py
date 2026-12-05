@@ -526,6 +526,31 @@ def test_prospective_plan_is_explicit_independent_and_does_not_replace_fallback(
         c.decode_selection(parent, result(answers=answers))
 
 
+def test_examined_recap_finish_requires_a_new_parent_that_offers_a_recap():
+    from application_state.agent_conversation import jev_retrieval_contract as c
+
+    base = request()
+    recap = base.candidates[0].model_copy(update={'kind': c.DIRECT_RECAP_PASSAGE_KIND})
+    fields = base.model_dump(exclude={'schema_', 'revision', 'candidates'})
+    parent = c.NativeBuildBatchDecisionInputV1(**fields, candidates=(recap, base.candidates[1]),
+        source_authority_status='available', source_revision='source:private', graph_revision=None)
+    opted_in = parent.model_copy(update={'allow_examined_recap_finish': True})
+    no_recaps = opted_in.model_copy(update={'candidates': base.candidates})
+    answers = dict(result().answers, post_read_plan=ChoiceDecisionAnswer(selected=c.FINISH_WITH_EXAMINED_RECAPS))
+    response = result(answers=answers)
+
+    assert 'allow_examined_recap_finish' not in parent.model_dump()
+    for model in (parent, no_recaps):
+        question = next(q for q in c.prepare_decision(model).questions if q.name == 'post_read_plan')
+        assert c.FINISH_WITH_EXAMINED_RECAPS not in question.options
+        with pytest.raises(ValueError, match='Post-read plan not offered'):
+            c.decode_selection(model, response)
+    planned = c.prepare_decision(opted_in)
+    assert c.FINISH_WITH_EXAMINED_RECAPS in next(q.options for q in planned.questions if q.name == 'post_read_plan')
+    assert 'allow_examined_recap_finish' not in planned.state
+    assert c.decode_selection(opted_in, response).post_read_plan == c.FINISH_WITH_EXAMINED_RECAPS
+
+
 def test_bounded_continuation_exhaustion_requires_every_exact_section():
     from application_state.agent_conversation import jev_retrieval_contract as c
     from application_state.agent_conversation.native_retrieval import exhausts_continuation_offer

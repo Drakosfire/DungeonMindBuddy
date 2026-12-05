@@ -885,8 +885,11 @@ class NativeBodyNavigation:
         for auth in auths:
             read = reads.get(auth.event_id)
             if read is None or read.excerpt is None:
+                kind = "Unresolved source read" if read is None else "Unavailable source read"
+                if getattr(read, 'no_literal_match', None) is not None:
+                    kind = "No literal match in the admitted recap passages; supplies no evidence"
                 rows.append(RetrievalCandidate(handle=self._handle(auth), label="Previously selected native source extent",
-                    kind="Unavailable source read" if read is not None else "Unresolved source read"))
+                    kind=kind))
         if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             from application_state.agent_conversation.native_source_keywords import retained_keyword_candidates
             focus = retained_keyword_candidates(turn, scope_sha256=view.scope_sha256)

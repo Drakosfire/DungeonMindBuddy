@@ -37,6 +37,7 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusAuthorityV1,
     NativeCorpusCapture,
     NativeCorpusMemberV1,
+    NativeRecapNoLiteralMatchV1,
     verify_native_source_body,
 )
 from application_state.agent_conversation.native_source_catalog import recap_coverage_limit
@@ -1235,8 +1236,13 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
     if not query:
         return None
     published, legacy, adjacent = [], [], []
+    publication_coverage = set()
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
+        if 'recap_passage_coverage' in kinds:
+            publication_coverage.update(entry.get('complete') is True
+                for entry in _recap_annotations(fresh.access, ref)
+                if entry.get('context_type') == 'recap_passage_coverage')
         if SUBSTANTIVE_EXTENT in kinds or SECTION_TAIL_RECAP_PASSAGE in kinds:
             continue
         if ADJACENT_RECAP_PASSAGE in kinds:
@@ -1260,16 +1266,28 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
         pins = {}
         matched_terms = {}
         token_batches = tuple(batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS))
+        exhaustive = publication_coverage == {True} and len(candidates) == len(published)
         for token_batch in token_batches:
-            for match in search_admitted_native_spans(
+            search = search_admitted_native_spans(
                 fresh.access, candidates, token_batch, max_matches=len(candidates),
-            ).matches:
+            )
+            if not search.matches:
+                exhaustive = exhaustive and (
+                    search.complete and search.scanned_spans == len(candidates)
+                    and search.graph_revision_id == fresh.authority.revision_id
+                    and search.source_authority_epoch == fresh.authority.acquisition_epoch
+                )
+            for match in search.matches:
                 key = match.pin.evidence_ref_id
                 if pins.setdefault(key, match.pin) != match.pin:
                     raise ValueError('Direct recap nomination changed between term batches')
                 matched_terms.setdefault(key, set()).update(match.matched_terms)
         if not matched_terms:
-            return None
+            return NativeRecapNoLiteralMatchV1(
+                authority=fresh.authority, source_artifact_id=source_key[0], source_revision_id=source_key[1],
+                content_sha256=source_key[2], query_sha256=sha256(user_text.encode()).hexdigest(),
+                scanned_passages=len(candidates),
+            ) if exhaustive else None
         allows_pin = getattr(reserve_transfer, 'allows_pin', None)
         covers_pin = getattr(reserve_transfer, 'covers_pin', None)
         reusable, eligible = {}, []
@@ -1454,6 +1472,8 @@ class DirectNativeSourceBatch:
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
+            if type(result) is NativeRecapNoLiteralMatchV1 and fresh.authority != self.authority:
+                return None  # A refreshed subset cannot prove the granted snapshot was examined.
             return result
         for evidence_ref_id in sorted(eligible.evidence_ref_ids):
             result = open_native_corpus_member(fresh, evidence_ref_id)

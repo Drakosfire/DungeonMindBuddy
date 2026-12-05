@@ -11,7 +11,7 @@ from uuid import UUID, uuid4
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import (
-    MODEL, PROVIDER, NativeBuildBatchDecisionInputV1, RetrievalDecisionInput,
+    DIRECT_RECAP_PASSAGE_KIND, MODEL, PROVIDER, NativeBuildBatchDecisionInputV1, RetrievalDecisionInput,
     PlanSourceRetrievalDecisionInputV1, decode_selection,
     prepare_decision, validate_prepared_decision, validate_wire_body,
 )
@@ -175,6 +175,8 @@ class PlanJevDispatch:
         fields = dict(request_id=uuid4(), parent_attempt_id=uuid4(), scope_sha256="0" * 64,
             question=question, dialogue=tuple(dialogue), candidates=tuple(candidates),
             examined_candidates=tuple(examined_candidates), allowed_operations=tuple(allowed_operations))
+        recap_finish = {'allow_examined_recap_finish': True} if any(
+            row.kind == DIRECT_RECAP_PASSAGE_KIND for row in fields['candidates']) else {}
         authority = getattr(adapter, "native_source_authority", None)
         self._pending_prefix = None
         self.proof = None
@@ -186,7 +188,7 @@ class PlanJevDispatch:
                 raise ValueError('Pending retrieval cannot race deferred source preparation')
             fields.update(scope_sha256=scope,
                 question=self._pending_prefix.policy.action.intent.message)
-            self.parent = NativeBuildBatchDecisionInputV1(**fields, **pins)
+            self.parent = NativeBuildBatchDecisionInputV1(**fields, **pins, **recap_finish)
         elif adapter.request.surface.surface_id=='play' and authority is not None:
             from application_state.agent_conversation.jev_retrieval_contract import (
                 NativePlayBatchDecisionInputV1, NativePlayIntentDecisionInputV1, NativePlayRetrievalDecisionInputV1,
@@ -216,6 +218,7 @@ class PlanJevDispatch:
                 codec = NativePlayIntentDecisionInputV1
             elif receipt is not None and play_read_batch_enabled(adapter.fence.turn.graph_context_execution):
                 codec = NativePlayBatchDecisionInputV1
+                fields.update(recap_finish)
             self.parent=codec(**fields,**pins,play_work=project_work(
                 work,provenance,_turn_idempotency_key(adapter.world_id,adapter.request.turn_id),proof))
         elif type(receipt) is t.SurfaceNativeContextReceiptV1:
@@ -227,6 +230,7 @@ class PlanJevDispatch:
             if initial_source_discovery_enabled(adapter.fence.turn.graph_context_execution):
                 from application_state.agent_conversation.jev_retrieval_contract import NativePlanBatchDecisionInputV3
                 codec = NativePlanBatchDecisionInputV3
+                fields.update(recap_finish)
                 fields['graph_relevance_version'] = 'v1'
                 if source_expansion_selected(adapter.fence.turn):
                     fields['expanded_relevance_version'] = 'v1'

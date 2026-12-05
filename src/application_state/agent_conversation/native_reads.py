@@ -799,6 +799,17 @@ def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=Non
         for index, row in enumerate(grants))
 
 
+def _direct_source_outcome(result, *, event_id, authorization_event_id, sequence):
+    from .native_corpus import NativeDirectSourceObservedV1, NativeRecapNoLiteralMatchV1
+
+    no_literal_match = result if type(result) is NativeRecapNoLiteralMatchV1 else None
+    catalog, excerpt = result if result is not None and no_literal_match is None else (None, None)
+    return NativeDirectSourceObservedV1(event_id=event_id, sequence=sequence,
+        authorization_event_id=authorization_event_id, catalog=catalog, excerpt=excerpt,
+        failure_code='native_body_unavailable' if result is None else None,
+        no_literal_match=no_literal_match)
+
+
 def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read):
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
     from .native_context import SurfaceNativeContextReceiptV1
@@ -820,11 +831,8 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
     if any(isinstance(event, NativeDirectSourceObservedV1)
             and event.authorization_event_id == authorization_event_id for event in execution.events):
         raise ValueError("Direct source selection already has an observation; reuse its receipt")
-    result = read(deepcopy(auth))
-    catalog, excerpt = result if result is not None else (None, None)
-    return NativeDirectSourceObservedV1(event_id=event_id, sequence=len(execution.events),
-        authorization_event_id=auth.event_id, catalog=catalog, excerpt=excerpt,
-        failure_code=None if result is not None else "native_body_unavailable")
+    return _direct_source_outcome(read(deepcopy(auth)), event_id=event_id,
+        authorization_event_id=auth.event_id, sequence=len(execution.events))
 
 
 def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
@@ -860,12 +868,9 @@ def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
     first_sequence = (previous[auth_ids[0]].sequence if auth_ids[0] in previous else len(execution.events))
     outcomes = []
     for index, (row, auth_id) in enumerate(zip(reads, auth_ids, strict=True)):
-        result = row['result']
-        catalog, excerpt = result if result is not None else (None, None)
         event_id = row['event_id']
-        outcome = NativeDirectSourceObservedV1(event_id=event_id, sequence=first_sequence + index,
-            authorization_event_id=auth_id, catalog=catalog, excerpt=excerpt,
-            failure_code=None if result is not None else 'native_body_unavailable')
+        outcome = _direct_source_outcome(row['result'], event_id=event_id,
+            authorization_event_id=auth_id, sequence=first_sequence + index)
         if (auth_id in previous and previous[auth_id] != outcome
                 or event_id in events and events[event_id] != outcome):
             raise ValueError('Direct source outcome differs from its original receipt')

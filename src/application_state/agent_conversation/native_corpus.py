@@ -9,7 +9,7 @@ from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 from dungeonmind.application.vnext.event_passage_reads import EventPassageResult
-from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, NativeTextSpanPin
 from dungeonmind.contracts.vnext.source import SourceArtifactV3, SourceRevisionV2
 from .native_statement_input import NativeAuthorityRefV1, canonical
 
@@ -678,9 +678,35 @@ class NativeDirectSourceAuthorizedV1(NativeBodyEvent):
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
 
 
+class NativeRecapNoLiteralMatchV1(Strict):
+    """An exhaustive term scan of the selected revision's admitted primary pins."""
+    authority: NativeCorpusAuthorityV1
+    source_artifact_id: str = Field(min_length=1)
+    source_revision_id: str = Field(min_length=1)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    query_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+    scanned_passages: int = Field(gt=0, le=MAX_NATIVE_SPAN_SEARCH_CANDIDATES, strict=True)
+
+    def require_grant(self, grant, query: str) -> None:
+        if ((self.source_artifact_id, self.source_revision_id, self.content_sha256)
+                != (grant.source_artifact_id, grant.source_revision_id, grant.content_sha256)
+                or self.authority != grant.authority
+                or self.query_sha256 != sha256(query.encode()).hexdigest()):
+            raise ValueError('Exhausted recap search differs from its exact granted source and query')
+
+
 class NativeDirectSourceObservedV1(NativeBodyReadObservedV1):
     kind: Literal["native_direct_source_observed_v1"] = "native_direct_source_observed_v1"
     catalog: NativeBodyCatalog | None
+    no_literal_match: NativeRecapNoLiteralMatchV1 | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @model_validator(mode="after")
+    def exact_outcome(self):
+        if self.no_literal_match is None:
+            return super().exact_outcome()
+        if self.excerpt is not None or self.failure_code is not None:
+            raise ValueError('An exhausted recap search supplies neither text nor a read failure')
+        return self
 
     @model_validator(mode="after")
     def exact_source(self):
@@ -798,7 +824,7 @@ def validate_native_body_events(execution):
         if source_authority_sha256 is not None:
             return source_authority_sha256
         return execution.policy.source_authority_sha256
-    grant = search = None
+    grant = search = no_match_query = None
     reads, authorizations, selected_sections = {}, {}, set()
     provider = outcome = None
     pending = None
@@ -877,6 +903,10 @@ def validate_native_body_events(execution):
                             catalog.source.revision.source_revision_id, catalog.source.revision.content_sha256)
                             != (authorized.source_artifact_id, authorized.source_revision_id, authorized.content_sha256)):
                     raise ValueError("Direct source result changed its selected source or authority")
+            if event.no_literal_match is not None:
+                if no_match_query is None:
+                    no_match_query = lexical_query_text(execution, execution.policy.action.intent.message)
+                event.no_literal_match.require_grant(authorized, no_match_query)
             reads[event.event_id] = event
         elif isinstance(event, NativePlanRequestSearchAuthorizedV1):
             validate_request_source_search(execution, event)
