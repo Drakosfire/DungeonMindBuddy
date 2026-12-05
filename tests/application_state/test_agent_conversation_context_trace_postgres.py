@@ -70,6 +70,42 @@ def _setup_turn():
     return service, turn, identity, trace
 
 
+@pytest.mark.parametrize('label', ['unvalidated-native-retrieval-result', 'unvalidated-plan-jev-result'])
+def test_selection_response_projection_reads_only_current_matching_materials(application_state_dsn, label):
+    from application_state.agent_conversation.context_trace_store import read_selection_response_trace
+
+    _, turn, _, trace = _setup_turn()
+    item_id = f'{label}:{uuid4()}'
+    response = {'item_id': item_id, 'text': 'Exact SDK response 🌿'}
+    snapshot = {'kind': 'context_snapshot', 'stage': 'after', 'materials': [response]}
+    payload = trace.model_dump(mode='json', by_alias=True)
+    owner_fields = ('world_id', 'conversation_id', 'turn_id', 'attempt', 'capture_status')
+    owner = {name: payload[name] for name in owner_fields}
+    payload['observations'] = [
+        snapshot | {'kind': ['context_snapshot']},
+        snapshot | {'stage': ['after']},
+        snapshot | {'stage': 'before'},
+        snapshot | {'materials': [response | {'item_id': [item_id]}]},
+        snapshot | {'materials': [{'item_id': f'{label}:{uuid4()}', 'text': 'unrelated' * 1024}]},
+        snapshot,
+        snapshot,
+        'malformed observation',
+        snapshot | {'materials': [False]},
+    ]
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute('UPDATE agent.turn_context_trace SET payload=%s WHERE turn_id=%s AND attempt=%s',
+                     (Jsonb(payload), turn.turn_id, turn.attempt))
+        projected = read_selection_response_trace(conn, turn, item_id)
+        assert read_selection_response_trace(conn, turn.model_copy(update={'attempt': turn.attempt + 1}), item_id) is None
+
+    assert {name: projected[name] for name in owner_fields} == owner
+    result, = projected['observations']
+    assert result['kind'] == 'context_snapshot' and result['stage'] == 'after'
+    materials = result['materials']
+    assert len(materials) == 4 and materials.count(response) == 2
+    assert 'malformed observation' in materials and False in materials
+
+
 def test_trace_append_checks_live_schema_on_one_connection(application_state_dsn, monkeypatch):
     from application_state import cli
     from application_state.errors import ApplicationStateMigrationError

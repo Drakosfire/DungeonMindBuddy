@@ -38,6 +38,40 @@ from .neighborhood_replay import effective_retrieval_selections
 from .neighborhood_replay import replay_exclusion_steps, replay_retrieval_intent
 
 
+def read_selection_response_trace(conn, turn, response_item_id):
+    """Read the current trace binding and the protected response used for selection."""
+    # Keep duplicates and malformed entries the selection verifier would reject.
+    row = conn.execute(
+        """SELECT jsonb_build_object(
+            'world_id', payload->'world_id',
+            'conversation_id', payload->'conversation_id',
+            'turn_id', payload->'turn_id',
+            'attempt', payload->'attempt',
+            'capture_status', payload->'capture_status',
+            'observations', jsonb_build_array(jsonb_build_object(
+                'kind', 'context_snapshot', 'stage', 'after', 'materials', (
+                    SELECT coalesce(jsonb_agg(material), '[]'::jsonb)
+                    FROM jsonb_array_elements(payload->'observations') AS snapshots(snapshot)
+                    CROSS JOIN LATERAL jsonb_array_elements(CASE
+                        WHEN jsonb_typeof(snapshot) <> 'object' THEN jsonb_build_array(snapshot)
+                        WHEN snapshot->'kind' = '"context_snapshot"'::jsonb
+                         AND snapshot->'stage' = '"after"'::jsonb THEN CASE
+                            WHEN jsonb_typeof(snapshot->'materials') = 'array' THEN snapshot->'materials'
+                            WHEN NOT (snapshot ? 'materials') THEN '[]'::jsonb
+                            ELSE '[null]'::jsonb
+                         END
+                        ELSE '[]'::jsonb
+                    END) AS materials(material)
+                    WHERE jsonb_typeof(material) <> 'object'
+                       OR material->'item_id' = to_jsonb(%s::text)
+                )
+            ))
+        ) FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s""",
+        (response_item_id, turn.turn_id, turn.attempt),
+    ).fetchone()
+    return row[0] if row else None
+
+
 def _load_trace(payload: object) -> TurnContextTraceV1:
     try:
         return TurnContextTraceV1.model_validate(payload)

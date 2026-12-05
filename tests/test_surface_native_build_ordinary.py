@@ -3140,6 +3140,44 @@ def test_ordinary_source_citation_with_selective_preparation_gate(lane, tmp_path
         assert sha256(content).hexdigest() == span.span_sha256
 
 
+@pytest.mark.parametrize('materials', [None, {'text': 'not a material array'}], ids=['null', 'object'])
+def test_ordinary_build_refuses_malformed_protected_response_through_app(lane, tmp_path, monkeypatch, materials):
+    from psycopg.types.json import Jsonb
+
+    from application_state.agent_conversation import context_trace_store
+    from application_state.errors import ApplicationStateValidationError
+
+    read_response = context_trace_store.read_selection_response_trace
+    record_selection = AgentConversationService.record_pending_native_selection
+    refused = []
+
+    def corrupt_trace_in_selection(conn, turn, item_id):
+        observations = [{'kind': 'context_snapshot', 'stage': 'after', 'materials': materials}]
+        updated = conn.execute(
+            "UPDATE agent.turn_context_trace SET payload=jsonb_set(payload, '{observations}', %s) "
+            "WHERE turn_id=%s AND attempt=%s", (Jsonb(observations), turn.turn_id, turn.attempt))
+        assert updated.rowcount == 1
+        return read_response(conn, turn, item_id)
+
+    def record_refusal(service, *args, **kwargs):
+        try:
+            return record_selection(service, *args, **kwargs)
+        except ApplicationStateValidationError as error:
+            refused.append(error)
+            raise
+
+    monkeypatch.setattr(context_trace_store, 'read_selection_response_trace', corrupt_trace_in_selection)
+    monkeypatch.setattr(AgentConversationService, 'record_pending_native_selection', record_refusal)
+    case = _fresh_case(lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+                       message='Describe A and B.', capture_pending=True)
+    assert len(refused) == 1
+    assert case.response.status_code >= 400
+    assert case.turn.status == 'interrupted'
+    assert not any(type(event) in (t.NativeRetrievalSelectedV1, t.NativeRetrievalSelectedV2)
+                   for event in case.turn.graph_context_execution.events)
+    assert not case.writer.calls
+
+
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import (
         assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,

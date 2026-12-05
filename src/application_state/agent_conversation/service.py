@@ -2526,13 +2526,14 @@ class AgentConversationService:
             from .native_plan_opening import NativePlanAuthorScopeObservedV1
             if isinstance(event, (PlanJevRetrievalSelectionV1, PlanRequestedWorkSelectedV1,
                     NativePlanAuthorScopeObservedV1)):
+                from .context_trace_store import read_selection_response_trace
+                from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES
                 from .plan_jev_decision import verify_selection
                 try:
-                    captured = conn.execute(
-                        "SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s",
-                        (turn.turn_id, turn.attempt),
-                    ).fetchone()
-                    verify_selection(turn, event, plan_jev_selection_proof, captured[0] if captured else None)
+                    label = ("unvalidated-native-retrieval-result" if type(event) in NATIVE_RETRIEVAL_SELECTION_TYPES
+                             else "unvalidated-plan-jev-result")
+                    captured = read_selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
+                    verify_selection(turn, event, plan_jev_selection_proof, captured)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
                         from .rules_authority_store import load_turn_rules_locked
                         from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
@@ -4292,6 +4293,7 @@ class AgentConversationService:
         """Join native choices to their protected actual SDK request/response."""
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, verify_selection
         from .build_pending_app_coverage import pending_writer_access_pages
+        from .context_trace_store import read_selection_response_trace
         world_id = _world_id(world_id)
         if (type(selection) not in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4315,9 +4317,9 @@ class AgentConversationService:
             if authorize_current_access(conn, turn, pages) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize native selection')
             try:
-                row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
-                    (turn.turn_id, turn.attempt)).fetchone()
-                verify_selection(turn, selection, producer_proof, row[0] if row else None,
+                captured = read_selection_response_trace(
+                    conn, turn, f'unvalidated-native-retrieval-result:{selection.controller_attempt_id}')
+                verify_selection(turn, selection, producer_proof, captured,
                     reuse_locked_pending_turn=_locked_pending_append_input(turn, authorize_current_access) is not None)
                 if selection.operation == 'finish_retrieval':
                     self._require_pending_native_rules_closed(conn, turn)

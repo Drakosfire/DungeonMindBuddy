@@ -2685,6 +2685,12 @@ def pending_app_runtime_case(monkeypatch, *, seed=None, initial_request_json=Non
         if sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s':
             assert args == (state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (payload,))
+        if 'jsonb_agg(material)' in sql:
+            authorization = next(event for event in reversed(state.turn.graph_context_execution.events)
+                                 if type(event) is t.NativeRetrievalAuthorizedV1)
+            assert args == (f'unvalidated-native-retrieval-result:{authorization.provider_attempt_id}',
+                            state.turn.turn_id, state.turn.attempt)
+            return SimpleNamespace(fetchone=lambda: (payload,))
         return prompt_reference_rows(sql, args, state.turn.turn_id, payload['observations'])
     state.conn.execute = query
     def append_observation(*, observation, **binding):
@@ -5081,8 +5087,8 @@ def pending_native_dispatch_case(monkeypatch, *, select_rules=False):
             assert state.depth == 1
             if 'SELECT observation' in sql:
                 return prompt_reference_rows(sql, args, state.turn.turn_id, [state.native_prompt] * state.prompt_count)
-            assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
-            assert args == (state.turn.turn_id, state.turn.attempt)
+            assert 'jsonb_agg(material)' in sql
+            assert args == (f'unvalidated-native-retrieval-result:{auth.provider_attempt_id}', state.turn.turn_id, state.turn.attempt)
             return SimpleNamespace(fetchone=lambda: (state.native_trace,))
         state.conn.execute = query
         def call(method, **kwargs):
@@ -5254,7 +5260,7 @@ def test_pending_native_sdk_entry_refuses_missing_capture_or_lost_access(monkeyp
 
 
 @pytest.mark.parametrize('failure', [
-    'capture', 'foreign_trace', 'response', 'parent', 'wire', 'selection', 'access', 'expired', 'cas', 'unknown', 'generic',
+    'capture', 'duplicate_capture', 'foreign_trace', 'response', 'parent', 'wire', 'selection', 'access', 'expired', 'cas', 'unknown', 'generic',
 ])
 def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypatch, failure):
     from datetime import timedelta
@@ -5274,6 +5280,7 @@ def test_pending_native_selection_refuses_unbound_output_and_lost_fence(monkeypa
         evidence = proof | {'response_json': response}
         before = state.persisted
         if failure == 'capture': state.native_trace['observations'] = []
+        elif failure == 'duplicate_capture': state.native_trace['observations'][0]['materials'] *= 2
         elif failure == 'foreign_trace': state.native_trace['world_id'] = 'foreign'
         elif failure == 'response': evidence['response_json'] += ' '
         elif failure == 'parent':
