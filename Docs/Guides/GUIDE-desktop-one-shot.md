@@ -39,7 +39,9 @@ Try this if you want a starting point.
    passage starts with `#` and that line is your scene prose, remove the
    heading marker from that line so the words stay in the scene body.
 3. Return to **Document**. Choose **Prepare Plan for Play** or **Add opening
-   Scene** if offered. Wait for **Saved**. Use **Start Play**, then choose
+   Scene** if offered. Wait for **Saved**. Open **Review for Play** to check
+   which choices lead to scenes and which encounters will be captured. Use
+   **Review scene** or **Prepare encounter** to return to prep, then choose
    **Start session from Plan** to check the opening scene. Reopen the original
    Build page to confirm the source is intact.
 
