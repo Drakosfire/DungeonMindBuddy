@@ -100,7 +100,8 @@ export function replaySteps(trace: BuddyTurnContextTrace): RetrievalStep[] {
       }
     })
   const order = (step: RetrievalStep) => step.native || step.pruning || step.source
-    ? step.sequence : trace.graph_replay_order?.[step.sequence] ?? (native.length ? Number.MAX_SAFE_INTEGER : step.sequence)
+    ? step.sequence : trace.graph_replay_order?.[step.sequence]
+      ?? (native.length || trace.native_source_read_progress ? Number.MAX_SAFE_INTEGER : step.sequence)
   const steps = [...graph, ...native, ...exclusions].sort((left, right) => order(left) - order(right))
     .flatMap(neighborhoodFrames)
   const discovery = trace.native_discovery_replay

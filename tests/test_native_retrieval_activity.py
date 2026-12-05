@@ -16,12 +16,18 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), [])
-    def inspect_before_io(operation):
+    def inspect_before_io(operation, *, artifact_id=None):
         adapter = adapters[-1]
         turn = adapter.fence.turn
         captured = adapter.service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1]
-        progress = captured.native_source_read_progress[-1]
-        assert progress.operation == operation and progress.status == 'granted' and progress.current
+        if artifact_id is None:
+            progress = captured.native_source_read_progress[-1]
+            assert progress.current
+        else:
+            events = turn.graph_context_execution.events
+            progress, = [row for row in captured.native_source_read_progress
+                         if row.status == 'granted' and getattr(events[row.sequence], 'source_artifact_id', None) == artifact_id]
+        assert progress.operation == operation and progress.status == 'granted'
         if operation == 'read':
             assert progress.label and progress.label.strip()
         else:
@@ -39,7 +45,7 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
     monkeypatch.setattr(core,'read_native_corpus_member',read)
     original_direct=core.DirectNativeSourceBatch.read
     def direct(*args,**kwargs):
-        inspect_before_io('read')
+        inspect_before_io('read', artifact_id=kwargs['source_artifact_id'])
         return original_direct(*args,**kwargs)
     monkeypatch.setattr(core.DirectNativeSourceBatch,'read',direct)
     case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body='direct_support',
@@ -48,7 +54,7 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
     progress=captured.native_source_read_progress
     assert not any(row.kind == 'context_decision' and row.policy_version.startswith('native_source_')
                     and '_progress_v' in row.policy_version for row in captured.observations)
-    assert [row.operation for row in progress] == (['read'] if direct_source else ['search', 'read'])
+    assert [row.operation for row in progress] == (['read'] * len(before_io) if direct_source else ['search', 'read'])
     assert [row.sequence for row in progress] == before_io
     events = case.turn.graph_context_execution.events
     outcomes = {event.authorization_event_id: event for event in events
