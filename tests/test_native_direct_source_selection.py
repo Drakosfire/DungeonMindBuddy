@@ -863,13 +863,13 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     from application_state.agent_conversation.native_reads import (
         authorize_body_search_locked, authorize_direct_sources_locked,
     )
-    from application_state.storage_observation import observe_storage
+    from apps.live_control_server.services import agent_turn_trace
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
 
     view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
     install_recap_passage_reader(monkeypatch, view_type, [])
-    continuation = []
+    continuation, traces = [], []
     read_operation = AgentConversationService._pending_native_read_operation
 
     def inspect_grant(service, *args, **kwargs):
@@ -881,17 +881,17 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
             return read_operation(service, *args, **kwargs)
         if drop_handoff:
             handoff.committed = None
-        with observe_storage() as storage:
-            result = read_operation(service, *args, **kwargs)
-        decodes = storage.get('turn_decode_validation')
-        continuation.append((decodes.count if decodes is not None else 0, storage['commit'].count))
-        return result
+        continuation.append('authorize_native_body_search' if kwargs['producer'] is authorize_body_search_locked
+                            else 'authorize_native_direct_sources')
+        return read_operation(service, *args, **kwargs)
 
     def send(client, _world, body, _decisions):
         body['build_authored_references'] = None
         return client.post('/api/live/agent/turn', json=body)
 
     monkeypatch.setattr(AgentConversationService, '_pending_native_read_operation', inspect_grant)
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
         native_body='direct_support', direct_source='mixed', capture_pending=True, dispatch=send)
     execution=case.turn.graph_context_execution
@@ -901,7 +901,11 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     pairs=[(r.catalog.source.artifact.source_artifact_id,r.catalog.source.revision.source_revision_id) for r in reads]
     assert len(pairs)==len(set(pairs))
     assert case.turn.status=='completed'
-    assert continuation == [(int(drop_handoff), 1)]
+    operation, = continuation
+    trace = next(row for row in traces if (row.get('writer_timing') or {}).get('ready_offset_ms') is not None)
+    grant, = [row for row in trace['app_storage'] if row['operation'] == operation]
+    assert grant['metrics'].get('turn_decode_validation', {}).get('count', 0) == int(drop_handoff)
+    assert grant['metrics']['commit']['count'] == 1
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
