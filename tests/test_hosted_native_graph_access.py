@@ -6306,7 +6306,9 @@ def test_saved_related_page_citation_returns_only_the_recorded_utf8_passage():
     from apps.live_control_server.services.build_related_pages import open_page
 
     prefix, excerpt = "Préface\n\n", "The old bath house."
-    markdown = prefix + excerpt + "\n\nUnrelated notes."
+    other_excerpt = "A separate clue."
+    before_other = prefix + excerpt + "\n\n"
+    markdown = before_other + other_excerpt + "\n\nUnrelated notes."
     page = PageReference(world_id="world", document_id=uuid4(), registry_revision=3,
                          title="Edge", visibility="internal",
                          content_sha256=sha256(markdown.encode()).hexdigest())
@@ -6315,9 +6317,14 @@ def test_saved_related_page_citation_returns_only_the_recorded_utf8_passage():
     passage = RelatedPagePassage(start_byte=len(prefix.encode()),
                                  end_byte=len((prefix + excerpt).encode()),
                                  content_sha256=sha256(excerpt.encode()).hexdigest())
-    claim = RelatedPageClaim(read_id=read.read_id, page=page, text="There is a bath house.", passages=[passage])
+    claim = RelatedPageClaim(kind="related_page_claim", read_id=read.read_id, page=page,
+                             text="There is a bath house.", passages=[passage])
+    other_passage = RelatedPagePassage(start_byte=len(before_other.encode()),
+                                       end_byte=len((before_other + other_excerpt).encode()),
+                                       content_sha256=sha256(other_excerpt.encode()).hexdigest())
+    other_claim = claim.model_copy(update={"passages": [other_passage]})
     turn = Turn.model_construct(world_id="world", turn_id=uuid4(), status="completed",
-                                completion=SurfaceNativeCompletionV1.model_construct(answer_segments=[claim]),
+                                completion=SurfaceNativeCompletionV1.model_construct(answer_segments=[claim, other_claim]),
                                 graph_context_execution=SimpleNamespace(events=[read]))
     service = Mock()
     service.inspect_turn.return_value = turn
@@ -6326,10 +6333,13 @@ def test_saved_related_page_citation_returns_only_the_recorded_utf8_passage():
     assert result["excerpts"] == [excerpt]
     assert result["passages"] == [passage.model_dump(mode="json")]
     assert "markdown" not in result
+    second = open_page(service, "world", turn.turn_id, read.read_id, segment_index=1)
+    assert second["excerpts"] == [other_excerpt]
+    assert second["passages"] == [other_passage.model_dump(mode="json")]
     with pytest.raises(ValueError, match="another World"):
         open_page(service, "other-world", turn.turn_id, read.read_id, segment_index=0)
     with pytest.raises(ValueError, match="segment is absent"):
-        open_page(service, "world", turn.turn_id, read.read_id, segment_index=1)
+        open_page(service, "world", turn.turn_id, read.read_id, segment_index=2)
     claim.passages.clear()
     with pytest.raises(ValueError, match="exact recorded passage"):
         open_page(service, "world", turn.turn_id, read.read_id, segment_index=0)
