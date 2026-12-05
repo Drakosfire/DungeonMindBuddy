@@ -35,6 +35,56 @@ def build_case(tmp_path, monkeypatch, application_state_dsn):
     return build_case.__wrapped__(tmp_path, monkeypatch, application_state_dsn)
 
 
+def test_native_plan_claim_locates_only_unique_verified_utf8_passages(monkeypatch):
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_related_pages as owner
+    from application_state.agent_conversation.build_draft_answer import normalize_native_segment
+
+    prefix = "Préface\nRepeat.\n"
+    passage = "The wand\n  breaks."
+    content = prefix + passage + "\nRepeat."
+    read = RelatedPageRead(
+        event_id=uuid4(), sequence=0, read_id=uuid4(), selection_event_id=uuid4(),
+        page=owner.PageReference(
+            world_id="world", document_id=uuid4(), registry_revision=1, title="Wand",
+            visibility="internal", content_sha256=sha256(content.encode()).hexdigest(),
+        ),
+        markdown=content,
+    )
+    row = {
+        "kind": "related_page_claim", "text": "A wand ruling.", "read_id": str(read.read_id),
+        "supporting_quotes": ["The wand breaks."],
+    }
+    kwargs = dict(draft_record=None, saved_sections=(), related_pages=[read], source_basis=None, index=0)
+    claim, _ = normalize_native_segment(row, **kwargs, locate_related_passages=True)
+    saved = RelatedPageClaim.model_validate_json(claim.model_dump_json())
+    start = len(prefix.encode())
+    assert [item.model_dump() for item in saved.passages] == [{
+        "start_byte": start, "end_byte": start + len(passage.encode()),
+        "content_sha256": sha256(passage.encode()).hexdigest(),
+    }]
+    monkeypatch.setattr(owner, "records", lambda _: [read])
+    owner.validate_claims(SimpleNamespace(answer_segments=[saved]), None)
+    forged = saved.model_copy(update={"passages": [saved.passages[0].model_copy(update={"start_byte": 0})]})
+    with pytest.raises(ValueError, match="exact saved bytes"):
+        owner.validate_claims(SimpleNamespace(answer_segments=[forged]), None)
+    split = content.encode().index("é".encode()) + 1
+    partial = owner.RelatedPagePassage(
+        start_byte=split, end_byte=split + 1,
+        content_sha256=sha256(content.encode()[split:split + 1]).hexdigest(),
+    )
+    with pytest.raises(ValueError, match="complete UTF-8 characters"):
+        owner.validate_claims(SimpleNamespace(answer_segments=[saved.model_copy(update={"passages": [partial]})]), None)
+    with pytest.raises(ValueError, match="absent from its selected source"):
+        normalize_native_segment({**row, "supporting_quotes": ["Wrong."]}, **kwargs, locate_related_passages=True)
+    ambiguous, _ = normalize_native_segment(
+        {**row, "supporting_quotes": ["The wand breaks.", "Repeat."]}, **kwargs, locate_related_passages=True,
+    )
+    assert "passages" not in ambiguous.model_dump()
+    build_claim, _ = normalize_native_segment(row, **kwargs)
+    assert "passages" not in build_claim.model_dump()
+
+
 class PagesDecision(WorldDecisions):
     def __init__(self, operation="answer_from_sources"):
         super().__init__()

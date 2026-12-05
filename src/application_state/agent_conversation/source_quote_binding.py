@@ -61,6 +61,16 @@ def _fold_layout(value):
     return _LAYOUT_WHITESPACE.sub(" ", value).strip(" ")
 
 
+def unique_quote_span(text, quote):
+    """Locate a verified quote in the original text without guessing between repeats."""
+    words = _fold_layout(quote).split(" ")
+    pattern = re.compile(_LAYOUT_WHITESPACE.pattern.join(map(re.escape, words)))
+    match = pattern.search(text)
+    if match is None or pattern.search(text, match.start() + 1) is not None:
+        return None
+    return match.span()
+
+
 def sources(packet):
     from .build_draft_context import resolve_body_aliases
 

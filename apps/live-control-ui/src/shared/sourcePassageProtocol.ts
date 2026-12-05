@@ -20,7 +20,12 @@ export function isDraftReferenceClaim(v:unknown):v is Extract<import('../api/typ
   return exact(v,['kind','text','draft_record_id'])&&v.kind==='draft_reference_claim'&&typeof v.text==='string'&&!!v.text.trim()&&uuid(v.draft_record_id);
 }
 export function isRelatedPageClaim(v:unknown,worldId?:string):v is Extract<import('../api/types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}> {
-  if(!exact(v,['kind','text','read_id','page'])||v.kind!=='related_page_claim'||typeof v.text!=='string'||!v.text.trim()||!uuid(v.read_id))return false;
+  if(!(exact(v,['kind','text','read_id','page'])||exact(v,['kind','text','read_id','page','passages']))
+    ||v.kind!=='related_page_claim'||typeof v.text!=='string'||!v.text.trim()||!uuid(v.read_id))return false;
+  if('passages' in v && (!Array.isArray(v.passages)||!v.passages.length||!v.passages.every(p=>
+    exact(p,['start_byte','end_byte','content_sha256'])&&Number.isSafeInteger(p.start_byte)
+    &&Number.isSafeInteger(p.end_byte)&&Number(p.start_byte)>=0&&Number(p.end_byte)>Number(p.start_byte)
+    &&digest(p.content_sha256))))return false;
   const p=v.page;
   return exact(p,['world_id','document_id','registry_revision','title','visibility','content_sha256'])&&typeof p.world_id==='string'&&!!p.world_id&&p.world_id===worldId&&uuid(p.document_id)
     &&Number.isSafeInteger(p.registry_revision)&&Number(p.registry_revision)>=1&&typeof p.title==='string'&&!!p.title.trim()&&['internal','player_safe'].includes(String(p.visibility))&&digest(p.content_sha256);
