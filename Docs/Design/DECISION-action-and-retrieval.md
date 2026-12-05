@@ -57,6 +57,16 @@ Resolve the requested action before requiring an edit destination or paragraph p
 
 The surface owns intent, target and access policy, including Build's page-only scope and saved-page coverage decision. When admitted evidence is sufficient, exit before Core source resolution or Graph preparation. When lookup is authorized, pass the admitted World, scope, requested revision and evidence need to one shared preparation owner. That owner resolves and verifies the source and Graph bindings, prepares or reopens the query, and binds it to the turn. Reuse the recorded decision and verified immutable bindings wherever their identity and scope are proven. Enforce current access and claim checks at the acquisition and commit boundaries.
 
+Recover the existing selective Core preparation for eligible source-required
+turns under that owner, after intent. PR #4362 qualified one scoped source
+and Graph read with exact ordered output and a 374 ms paired median
+preparation saving. Intent-first routing in #4987 bypassed that helper for
+deferred Plan. Restore it only on a qualified exact Graph activation. Keep
+the same-revision ordinary reader on activation miss, the distinct source-only
+and recovery boundaries, and the no-preparation exit for anchored turns.
+Verify parity and timing inside the same ordinary route before activation.
+[Selective preparation lineage](../Reports/REPORT-retrieval-rebuilds.md#intent-first-routing-bypassed-the-proven-selective-preparation-path)
+
 An ordinary Build scope ballot offers `anchored` or `source_lookup`. A factual
 discussion can require new evidence even when the question names no source.
 An explicit Page-only instruction restricts the answer to that material even
@@ -65,12 +75,17 @@ clarification action. A tied discussion scope stops before preparation and
 asks which evidence the user wants considered. Require the acknowledged scope
 decision before opening a source. [Ordinary decision controls](../../evals/right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire)
 
-The [Build discovery comparison](../Reports/REPORT-retrieval-rebuilds.md#early-build-discovery-changes-the-first-ballot)
-tests reuse of the shared lexical owner after source scope settles. Keep an
-independent passage grant and optional keyword hints. Qualify the change in
-selection and I/O before making early discovery the default. A settled
-`source_lookup` also admits Graph work and direct reads that can finish
-without a corpus scan.
+A settled Build `source_lookup` authorizes source preparation and can lead
+to direct or Graph-only reads. The exact selected lexical handle is the
+first existing Build decision that requests a corpus search. Plan's separate
+request-owned search requires its own admitted opening. Keep those grants
+and the anchored exit. Earlier Build discovery requires an explicit lexical
+choice in an already necessary decision, with no extra Jev round. Once
+admitted, use the existing grant and observation owner. Reuse a settled
+observation and refuse to resend an unobserved grant after interruption.
+Verify zero searches on anchored, direct-only and Graph-only controls, and
+show how the changed first ballot retains the later evidence it replaces.
+[Discovery comparison](../Reports/REPORT-retrieval-rebuilds.md#early-build-discovery-changes-the-first-ballot)
 
 A no-match result without a publication completeness proof keeps the batch
 open. The Q13 fixture lacked that proof. Keep its existing prospective finish
@@ -618,7 +633,7 @@ Compact selected Graph assertion support in its typed form whenever the observat
 - **Check for the previously removed locked loads at checkpoint append.** #5812 restored one admitted proof for the direct-source grant and eliminated the three full JSON owner passes in the fixed Build replay. Follow the ordinary checkpoint append callers and compare #5285's verified load removal. Establish which calls still take the full-load path before selecting a change. [Deployed grant evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-direct-source-grant-once) · [Work queue](https://github.com/Drakosfire/DungeonMindBuddy/issues/5778)
 - **Account for intervals by their owning clock.** Split POST into disjoint intervals before assigning changes to App or Jev. Subtract overlaps by interval union. Report work outside those spans as other measured work and unassigned time where the trace supports that split. The largest per-case sum of uncovered POST intervals in the earlier six-turn matrix was 2.089 s for Plan source, and full retention still leaves work inside App envelopes unallocated. Probe only a named unknown that changes the next keep or remove decision. [Production interval union](../Reports/REPORT-send-to-saved-reply-observability.md#ordered-production-turn-ledger) · [Trace coverage limits](../Reports/REPORT-send-to-saved-reply-observability.md#cross-surface-coverage-and-remaining-verification)
 - **Keep the cohort gate open.** Historical ordinary Plan #5214 reached 72/72 and 5.85 s. Historical ordinary Build #5376 reached 15/15 packets, 70/72 required items, 3,139 exact citation reopens and 7.871 s median. The later Event-off Build Q04 and Q09 checks covered their 12 required items with 714 exact citation reopens, taking 25.219 and 36.987 s dispatch to verified writer-ready. These runs establish different properties. The serving candidate still needs all 15 packets, all 72 required items, every exact reopen, median ≤6.54 s, the slowest case and work counts, and a genuine second hop whose new evidence the writer uses. [Historical and current evidence](../Reports/REPORT-retrieval-rebuilds.md#measurements-and-evidence-inventory) · [Two-case check](../Reports/REPORT-retrieval-rebuilds.md#current-q04-and-q09-on-the-ordinary-build-route)
-- **Hold the substantive recap cap draft.** The latest integrated ordinary Build cohort kept 15/15 packets, 3,445 exact reopens and every observed cap invariant. It reached 69/72 required items and an 8.903 s median. Later Q12, Q13 and Q15 checks each recovered one missing item on separate executable heads. The combined coverage, ≤6.54 s median and signed-in release gates still need exact candidate receipts. [Reviewed cohort](../Reports/REPORT-retrieval-rebuilds.md#the-reviewed-recap-reader-reached-69-of-72-evidence-items)
+- **Hold the substantive recap cap draft.** The integrated ordinary Build candidate at `70eefc4da326` recorded 15/15 packets, 72/72 required items, 3,570 exact reopens and every measured automatic cap invariant. Its 9.795 s median exceeded the 6.54 s gate. Signed-in all-surface and bounded explicit recap attachment coverage remain open. [Integrated cohort](../Reports/REPORT-retrieval-rebuilds.md#the-integrated-recap-candidate-recovered-all-evidence-and-missed-the-speed-gate)
 
 ### Move required work off the critical path
 

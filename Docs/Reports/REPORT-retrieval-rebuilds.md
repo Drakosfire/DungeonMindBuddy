@@ -3715,6 +3715,94 @@ Qualify any earlier passage nomination against anchored, direct-only and
 Graph-only controls before changing when those routes search.
 [All 15 case measurements, trace coverage and cleanup](evidence/shared-recap-integrated-cohort-70eefc4da32.json)
 
+###### Earlier lexical discovery leaves most of the speed gap
+
+The six closest turns above 6.54 s in the integrated run were Q01, Q03,
+Q10, Q05, Q14 and Q04. The first retrieval ballot selected lexical search
+in all six. Their second ballots authorized 15, 12, 21, 18, 5 and 18 body
+reads from the new search catalog respectively. All of those observations
+reached writer authorization. Moving search before the first ballot could
+expose those handles sooner. It changes the decision input and preserves the
+need to acquire selected evidence.
+
+The second controller round, including Jev transport once, took **1.276,
+1.192, 1.041, 1.499, 0.887 and 1.534 s** in that order. The gaps to the
+gate were **0.946, 1.813, 1.828, 1.932, 2.176 and 3.255 s**. Even removing
+each whole round would get only Q01 under the gate. The second-round bound
+excludes any additional work caused by moving the search or by changes in
+what Jev selects. Retain the Plan request-owned precedent and leave early
+Build discovery out of this candidate. The ordinary Build scope can permit
+Graph-only or direct-only evidence, and only a later selected search handle
+currently authorizes lexical discovery. [Build scope owner](../../src/application_state/agent_conversation/build_intentional_response.py#L308) · [Plan request-owned search](../../apps/live_control_server/services/corpus_source_navigation.py#L620) · [App search grant](../../src/application_state/agent_conversation/native_reads.py#L274)
+
+###### Split measured Graph preparation out of App settlement
+
+In the same six turns, the named `settle_pending_build_source` operation
+took **338–1,096 ms**. Its nested materialization took **229–987 ms** and
+ran with the App lock and transaction released. The owner spent **109–118
+ms** outside that phase. That is a wall-time bound, including connections,
+access checks, loads, validation, write and commits. Its nested storage
+metrics cannot be added together to explain that bound.
+
+Reclassifying only six named Graph preparation phase types inside the
+settlement window across all 15 cases moves a median **142 ms** to measured
+Graph preparation. App's median changes from **4.439 to 4.304 s**. This
+preserves the Jev intervals and each exact ready clock. Four cases have
+partial App retention. The remaining materialization is still carried in
+the settlement envelope. In Q10, the union of named Graph intervals was
+**539 ms** inside the **747 ms** owner. In Q01, the known Graph union was
+**190 ms** inside the **1,096 ms** owner. The retained trace lacks a distinct
+source preparation and identity split for Q01.
+
+The scoped Core entity search took **347 ms** in Q03 and **455 ms** in Q10.
+The initial Graph projection envelope in both was under **1 ms**. Keep
+current access, exact authority and proof checks at the owning boundaries.
+Investigate the overlap between Core search admission and the later complete
+entity batch on the same `KnowledgeReadContext`. Search admits its term
+witnesses and obtains a provenance snapshot. The complete entity batch
+obtains a snapshot for its wider assertion set. Compare the exact overlap,
+then qualify shared work against identical ordered offers, hops, gaps and
+proofs before changing either read. The opt-in selective Plan reader covers
+a different route and still needs same-query equivalence for these turns.
+[Source settlement](../../src/application_state/agent_conversation/service.py#L3630) · [Shared Graph query](../../apps/live_control_server/services/native_graph_reads.py#L548)
+
+###### Intent-first routing bypassed the proven selective preparation path
+
+[#4362](https://github.com/Drakosfire/DungeonMindBuddy/pull/4362) merged
+`b5863945a71d` after a fixed 31-pair comparison of Plan's pinned preparation.
+Its selective scope moved p50 from **1.093 to 0.721 s**, with a **374 ms**
+paired median saving and a **347–388 ms** paired 95% bootstrap interval.
+Ordered query results and citation bytes matched. The isolated D02 HTTP
+replay kept every controller request and the writer packet exact, and saw
+no full revision parser event. The opt-in required an eligible Plan request,
+`DMB_PLAN_SELECTIVE_QUERY=1` and an active proof at the exact revision.
+An activation miss closed the selective scope before reopening the same
+requested revision through the ordinary reader. The PR establishes bounded
+fixed-input parity and preparation savings. Serving activation and an
+ordinary Build or Play win remain separate claims.
+
+[#4987](https://github.com/Drakosfire/DungeonMindBuddy/pull/4987) at
+`9259f16a1ec8` moved Plan intent ahead of source preparation. It put
+`not can_defer_plan` on the selective gate and gave ordinary deferred Plan
+`prepare_source_and_graph(prepare(...))` after intent. Subsequent Build and
+Play paths share that ordinary preparation owner. The selective helper is
+still present, so the useful restoration is to compose its qualified scope
+inside admitted fresh preparation. Keep intent-first timing, its exact
+same-pin fallback, current authority, and the no-preparation exit. Leave
+source-only and retained-authority recovery on their current paths until
+they have matching proof. Qualify the publication at the serving Graph pin
+and verify exact ordered offers, gaps, selected support, packet bytes,
+citation reopens and anchored skips before changing the serving route.
+[Selective helper](../../apps/live_control_server/services/plan_source_turn.py#L63) · [Deferred gate and preparation](../../apps/live_control_server/services/agent_turn_service.py#L8061)
+
+The retained qualification archive contains one selective-read activation.
+Its revision differs from both the archived pre-tail head and the integrated
+cohort's post-publication head. Publishing section tails creates a new Graph
+pin, so the old receipt cannot qualify the new head. The next narrow check is
+an exact-activation and reader comparison on the retained Q03 and Q10 query
+inputs in an isolated Core fixture. This isolates preparation from fresh Jev
+choices and from the later absorption of selected evidence.
+
 #### Reuse the scope already checked at ballot construction
 
 Q06 also exposes a second full Turn reconstruction before dispatch. The
