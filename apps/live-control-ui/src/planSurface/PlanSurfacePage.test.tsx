@@ -20,7 +20,6 @@ import * as markdownImporter from "../tiptap/markdown/markdownToTiptap";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
 import { SelectedWorldProvider, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import type { AgentInteractionTrace, WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldAgentConversationHistoryResponse, WorldAgentConversationHistoryTurnV3 } from "../api/types";
-import { ToolHost } from "../surfaceInteraction/toolHost/ToolHost";
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { LegacyProjectionHostAdapter } from "./projection/LegacyProjectionHostAdapter";
 import { PlanSurfacePage } from "./PlanSurfacePage";
@@ -4391,7 +4390,7 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   function NativeComposition() {
     const selected = useSelectedWorld();
     return selected.kind === "managed" ? <AgentInteractionProvider><AskPluginSlotProvider><PeekRegionProvider>
-      <PlanSurfacePage /><ToolHost /><LegacyProjectionHostAdapter /><PeekRegionSlot />
+      <PlanSurfacePage /><LegacyProjectionHostAdapter /><PeekRegionSlot />
     </PeekRegionProvider></AskPluginSlotProvider></AgentInteractionProvider> : null;
   }
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><NativeComposition /></SelectedWorldProvider>);
@@ -4492,7 +4491,7 @@ it("does not restore a scene absent from the current Plan draft", async () => {
 it('opens the current scene encounter tool while retaining the mounted Plan editor and scene position',async()=>{
   mockSavedPlanForAgent(savedAgentPlanId,7,7,currentTwoScenePlanMarkdown);
   const sceneApi=await import('../combat/sceneTemplatesApi');vi.spyOn(sceneApi,'getSceneTemplate').mockResolvedValue(null);
-  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentInteractionProvider><AskPluginSlotProvider><PlanSurfacePage/><ToolHost/><LegacyProjectionHostAdapter/></AskPluginSlotProvider></AgentInteractionProvider></SelectedWorldProvider>);
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentInteractionProvider><AskPluginSlotProvider><PlanSurfacePage/><LegacyProjectionHostAdapter/></AskPluginSlotProvider></AgentInteractionProvider></SelectedWorldProvider>);
   const button=await screen.findByRole('button',{name:'Scene encounter'});
   const editor=screen.getByTestId('world-owned-plan-editor');const before=editor.querySelector('.ProseMirror');
   fireEvent.click(button);
@@ -5192,7 +5191,7 @@ it('opens the ordinary Statblocks projection from the exact Plan generation step
  writeWalkthrough(localStorage,reduceTour(retained.record,{kind:'move',index:3}),retained);
  const generate=vi.spyOn(liveApi,'generateThreatDraftCandidate'),save=vi.spyOn(liveApi,'commitWorldOwnedPlanMarkdownWrite');
  const location=`/plan?world=${worldId}&documentId=${savedAgentPlanId}`;
- render(<SelectedWorldProvider locationSnapshot={location}><AgentInteractionProvider><AskPluginSlotProvider><GuidedTourProvider worldId={worldId}><PlanSurfacePage/><ToolHost/><LegacyProjectionHostAdapter/><OpenPlanTour/></GuidedTourProvider></AskPluginSlotProvider></AgentInteractionProvider></SelectedWorldProvider>);
+ render(<SelectedWorldProvider locationSnapshot={location}><AgentInteractionProvider><AskPluginSlotProvider><GuidedTourProvider worldId={worldId}><PlanSurfacePage/><LegacyProjectionHostAdapter/><OpenPlanTour/></GuidedTourProvider></AskPluginSlotProvider></AgentInteractionProvider></SelectedWorldProvider>);
  await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
  fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));fireEvent.click(await screen.findByRole('button',{name:'Open Statblocks',exact:true}));
  await screen.findByTestId('create-and-generate-submit');

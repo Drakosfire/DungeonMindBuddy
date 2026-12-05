@@ -5,7 +5,6 @@ import {App} from '../App';
 import {SurfaceWorldPicker} from "../shared/SurfaceWorldPicker";
 import * as api from '../api/liveApi';
 import * as combatApi from '../combat/combatApi';
-import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import {WorldPlanConversationRegistration} from '../agentInteraction/WorldAgentConversation';
 import {useSelectedWorld} from './SelectedWorldContext';
 import type {WorldPlanAgentConversationProps} from '../planSurface/components/WorldPlanAgentConversation';
@@ -31,7 +30,6 @@ vi.mock('../planSurface/PlanSurfacePage',()=>({PlanSurfacePage:()=>{
 vi.mock('../playSurface/PlaySurfacePage',()=>({PlaySurfacePage:()=> <main data-testid="play-page">Play route</main>}));
 vi.mock('../buildSurface/BuildSurfacePage',()=>({BuildSurfacePage:()=> <main data-testid="build-page">Build route</main>}));
 vi.mock('../agentInteraction/AgentInteractionChrome',()=>({AgentInteractionChrome:()=> <div data-testid="agent-chrome"/>}));
-vi.mock('../surfaceInteraction/toolHost/ToolHost',()=>({ToolHost:()=>{const state=useAgentInteraction();return <div data-testid="tools" data-surface={state.surfaceInteractionPublication?.surfaceId??''}/>;}}));
 vi.mock('../planSurface/projection/LegacyProjectionHostAdapter',()=>({LegacyProjectionHostAdapter:()=> <div data-testid="projections"/>}));
 
 const worlds=['A','B'].map(id=>({schema_version:'dmb_world_container_record_v1' as const,world_id:id,name:id,source_root_relpath:`corpus/${id}`,created_at:'2026-01-01'}));
@@ -119,7 +117,7 @@ it('boots native Combat through the actual App with a verified World and no auto
  expect(await screen.findByText(/No encounters yet/)).toBeInTheDocument();
  expect(list).toHaveBeenCalledExactlyOnceWith('A');expect(create).not.toHaveBeenCalled();expect(save).not.toHaveBeenCalled();
  expect(manualCreate).not.toHaveBeenCalled();expect(manualSave).not.toHaveBeenCalled();
- expect(screen.getByTestId('tools')).toHaveAttribute('data-surface','combat');
+ expect(screen.queryByRole('button',{name:'Tools'})).not.toBeInTheDocument();
  expect(screen.queryByRole('heading',{name:'Command Board'})).not.toBeInTheDocument();
 });
 it('retains World dialogue across Plan→native Combat→Plan while suspending its Plan edit bridge',async()=>{

@@ -4,7 +4,6 @@ import {getAppLocationSnapshot,subscribeAppLocation} from '../chrome/appNavigati
 import {useCombatProjection} from '../combat/combatProjection';
 import {runPins} from '../guidedTour/ownerPins';
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
-import { ToolHost } from "../surfaceInteraction/toolHost/ToolHost";
 import { LegacyProjectionHostAdapter } from "../planSurface/projection/LegacyProjectionHostAdapter";
 import { createHash, webcrypto } from "node:crypto";
 import { getWorldPlayRunContent, putWorldPlayRunContentCommand } from "../api/playRunContentApi";
@@ -49,7 +48,7 @@ function playDetails(testId: string) {
 }
 
 function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper">) {
-  return rtlRender(ui, { ...options, wrapper: ({ children }) => <AgentInteractionProvider><SurfaceContextProvider><SurfaceContextHost />{children}<ToolHost /><LegacyProjectionHostAdapter /></SurfaceContextProvider></AgentInteractionProvider> });
+  return rtlRender(ui, { ...options, wrapper: ({ children }) => <AgentInteractionProvider><SurfaceContextProvider><SurfaceContextHost />{children}<LegacyProjectionHostAdapter /></SurfaceContextProvider></AgentInteractionProvider> });
 }
 
 vi.mock('../combat/combatProjection',async original=>{const actual=await original<typeof import('../combat/combatProjection')>();return {...actual,useCombatProjection:vi.fn(actual.useCombatProjection)};});

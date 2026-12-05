@@ -338,23 +338,6 @@ describe("BuildSurfaceShell", () => {
     expect(paperEditorRule?.[1]).toMatch(/padding:\s*0/);
   });
 
-  it("scopes nonmodal companion overlays to Build and bounds narrow drawers", () => {
-    const buildCss = readBuildSurfaceCss();
-    const buildBackdropRule = buildCss.match(/\.app-tools-toolbox-backdrop\s*\{([^}]*)\}/);
-    const narrowDrawerRule = buildCss.match(/@media\s*\(max-width:\s*42rem\)[\s\S]*?\.app-tools-toolbox-drawer\s*\{([^}]*)\}/);
-    expect(buildBackdropRule).not.toBeNull();
-    expect(buildBackdropRule?.[1]).toMatch(/display:\s*none\s*!important/);
-    expect(buildBackdropRule?.[1]).toMatch(/pointer-events:\s*none\s*!important/);
-    expect(narrowDrawerRule?.[1]).toMatch(/top:\s*auto/);
-    expect(narrowDrawerRule?.[1]).toMatch(/bottom:\s*0/);
-    expect(narrowDrawerRule?.[1]).toMatch(/left:\s*0/);
-    expect(narrowDrawerRule?.[1]).toMatch(/right:\s*0/);
-    expect(narrowDrawerRule?.[1]).toMatch(/width:\s*100%/);
-    expect(narrowDrawerRule?.[1]).toMatch(/height:\s*42dvh/);
-    expect(narrowDrawerRule?.[1]).toMatch(/max-height:\s*42dvh/);
-
-  });
-
   it.each([
     {outerWorld:null,newerEdit:false},
     {outerWorld:'tour-world',newerEdit:false},

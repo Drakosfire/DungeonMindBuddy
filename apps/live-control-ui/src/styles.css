@@ -7,7 +7,7 @@
   background: var(--ui-background-app);
   color: var(--ui-text-primary);
   /* Fallback chrome band until AppChrome publishes the rendered header edge.
-     Root scope also reaches ToolHost / ProjectionHost / Author Node portals. */
+     Root scope also reaches ProjectionHost / Author Node portals. */
   --app-chrome-top: 5.5rem;
   --app-chrome-bottom: 0rem;
   --app-ask-open-height: min(64vh, 680px);

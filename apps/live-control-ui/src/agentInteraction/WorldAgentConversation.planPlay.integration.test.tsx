@@ -67,7 +67,6 @@ import { WorldAgentConversation, WorldAgentConversationProvider, WorldPlanConver
 import { BuildSurfacePage } from "../buildSurface/BuildSurfacePage";
 import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
-import { ToolHost } from "../surfaceInteraction/toolHost/ToolHost";
 import { LegacyProjectionHostAdapter } from "../planSurface/projection/LegacyProjectionHostAdapter";
 import type { CapturedWorldPlanEditTarget, WorldPlanEditBridge } from "../planSurface/agentEdit/planAgentEditProposal";
 
@@ -286,7 +285,6 @@ function RealBuildPageHarness() {
     <WorldAgentConversationProvider worldId={WORLD}>
       <SurfaceContextProvider><PeekRegionProvider>
         <BuildSurfacePage />
-        <ToolHost />
         <LegacyProjectionHostAdapter />
       </PeekRegionProvider></SurfaceContextProvider>
       <AgentInteractionChrome />

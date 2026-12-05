@@ -17,13 +17,10 @@ describe("app chrome band", () => {
     expect(css).toMatch(/:root:has\(\.plan-agent-shell\.open\)\s*\{[^}]*--app-chrome-bottom:\s*var\(--app-ask-open-height\)/s);
   });
 
-  it("keeps Tools, Edit, Projection, and Author Node drawers inside the chrome band", () => {
-    const tools = readCss("surfaceInteraction/toolHost/ToolHostView.css");
+  it("keeps Projection and Author Node panels inside the chrome band", () => {
     const projection = readCss("surfaceInteraction/projection/projectionHost.css");
     const plan = readCss("planSurface/planSurface.css");
 
-    expect(tools).toMatch(/\.app-tools-toolbox-drawer\s*\{[^}]*top:\s*var\(--app-chrome-top\)/s);
-    expect(tools).toMatch(/\.app-tools-toolbox-drawer\s*\{[^}]*bottom:\s*var\(--app-chrome-bottom\)/s);
 
     expect(projection).toMatch(/\.surface-projection-drawer\s*\{[^}]*top:\s*var\(--app-chrome-top\)/s);
     expect(projection).toMatch(/\.surface-projection-drawer\s*\{[^}]*bottom:\s*var\(--app-chrome-bottom\)/s);
