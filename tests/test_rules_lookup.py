@@ -58,6 +58,7 @@ def test_missing_travel_is_not_a_rule_denial():
     'Can a creature move without provoking an opportunity attack?',
     'For 5e, can a prone creature spend movement to stand while grappled? Cite the rules for both conditions and standing from prone.',
     'Can I move through an occupied square?',
+    'Can I end my turn in an empty square after taking the Disengage action?',
 ])
 def test_partial_word_overlap_does_not_return_unrelated_occupancy_source(question):
     packet = service.query_rules(service.SEED_DIGEST, question)
@@ -74,6 +75,7 @@ def test_mixed_movement_question_retains_the_available_destination_rule():
     'Can I end my movement in an ally’s square?',
     'Can I end a turn sharing an ally’s square if my original destination is blocked after I move?',
     'May I stop in my teammate’s hex?',
+    'What happens if two creatures share the same square?',
 ])
 def test_occupancy_paraphrases_do_not_require_words_verbatim_from_the_passage(question):
     hit, = service.query_plan_rules(service.SEED_DIGEST, question)['hits']

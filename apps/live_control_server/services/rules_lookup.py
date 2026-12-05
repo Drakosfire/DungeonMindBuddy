@@ -107,14 +107,18 @@ def _terms(text: str) -> set[str]:
 
 _SPACE_TERMS = frozenset({"space", "spaces", "square", "squares", "tile", "tiles", "hex", "hexes"})
 _END_POSITION_TERMS = frozenset({"end", "ending", "ends", "finish", "finishing", "stop", "stopping", "stay", "remain", "destination"})
-_OCCUPANCY_TERMS = frozenset({"occupy", "occupied", "occupying", "occupancy", "share", "shared", "sharing", "same"})
+_SHARED_SPACE_TERMS = frozenset({"share", "shares", "shared", "sharing", "same"})
+_OCCUPANCY_TERMS = _SHARED_SPACE_TERMS | {"occupy", "occupies", "occupied", "occupying", "occupancy"}
 _CREATURE_TERMS = frozenset({"ally", "allies", "enemy", "enemies", "creature", "creatures", "teammate", "another", "other"})
 
 def _occupancy_seed_covers(terms: set[str]) -> bool:
     """The seed is a single end-position rule, with Prone as a consequence."""
     terms = terms - {"s"}  # Tokenizer splits possessives such as “ally’s”.
     if terms & _SPACE_TERMS:
-        if terms & _END_POSITION_TERMS:
+        has_occupant = bool(terms & (_OCCUPANCY_TERMS | _CREATURE_TERMS))
+        if has_occupant and terms & _END_POSITION_TERMS:
+            return True
+        if terms & _SHARED_SPACE_TERMS and terms & _CREATURE_TERMS and "through" not in terms:
             return True
         # Allow direct topic searches like 'occupied square' without treating
         # a question about moving through that space as an end-position rule.
