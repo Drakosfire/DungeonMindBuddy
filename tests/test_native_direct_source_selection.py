@@ -859,53 +859,73 @@ def test_direct_source_catalogue_is_available_after_scan_without_duplicate_full_
 def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_read(
         publication_lane, tmp_path, monkeypatch, drop_handoff):
     from application_state.agent_conversation import AgentConversationService
-    from application_state.agent_conversation.native_corpus import NativeBodySearchObservedV1
-    from application_state.agent_conversation.native_reads import (
-        authorize_body_search_locked, authorize_direct_sources_locked,
-    )
+    from application_state.agent_conversation.native_reads import observe_direct_sources_locked
+    from application_state.errors import ApplicationStateValidationError
     from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
 
     view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
     install_recap_passage_reader(monkeypatch, view_type, [])
-    continuation, traces = [], []
+    co_grants, traces = [], []
     read_operation = AgentConversationService._pending_native_read_operation
+    capture_search = NativeBodyNavigation._capture_search
 
-    def inspect_grant(service, *args, **kwargs):
+    def inspect_observation(service, *args, **kwargs):
         handoff = kwargs.get('checkpoint_handoff')
-        prefix = handoff.committed if handoff is not None else None
-        if (kwargs['producer'] not in (authorize_body_search_locked, authorize_direct_sources_locked)
-                or prefix is None or type(prefix[0].graph_context_execution.events[-1]) not in (
-                    NativeDirectSourceObservedV1, NativeBodySearchObservedV1)):
-            return read_operation(service, *args, **kwargs)
-        if drop_handoff:
+        if (drop_handoff and kwargs['producer'] is observe_direct_sources_locked
+                and kwargs.get('authorize_following_search') is True and handoff is not None):
             handoff.committed = None
-        continuation.append('authorize_native_body_search' if kwargs['producer'] is authorize_body_search_locked
-                            else 'authorize_native_direct_sources')
         return read_operation(service, *args, **kwargs)
+
+    def search_after_commit(navigation, grant, *args):
+        adapter = navigation.adapter
+        with adapter.fence.renewer._lock:
+            turn = adapter.fence.turn
+            stored = adapter.service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+            events = stored.graph_context_execution.events
+            observed = [event for event in events if type(event) is NativeDirectSourceObservedV1]
+            assert observed and events[-1] == grant and grant.sequence == observed[-1].sequence + 1
+            co_grants.append(grant.event_id)
+            if not drop_handoff:
+                reads = tuple(dict(event_id=row.event_id, authorization_event_id=row.authorization_event_id,
+                                   result=(row.catalog, row.excerpt) if row.excerpt is not None else None)
+                              for row in observed)
+                fields = dict(expected_revision=turn.revision, expected_attempt=turn.attempt,
+                              reads=reads, authorize_current_access=adapter.pending_build_access)
+                owner = (turn.world_id, turn.conversation_id, turn.turn_id)
+                with pytest.raises(ApplicationStateValidationError, match='replay requires its lexical grant'):
+                    adapter.service.observe_native_direct_sources(*owner, **fields)
+                replay, fresh = adapter.service.observe_native_direct_sources(
+                    *owner, **fields, authorize_following_search=True)
+                assert not fresh and replay == stored
+        return capture_search(navigation, grant, *args)
 
     def send(client, _world, body, _decisions):
         body['build_authored_references'] = None
         return client.post('/api/live/agent/turn', json=body)
 
-    monkeypatch.setattr(AgentConversationService, '_pending_native_read_operation', inspect_grant)
+    monkeypatch.setattr(AgentConversationService, '_pending_native_read_operation', inspect_observation)
+    monkeypatch.setattr(NativeBodyNavigation, '_capture_search', search_after_commit)
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
         lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
         native_body='direct_support', direct_source='mixed', capture_pending=True, dispatch=send)
     execution=case.turn.graph_context_execution
     reads=acquired_body_reads(execution)
-    assert any(isinstance(e,NativeBodySearchAuthorizedV1) for e in execution.events)
+    assert [e.event_id for e in execution.events if isinstance(e, NativeBodySearchAuthorizedV1)] == co_grants
     assert reads and all(isinstance(e,NativeDirectSourceObservedV1) for e in reads)
     pairs=[(r.catalog.source.artifact.source_artifact_id,r.catalog.source.revision.source_revision_id) for r in reads]
     assert len(pairs)==len(set(pairs))
     assert case.turn.status=='completed'
-    operation, = continuation
     trace = next(row for row in traces if (row.get('writer_timing') or {}).get('ready_offset_ms') is not None)
-    grant, = [row for row in trace['app_storage'] if row['operation'] == operation]
-    assert grant['metrics'].get('turn_decode_validation', {}).get('count', 0) == int(drop_handoff)
-    assert grant['metrics']['commit']['count'] == 1
+    assert not any(row['operation'] == 'authorize_native_body_search' for row in trace['app_storage'])
+    direct, = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_direct_sources']
+    lexical, = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_body_search']
+    assert direct['metrics'].get('turn_decode_validation', {}).get('count', 0) == int(drop_handoff)
+    assert 'turn_decode_validation' not in lexical['metrics']
+    assert direct['metrics']['commit']['count'] == lexical['metrics']['commit']['count'] == 1
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
@@ -1162,6 +1182,21 @@ def test_native_batch_materializer_has_closed_event_family(application_state_dsn
     assert grant_snapshot(case) == before
 
 
+def test_observation_rejects_unselected_lexical_grant_atomically(application_state_dsn):
+    from application_state.errors import ApplicationStateValidationError
+
+    case = direct_grant_case(application_state_dsn)
+    case.turn, _ = commit_grants(case)
+    before = grant_snapshot(case)
+    reads = tuple(dict(event_id=uuid4(), authorization_event_id=grant['event_id'], result=None)
+                  for grant in case.grants)
+    with pytest.raises(ApplicationStateValidationError):
+        case.service.observe_native_direct_sources(case.turn.world_id, case.turn.conversation_id,
+            case.turn.turn_id, expected_revision=case.turn.revision, expected_attempt=case.turn.attempt,
+            reads=reads, authorize_following_search=True)
+    assert grant_snapshot(case) == before
+
+
 def test_direct_outcomes_settle_once_and_reject_a_partial_replay(application_state_dsn):
     from application_state.errors import ApplicationStateValidationError
 
@@ -1304,7 +1339,8 @@ def test_direct_grant_batch_cannot_cross_selected_search(application_state_dsn):
     assert grant_snapshot(case) == before
 
 
-def test_mid_group_read_failure_retains_grants_and_prior_observation(publication_lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('mixed', [False, True])
+def test_mid_group_read_failure_retains_grants_and_prior_observation(publication_lane, tmp_path, monkeypatch, mixed):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
     from apps.live_control_server.services import build_construction_stream
@@ -1319,14 +1355,23 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
             raise RuntimeError('Injected second source read failure')
         return original(*args, **kwargs)
 
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', failing_read)
     monkeypatch.setattr(build_construction_stream, 'observe_retrieval',
         lambda event: announced.append(event['label']) if event['stage'] == 'source' else None)
-    with pytest.raises(AssertionError):  # Existing ordinary fixture requires HTTP200.
-        _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-            native_body='direct_support', direct_source=True,
-            native_source_text='# Additional source\nSeparate source evidence.\n',
-            before_provider=lambda adapter, _: adapters.append(adapter))
+    fields = dict(native_body='direct_support', native_source_text='# Additional source\nSeparate source evidence.\n',
+                  before_provider=lambda adapter, _: adapters.append(adapter))
+    if mixed:
+        case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+            direct_source='mixed', capture_pending=True, dispatch=send, **fields)
+        assert case.response.status_code >= 400
+    else:
+        with pytest.raises(AssertionError):  # The older fixture requires HTTP 200.
+            _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+                direct_source=True, **fields)
     a = adapters[-1]
     turn = a.service.inspect_turn(world_id=a.world_id, turn_id=a.turn.turn_id)
     events = turn.graph_context_execution.events
@@ -1334,6 +1379,8 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1]
     assert len(reads) == 2 and len(grants) > 1 and len(observed) == 1
     assert observed[0].authorization_event_id == grants[0].event_id
+    if mixed:
+        assert not any(type(e) is NativeBodySearchAuthorizedV1 for e in events)
     assert not any(type(e) is NativeWriterAuthorizedV1 for e in events)
     assert turn.status == 'interrupted' and turn.completion is None
     trace = a.service.list_context_trace_attempts(world_id=a.world_id, turn_id=turn.turn_id)[-1]

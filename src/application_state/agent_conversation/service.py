@@ -2641,15 +2641,25 @@ class AgentConversationService:
                             raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
                     from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
-                        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1)
+                        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1)
                     from .native_reads import (_NativeReadOperation, authorize_direct_sources_locked,
-                        authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked)
+                        authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked,
+                        following_lexical_grant_id)
                     family = ({authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
                         observe_direct_sources_locked: NativeDirectSourceObservedV1,
                         authorize_body_reads_locked: NativeBodyReadAuthorizedV1,
                         observe_body_reads_locked: NativeBodyReadObservedV1}.get(native_source_materializer.producer)
                         if type(native_source_materializer) is _NativeReadOperation else None)
-                    if type(event) is not tuple or not event or family is None or any(type(item) is not family for item in event):
+                    group = event
+                    if (family is NativeDirectSourceObservedV1
+                            and native_source_materializer.arguments.get('authorize_following_search') is True):
+                        if (len(event) != len(native_source_materializer.arguments['reads']) + 1 or len(event) < 2
+                                or type(event[-2]) is not NativeDirectSourceObservedV1
+                                or type(event[-1]) is not NativeBodySearchAuthorizedV1
+                                or event[-1].event_id != following_lexical_grant_id(event[-2].event_id)):
+                            raise ApplicationStateValidationError('Native observation group lost its following lexical grant')
+                        group = event[:-1]
+                    if type(event) is not tuple or not group or family is None or any(type(item) is not family for item in group):
                         raise ApplicationStateValidationError("Native source groups require their exact closed producer and event family")
                     source_batch = event
                 produced = source_batch or (event,)
@@ -3370,12 +3380,13 @@ class AgentConversationService:
 
     def observe_native_direct_sources(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, reads, authorize_current_access=None,
-            checkpoint_handoff=None, runtime_view=None):
+            checkpoint_handoff=None, runtime_view=None, authorize_following_search=False):
         from .native_reads import observe_direct_sources_locked
+        following = {'authorize_following_search': authorize_following_search} if authorize_following_search is not False else {}
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
-            runtime_view=runtime_view, producer=observe_direct_sources_locked, reads=reads)
+            runtime_view=runtime_view, producer=observe_direct_sources_locked, reads=reads, **following)
 
     def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, selection_event_id,

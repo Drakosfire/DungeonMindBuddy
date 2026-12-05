@@ -876,7 +876,11 @@ class NativeBodyNavigation:
         if method in {'authorize_native_direct_sources', 'authorize_native_body_reads',
                       'observe_native_body_reads', 'observe_native_direct_sources'}:
             by_id = {event.event_id: event for event in result[0].graph_context_execution.events}
-            return tuple(by_id[row['event_id']] for row in fields.get('reads', fields.get('grants', ())))
+            ids = tuple(row['event_id'] for row in fields.get('reads', fields.get('grants', ())))
+            if fields.get('authorize_following_search') is True:
+                from application_state.agent_conversation.native_reads import following_lexical_grant_id
+                ids += (following_lexical_grant_id(ids[-1]),)
+            return tuple(by_id[event_id] for event_id in ids)
         if pending:
             return next(e for e in result[0].graph_context_execution.events if e.event_id == fields['event_id'])
         return result[0].graph_context_execution.events[-1]
@@ -953,6 +957,7 @@ class NativeBodyNavigation:
 
         from .native_retrieval_activity import announce_source_search, observed_native_source_reads
         completed_handles = set()
+        next_search_grant = None
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered:
                 continue  # Its exact text was already read in this selected batch.
@@ -963,7 +968,8 @@ class NativeBodyNavigation:
                                        else session.source_coordinates())
                 if turn is not None:
                     user_text = lexical_query_text(turn.graph_context_execution, user_text)
-                is_search = handle == native_corpus_search_handle(sha256(user_text.encode()).hexdigest())
+                search_handle = native_corpus_search_handle(sha256(user_text.encode()).hexdigest())
+                is_search = handle == search_handle
                 is_direct = handle.startswith('native-direct-source:')
                 if is_direct:
                     choices = self._source_choices()
@@ -979,7 +985,8 @@ class NativeBodyNavigation:
                     direct_group = tuple((h, grant, fields['presentation_name'])
                         for (h, fields), grant in zip(group, grants, strict=True))
                 elif is_search:
-                    auth = self._commit("authorize_native_body_search", event_id=uuid4())
+                    auth = next_search_grant or self._commit("authorize_native_body_search", event_id=uuid4())
+                    next_search_grant = None
                 else:
                     from application_state.agent_conversation.build_pending_native import read_selection as current_selection
 
@@ -1054,7 +1061,13 @@ class NativeBodyNavigation:
                             reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
-                        self._commit('observe_native_direct_sources', reads=tuple(reads))
+                        next_index = index + len(direct_group)
+                        following = (len(reads) == len(direct_group) and next_index < len(handles)
+                                     and handles[next_index] == search_handle and search_handle in offered)
+                        fields = {'authorize_following_search': True} if following else {}
+                        observed = self._commit('observe_native_direct_sources', reads=tuple(reads), **fields)
+                        if following:
+                            next_search_grant = observed[-1]
                         completed_handles.update(h for h, _, _ in direct_group[:len(reads)])
                 continue
             if not is_direct and not is_search:
