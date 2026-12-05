@@ -138,17 +138,9 @@ export function LiveControlApp() {
   }
 
   return (
-    <AppChrome
-      activeRoute="surface"
-      pageActions={[
-        {
-          id: "surface-inspector",
-          label: "Inspector",
-          onClick: handleOpenInspector,
-        },
-      ]}
-    >
+    <AppChrome activeRoute="surface">
       <SurfaceRouteLeasePublisher />
+      <button type="button" onClick={handleOpenInspector}>Inspector</button>
       <SurfaceShell
         catalog={catalog}
         layout={layout}
