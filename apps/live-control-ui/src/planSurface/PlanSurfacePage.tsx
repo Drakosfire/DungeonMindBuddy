@@ -2639,7 +2639,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
 
         {sceneEncounterContext && <div className="plan-scene-encounter-entry"><SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/></div>}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
-          {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} visible={true} scenes={navigationScenes} nodes={navigationNodes}
+          {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
             onInsertOnPath={!cardsViewActive && !sourceEditing && editor && !structureProtectionRef.current
               ? (optionId, targetId, title) => {

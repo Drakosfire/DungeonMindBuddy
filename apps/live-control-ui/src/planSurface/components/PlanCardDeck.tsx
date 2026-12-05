@@ -3,8 +3,9 @@ import { Contents, type ContentsEntry } from "../../shared/Contents";
 import type { WorldPlanCardNode } from "./WorldPlanCardProjection";
 import "./PlanCardDeck.css";
 
-export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInsertOnPath }: {
+export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInsertOnPath, flowMemoryKey }: {
   visible: boolean;
+  flowMemoryKey?: string;
   onInsertOnPath?: (optionId: string, targetId: string, title: string) => void;
   scenes: readonly WorldPlanCardNode[];
   nodes: readonly WorldPlanCardNode[];
@@ -35,7 +36,7 @@ export function PlanCardDeck({ scenes, nodes, sceneId, onSelect, visible, onInse
       <button type="button" onClick={() => setPending(null)}>Cancel</button>
       {error && <p role="alert">{error}</p>}
     </form>}
-    <Contents visible={visible} selectedId={sceneId} onSelect={onSelect}
+    <Contents flowMemoryKey={flowMemoryKey} visible={visible} selectedId={sceneId} onSelect={onSelect}
     onInsertOnPath={onInsertOnPath ? path => { setError(""); setPending(path); } : undefined}
     entries={scenes.map(scene => ({
       ...scene,
