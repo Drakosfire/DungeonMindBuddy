@@ -3113,10 +3113,10 @@ it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const prepare = await screen.findByRole("button", {name:"Prepare Plan for Play"});
   await waitFor(() => expect(prepare).toBeEnabled());
-  await waitFor(() => expect(screen.getByTestId("world-plan-start-play")).toBeEnabled());
-  fireEvent.click(screen.getByTestId("world-plan-start-play"));
-  expect(screen.getByTestId("world-plan-start-play-error")).toHaveTextContent("Prepare this Plan for Play first");
+  expect(screen.getByTestId("surface-context-host")).toContainElement(prepare);
+  expect(screen.queryByRole("button", {name:"Review this Plan for Play"})).not.toBeInTheDocument();
   fireEvent.click(prepare);
+  expect(screen.getByRole("button", {name:"Review this Plan for Play"})).toBeDisabled();
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Opening"));
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("The lantern keeps the spirits asleep.");
   await act(async () => { capturedPlanControls().save(); });
@@ -3350,7 +3350,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
 );
 
 it("keeps Start Play disabled while the selected World Plan has unsaved edits", async () => {
-  const record = mockSavedPlanForAgent();
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   const committed = {
     schema_version: "dmb_workspace_committed_revision_v2" as const,
     scope_mode: "world" as const,
@@ -3363,7 +3363,7 @@ it("keeps Start Play disabled while the selected World Plan has unsaved edits", 
     object_revision: 7,
     work_revision_id: "cccccccc-cccc-4ccc-8ccc-cccccccccccc",
     revision_n: 4,
-    markdown: savedAgentPlanText,
+    markdown: currentTwoScenePlanMarkdown,
     content_sha256: "b".repeat(64),
     has_divergent_working_copy: false,
     target_relpath: record.target_relpath,

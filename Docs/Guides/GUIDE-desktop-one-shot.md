@@ -38,7 +38,7 @@ Try this if you want a starting point.
 2. Choose **Markdown** and paste the passage under a title. If the pasted
    passage starts with `#` and that line is your scene prose, remove the
    heading marker from that line so the words stay in the scene body.
-3. Return to **Document**. Choose **Prepare Plan for Play** or **Add opening
+3. Return to the editor. Choose **Prepare for Play** in the Plan navbar, or **Add opening
    Scene** if offered. Wait for **Saved**. Open **Review for Play** to check
    which choices lead to scenes and which encounters will be captured. Use
    **Review scene** or **Prepare encounter** to return to prep, then choose

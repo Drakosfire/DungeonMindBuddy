@@ -2116,6 +2116,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
   const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
+  const offerPlayPreparation = Boolean(documentId && markdown.trim() && needsPlayPreparation);
   const canAddOpeningScene = playableStructure.status === "ready" && playableStructure.index.beats.length === 1
     && playableStructure.index.scenes.length === 0 && playableStructure.index.choices.length === 0 && playableStructure.index.options.length === 0;
   const cardProjectionDirty = documentId !== null
@@ -2200,6 +2201,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const verified = {documentId:selectedDocumentId,worldId,objectRevision:committed.object_revision,pin:{revisionN:committed.revision_n,workRevisionId:committed.work_revision_id,contentSha256:committed.content_sha256},assetIds:collectTourMediaAssets(cardProjectionDocument)};
     setTourVerifiedPlan(verified);
     return verified;
+  };
+  const preparePlanForPlay = () => {
+    const active = editorRef.current;
+    if (!active || !isCurrentEditTarget(true) || structureProtectionRef.current) return;
+    try {
+      prepareUnstructuredPlanForPlay(active, active.state);
+      setStartPlayError(null);
+      setMessage("Scenes created. Choose Review for Play to check paths and encounters before starting.");
+    } catch (cause) {
+      setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
+    }
   };
   const startPlayFromSavedPlan = async (tourIsCurrent:()=>boolean = ()=>true) => {
     if(!tourIsCurrent())return;
@@ -2656,10 +2668,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             <SurfaceNavbarIconButton icon="save" label="Retry save" className="world-plan-context-toolbar__retry"
               onClick={() => { setAutoSavePaused(false); void saveRef.current(); }} />
           ) : null}
-          <SurfaceContextPopover title="Review for Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" label={startingPlay ? "Verifying saved Plan…" : "Review this Plan for Play"} showLabel visibleLabel={startingPlay ? "Verifying saved Plan…" : "Review for Play"} className="world-plan-context-toolbar__start" data-testid="world-plan-start-play" data-guided-control="plan start-play"
-            aria-describedby={status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
-            title={canStartPlayFromSavedPlan ? "Review saved paths and encounters before starting Play" : "Save and reopen a clean, committed Plan before starting Play."}
-            disabled={!canStartPlayFromSavedPlan} onClick={() => { void startPlayFromSavedPlan(); }} />}>
+          <SurfaceContextPopover title="Review for Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" showLabel
+            label={offerPlayPreparation ? "Prepare Plan for Play" : startingPlay ? "Verifying saved Plan…" : "Review this Plan for Play"}
+            visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Review for Play"}
+            className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
+            data-guided-control={offerPlayPreparation ? undefined : "plan start-play"}
+            aria-describedby={!offerPlayPreparation && status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
+            title={offerPlayPreparation ? "Turn these headings and notes into playable scenes while keeping the existing text"
+              : canStartPlayFromSavedPlan ? "Review saved paths and encounters before starting Play" : "Save and reopen a clean, committed Plan before starting Play."}
+            disabled={offerPlayPreparation ? !editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current
+              : !canStartPlayFromSavedPlan}
+            onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin}
               planReview={{ routes: sessionStart.routes, passageLinks: sessionStart.passageLinks,
                 onReviewScene: sceneId => { returnToPreparationScene(sceneId, "review"); },
@@ -2673,7 +2692,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
           </SurfaceContextPopover>
-          {status === "ready" && documentId && !canStartPlayFromSavedPlan && !startingPlay ? (
+          {status === "ready" && documentId && !offerPlayPreparation && !canStartPlayFromSavedPlan && !startingPlay ? (
             <span id="world-plan-start-play-reason" className="sr-only" data-testid="world-plan-start-play-disabled">
               Save and reopen a clean, committed Plan before starting Play.
             </span>
@@ -2717,24 +2736,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             if (issues.length) throw new Error(markdownFidelityWarningText(issues));
             return keepPlayedFork(active,fork);
           }} /> : null}
-        {documentId && markdown.trim() && needsPlayPreparation ? (
-          <section aria-label="Prepare Plan for Play">
-            <p>Turn these notes into playable sections. Your existing text stays in place.</p>
-            <button type="button" disabled={!editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current}
-              onClick={() => {
-                const active = editorRef.current;
-                if (!active || !isCurrentEditTarget(true) || structureProtectionRef.current) return;
-                try {
-                  prepareUnstructuredPlanForPlay(active, active.state);
-                  setStartPlayError(null);
-                  setMessage("Scenes created. Choose Review for Play to check paths and encounters before starting.");
-                } catch (cause) {
-                  setStartPlayError(cause instanceof Error ? cause.message : "Could not prepare this Plan for Play.");
-                }
-              }}>Prepare Plan for Play</button>
-            {(sourceEditing || composing || cardsViewActive) && <p>Return to the editor to prepare the whole Plan.</p>}
-          </section>
-        ) : null}
         {documentId && canAddOpeningScene ? (
           <section aria-label="Add opening Scene">
             <p>Add a Scene to use scene notes and other Play tools with these notes.</p>
