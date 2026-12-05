@@ -867,6 +867,8 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_corpus import acquired_body_reads
 
+    view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
+    install_recap_passage_reader(monkeypatch, view_type, [])
     continuation = []
     read_operation = AgentConversationService._pending_native_read_operation
 
