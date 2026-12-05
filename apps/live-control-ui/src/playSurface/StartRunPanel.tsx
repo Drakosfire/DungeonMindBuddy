@@ -107,6 +107,7 @@ export function StartRunPanel({
   const [attempt, setAttempt] = useState<StartRunAttemptBinding | null>(null);
   const [confirmedRequest,setConfirmedRequest]=useState<WorldSessionRequest|null>(null);
   const [sessionSource,setSessionSource]=useState<SessionSource|null>(null);
+  const [preparationSourceError, setPreparationSourceError] = useState<string | null>(null);
   const [retainedWorldAttempt,setRetainedWorldAttempt]=useState<WorldStartRunBinding|null>(null);
   const [storageError,setStorageError]=useState<string|null>(null);
   const sessionKey=verifiedWorldId?`dmb.session.creation:${verifiedWorldId}`:null;
@@ -118,13 +119,32 @@ export function StartRunPanel({
       setRetainedWorldAttempt(saved);}}
     catch(error){setStorageError(String(error));}
   },[sessionKey,verifiedWorldId]);
-  useEffect(()=>{
-    let current=true;setSessionSource(null);setConfirmedRequest(null);
-    if(!verifiedWorldId||!selectedDocumentId||retainedWorldAttempt)return;
-    const request=initialPlanId===selectedDocumentId?getWorldOwnedPlanCommittedRevision(selectedDocumentId):getWorldOwnedRunbookCommittedRevision(selectedDocumentId,verifiedWorldId);
-    request.then(source=>{if(current&&source.world_id===verifiedWorldId)setSessionSource({playable_artifact_id:source.document_id,expected_playable_revision:source.revision_n,expected_playable_work_revision_id:source.work_revision_id,expected_playable_content_sha256:source.content_sha256});}).catch(error=>{if(current)setAttemptDetail(String(error));});
-    return()=>{current=false;};
-  },[verifiedWorldId,selectedDocumentId,initialPlanId,retainedWorldAttempt]);
+  const pinnedRevision = initialPlanRevisionPin?.revisionN;
+  const pinnedWorkId = initialPlanRevisionPin?.workRevisionId;
+  const pinnedDigest = initialPlanRevisionPin?.contentSha256;
+  useEffect(() => {
+    let current = true;
+    setSessionSource(null);
+    setConfirmedRequest(null);
+    setPreparationSourceError(null);
+    if (!verifiedWorldId || !selectedDocumentId || retainedWorldAttempt) return;
+    const isPlan = initialPlanId === selectedDocumentId;
+    const request = isPlan ? getWorldOwnedPlanCommittedRevision(selectedDocumentId)
+      : getWorldOwnedRunbookCommittedRevision(selectedDocumentId, verifiedWorldId);
+    request.then(source => {
+      if (!current) return;
+      if (source.world_id !== verifiedWorldId || source.document_id !== selectedDocumentId) {
+        throw new Error('The saved source no longer matches the selected document and World. Reopen it before starting.');
+      }
+      if (isPlan && pinnedRevision !== undefined && (source.revision_n !== pinnedRevision
+        || source.work_revision_id !== pinnedWorkId || source.content_sha256 !== pinnedDigest)) {
+        throw new Error('The saved Plan changed during review. Reopen the Plan and review it again.');
+      }
+      setSessionSource({playable_artifact_id:source.document_id,expected_playable_revision:source.revision_n,
+        expected_playable_work_revision_id:source.work_revision_id,expected_playable_content_sha256:source.content_sha256});
+    }).catch(error => { if (current) setPreparationSourceError(String(error instanceof Error ? error.message : error)); });
+    return () => { current = false; };
+  }, [verifiedWorldId, selectedDocumentId, initialPlanId, retainedWorldAttempt, pinnedRevision, pinnedWorkId, pinnedDigest]);
   async function retainSession(binding:WorldStartRunBinding){
     if(!sessionKey||binding.worldId!==verifiedWorldId)throw new Error('Session World changed before retention');
     await withIntentLock(sessionKey,()=>{
@@ -558,6 +578,7 @@ export function StartRunPanel({
     <section className="play-start-run" data-testid="play-start-run">
       <h2>{planMode ? (planReview ? "Review this Plan for Play" : "Play this Plan") : "Choose your material"}</h2>
       {storageError&&<p role="alert">{storageError}</p>}
+      {preparationSourceError && <p role="alert">{preparationSourceError}</p>}
       {verifiedWorldId&&sessionSource&&!retainedWorldAttempt&&<WorldSessionPreparation worldId={verifiedWorldId} source={sessionSource} entrySceneId={initialSceneId} onChange={setConfirmedRequest} onPrepareScene={onPrepareScene} planReview={planReview} disabled={attemptStatus==='starting'}/>}
       {retainedWorldAttempt&&<section aria-label="Retained session creation"><p>A session creation is retained. Check, retry or cancel it before starting another.</p>
       <button disabled={attemptStatus==='starting'} onClick={()=>{selectDocument(retainedWorldAttempt.playableArtifactId);void runAttempt('replay_create',retainedWorldAttempt);}}>Retry retained session</button>

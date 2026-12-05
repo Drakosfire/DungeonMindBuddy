@@ -3141,7 +3141,7 @@ it("opens shared session preparation from the exact saved Plan without unmountin
 <!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->`);
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, markdown);
   const sessionApi = await import('../combat/runEncountersApi');
-  vi.spyOn(sessionApi, 'previewSession').mockImplementation(async (_world, source, entry) => ({
+  const preview = vi.spyOn(sessionApi, 'previewSession').mockImplementation(async (_world, source, entry) => ({
     request: {...source, schema_version:'dmb_world_session_create_v1', entry_scene_id:entry ?? null, encounters:[]},
     scenes:[{scene_id:'scene:arrival',name:'Arrival',template:null,encounter_name:null,enemies:[]},
       {scene_id:'scene:warehouse',name:'Warehouse',template:null,encounter_name:null,enemies:[]}],
@@ -3212,7 +3212,16 @@ it("opens shared session preparation from the exact saved Plan without unmountin
   fireEvent.click(review.getByRole('button',{name:'Review Arrival in Plan'}));
   expect(screen.queryByRole('region',{name:'Session preparation'})).not.toBeInTheDocument();
   expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
-  expect(within(screen.getByRole('region',{name:'Prepare Arrival'})).getByRole('button',{name:'Add a choice'})).toBeEnabled();
+  const scenePrep = within(screen.getByRole('region',{name:'Prepare Arrival'}));
+  expect(scenePrep.getByRole('button',{name:'Add a choice'})).toBeEnabled();
+  expect(scenePrep.getByRole('button',{name:'Scene encounter'})).toHaveFocus();
+
+  getCommitted.mockResolvedValueOnce(committed).mockResolvedValueOnce({...committed, revision_n:5});
+  fireEvent.click(start);
+  expect(await screen.findByText('The saved Plan changed during review. Reopen the Plan and review it again.')).toBeInTheDocument();
+  expect(preview).toHaveBeenCalledTimes(1);
+  expect(screen.queryByRole('region',{name:'Session preparation'})).not.toBeInTheDocument();
+  expect(screen.getByRole('button',{name:'Start session from Plan'})).toBeDisabled();
 });
 
 it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed-world", "changed-revision", "working-copy", "edit-during-check"] as const)(
