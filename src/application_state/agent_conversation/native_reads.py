@@ -7,7 +7,7 @@ Core continues to own source admission and current native source access.
 """
 from contextlib import nullcontext
 from copy import deepcopy
-from uuid import UUID
+from uuid import UUID, uuid5
 from dataclasses import dataclass
 from hashlib import sha256
 from math import log1p
@@ -775,7 +775,7 @@ def _direct_source_selection(turn, execution):
     return read_selection(turn)
 
 
-def authorize_direct_sources_locked(turn, *, grants, following_search_event_id=None, _admitted_pending_owner=None):
+def authorize_direct_sources_locked(turn, *, grants, _admitted_pending_owner=None):
     """Authorize one consecutive batch under the same acknowledged selection."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, native_direct_source_handle
     from .native_context import SurfaceNativeContextReceiptV1
@@ -805,26 +805,10 @@ def authorize_direct_sources_locked(turn, *, grants, following_search_event_id=N
         if (not all(priors) or any(prior.provider_attempt_id != selection.controller_attempt_id for prior in priors)
                 or [prior.sequence for prior in priors] != list(range(priors[0].sequence, priors[0].sequence + len(priors)))):
             raise ValueError("Direct source batch replay is partial, reordered or belongs to another controller")
-        direct = tuple(priors)
-    else:
-        direct = tuple(NativeDirectSourceAuthorizedV1(**row, sequence=len(execution.events) + index,
-            provider_attempt_id=selection.controller_attempt_id, authority=authority)
-            for index, row in enumerate(grants))
-    if following_search_event_id is None:
-        return direct
-
-    search = _authorize_body_search(turn, receipt, execution, authority, following_search_event_id)
-    next_position = positions[-1] + 1
-    if (len(selection.selected_handles) <= next_position
-            or selection.selected_handles[next_position] != native_corpus_search_handle(search.query_sha256)
-            or search.provider_attempt_id != selection.controller_attempt_id
-            or search.event_id in {grant.event_id for grant in direct}):
-        raise ValueError('Lexical grant must immediately follow the direct group in the same selection')
-    next_sequence = direct[-1].sequence + 1
-    search_is_prior = search.sequence < len(execution.events)
-    if search_is_prior != (priors[0] is not None) or (search_is_prior and search.sequence != next_sequence):
-        raise ValueError('Direct and lexical grant replay is partial or reordered')
-    return (*direct, search.model_copy(update={'sequence': next_sequence}))
+        return tuple(priors)
+    return tuple(NativeDirectSourceAuthorizedV1(**row, sequence=len(execution.events) + index,
+        provider_attempt_id=selection.controller_attempt_id, authority=authority)
+        for index, row in enumerate(grants))
 
 
 def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read):
@@ -855,19 +839,25 @@ def observe_direct_source_locked(turn, *, event_id, authorization_event_id, read
         failure_code=None if result is not None else "native_body_unavailable")
 
 
-def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
+def following_lexical_grant_id(last_observation_id):
+    """Identify the lexical grant committed with an exact direct observation group."""
+    return uuid5(last_observation_id, 'buddy-native-lexical-after-direct')
+
+
+def observe_direct_sources_locked(turn, *, reads, authorize_following_search=False, _admitted_pending_owner=None):
     """Settle a committed direct group, or its known prefix after a read error."""
     from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1, native_direct_source_handle
 
     fields = {'event_id', 'authorization_event_id', 'result'}
-    if type(reads) is not tuple or not reads or any(type(row) is not dict or set(row) != fields for row in reads):
+    if (type(authorize_following_search) is not bool or type(reads) is not tuple or not reads
+            or any(type(row) is not dict or set(row) != fields for row in reads)):
         raise ValueError('Direct source outcomes require a nonempty closed group')
     event_ids = [row['event_id'] for row in reads]
     auth_ids = [row['authorization_event_id'] for row in reads]
     if any(type(value) is not UUID for value in event_ids + auth_ids) or (
             len(set(event_ids)) != len(reads) or len(set(auth_ids)) != len(reads)):
         raise ValueError('Direct source outcomes repeat or change an event identity')
-    _, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
+    receipt, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
     selection = _direct_source_selection(turn, execution)
     events = {event.event_id: event for event in execution.events}
     grants = tuple(events.get(auth_id) for auth_id in auth_ids)
@@ -898,6 +888,33 @@ def observe_direct_sources_locked(turn, *, reads, _admitted_pending_owner=None):
                 or event_id in events and events[event_id] != outcome):
             raise ValueError('Direct source outcome differs from its original receipt')
         outcomes.append(outcome)
-    if any(auth_id in previous for auth_id in auth_ids) and not all(auth_id in previous for auth_id in auth_ids):
+    replay = auth_ids[0] in previous
+    if any((auth_id in previous) != replay for auth_id in auth_ids):
         raise ValueError('Direct source outcome replay is only valid for the settled prefix')
-    return tuple(outcomes)
+    if not authorize_following_search and not replay:
+        return tuple(outcomes)
+
+    end = start + len(grants)
+    while end < len(execution.events) and type(execution.events[end]) is NativeDirectSourceAuthorizedV1:
+        end += 1
+    last_prior = previous.get(execution.events[end - 1].event_id)
+    if not authorize_following_search:
+        if last_prior is not None and following_lexical_grant_id(last_prior.event_id) in events:
+            raise ValueError('Combined direct observation replay requires its lexical grant')
+        return tuple(outcomes)
+    if end != start + len(grants):
+        raise ValueError('A following lexical grant requires the complete direct observation group')
+
+    search = _authorize_body_search(turn, receipt, execution, authority, following_lexical_grant_id(event_ids[-1]))
+    last_grant = grants[-1]
+    last_handle = native_direct_source_handle(authority, last_grant.source_artifact_id,
+        last_grant.source_revision_id, last_grant.content_sha256)
+    next_position = selection.selected_handles.index(last_handle) + 1
+    next_sequence = first_sequence + len(outcomes)
+    if (len(selection.selected_handles) <= next_position
+            or selection.selected_handles[next_position] != native_corpus_search_handle(search.query_sha256)
+            or search.provider_attempt_id != selection.controller_attempt_id):
+        raise ValueError('Lexical grant must immediately follow the direct group in the same selection')
+    if (search.event_id in events) != replay or (replay and search.sequence != next_sequence):
+        raise ValueError('Direct observation and lexical grant replay is partial or reordered')
+    return (*outcomes, search.model_copy(update={'sequence': next_sequence}))

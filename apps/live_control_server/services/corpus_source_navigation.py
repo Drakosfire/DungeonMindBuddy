@@ -876,10 +876,11 @@ class NativeBodyNavigation:
         if method in {'authorize_native_direct_sources', 'authorize_native_body_reads',
                       'observe_native_body_reads', 'observe_native_direct_sources'}:
             by_id = {event.event_id: event for event in result[0].graph_context_execution.events}
-            event_ids = tuple(row['event_id'] for row in fields.get('reads', fields.get('grants', ())))
-            if fields.get('following_search_event_id') is not None:
-                event_ids += (fields['following_search_event_id'],)
-            return tuple(by_id[event_id] for event_id in event_ids)
+            ids = tuple(row['event_id'] for row in fields.get('reads', fields.get('grants', ())))
+            if fields.get('authorize_following_search') is True:
+                from application_state.agent_conversation.native_reads import following_lexical_grant_id
+                ids += (following_lexical_grant_id(ids[-1]),)
+            return tuple(by_id[event_id] for event_id in ids)
         if pending:
             return next(e for e in result[0].graph_context_execution.events if e.event_id == fields['event_id'])
         return result[0].graph_context_execution.events[-1]
@@ -980,14 +981,7 @@ class NativeBodyNavigation:
                         group.append((selected_handle, dict(event_id=uuid4(),
                             source_artifact_id=pair[0], source_revision_id=pair[1], content_sha256=digest,
                             presentation_name=source_display_name(display, 'Admitted source'))))
-                    next_index = index + len(group)
-                    following = (next_index < len(handles) and handles[next_index] == search_handle
-                                 and search_handle in offered)
-                    fields = {'following_search_event_id': uuid4()} if following else {}
-                    grants = self._commit('authorize_native_direct_sources',
-                        grants=tuple(row for _, row in group), **fields)
-                    if following:
-                        *grants, next_search_grant = grants
+                    grants = self._commit('authorize_native_direct_sources', grants=tuple(row for _, row in group))
                     direct_group = tuple((h, grant, fields['presentation_name'])
                         for (h, fields), grant in zip(group, grants, strict=True))
                 elif is_search:
@@ -1067,7 +1061,13 @@ class NativeBodyNavigation:
                             reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
-                        self._commit('observe_native_direct_sources', reads=tuple(reads))
+                        next_index = index + len(direct_group)
+                        following = (len(reads) == len(direct_group) and next_index < len(handles)
+                                     and handles[next_index] == search_handle and search_handle in offered)
+                        fields = {'authorize_following_search': True} if following else {}
+                        observed = self._commit('observe_native_direct_sources', reads=tuple(reads), **fields)
+                        if following:
+                            next_search_grant = observed[-1]
                         completed_handles.update(h for h, _, _ in direct_group[:len(reads)])
                 continue
             if not is_direct and not is_search:

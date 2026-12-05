@@ -444,9 +444,6 @@ class NativePlanSession:
                 if export_source:
                     if command in (PlanSessionCommand.BODY_GRANTS, PlanSessionCommand.DIRECT_GRANTS):
                         rows = owned['grants']
-                        if (command is PlanSessionCommand.DIRECT_GRANTS
-                                and owned.get('following_search_event_id') is not None):
-                            rows = (*rows, {'event_id': owned['following_search_event_id']})
                     elif command in (PlanSessionCommand.BODY_OBSERVATIONS, PlanSessionCommand.DIRECT_OBSERVATIONS):
                         rows = owned['reads']
                     elif command is PlanSessionCommand.DIRECT_OBSERVATION:
@@ -454,6 +451,10 @@ class NativePlanSession:
                     else:
                         raise ApplicationStateIntegrityError('Session source export requires a supported native read command')
                     export_ids = tuple(_EVENT_ID.validate_python(row['event_id']) for row in rows)
+                    if (command is PlanSessionCommand.DIRECT_OBSERVATIONS
+                            and owned.get('authorize_following_search') is True and export_ids):
+                        from .native_reads import following_lexical_grant_id
+                        export_ids += (following_lexical_grant_id(export_ids[-1]),)
                 self._pending = None
                 # This dispatch is closed over APP methods, not an arbitrary
                 # caller-supplied method name or a new admission implementation.
