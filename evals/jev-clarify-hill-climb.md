@@ -2,8 +2,8 @@
 
 **Status.** The 54-case decision and reasoning baselines, mixed regression
 tuning, and opened holdouts are recorded. The joined Build replay measured
-routing and meaning. Hosted source verification and improved opening
-routing remain open.
+routing and meaning. Signed-in source verification passed. Improved opening
+routing and fresh qualification remain open.
 
 ## Goal — Improve Buddy’s contextual routing without losing action precision
 
@@ -309,3 +309,18 @@ reasoning, rose from 21 to 22 of 36 in the stronger variant. Both variants
 preserved all six controls. The next candidate needs a broader reasoning
 admission path with explicit-action controls and a fresh held-out check.
 [Hosted candidate deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47479188543)
+
+
+A separate opening experiment compared an explicit contextual route and an
+independent binary decision on the opened cases. The explicit route sent
+20 of 36 cases directly to reasoning. Another eight selected the existing
+discussion path, for 28 cases eligible for reasoning against 22 in the
+paired control. All six explicit controls kept their expected opening route.
+One tied result counted as a miss. The independent decision would have sent
+all five history-dependent explicit-action controls to reasoning, so an
+unconditional override is unsuitable. This is a development result.
+
+The signed-in Exchange regression passed on `5d9a37b6783ea2eb7de612a11bf95caa47f3e980`.
+After “Check again,” Buddy identified **Tower Salvage Exchange** and cited the
+Session 30 warehouse passage. The citation opened that exact passage inline.
+[Hosted release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47480289237)
