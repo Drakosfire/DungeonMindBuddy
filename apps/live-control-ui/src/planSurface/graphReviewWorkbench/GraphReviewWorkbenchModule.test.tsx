@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { within, act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -370,7 +370,7 @@ describe("GraphReviewWorkbenchModule", () => {
     await user.click(screen.getByRole("button", { name: "Tools" }));
 
     expect(screen.queryByRole("button", { name: "Ingest Recap" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Author Draft" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Author Node" })).not.toBeInTheDocument();
   });
@@ -566,11 +566,11 @@ describe("GraphReviewWorkbenchModule", () => {
     await user.click(screen.getByRole("button", { name: "Tools" }));
 
     expect(screen.queryByRole("button", { name: "Ingest Recap" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Author Draft" })).not.toBeInTheDocument();
   });
 
-  it("opens diagnostics content from the toolbox", async () => {
+  it("opens diagnostics content from the workbench header", async () => {
     const user = userEvent.setup();
     mockExactRunReviewPackage();
     window.history.replaceState({}, "", "/ingest?campaign=longmont-c2&session=session-23&run=er_run_a");
@@ -580,8 +580,8 @@ describe("GraphReviewWorkbenchModule", () => {
       expect(screen.getByText("Recap graph visualization requires a managed World.")).toBeInTheDocument(),
     );
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(screen.getByRole("button", { name: "Diagnostics" }));
+    const controls = await screen.findByLabelText("Graph review session controls");
+    await user.click(within(controls).getByRole("button", { name: "Diagnostics" }));
 
     expect(
       await screen.findByLabelText("Diagnostics projection"),

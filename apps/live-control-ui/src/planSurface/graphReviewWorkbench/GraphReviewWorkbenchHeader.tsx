@@ -23,10 +23,12 @@ interface GraphReviewExactRunSummary {
 
 interface GraphReviewWorkbenchHeaderProps {
   exactRun?: GraphReviewExactRunSummary | null;
+  onOpenDiagnostics?: () => void;
 }
 
 export function GraphReviewWorkbenchHeader({
   exactRun = null,
+  onOpenDiagnostics,
 }: GraphReviewWorkbenchHeaderProps) {
   const scopeLabel = exactRun
     ? formatMachineExactRunScopeLabel({
@@ -101,11 +103,12 @@ export function GraphReviewWorkbenchHeader({
           </details>
         ) : null}
       </div>
-      {compactLabel || exactRun?.readOnly ? (
+      {compactLabel || exactRun?.readOnly || onOpenDiagnostics ? (
         <div
           className="graph-review-workbench-header-actions"
           aria-label="Graph review session controls"
         >
+          {onOpenDiagnostics && <button type="button" onClick={onOpenDiagnostics}>Diagnostics</button>}
           {compactLabel ? (
             <span className="graph-review-workbench-session-label">{compactLabel}</span>
           ) : null}
