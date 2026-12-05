@@ -25,6 +25,7 @@ export interface AdmittedWorldPlayConversationContext {
   sceneTitle?: string | null;
   beatId: string | null;
   sceneId: string | null;
+  inspectedSceneId?: string;
 }
 
 export interface SavedWorldBuildConversationContext {
@@ -115,12 +116,13 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
   const surfaceInstanceId = context?.surfaceInstanceId ?? null;
   const beatTitle = context?.beatTitle ?? null;
   const sceneTitle = context?.sceneTitle ?? null;
+  const inspectedSceneId = context?.inspectedSceneId ?? null;
   useLayoutEffect(() => {
     if (!registry) return;
     registry.registerPlay(token.current, context, unavailableReason);
     return () => registry.unregisterPlay(token.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registry?.registerPlay, registry?.unregisterPlay, worldId, runId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, unavailableReason]);
+  }, [registry?.registerPlay, registry?.unregisterPlay, worldId, runId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, inspectedSceneId, unavailableReason]);
 }
 
 export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null) {

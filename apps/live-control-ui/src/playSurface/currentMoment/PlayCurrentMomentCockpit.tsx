@@ -48,6 +48,7 @@ export interface PlayCurrentMomentCockpitProps {
   onMutationStatus: (status: RunbookMutationStatus) => void;
   onAuthoritativeRun: (run: AnyPlayRunRecord, tourDispatch?:TourDispatchScope|null) => void;
   onNoteUnsubmittedChange?: (hasUnsubmitted: boolean) => void;
+  onInspectedSceneChange?: (sceneId: string | null) => void;
 }
 
 type SceneNoteFailure = "conflict" | "unknown" | "rejected" | "unconfirmed" | "recovered";
@@ -359,6 +360,7 @@ export function PlayCurrentMomentCockpit({
   onMutationStatus,
   onAuthoritativeRun,
   onNoteUnsubmittedChange,
+  onInspectedSceneChange,
 }: PlayCurrentMomentCockpitProps) {
   const guidance=useGuidedTour();
   const run = deck.run;
@@ -472,6 +474,11 @@ export function PlayCurrentMomentCockpit({
   const inspectedBeat = workspace.kind === "scene-inspect"
     ? beatForScene(deck, workspace.sceneId)
     : null;
+  const inspectedSceneId = inspectedScene?.id ?? null;
+  useEffect(() => {
+    onInspectedSceneChange?.(inspectedSceneId);
+    return () => onInspectedSceneChange?.(null);
+  }, [inspectedSceneId, onInspectedSceneChange]);
   const worldOwnedRun = run.schema_version === "dmb_world_play_run_record_v2";
   useTourNavigationOwner(worldOwnedRun?{role:'panel',worldId:run.world_id,surface:'play',objectId:run.run_id,parent:guidedRunPins(run).parent,inspections:[{
     id:'play-scene-notes',step:'progress',label:'Open current scene notes',target:guidedRunPins(run).target,impact:'projection',unavailable:!currentScene?'Select a current scene through the ordinary controls.':undefined,

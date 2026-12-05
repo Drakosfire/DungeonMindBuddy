@@ -268,3 +268,36 @@ def test_native_current_world_policy_rejects_explicit_graph_pins_before_receipt_
         validate_play_graph_intent_receipt(intent, receipt)
     wire["graph_request"]["revision_pin"] = None
     validate_play_graph_intent_receipt(PlayGraphIntentV1.model_validate_json(json.dumps(wire)), receipt)
+
+
+def test_native_play_source_owner_reconstructs_visible_card_from_exact_saved_markdown():
+    import uuid
+    from hashlib import sha256
+    from tests.test_agent_play_surface_context import C2S27_SHAPED_V2_MARKDOWN, DOC_ID, RUN_ID, _world_committed
+    from apps.live_control_server.services.agent_play_surface_context import WorldPlaySurfaceContextError
+    from unittest.mock import MagicMock
+    from application_state.agent_conversation.play_graph_source_owner import read_native_play_current_moment
+    from application_state.agent_conversation.types import PlayRunTurnContextReceiptV2
+
+    markdown = C2S27_SHAPED_V2_MARKDOWN
+    digest = sha256(markdown.encode()).hexdigest()
+    committed = _world_committed()
+    basis = PlayRunTurnContextReceiptV2(
+        world_id="world-a", run_id=RUN_ID, run_revision=7, runbook_object_id=DOC_ID,
+        runbook_object_revision=committed.object_revision, runbook_work_revision_id=uuid.UUID(committed.work_revision_id),
+        runbook_revision_n=1, runbook_content_sha256=digest, content_sha256=digest,
+        edition_revision=0, edition_revision_id=None, beat_id="beat:hold-the-gate", scene_id="scene:gate-line",
+        inspected_scene_id="scene:the-crush",
+    )
+    conn = MagicMock()
+    conn.cursor.return_value.__enter__.return_value.fetchone.return_value = {
+        "world_id": "world-a", "object_world": "world-a", "work_object_id": DOC_ID,
+        "revision_n": 1, "content_sha256": digest, "markdown": markdown,
+    }
+    text = read_native_play_current_moment(conn, basis, include_edition_revision=False)
+    assert "Current immediate table situation (Scene)" in text
+    assert 'Card the GM is currently inspecting (look-ahead only) — "The crush"' in text
+    assert "The line surges against the wagons." in text
+    assert "scene:the-crush" not in text
+    with pytest.raises(WorldPlaySurfaceContextError, match="Inspected Scene is absent"):
+        read_native_play_current_moment(conn, basis.model_copy(update={"inspected_scene_id": "scene:foreign"}))

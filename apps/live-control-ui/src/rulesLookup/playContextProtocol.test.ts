@@ -18,6 +18,15 @@ const request = (): WorldPlayAgentTurnRequestV1 => ({
     revision_pin: null, focus: { kind: 'none', session_id: null, campaign_id: null } }, graph_selection: null, message: 'Question',
 });
 beforeEach(() => vi.stubGlobal('crypto', webcrypto));
+it('binds a look-ahead separately from the party scene', () => {
+  const r = request();
+  const result = receipt();
+  r.play_target.inspected_scene_id = 'scene:later';
+  expect(isWorldPlayGraphReceipt(result, r)).toBe(false);
+  const withInspection = {...result, play_basis:{...result.play_basis, inspected_scene_id:'scene:later'}};
+  expect(isWorldPlayGraphReceipt(withInspection, r)).toBe(true);
+  expect(isWorldPlayGraphReceipt({...result, play_basis:{...result.play_basis, inspected_scene_id:r.play_target.scene_id}}, r)).toBe(false);
+});
 it('admits the actual APP receipt and Unicode saved-note commitments without fetching source bodies', async () => {
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch);
   expect(isWorldPlayGraphReceipt(receipt(), request())).toBe(true);

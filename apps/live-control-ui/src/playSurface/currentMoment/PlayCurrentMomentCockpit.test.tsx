@@ -239,15 +239,18 @@ function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord()) {
 function Harness({
   initialRun = runRecord(),
   markdown = MARKDOWN,
+  onInspectedSceneChange,
 }: {
   initialRun?: PlayRunRecord;
   markdown?: string;
+  onInspectedSceneChange?: (sceneId: string | null) => void;
 }) {
   const [deck, setDeck] = useState(() => readyDeck(initialRun, markdown));
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   return (
     <PlayCurrentMomentCockpit
       deck={deck}
+      onInspectedSceneChange={onInspectedSceneChange}
       mutationStatus={mutationStatus}
       onMutationStatus={setMutationStatus}
       onAuthoritativeRun={(run) =>
@@ -620,17 +623,20 @@ describe("PlayCurrentMomentCockpit", () => {
     const user = userEvent.setup();
     vi.stubGlobal("ResizeObserver", undefined);
     vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() })));
-    render(<Harness initialRun={runRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) })} />);
+    const inspect = vi.fn();
+    render(<Harness onInspectedSceneChange={inspect} initialRun={runRecord({ progress: progress({ current_scene_id: "scene:tunnel" }) })} />);
     const shell = screen.getByTestId("play-cockpit-shell");
     expect(shell).toHaveAttribute("data-glance-collapsed", "true");
     expect(screen.queryByTestId("play-recorded-outcomes-body")).not.toBeInTheDocument();
     expect(document.querySelectorAll('[data-guided-control="progress"]')).toHaveLength(1);
     expect(screen.getByRole("combobox", { name: "Inspect scene" })).toHaveAttribute("data-guided-control","progress");
     await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:courtyard");
+    expect(inspect).toHaveBeenLastCalledWith("scene:courtyard");
     await user.click(screen.getByRole("button", { name: "Previous scene" }));
     expect(screen.getByTestId("play-workspace-inspect")).toHaveTextContent("North Gate");
     await user.click(screen.getByRole("button", { name: "Previous scene" }));
     expect(screen.getByTestId("play-workspace-current")).toHaveTextContent("Tunnel Breach");
+    expect(inspect).toHaveBeenLastCalledWith(null);
     expect(screen.getByRole("button", { name: "Previous scene" })).toBeDisabled();
     expect(screen.getByRole("navigation", { name: "Card navigation" }).closest('[data-testid="play-central-workspace"]')).not.toBeNull();
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();

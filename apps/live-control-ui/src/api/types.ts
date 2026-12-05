@@ -824,6 +824,7 @@ export interface WorldPlayContentBasis {
 export interface WorldPlayTarget {
   beat_id: string;
   scene_id: string | null;
+  inspected_scene_id?: string;
   marker_grammar_version: "v2";
 }
 

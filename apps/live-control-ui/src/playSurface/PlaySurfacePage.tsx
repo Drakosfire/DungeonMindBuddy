@@ -281,6 +281,7 @@ function PlaySurfacePublisher({
   admittedRun,
   runQuery,
   currentMoment,
+  inspectedSceneId,
   sessionCopy = false,
   contentBasis = null,
   preparedTables = null,
@@ -291,6 +292,7 @@ function PlaySurfacePublisher({
   admittedRun: AnyPlayRunRecord | null;
   runQuery: string | null;
   currentMoment: { beatId: string; beatTitle: string; sceneId: string | null; sceneTitle: string | null } | null;
+  inspectedSceneId?: string;
 }) {
   const authority = useMemo(
     () => playPublicationAuthority({ admittedRun, runQuery }),
@@ -332,6 +334,7 @@ function PlaySurfacePublisher({
       sceneTitle: currentMoment?.sceneTitle ?? null,
       beatId: currentMoment?.beatId ?? null,
       sceneId: currentMoment?.sceneId ?? null,
+      ...(inspectedSceneId ? { inspectedSceneId } : {}),
     } : null, sessionCopy ? "Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes." : null);
 
   const agentContext = useMemo(
@@ -1147,6 +1150,13 @@ function PlayRuntimePage() {
   },[admittedRun,tableScope,sessionCopyBlocked,mutationStatus]);
   const currentWorldBeat = v2Deck?.beats.find((beat) => beat.id === v2Deck.currentBeatId) ?? null;
   const currentWorldScene = currentWorldBeat?.scenes.find((scene) => scene.id === v2Deck?.currentSceneId) ?? null;
+  const [inspected, setInspected] = useState<{ runId: string; sceneId: string } | null>(null);
+  const activeRunId = admittedRun?.run_id;
+  const onInspectedSceneChange = useCallback((sceneId: string | null) => {
+    setInspected(activeRunId && sceneId ? { runId: activeRunId, sceneId } : null);
+  }, [activeRunId]);
+  const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
+    ? inspected.sceneId : undefined;
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
@@ -1168,6 +1178,7 @@ function PlayRuntimePage() {
           /> : null}
       </PlaySurfaceContext> : null}
       <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
+        inspectedSceneId={inspectedSceneId}
         sessionCopy={sessionCopyBlocked}
         contentBasis={v2Deck?.effectiveContent ? { edition_revision: v2Deck.effectiveContent.edition_revision, edition_revision_id: v2Deck.effectiveContent.edition_revision_id, content_sha256: v2Deck.effectiveContent.content_sha256 } : null}
         currentMoment={currentWorldBeat ? { beatId: currentWorldBeat.id, beatTitle: currentWorldBeat.title,
@@ -1216,6 +1227,7 @@ function PlayRuntimePage() {
               data-testid="play-session-copy-agent-notice">{"Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes."}</p>
           ) : null}
           <PlayCurrentMomentCockpit
+            onInspectedSceneChange={onInspectedSceneChange}
             key={v2Deck.run.run_id}
             deck={v2Deck}
             externalMutationBlocked={tableHeld}
