@@ -5400,7 +5400,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const request = owner.mock.calls[0]![0];
     if (route === "ruling") {
       expect(request.message).toContain("published adventure");
-      expect(request.message).toContain("cite the exact passages");
+      expect(request.message).toContain("search for and open the supporting sections before answering");
+      expect(request.message).toContain("If you verified support only at the document level, say so and cite the document");
+      expect(request.message).toContain("cite the exact passages you verified");
       expect(request.message).toContain("what the GM has to decide");
       expect(request.message.endsWith(question)).toBe(true);
     } else if (route === "passage") {

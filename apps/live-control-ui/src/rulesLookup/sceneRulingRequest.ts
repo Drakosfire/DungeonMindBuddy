@@ -11,7 +11,8 @@ export function sceneRulingRequest(question: string): string {
   return [
     "I need a brief table ruling for this card. If I am looking ahead in Play, use the inspected card.",
     "Check the published adventure for an applicable exception and the rules sources for the general rule. Treat prep notes and played outcomes as context.",
-    "Give the ruling first and cite the exact passages that support it. If the evidence is missing or conflicts, identify what the GM has to decide.",
+    "When passage tools are available, search for and open the supporting sections before answering.",
+    "Give the ruling first and cite the exact passages you verified. If you verified support only at the document level, say so and cite the document. If the evidence is missing or conflicts, identify what the GM has to decide.",
     question.trim(),
   ].join("\n\n");
 }
