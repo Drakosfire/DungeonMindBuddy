@@ -4,8 +4,8 @@ from types import SimpleNamespace
 import pytest
 from pydantic import ValidationError
 
-from application_state.combat_encounters.types import CombatEncounterDraft
-from application_state.play.session_encounters import initialize_draft
+from application_state.combat_encounters.types import CombatEncounterDraft, CombatEncounterRecord
+from application_state.play.session_encounters import _actors_without_starting_hp, initialize_draft
 
 
 def test_fresh_scene_keeps_waiting_reinforcement_without_inheriting_defeat():
@@ -37,3 +37,19 @@ def test_waiting_actor_cannot_hold_the_active_turn():
             "active_turn_entity_id": "wyrmling",
             "entities": [{"id": "wyrmling", "name": "Wyrmling", "order": 1, "waiting_to_enter": True}],
         })
+
+
+def test_preparation_flags_only_unrecorded_starting_hp_in_the_legacy_roster():
+    draft = CombatEncounterDraft.model_validate({
+        "title": "Tower",
+        "entities": [
+            {"id": "noke", "name": "Noke", "order": 1, "max_hp": 55},
+            {"id": "wolf", "name": "Wolf", "order": 2},
+            {"id": "bear", "name": "Bear", "order": 3, "hp": 0},
+        ],
+    })
+    record = CombatEncounterRecord.model_construct(draft=draft)
+    assert _actors_without_starting_hp(record) == ["Wolf"]
+    initialized, _, _ = initialize_draft(record)
+    assert [actor.hp for actor in initialized.entities] == [55, None, 0]
+    assert _actors_without_starting_hp(None) == []

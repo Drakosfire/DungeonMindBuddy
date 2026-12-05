@@ -386,6 +386,15 @@ def cancel_materialization(*, world_id, run_id, scene_id, request, authorize=Non
         return {'state': 'canceled', **intent}
 
 
+def _actors_without_starting_hp(encounter):
+    from application_state.combat_encounters.types import CombatEncounterRecord
+
+    if not isinstance(encounter, CombatEncounterRecord):
+        return []
+    return [actor.name for actor in encounter.draft.entities
+            if actor.hp is None and type(actor.max_hp) is not int]
+
+
 def preparation_preview(*, world_id, request, entry_scene_id=None):
     """Propose explicit choices; callers must confirm and retain the complete body."""
     from markdown_it import MarkdownIt
@@ -436,6 +445,7 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
             display.append({'scene_id': scene_id, 'name': labels[scene_id],
                             'encounter_name': encounter.draft.title if encounter else None,
                             'enemies': [actor.name for actor in encounter.draft.entities] if encounter else [],
+                            'actors_without_starting_hp': _actors_without_starting_hp(encounter),
                             'template': pin})
         # Membership and encounter choices retain canonical identity order. The
         # author-facing list and unspecified entry use the existing root traversal.

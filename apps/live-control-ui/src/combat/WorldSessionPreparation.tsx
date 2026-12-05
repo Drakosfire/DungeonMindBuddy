@@ -41,6 +41,11 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
  {!preview.scenes.length&&<option value="">Opening Beat</option>}{preview.scenes.map(scene=><option key={scene.scene_id} value={scene.scene_id}>{scene.name}</option>)}</select></label>
  <ul>{preview.scenes.map(scene=><li key={scene.scene_id}><strong>{scene.name}</strong>{scene.template?<label><input type="checkbox" disabled={disabled} checked={!!preview.request.encounters.find(choice=>choice.scene_id===scene.scene_id)?.template} onChange={event=>{const next={...preview,request:{...preview.request,encounters:preview.request.encounters.map(choice=>choice.scene_id===scene.scene_id?{...choice,template:event.target.checked?scene.template:null}:choice)}};setPreview(next);onChange(next.request);}}/>{scene.encounter_name} · version {scene.template.revision}{scene.enemies.length?` · ${scene.enemies.join(', ')}`:''}</label>:<span> · No prepared encounter {onPrepareScene ? <button type="button" disabled={disabled}
    aria-label={`Prepare encounter for ${scene.name}`} onClick={() => onPrepareScene(scene.scene_id)}>Prepare encounter</button> : null}</span>}
+   {scene.actors_without_starting_hp?.length && preview.request.encounters.some(choice => choice.scene_id === scene.scene_id && choice.template) ? <div>
+     <p>Starting HP is unrecorded for {scene.actors_without_starting_hp.join(", ")}. Play cannot track damage for those combatants until HP is set.</p>
+     {onPrepareScene && <button type="button" disabled={disabled}
+       aria-label={`Edit prepared encounter for ${scene.name}`} onClick={() => onPrepareScene(scene.scene_id)}>Edit encounter</button>}
+   </div> : null}
    {planReview && <div>
      {planReview.routes.get(scene.scene_id)?.length ? <ul aria-label={`Connected paths from ${scene.name}`}>
        {planReview.routes.get(scene.scene_id)?.map(route => <li key={`${route.optionId}:${route.targetId}`}>
