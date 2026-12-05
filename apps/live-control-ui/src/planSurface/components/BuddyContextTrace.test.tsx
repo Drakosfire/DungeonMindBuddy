@@ -376,6 +376,17 @@ it('shows the recorded host selection for its matching raw decision', () => {
 })
 
 
+it('keeps the effective retrieval action alongside the single receipt-bound Build response', () => {
+  const captured = trace([{kind:'context_snapshot',snapshot_kind:'provider_response',stage:'after',sequence:0,elapsed_ms:1,
+    materials:[{item_id:'unvalidated-controller-decision:attempt:receipt',state:'model_context',role:'assistant',text:'{}'}]}])
+  captured.effective_retrieval_selections = [{sequence:18,controller_attempt_id:'attempt',operation:'select_candidates',selected_count:12}]
+  render(<BuddyContextTrace ownerActive={false} trace={captured} />)
+  fireEvent.click(screen.getByText(/Provider response · unvalidated/))
+  expect(screen.getByRole('note')).toHaveTextContent('Recorded host selection: select_candidates · 12 selected')
+  expect(screen.queryByText('Working context · after this turn')).toBeNull()
+})
+
+
 it('matches a retained Plan Jev response to its recorded selection', () => {
   const captured = trace([{kind:'context_snapshot',stage:'after',sequence:0,elapsed_ms:1,
     materials:[{item_id:'unvalidated-plan-jev-result:plan-attempt',state:'model_context',role:'assistant',text:'{}'}]}])
@@ -386,9 +397,10 @@ it('matches a retained Plan Jev response to its recorded selection', () => {
 })
 
 
-it('does not label a Plan author-scope response as a retrieval decision', () => {
+it.each(['unvalidated-plan-jev-result:scope-attempt', 'unvalidated-controller-decision:scope-attempt:receipt'])(
+  'does not label an opening or scope response as a retrieval decision: %s', itemId => {
   render(<BuddyContextTrace ownerActive={false} trace={trace([{kind:'context_snapshot',stage:'after',sequence:0,elapsed_ms:1,
-    materials:[{item_id:'unvalidated-plan-jev-result:scope-attempt',state:'model_context',role:'assistant',text:'{}'}]}])} />)
+    materials:[{item_id:itemId,state:'model_context',role:'assistant',text:'{}'}]}])} />)
   fireEvent.click(screen.getByText('Working context · after this turn'))
   expect(screen.queryByRole('note')).toBeNull()
 })

@@ -14,6 +14,7 @@ from pydantic import TypeAdapter, ValidationError
 from application_state.agent_conversation.context_trace import (
     ContextTraceObservation, TraceSourcePassage, MAX_CONTEXT_TRACE_BYTES,
     CONTEXT_TRACE_TERMINAL_RESERVE_BYTES, MAX_CONTEXT_TRACE_OBSERVATIONS,
+    controller_response_item_id,
 )
 from application_state.agent_conversation.types import ProviderAttemptAuthorizedEventV1
 from application_state.errors import ApplicationStateValidationError
@@ -463,8 +464,8 @@ class ContextTraceCollector:
             if (receipt_sha != self.bound_context_receipt_sha256 or self.trace.world_id != turn.world_id
                 or self.trace.turn_id != turn.turn_id or self.trace.conversation_id != turn.conversation_id):
                 raise ApplicationStateValidationError("answer draft differs from its frozen trace context")
-            prefix = "unvalidated-controller-decision" if controller_response else "unvalidated-provider-answer"
-            item_id = f"{prefix}:{producing_provider_attempt_id}:{receipt_sha}"
+            item_id = (controller_response_item_id(producing_provider_attempt_id, receipt_sha) if controller_response
+                       else f"unvalidated-provider-answer:{producing_provider_attempt_id}:{receipt_sha}")
             prior = [material for observation in self.trace.observations
                 if observation.kind == "context_snapshot" for material in observation.materials
                 if material.item_id == item_id]
