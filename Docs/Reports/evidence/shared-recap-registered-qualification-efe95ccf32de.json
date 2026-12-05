@@ -4825,5 +4825,253 @@
         }
       ]
     }
+  },
+  "whole_article_wire_offer_and_recent_final_stage": {
+    "scope": "Exact retained envelopes matched by SHA and title displayed on the full-source row, plus precise same-revision section label and lexical terms. Missing or nonunique title binds are unproven. Existing timings and model-frame size projections are not end-to-end treatment effects.",
+    "registered_whole_reads": 11,
+    "registered_pre_search": 5,
+    "registered_post_search_with_same_revision_proper_wire_offer": 5,
+    "registered_irrelevant_whole_bytes_with_proper_wire_offer": 43948,
+    "reads": [
+      {
+        "capture": "registered",
+        "case": "Q02",
+        "whole_bytes": 2778,
+        "pre_search": true,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 0,
+        "wire_joined_proper_sections": 0,
+        "wire_joined_proper_bytes": 0,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q06",
+        "whole_bytes": 22272,
+        "pre_search": true,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 0,
+        "wire_joined_proper_sections": 0,
+        "wire_joined_proper_bytes": 0,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q06",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 2,
+        "wire_joined_proper_sections": 1,
+        "wire_joined_proper_bytes": 9466,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q08",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 1,
+        "wire_joined_proper_sections": 1,
+        "wire_joined_proper_bytes": 683,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q10",
+        "whole_bytes": 808,
+        "pre_search": true,
+        "unique_full_label_display_join": false,
+        "catalogued_proper_matching_sections": 0,
+        "wire_joined_proper_sections": 0,
+        "wire_joined_proper_bytes": 0,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q10",
+        "whole_bytes": 10987,
+        "pre_search": true,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 0,
+        "wire_joined_proper_sections": 0,
+        "wire_joined_proper_bytes": 0,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q13",
+        "whole_bytes": 808,
+        "pre_search": true,
+        "unique_full_label_display_join": false,
+        "catalogued_proper_matching_sections": 0,
+        "wire_joined_proper_sections": 0,
+        "wire_joined_proper_bytes": 0,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q14",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 3,
+        "wire_joined_proper_sections": 0,
+        "wire_joined_proper_bytes": 0,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q15",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 3,
+        "wire_joined_proper_sections": 2,
+        "wire_joined_proper_bytes": 10149,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q16",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 3,
+        "wire_joined_proper_sections": 3,
+        "wire_joined_proper_bytes": 10934,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "registered",
+        "case": "Q16",
+        "whole_bytes": 22272,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 18,
+        "wire_joined_proper_sections": 3,
+        "wire_joined_proper_bytes": 5562,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "direct_support"
+      },
+      {
+        "capture": "ordinary_q15_additive_session_window",
+        "case": "Q15",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 3,
+        "wire_joined_proper_sections": 2,
+        "wire_joined_proper_bytes": 10149,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      },
+      {
+        "capture": "ordinary_q15_scoped_refill",
+        "case": "Q15",
+        "whole_bytes": 10987,
+        "pre_search": false,
+        "unique_full_label_display_join": true,
+        "catalogued_proper_matching_sections": 3,
+        "wire_joined_proper_sections": 2,
+        "wire_joined_proper_bytes": 10149,
+        "named_in_request": false,
+        "same_source_user_adoption": false,
+        "final_judgment": "irrelevant"
+      }
+    ],
+    "recent_q15_exact_packet_and_phase": {
+      "ordinary_q15_additive_session_window": {
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_writer_packet_bytes": 190171,
+        "evidence_only_bounded_packet_bytes": 198708,
+        "original_input_estimate": 85962,
+        "evidence_only_bounded_input_estimate": 89942,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 7539,
+        "final_jev_output_tokens": 742,
+        "final_jev_dispatch_to_sdk_result_ms": 658.2,
+        "final_selection_host_union_outside_wire_ms": 1275.37,
+        "measured_final_stage_union_ms": 1933.57,
+        "runtime": "e44167c2f6754d714ad191d4f5b959f7319f6fba"
+      },
+      "ordinary_q15_scoped_refill": {
+        "forwarding_blockers": {
+          "blocked_by": [
+            "has_nonpassage_read"
+          ],
+          "nonpassage_read_catalog_types": {
+            "NativeCorpusCatalogV1": 1
+          },
+          "nonpassage_read_observation_types": {
+            "NativeDirectSourceObservedV1": 1
+          },
+          "nonpassage_read_records": [
+            {
+              "classification": "dungeonbuddy.source:worldbuilding",
+              "writer_judgment": "irrelevant",
+              "range_bytes": 10987,
+              "body_bytes": 10987
+            }
+          ]
+        },
+        "original_writer_packet_bytes": 194817,
+        "evidence_only_bounded_packet_bytes": 205284,
+        "original_input_estimate": 87886,
+        "evidence_only_bounded_input_estimate": 92716,
+        "evidence_only_bounded_projection_fits_existing_budget": true,
+        "final_jev_input_tokens": 7255,
+        "final_jev_output_tokens": 690,
+        "final_jev_dispatch_to_sdk_result_ms": 605.1,
+        "final_selection_host_union_outside_wire_ms": 1021.16,
+        "measured_final_stage_union_ms": 1626.26,
+        "runtime": "7683f7456f57609e4af69c7b2a13a8166f519ba7"
+      }
+    },
+    "registered_cases_without_remaining_whole_blocker_if_only_discarded_post_search_reads_are_withheld": [
+      "Q08",
+      "Q15"
+    ]
   }
 }

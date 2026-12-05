@@ -280,6 +280,14 @@ loads and codecs in SDK entry and outcome settlement using the same
 acknowledged prefix, access and expiry probes.
 [Whole-article and writer boundary](../Reports/REPORT-retrieval-rebuilds.md#whole-non-recap-reads-triggered-the-extra-writer-ballots)
 
+Start whole-source offer qualification after lexical settlement. Five of
+six registered post-search whole reads had proper same-revision sections
+on the authenticated ballot. Four were later discarded. Use Q15 as the
+redundant-read case and Q16 as the wider-support control. Keep the
+explicit and fallback full-source paths and qualify recovery from an
+acknowledged mixed batch. The five earlier whole reads need their own
+pre-search comparison. [Exact offers and phase cost](../Reports/REPORT-retrieval-rebuilds.md#distinguish-whole-article-offer-timing-from-writer-selection)
+
 The focused Q03 correction reached ordinary Build writer-ready with 5/5
 required items and 290 exact reopens in 9.552 s. The 3,360-byte passage
 accounts for all three recovered items. Exact reconstruction of the

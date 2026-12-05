@@ -2706,10 +2706,63 @@ reads had an existing catalog by the time their grants ran. Jev made its
 decision before seeing that catalog. None of the 11 selected full-source
 labels was literally named in the user request, and every authenticated
 ballot already contained guidance to prefer adequate smaller sections.
-The other six decisions occurred after search. Preserve an explicit
-whole-document decision and inspect the default offer boundary first.
-Changing the direct reader to return a passage would change the meaning
-of its existing full-document grant and observation.
+The other six decisions occurred after search. Five of those six had proper
+sections from the same exact source revision on the authenticated ballot.
+The join uses the whole-document candidate's displayed campaign suffix and
+checks the exact section label and matched terms. The bare catalogue title
+missed these matches. Four of the five whole reads were discarded as
+irrelevant, after transferring 43,948 bytes. Jev kept the fifth, the
+22,272-byte Q16 article, as direct support even though three sections were
+offered. Removing that article in the held packet preserved measured Q16
+coverage. Its usefulness beyond the measured items is unresolved.
+Withhold only the four discarded reads in these prefixes and Q08 and Q15
+are the only cases where that removes every whole-document blocker. Q06
+also had a pre-search whole read. Q16 still had its direct-support article.
+
+In each of the latest two Q15 runs, Jev chose the same 10,987-byte article
+despite two proper sections already on its ballot from that revision. It
+discarded the article in both final ballots. Together the two section
+offers spanned 10,149 bytes. Their presence establishes an available
+alternative. Reading both would still transfer most of the article.
+
+| Latest ordinary Q15 prefix | Final Jev transport through SDK result | Final host work outside that interval | Recorded / held bounded writer bytes |
+|---|---:|---:|---:|
+| Additive session window | 0.658 s | 1.275 s | 190,171 / 198,708 |
+| Scoped refill | 0.605 s | 1.021 s | 194,817 / 205,284 |
+
+The exact protected writer frames and the original estimates reproduced in
+both captures. Holding Graph and the rest of each request fixed, the
+bounded evidence projection fit the existing input and output reserve.
+In the scoped refill run it also retained the 779-byte passage that covered
+two items lost in final selection. The bounded packets are larger because
+they carry more acquired sections. The durations above measure the
+existing final stage without overlap. A changed ordinary route must still
+qualify packet authorization, reopen its citations and measure total wait.
+
+The narrow candidate change belongs at shared new-ballot offer projection
+after lexical settlement and existing scope filters. Defer an automatic
+whole nonrecap offer when a proper same-revision section survives in that
+ballot. Preserve named and user-adopted sources, the whole-source fallback
+when no proper section is offered, and make the existing metadata expansion
+reachable when the user's task needs broader context. Prove that its next
+ballot restores the deferred whole action even when no other scope filter
+would have emitted an expansion choice. A matching section can support one
+part of an unnamed article synthesis while missing the rest of the article.
+
+Build can settle lexical search before applying a whole-source choice from
+the same acknowledged ballot. Recovery can reconstruct the outstanding
+choices from current offers. Keep deferred display choices out of the
+execution eligibility check. Revalidate an acknowledged full-source choice
+against its exact source, grant and current authority. Withhold unrelated
+handles. The five pre-search decisions need a separate comparison since
+they had no lexical alternatives yet.
+
+Use Q15 to test whether deferral eliminates the redundant full read and
+final ballot. Use Q16 to check whether wider support stays reachable.
+Verify the explicit whole-source and single-section controls, the Plan
+passage vote after inspecting a document, exact citation reopening, and
+grant recovery before changing the shared default. Full-source transfer,
+scope, and authority still use their existing validation and read owner.
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The archived term index confirms that the existing adjacent publication
