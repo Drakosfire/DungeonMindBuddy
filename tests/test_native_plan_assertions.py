@@ -143,6 +143,69 @@ def test_graph_offer_digests_reuse_only_exact_admitted_revision_records(lane, mo
     assert len(calls) == len(current.assertion_matches) > 0
 
 
+def test_selective_graph_offers_reuse_only_current_admitted_records(lane, monkeypatch):
+    from dungeonmind.application.vnext import EntityReadService, SearchReadService
+    from graph_memory.vnext.domain_runtime import DungeonBuddyVNextProjectionInput, build_dungeonbuddy_read_context
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from apps.live_control_server.services import native_graph_reads as graph
+
+    publish(lane, qualified=True)
+    world = lane.world.world_id
+    binding = bound(lane)
+    source_binding = SimpleNamespace(**vars(binding), provisioning_id=None)
+    source = prepare_native_source_context(managed_world_id=world, principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: source_binding)
+    read = build_dungeonbuddy_read_context(parsed_revision=source.access.parsed, source_reader=source.access.source_view,
+        projection_input=DungeonBuddyVNextProjectionInput(
+            world_id=world, revision_id=source.authority.revision_id, role='gm', scope_mode='world',
+        ))
+
+    def prepare(source_context):
+        return graph.prepare_query(world, 'What did B do?', GM, source_context=source_context,
+            resolve_binding=lambda _: binding)[1]
+
+    opened, converted = [], []
+    original = graph.assertion_contract
+
+    def convert(assertion):
+        converted.append(assertion)
+        return original(assertion)
+
+    def get_claims(entity_ids):
+        opened.append(tuple(entity_ids))
+        return EntityReadService().get_entity_claims(read, entity_ids)
+
+    def selective_source():
+        return replace(source, selective_query=SimpleNamespace(
+            search_entities=lambda question: SearchReadService().search_entities(read, question),
+            get_entity_claims=get_claims, retain_complete_facts=lambda: read,
+        ))
+
+    baseline = prepare(source)
+    graph._selective_offer_digest.cache_clear()
+    monkeypatch.setattr(graph, 'assertion_contract', convert)
+    cold = prepare(selective_source())
+    assert baseline.model_dump_json() == cold.model_dump_json()
+    assert len(converted) == len(cold.assertion_matches) > 0
+    initial_records = tuple(converted)
+    first_claims = list(opened)
+    converted.clear()
+    opened.clear()
+    warm = prepare(selective_source())
+    assert warm.model_dump_json() == cold.model_dump_json()
+    assert opened and opened == first_claims
+    assert not converted
+
+    record = initial_records[0]
+    identity = source.access.parsed.identity
+    changed = replace(record, predicate='dnd5e:changed')
+    assert graph._selective_offer_digest(identity)(changed) == graph.digest(original(changed))
+    assert converted == [changed]
+    assert graph._selective_offer_digest(replace(identity, revision_id='rev:next'))(record) == graph.digest(original(record))
+    assert converted == [changed, record]
+    graph._selective_offer_digest.cache_clear()
+
+
 @pytest.mark.parametrize('assertion,prefix', [(False, 'ent:'), (True, 'assertion:')])
 def test_object_catalog_preserves_global_order_overlap_attempts_and_unknowns(assertion, prefix):
     from application_state.agent_conversation.native_plan_assertions import (

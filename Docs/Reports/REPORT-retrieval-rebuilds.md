@@ -989,6 +989,17 @@ converted zero. A separate fixed ordinary Build pair produced the identical
 | Play | 394.5 / 364.1 ms | 30.4 ms | 1.981 / 38.016 s | 51.530 s |
 
 The complete-entity read is nested. Its time is already in the catalog column.
+
+The selective reader initially bypassed this reuse when shared preparation
+started using its verified fact cache. On the same production Graph revision
+`rev:b9e2dbc5fd2e13bd4d0b3c62242d38e7` and source epoch 1377,
+three warm read-only samples per arm kept the identical serialized query and
+2,898 ordered assertion offers. The median offer fold dropped from **451.76 ms
+to 31.25 ms** and assertion conversions from **2,898 to zero**. Median source
+and Graph preparation was **1,520.66 ms before and 991.96 ms after**.
+The first candidate sample converted all 2,898 records. Core still admitted
+the scoped claims on every sample. The offer fold is inside Graph preparation,
+and this probe ends before Jev dispatch.
 All five Graph query digests matched. All four new replies reopened one
 exact supporting citation with HTTP 200. The warmed Build writer request
 was byte-identical to the predecessor at 20,932 bytes. The cold Build

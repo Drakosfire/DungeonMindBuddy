@@ -367,10 +367,13 @@ Graph discovery still asks Core which assertions the current query may offer.
 An assertion admitted by this query can reuse a wire digest computed when the
 same immutable record was offered before. The shared preparer keeps digests
 for one Graph snapshot, keyed by World, revision, schema and payload hash.
-It verifies membership in the actual parsed snapshot before looking up a
-digest and retains at most 8,192 hashes. Current access, Core admission, scoped
-labels and witnesses run per query. Selected reads still validate the exact
-grant and evidence. [Shared Graph reader](../../apps/live_control_server/services/native_graph_reads.py) ·
+The full reader verifies membership in the actual parsed snapshot before
+reusing a digest. The selective reader reuses a digest only when Core returns
+the exact immutable assertion instance again after current admission. Its
+cache holds at most 8,192 records and 8 MiB by canonical wire size for the most
+recent Graph revision. An assertion replaced under the same ID is hashed again.
+Current access, Core admission, scoped labels and witnesses run per query.
+Selected reads still validate the exact grant and evidence. [Shared Graph reader](../../apps/live_control_server/services/native_graph_reads.py) ·
 [Digest parity and revision checks](../../tests/test_native_plan_assertions.py) ·
 [Pinned and deployed offer timings](../Reports/REPORT-retrieval-rebuilds.md#reuse-immutable-graph-offer-digests-across-surfaces)
 
