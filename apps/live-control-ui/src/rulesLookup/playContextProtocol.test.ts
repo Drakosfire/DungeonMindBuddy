@@ -228,6 +228,7 @@ it('binds selected Play source context to the request and native World authority
 
 
 import sharedPlay from '../test/surface-native-play-http.json';
+import sharedPlan from '../test/surface-native-http.json';
 import {isSharedPlayReceipt,isWorldPlayContextProjection,isPlayContextProvenanceBound,sharedPlayGraphResponseMatches} from './playContextProtocol';
 it('adopts actual ordinary APP/Core/SDK Play wire and exact source citation without an old Graph receipt',async()=>{
   const value=structuredClone(sharedPlay);
@@ -272,6 +273,40 @@ it('joins acquired Play Graph identity even when the saved reply cites only a so
   expect(sharedPlayGraphResponseMatches(receipt,{...graph,revision_id:'rev:foreign'},settled)).toBe(false);
   expect(isWorldPlayContextProjection({...context,receipt,settled_world_graph:{...settled,
     managed_world_id:'foreign'}},()=>true,request)).toBe(false);
+});
+
+it('reopens a saved Play Graph reply carrying the current audience qualification',async()=>{
+  const {request,response}=structuredClone(sharedPlay);
+  const context=response.play_context;
+  const managedWorld=request.owner_scope.world_id;
+  const pending={schema:'dmb_native_play_world_pending_v1',managed_world_id:managedWorld,question:request.message};
+  const {context_receipt_sha256:_,...original}=context.receipt;
+  const body={...original,source_authority:pending,native_query:pending};
+  const receipt={...body,context_receipt_sha256:await rulesDigest(rulesCanonical(body))};
+  const plan=sharedPlan.context.completion;
+  const claim=plan.answer_segments.find(segment=>segment.kind==='native_assertion_claim');
+  if(!claim?.qualifications?.length)throw new Error('Expected the captured Graph assertion fixture');
+  const {standing,...common}=claim.qualifications[0]!;
+  const audience={...common,lifecycle:'active',explicit_release_allowed:false};
+  const savedCitation={...plan.native_assertion_citations[0]!,segment_index:0,
+    context_receipt_sha256:receipt.context_receipt_sha256,managed_world_id:managedWorld,
+    provider_attempt_id:context.completion.producing_provider_attempt_id};
+  const settled_world_graph={context_receipt_sha256:receipt.context_receipt_sha256,
+    producing_provider_attempt_id:savedCitation.provider_attempt_id,managed_world_id:managedWorld,
+    native_world_id:savedCitation.native_world_id,settled_revision_id:savedCitation.read_revision_id,
+    statements:[],assertions:[[savedCitation.assertion_id,savedCitation.assertion_sha256]]};
+  const segment={...claim,assertion_ids:[savedCitation.assertion_id]};
+  const completion={...context.completion,context_receipt_sha256:receipt.context_receipt_sha256,
+    answer_context_status:'graph_grounded',answer_segments:[{...segment,qualifications:[audience]}],
+    native_body_citations:[],native_assertion_citations:[savedCitation]};
+  const saved={...context,receipt,completion,settled_world_graph,delivery_replay:true};
+  expect(isWorldPlayContextProjection(saved,()=>true,undefined,true)).toBe(true);
+  expect(await playReceiptDigestsBound(receipt)).toBe(true);
+  for(const invalid of [{...audience,standing},{...audience,lifecycle:'provisional'},
+    {...audience,explicit_release_allowed:'false'},{...common,lifecycle:'active'}]){
+    const malformed={...saved,completion:{...completion,answer_segments:[{...segment,qualifications:[invalid]}]}};
+    expect(isWorldPlayContextProjection(malformed,()=>true,undefined,true)).toBe(false);
+  }
 });
 
 it.each(['run','edition','manifest','note','source-role','foreign-graph','completion-surface'])('refuses altered ordinary native Play presentation: %s',mutation=>{
