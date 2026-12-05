@@ -112,6 +112,14 @@ rank. Tied windows keep the ordinary order. This changes which pins can reach
 the existing search cutoff and leaves the same source authority, grants, and
 shared recap allowance in force. [Fixed shortlist replay](../Reports/REPORT-retrieval-rebuilds.md#the-cumulative-recap-cap-held-and-q09-lost-evidence)
 
+On the recap-cap candidate, a direct source grant can use its slot for an
+adjacent passage with a new matching term when the same contiguous source
+batch also includes a later selection of the cached winner's exact section.
+The later body grant uses the existing exact passage reader and rechecks
+current authority. Both reads share the turn's recap allowance. A captured
+search offer alone does not establish that its text will reach the writer.
+[Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
+
 The prepared reader is live for the already published ranges. The ordinary
 checks separate component savings from the full-turn timing and retain the
 interrupted Build attempt. [Serving trace and remaining gates](../Reports/REPORT-retrieval-rebuilds.md#ordinary-turns-after-the-term-cutover)

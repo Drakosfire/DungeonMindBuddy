@@ -1,0 +1,32 @@
+{
+  "assertion_ids": 609,
+  "assertions_observed": 462,
+  "case": "Q04",
+  "children": [
+    {
+      "count": 1,
+      "ms": 53.282,
+      "name": "native_graph_assertion_lookup"
+    },
+    {
+      "count": 1,
+      "ms": 37.626,
+      "name": "native_graph_source_batch"
+    },
+    {
+      "count": 147,
+      "ms": 611.588,
+      "name": "native_graph_source_open"
+    }
+  ],
+  "children_overlap": false,
+  "clock": "host trace origin",
+  "materialize_ms": 735.148,
+  "object_choices": 3,
+  "revision": "9df62ec3bdf832de29de68b7cbce1d6166b0dbcc",
+  "sequence": {
+    "ballot": 13,
+    "grant": 14,
+    "observation": 15
+  }
+}

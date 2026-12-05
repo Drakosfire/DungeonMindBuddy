@@ -1407,6 +1407,19 @@ saved evidence. The production writer-off latency and evidence cohort remains
 open.
 [Activation receipt](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47278781107) · [Signed-in verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/5869#issuecomment-7403261639)
 
+The later ordinary Q04 cap candidate selected three Graph objects in one
+Jev ballot. Buddy grouped their support into one grant for 609 assertion IDs
+and recorded 462 successful assertion reads in one partial result. The
+735.1 ms materialization included a 53.3 ms batched assertion lookup,
+a 37.6 ms bounded source batch and 611.6 ms across 147 serial support-open
+intervals. These three groups did not overlap. The last timer includes
+per-ref fallback metadata and opens and does not count individual SQL calls.
+Statement and assertion groups still settle in sequence when a ballot needs
+both. Statement bundles and the remaining per-ref support path have separate
+loops. The Q04 receipt isolates where time was spent within the selected
+batch and gives no end-to-end estimate for batching the fallback.
+[Shared selection owner](../../apps/live_control_server/services/native_object_navigation.py) · [Q04 timing receipt](evidence/ordinary-q04-graph-support-open-accounting.json)
+
 ### Search experiments
 
 The 31-case Q/D/Forest comparison held ordinary Jev and the writer transport stop constant while changing seeded navigation. There was no hard final-packet cap. MPNet depth 10/20/30/40/50 achieved 95/93/93/99/101 of 119 versus 119 ordinary. Writer-ready medians were 7.31/6.90/6.98/6.94/7.05 s versus 7.34; p95 13.73/16.66/16.70/24.04/15.50 versus 12.50. Jev calls were 106/103/112/107/103 versus 113. Median writer text shrank from 11,023 tokens to 6,506 at depth 50, yet Jev input nearly doubled. Two Q16 trace-binding failures remain in the denominator. Across 184 delivered packets, 47,963 handles reopened (74,828 constituent spans). The four raw artifact digests match the published inventory. More Graph recovery beyond seeds and smaller writer packets did not offset lost evidence. The treatment also changed offer/overlap handling; this does not isolate encoder quality. [Per-case measurements and raw capture inventory](mpnet-jev-2026-11-28/README.md)
@@ -1936,6 +1949,51 @@ observed evidence and elapsed time on each route. Qualify the final
 required item and the rest of the serving cohort before releasing the cap.
 [Ordinary Q07 receipt](evidence/shared-recap-ordinary-q07-dce1e07c33.json)
 
+#### Reuse a direct slot when the cached section is already selected
+
+The exact Q07 direct grant previously chose the captured 938-byte passage
+with two matching terms. The 834-byte passage was cap-eligible and adjacent
+to a captured span. Its one distinct matching term ranked lower. The same
+Jev ballot had already selected the 938-byte section by exact handle. An
+earlier diversity rule used terms from other captured offers as evidence
+that the original winner was covered. Independent review rejected that rule
+because Jev can leave a captured offer unselected. A held replay that traded
+the original away unconditionally lost a required item on Q06.
+
+The revised candidate assigns the adjacent passage to the direct grant
+only when the same contiguous source batch includes the cached winner's
+pending exact section. The ordinary Q07 run verified the 834-byte direct
+read and the later 938-byte body observation from the same ballot. The
+second observation reused bytes already transferred by lexical search.
+Both exact extents reached the writer request and reopened. A held
+projection preserved previous coverage on all six controls and added the
+missing Q07 item with recorded choices held fixed. That projection assumes
+the pending section settles successfully under current authority.
+[Exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7429845915)
+
+| Ordinary writer-off dispatch metric | Q06 earlier → candidate | Q07 earlier → candidate |
+| --- | ---: | ---: |
+| Required evidence / exact citation reopens | 5/8 / 407 → 5/8 / 409 | 3/4 / 33 → 4/4 / 30 |
+| Jev calls / source grant groups | 8 / 8 → 9 / 8 | 4 / 3 → 4 / 3 |
+| Writer packet bytes | 198,861 → 206,642 | 89,240 → 85,311 |
+| Transferred recap ranges / bytes | 212 / 158,606 → 214 / 160,094 | 32 / 35,812 → 33 / 36,646 |
+| First Jev dispatch | 307 → 349 ms | 312 → 267 ms |
+| Verified writer-ready | 19.870 → 25.033 s | 7.731 → 6.717 s |
+| Local writer transport | 20.156 → 25.371 s | 7.908 → 6.926 s |
+
+Both arms used the same corpus, questions, and Jev model. They produced no
+whole-recap transfers or duplicate exact range transfers. Q07 kept all 58
+captured App rows and 75 commit tags. Q06 retained 96 of 106 earlier App
+rows and 96 of 113 candidate rows. Commit tags include read-only commits.
+Q06's slower turn includes another Jev decision and more App time. Q07's
+faster turn includes less Jev transport and App time despite the extra
+exact open. The comparisons establish coverage, work counts and observed
+dispatch timing. Browser Send, causal latency savings and the full release
+cohort remain unverified. Before release, verify that a section separated
+by a selection boundary cannot authorize a direct slot change. Both test
+conversations and both isolated fixtures were removed.
+[Aggregate receipts and disjoint host accounting](evidence/shared-recap-pending-section-1169053dac.json)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
@@ -1947,6 +2005,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Ordinary Q10 refill: `out/recap-refill-q10.xuvqi9br` holds the reviewed revision, frozen corpus receipt, authority-to-writer join, exact citation reopens and fixture cleanup.
 - Retained slot use and held score projection: the same directory holds `audit-recap-discovery-usage-local.py` and `recap-existing-score-projection-local.py`. The first joins committed writer and source receipts without a database. The second recomputes matching and a held score from exact pinned local slices. Both emit aggregate values.
 - Ordinary Q07: `out/recap-current-q07.cng_sr5o` holds its writer-off capture, comparison, exact reopens and fixture cleanup receipts.
+- Same-ballot Q06 and Q07: `out/recap-direct-q06-q07.zskh6rft` holds both exact writer-off captures, the source owner join, comparison and cleanup receipts. The Graph timing receipt uses Q04 in `out/recap-physical-only.McSTma6l`.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
 - Main Plan: under `.codex/aw-journal-evidence/DungeonMindBuddy/.lavish/shared-retrieval/`, use ordinary-main-q15.9uwF46 and ordinary-main-shared-q15.nXwgXA (qualification, manifest, revision, per-case capture and readback); ordinary-main-timing.7toF3R contains comparison.json and both writer CPU ledgers.
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.

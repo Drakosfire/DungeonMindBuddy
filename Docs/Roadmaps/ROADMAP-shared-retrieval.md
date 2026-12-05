@@ -218,9 +218,9 @@ The current publisher splits it into five matches and the shared cap
 refuses the parent. A 3,829-byte complete-line prefix preserves the six
 term matches and all six required ranges within the existing cap. Qualify
 that publication and nomination path before replacing the shortlist ranker.
-Ordinary Q07 now reaches 3/4 on the held draft. Its historical 4/4 packet
-also has bounded prefixes that cover all four required ranges. Use both
-cases to verify publication and retention of adjacent evidence.
+The earlier ordinary Q07 draft reached 3/4. Its historical 4/4 packet had
+bounded prefixes covering all four required ranges. The same-ballot
+verification below records which exact ranges reached the new packet.
 [Historical section and bounded prefix](../Reports/REPORT-retrieval-rebuilds.md#the-earlier-q10-result-used-one-larger-exact-section)
 [Ordinary Q07 comparison](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q07-retained-the-two-additional-ranges)
 
@@ -239,14 +239,15 @@ refused at transfer for an adjacent same-revision match. The edited owner
 preserved all original opens in six held cases and recovered the last Q10
 range in the same batch. Ordinary Q10 verified the range in a 6/6 writer
 packet and reopened all seven citations. Its five Jev calls and four source
-groups matched the earlier turn. Q07 fills all 32 lexical slots. Its
-remaining source already has a successful direct read, and an eligible
-834-byte covering passage abuts a transferred interval from that revision.
-Trace why the existing direct nomination chose the 938-byte slice before
-changing the shortlist. Keep the remaining ordinary and full serving
-gates open.
+groups matched the earlier turn. Q07 reached 4/4 on the new draft by opening
+the adjacent 834-byte passage through the direct grant and admitting the
+cached 938-byte section through Jev's exact body choice in the same ballot.
+Both citations reopened. Q06 kept its existing 5/8 and spent 25.033 s to
+writer-ready after nine Jev calls. Trace its three missing items and the
+extra decision before another broad trial. Keep the full serving gates open.
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
+[Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)
