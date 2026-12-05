@@ -100,12 +100,13 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     monkeypatch.setattr(sources, 'get_source_revision_metadata', lambda **_: app_metadata)
     context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
         repository=lane.repo, resolve_identity=lambda _: lane.bound)
-    turn = SimpleNamespace(user_text=question, graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
+    turn = SimpleNamespace(user_text=question, graph_context_execution=SimpleNamespace(policy=None),
+        graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
     navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
     navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
     opened = []
     observed = []
-    def nominate(_context, _access, recap_sources, _text):
+    def nominate(_context, _access, recap_sources, _text, *, reserve_transfer=None):
         opened.extend(recap_sources)
         return (), True
 
@@ -117,7 +118,7 @@ def test_capture_applies_explicit_session_cutoff_before_nominating_passages(lane
     monkeypatch.setattr(owner, 'open_admitted_native_text_batch',
         lambda *_: pytest.fail('Recap cutoff used full source reads'))
     monkeypatch.setattr(navigation, '_commit', commit)
-    grant = SimpleNamespace(event_id=uuid4())
+    grant = SimpleNamespace(event_id=uuid4(), query_sha256=sha256(question.encode()).hexdigest())
     navigation._capture_search(grant, 'managed', context)
     expected = {'earlier', 'stale'} | ({'later'} if keep_later else set())
     expected_pairs = {(sources_by_name[name].source_artifact_id, sources_by_name[name].source_revision_id)

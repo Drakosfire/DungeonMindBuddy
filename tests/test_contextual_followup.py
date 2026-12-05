@@ -1,4 +1,6 @@
 import json
+from hashlib import sha256
+from types import SimpleNamespace
 from uuid import UUID
 
 import pytest
@@ -6,6 +8,7 @@ import pytest
 from application_state.agent_conversation.contextual_followup import (
     BoundContextualFollowupV1,
     ContextualHandoffV1,
+    ContextualBuildSearchV1,
     ContextualQuestionV1,
     ContextualReplyV1,
     build_followup_input,
@@ -159,3 +162,98 @@ def test_replay_rechecks_result_even_with_correct_input_hash(result):
     ))
     with pytest.raises(ValueError):
         replayed.require_input(captured)
+
+
+def test_contextual_search_capture_uses_granted_query_and_keeps_original(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    captured = _build_capture()
+    query = "Verify the company name used in the played records."
+    proposal = captured.bind_result(json.dumps({
+        "route": "return_to_jev", "request": query, "basis": [1, 5],
+    }))
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    with pytest.raises(ValueError, match="differs from the admitted Build request"):
+        search.require_request(world_id=captured.world_id, original_message="Check again",
+            conversation_id=UUID(int=10), submission_id=UUID(int=6))
+
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id),
+    )))
+    turn = SimpleNamespace(user_text="Check again", graph_context_execution=execution, graph_context_receipt=None)
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    navigation.adapter = SimpleNamespace(fence=SimpleNamespace(turn=turn))
+    searches = []
+    observations = []
+
+    def capture(**fields):
+        searches.append(fields["user_text"])
+        return SimpleNamespace(published_recaps=())
+
+    monkeypatch.setattr(native_corpus_source, "capture_native_sources", capture)
+    monkeypatch.setattr(navigation, "_commit", lambda method, **kw: observations.append((method, kw)))
+    grant = SimpleNamespace(event_id=UUID(int=7), query_sha256=sha256(query.encode()).hexdigest())
+    navigation._capture_search(grant, captured.world_id, SimpleNamespace(principal=None))
+    assert searches == [query]
+    assert turn.user_text == "Check again"
+    assert observations[0][1]["authorization_event_id"] == grant.event_id
+
+    literal_grant = SimpleNamespace(event_id=grant.event_id, query_sha256=sha256(turn.user_text.encode()).hexdigest())
+    with pytest.raises(ValueError, match="differs from its grant"):
+        navigation._capture_search(literal_grant, captured.world_id, SimpleNamespace(principal=None))
+    assert searches == [query]
+
+
+def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(monkeypatch):
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    captured = _build_capture()
+    proposal = captured.bind_result(
+        '{"route":"return_to_jev","request":"By the end of Session 9, what name was used?","basis":[1]}'
+    )
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    execution = SimpleNamespace(events=(), policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id),
+    )))
+    turn = SimpleNamespace(user_text="Check again", graph_context_execution=execution,
+        graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
+    view = SimpleNamespace(turn=turn, query=SimpleNamespace())
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    navigation._source_display = {
+        (str(n), "r"): {"label": f"Session {n}", "session_id": f"session-{n}", "kind": "recap",
+            "status": "available", "origin_matches_current_metadata": True, "campaign_id": "c1"}
+        for n in (8, 10)
+    }
+    navigation._direct_sources = {str(n): ((str(n), "r"), "digest", {}) for n in (8, 10)}
+    monkeypatch.setattr(navigation, "_source_choices", lambda: [])
+    monkeypatch.setattr(navigation, "_expanded", lambda _: True)
+    found = navigation._scoped_offers([SimpleNamespace(handle=str(n)) for n in (8, 10)], None, view=view)
+    assert [row.handle for row in found] == ["8"]
+
+
+@pytest.mark.parametrize(("original", "included"), [
+    ("Check again", 2),
+    ("As of Session 8, check again.", 1),
+])
+def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch, original, included):
+    from application_state.agent_conversation import native_writer
+
+    captured = _build_capture(original_message=original)
+    proposal = captured.bind_result(
+        '{"route":"return_to_jev","request":"By the end of Session 9, which name was used?","basis":[1]}'
+    )
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id, message=original),
+    )))
+    scope = SimpleNamespace(axis="dungeonbuddy.scope:campaign", value="c1")
+    records = tuple((None, SimpleNamespace(assertion=SimpleNamespace(metadata=SimpleNamespace(
+        scope=(scope,), temporal_scope=SimpleNamespace(kind="domain_ref",
+            schema_term="dungeonbuddy.time:fictional_anchor_v1", payload={"episode": f"session-{n}"}),
+    )))) for n in (8, 9, 10))
+    support = SimpleNamespace(catalog=SimpleNamespace(source=SimpleNamespace(registered_campaign_id="c1")))
+    monkeypatch.setattr(native_writer.assertions, "selected_read_records", lambda _: records)
+    monkeypatch.setattr(native_writer.bodies, "writer_passage_supports", lambda *_: (support,))
+    assert native_writer._writer_assertion_reads(execution, passages_only=True) == records[:included]

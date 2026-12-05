@@ -18,6 +18,7 @@ from . import types as t
 from .build_intentional_response import Capabilities, known_semantics
 from .build_related_pages import PagePointer
 from .build_source_free import BuildAppPageCatalogObservedV1
+from .contextual_followup import ContextualBuildSearchV1
 from .build_saved_statblock import BuildSavedStatblockReadV1, validate_read as validate_saved_statblock_read
 from .native_context import (
     SurfaceNativeContextReceiptV1, NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1, BuildWorkContextV1, PlanWorkContextV1,
@@ -61,6 +62,9 @@ class NativeBuildActionV1(Strict):
     saved_source_char_count: int = Field(ge=0, strict=True)
     requested_work_menu_sha256: Digest
     response_resolver_sha256: Digest
+    contextual_source_search: ContextualBuildSearchV1 | None = Field(
+        default=None, exclude_if=lambda value: value is None,
+    )
 
     @field_validator("capabilities", mode="before")
     @classmethod
@@ -81,6 +85,11 @@ class NativeBuildActionV1(Strict):
 
     @model_validator(mode="after")
     def captured_work(self):
+        search = self.contextual_source_search
+        if search is not None:
+            search.require_request(world_id=self.intent.world_id, original_message=self.intent.message)
+            if self.intent.retry_of is not None or self.intent.reviewed_step is not None:
+                raise ValueError("A contextual query requires a fresh Build request")
         if not known_semantics(self.requested_work_menu_sha256, self.response_resolver_sha256):
             raise ValueError("Unknown frozen Build semantic menu or resolver")
         cap = self.write_capability
@@ -1200,6 +1209,13 @@ def _join_context_binding(context, execution, *, record_prefix=None, verified_pr
 
     if bool(execution.policy.build_request_opening) != (type(context.native_query) is NativeBuildRequestQueryV1):
         raise ValueError("Shared Build opening policy differs from its receipt")
+    search = getattr(action, "contextual_source_search", None)
+    if search is not None and (
+        type(context.native_query) is not NativeBuildRequestQueryV1
+        or search.conversation_id != context.native_query.conversation_observation.conversation_id
+        or search.pointer_revision != context.native_query.conversation_observation.pointer_revision
+    ):
+        raise ValueError("Contextual query differs from the frozen Build conversation")
     if isinstance(work, BuildWorkContextV1):
         from .build_world_context import validate_work_intent
         validate_work_intent(work.source_basis, action.intent)
@@ -1306,6 +1322,10 @@ def validate_submission(submission):
     if (type(receipt.native_query) is NativeBuildRequestQueryV1
             and receipt.native_query.conversation_observation.conversation_id != submission.conversation_id):
         raise ValueError("Shared Build admission belongs to a different conversation")
+    search = getattr(execution.policy.action, "contextual_source_search", None)
+    if search is not None:
+        search.require_request(world_id=submission.world_id, original_message=submission.user_text,
+            conversation_id=submission.conversation_id, submission_id=submission.idempotency_key)
     binding = getattr(intent, 'reviewed_step', None)
     if binding is not None and binding.reference.conversation_id != submission.conversation_id:
         raise ValueError("Reviewed native action belongs to a different conversation")

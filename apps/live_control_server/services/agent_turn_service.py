@@ -2403,7 +2403,8 @@ class _PolicyExecutionAdapter:
                         projection=getattr(self, '_active_build_driver_projection', None), accounting=self._build_jev_accounting,
                         included_history=getattr(self, 'build_history_for_inclusion', ()),
                         source_observation=self.pending_build_source_observation,
-                        conversation_observation=self.pending_build_conversation_observation)
+                        conversation_observation=self.pending_build_conversation_observation,
+                        contextual_proposal=getattr(self, 'bound_build_contextual_proposal', None))
                 elif self.native_source_authority is not None and self._is_build_turn():
                     from .plan_source_turn import freeze_build
                     receipt, execution, membership = freeze_build(self.request,self.work,view,self.budget,

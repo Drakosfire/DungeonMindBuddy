@@ -738,6 +738,24 @@ def native_corpus_search_handle(query_sha256):
     return "native-corpus-search:" + query_sha256
 
 
+def lexical_query_text(execution, original_message):
+    """Return the query owned by the policy while preserving the raw turn."""
+    action = getattr(getattr(execution, "policy", None), "action", None)
+    search = getattr(action, "contextual_source_search", None)
+    if search is None:
+        return original_message
+    search.require_request(world_id=action.intent.world_id, original_message=original_message)
+    return search.query
+
+
+def lexical_session_cutoff(execution, original_message):
+    from .corpus_source_search import session_cutoff
+
+    query = lexical_query_text(execution, original_message)
+    matches = (session_cutoff(text) for text in {original_message, query})
+    return min((int(match[1]) for match in matches if match is not None), default=None)
+
+
 def body_frame(reads):
     """Only actual selected excerpts are writer evidence; catalogs are navigation."""
     return {"schema": "dmb_native_body_frame_v1", "excerpts": [
@@ -864,11 +882,13 @@ def validate_native_body_events(execution):
                 raise ValueError("Initial source discovery cannot repeat or follow the writer")
             grant = event
         elif isinstance(event, NativeBodySearchAuthorizedV1):
+            search = getattr(getattr(execution.policy, "action", None), "contextual_source_search", None)
             if (grant is not None or writer or provider != event.provider_attempt_id
                     or outcome != "response_received"
                     or event.context_receipt_sha256 != execution.context_receipt_sha256
                     or event.execution_policy_sha256 != execution.execution_policy_sha256
                     or not selected(native_corpus_search_handle(event.query_sha256))
+                    or (search is not None and event.query_sha256 != sha256(search.query.encode()).hexdigest())
                     or sha256(canonical(event.authority).encode()).hexdigest()
                         != authority_commitment()):
                 raise ValueError("Native search requires its unique acknowledged current controller")

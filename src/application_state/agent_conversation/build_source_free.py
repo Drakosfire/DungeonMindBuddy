@@ -204,6 +204,11 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
     from .native_execution import NativeBuildSourceSettledV1, _validate_provider_accounting
 
     policy, work = execution.policy, receipt.work_context
+    search = policy.action.contextual_source_search
+    if search is not None and (search.conversation_id, search.pointer_revision) != (
+        captured.conversation_id, captured.pointer_revision,
+    ):
+        raise ValueError("Contextual query differs from the captured Build conversation")
     _validate_provider_accounting(receipt.assembled_input, execution, verified_prefix_count)
     if observed.requested_revision_id != policy.action.intent.graph_request.revision_pin:
         raise ValueError("Pending observation differs from the explicitly requested revision")
@@ -322,6 +327,10 @@ def validate_pending_submission(submission):
             or submission.user_text != intent.message
             or submission.provenance.surface_instance_id != intent.surface_instance_id):
         raise ValueError("Pending admission requires its unchanged Build request and empty execution")
+    search = execution.policy.action.contextual_source_search
+    if search is not None:
+        search.require_request(world_id=submission.world_id, original_message=submission.user_text,
+            conversation_id=submission.conversation_id, submission_id=submission.idempotency_key)
 
 
 def _join_pending_turn(turn):
@@ -367,6 +376,10 @@ def _join_build_request_identity(receipt, execution, turn, captured):
             ):
         raise ValueError("Stored pending Turn differs from its admitted request or lifecycle")
     validate_turn_arguments(execution, user_text=turn.user_text, turn_id=turn.turn_id, attempt=turn.attempt)
+    search = execution.policy.action.contextual_source_search
+    if search is not None:
+        search.require_request(world_id=turn.world_id, original_message=turn.user_text,
+            conversation_id=turn.conversation_id, submission_id=turn.idempotency_key)
     for event in execution.events:
         if type(event) is t.BuildDraftContextCapturedV1:
             validate_record_identity(event.record, world_id=turn.world_id,
