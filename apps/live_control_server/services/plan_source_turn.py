@@ -8,6 +8,7 @@ from dataclasses import replace
 from hashlib import sha256
 from functools import lru_cache
 import json
+import os
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.plan_source_context import validate_source_execution_binding
@@ -41,14 +42,35 @@ def prepare(managed_world_id, principal, *, revision_id=None, repository=None, r
     return context, context.authority
 
 
-def prepare_source_and_graph(prepare_scope, *, resolve_query=None, phase=None,
-                             source_phase=None, query_phase=None):
+def prepare_source_and_graph(managed_world_id, principal, *, revision_id=None,
+                             resolve_identity=None, prepare_source=None,
+                             resolve_query=None, phase=nullcontext, allow_selective=False,
+                             source_phase="plan_native_source_authority", query_phase="plan_native_statement_query"):
     """Prepare one admitted source scope and its optional Graph query."""
-    with phase(source_phase) if phase is not None else nullcontext():
-        source, authority = prepare_scope()
+    if (allow_selective and resolve_query is not None
+            and os.environ.get("DMB_SELECTIVE_PREPARATION") == "1"):
+        selected = prepare_selective_query(
+            managed_world_id, principal, resolve_query, revision_id=revision_id,
+            resolve_identity=resolve_identity, phase=phase,
+            source_phase=source_phase, query_phase=query_phase,
+        )
+        if selected is not None:
+            source, authority, context, query = selected
+            return context, query, source, authority
+        # The selective helper already fell back on the chosen revision on
+        # activation miss. None means no head, with no later head substituted.
+        return None, t.NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
+            reason="native_graph_head_unavailable"), None, t.NativeCorpusUnavailableV1(
+            managed_world_id=managed_world_id, failure_code="native_source_head_unavailable")
+
+    with phase(source_phase):
+        source, authority = (prepare_source or prepare)(managed_world_id, principal,
+            revision_id=revision_id, resolve_identity=resolve_identity)
     context, query = None, None
     if resolve_query is not None:
-        with phase(query_phase) if phase is not None else nullcontext():
+        if source is not None and source.authority != authority:
+            raise ValueError("Prepared source differs from its authority")
+        with phase(query_phase):
             context, query = resolve_query(source)
     return context, query, source, authority
 
@@ -62,7 +84,8 @@ def _selective_plan_fact_cache():
 
 def prepare_selective_query(managed_world_id, principal, resolve_query, *,
                             revision_id=None, phase, repository=None, resolve_identity=None,
-                            selective_only=False):
+                            selective_only=False, source_phase="plan_native_source_authority",
+                            query_phase="plan_native_statement_query"):
     """Compose source authority and Graph query before releasing the Core scope."""
     from dungeonmind.application.vnext import open_native_text_source_access_context
     from dungeonmind.application.vnext.admission import AlwaysAdmitPolicy
@@ -106,7 +129,7 @@ def prepare_selective_query(managed_world_id, principal, resolve_query, *,
     reader = None
     with ExitStack() as stack:
         try:
-            with phase("plan_native_source_authority"):
+            with phase(source_phase):
                 prepared = prepare_native_source_context(
                     managed_world_id=managed_world_id, principal=principal, revision_id=revision_id,
                     repository=repository if repository is not None else turn_source_repository(),
@@ -114,7 +137,7 @@ def prepare_selective_query(managed_world_id, principal, resolve_query, *,
                 )
         except NativeSourceHeadUnavailable:
             return None
-        with phase("plan_native_statement_query"):
+        with phase(query_phase):
             query_context, query = resolve_query(replace(prepared, selective_query=reader))
     return prepared, prepared.authority, query_context, query
 

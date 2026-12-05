@@ -1349,6 +1349,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             assert settled.started_event_id == started.event_id
             assert started.kind in appended and settled.kind in appended
         if mode == 'graph':
+            from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
+            intent_event, = (event for event in stored.graph_context_execution.events
+                             if type(event) is NativePlayIntentSelectedV1)
+            assert intent_event.sequence < started.sequence
             projection = response.play_context.settled_world_graph
             assert projection.context_receipt_sha256 == stored.graph_context_receipt.context_receipt_sha256
             assert projection.producing_provider_attempt_id == stored.completion.producing_provider_attempt_id
@@ -1445,6 +1449,31 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             Path(destination).write_text(json.dumps(dict(response={key:response.model_dump(mode='json',by_alias=True)[key] for key in ('play_context','graph')},
                 request=request.model_dump(mode='json',by_alias=True),
                 provenance=stored.provenance.model_dump(mode='json',by_alias=True)),ensure_ascii=False,indent=2)+'\n')
+
+
+@pytest.mark.parametrize("mode", ["graph", "work"])
+def test_play_ordinary_selective_preparation_follows_admitted_intent(
+    application_state_dsn, monkeypatch, tmp_path, source_case, mode, request,
+):
+    from apps.live_control_server.services import plan_source_turn
+
+    monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    calls = []
+
+    def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):
+        source, authority = plan_source_turn.prepare(
+            managed_world_id, principal, revision_id=revision_id, resolve_identity=resolve_identity,
+        )
+        assert source is not None and source.authority == authority
+        context, query = resolve_query(source)
+        calls.append((authority, query))
+        return source, authority, context, query
+
+    monkeypatch.setattr(plan_source_turn, "prepare_selective_query", selective)
+    test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+        application_state_dsn, monkeypatch, tmp_path, source_case, mode, request,
+    )
+    assert len(calls) == (1 if mode == "graph" else 0)
 
 
 @pytest.mark.parametrize('fault',['foreign_world','graph_off','missing_target','empty'])

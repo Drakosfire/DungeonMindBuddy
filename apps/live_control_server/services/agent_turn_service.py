@@ -8018,7 +8018,10 @@ def execute_agent_turn(
             return native_graph_query_resolver(request, owner, work, turn.graph_context_receipt, source_context)
         pending_build_source_preparation = PendingBuildSourcePreparation(
             world_id=canonical_world_id, principal=native_principal, app_access=pending_build_access,
-            prepare_source=prepare_pending_source, resolve_query=resolve_pending_query)
+            prepare_source=prepare_pending_source, resolve_query=resolve_pending_query,
+            allow_selective=(durable_turn is None and request.retry_of is None
+                and request.build_authored_references is None and request.graph_selection is None
+                and request.selected_knowledge is None))
         # Only the App binding was observed. No Core head, native authority,
         # Graph query or related-page catalog exists before the work decision.
         graph_result = {"status": "not_requested", "selection_found": None}
@@ -8072,11 +8075,14 @@ def execute_agent_turn(
                     raise AgentTurnServiceError('The selected reviewed Graph reader is unavailable.',
                         code='native_graph_query_unavailable', status_code=503, provider_dispatched=False)
                 return prepare_source_and_graph(
-                    lambda: prepare(canonical_world_id, native_principal,
-                        revision_id=getattr(request.graph_request, "revision_pin", None)),
+                    canonical_world_id, native_principal,
+                    revision_id=getattr(request.graph_request, "revision_pin", None),
                     resolve_query=lambda source: native_graph_query_resolver(request, owner, work, frozen, source),
                     phase=trace.phase, source_phase="play_native_source_authority",
                     query_phase="play_native_statement_query",
+                    allow_selective=(durable_turn is None and request.retry_of is None
+                        and request.authored_references is None and request.graph_selection is None
+                        and request.selected_knowledge is None),
                 )
 
         elif defer_source:
@@ -8089,11 +8095,10 @@ def execute_agent_turn(
                 revision = (retained_authority.revision_id if retained_authority is not None
                             else getattr(request.graph_request, "revision_pin", None))
                 prepared = prepare_source_and_graph(
-                    lambda: prepare(canonical_world_id, native_principal, revision_id=revision),
+                    canonical_world_id, native_principal, revision_id=revision,
                     resolve_query=(None if retained_authority is not None or source_only
                         else lambda source: native_graph_query_resolver(request, owner, work, frozen, source)),
-                    phase=trace.phase, source_phase="plan_native_source_authority",
-                    query_phase="plan_native_statement_query",
+                    phase=trace.phase, allow_selective=durable_turn is None and request.retry_of is None,
                 )
                 _, _, source, authority = prepared
                 if retained_authority is not None:
