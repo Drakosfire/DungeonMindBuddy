@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 
 type Outcome = { label: string; sceneId: string };
 
@@ -9,7 +9,13 @@ export function SceneChoiceForm({ scenes, disabled, onSave }: {
 }) {
   const [open, setOpen] = useState(false);
   const [error, setError] = useState('');
-  if (!open) return <button type="button" className="surface-context-action" disabled={disabled}
+  const trigger = useRef<HTMLButtonElement>(null);
+  const wasOpen = useRef(false);
+  useLayoutEffect(() => {
+    if (!open && wasOpen.current) trigger.current?.focus();
+    wasOpen.current = open;
+  }, [open]);
+  if (!open) return <button ref={trigger} type="button" className="surface-context-action" disabled={disabled}
     onClick={() => setOpen(true)}>Add a choice</button>;
 
   return <form aria-label="Add a scene choice" onSubmit={event => {

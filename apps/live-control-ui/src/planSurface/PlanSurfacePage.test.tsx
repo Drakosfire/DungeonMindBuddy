@@ -4417,6 +4417,9 @@ it('connects a named choice from the selected scene without using the editor cur
   fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
   const prep = within(await screen.findByRole('region', {name: 'Prepare Warehouse'}));
   fireEvent.click(prep.getByRole('button', {name: 'Add a choice'}));
+  fireEvent.click(prep.getByRole('button', {name: 'Cancel'}));
+  expect(prep.getByRole('button', {name: 'Add a choice'})).toHaveFocus();
+  fireEvent.click(prep.getByRole('button', {name: 'Add a choice'}));
   fireEvent.change(prep.getByLabelText('Choice title'), {target: {value: 'What now?'}});
   fireEvent.change(prep.getByLabelText('Outcome 1'), {target: {value: 'Go back'}});
   fireEvent.change(prep.getByLabelText('Outcome 2'), {target: {value: 'Go back'}});
@@ -4427,6 +4430,7 @@ it('connects a named choice from the selected scene without using the editor cur
   fireEvent.change(prep.getByLabelText('Outcome 2'), {target: {value: 'Retreat quietly'}});
   fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
   expect(prep.queryByRole('form')).not.toBeInTheDocument();
+  expect(prep.getByRole('button', {name: 'Add a choice'})).toHaveFocus();
   fireEvent.click(screen.getByRole('button', {name: 'Flow outline'}));
   const flow = within(screen.getByRole('dialog', {name: 'Adventure flow'}));
   expect(flow.getByText('Go back', {exact: false})).toBeInTheDocument();
