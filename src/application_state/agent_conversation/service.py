@@ -3352,12 +3352,13 @@ class AgentConversationService:
             reference_index=reference_index, materialize=materialize)
 
     def authorize_native_direct_sources(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, grants, authorize_current_access=None, checkpoint_handoff=None):
+            expected_revision, expected_attempt, grants, authorize_current_access=None,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_reads import authorize_direct_sources_locked
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
-            producer=authorize_direct_sources_locked, grants=grants)
+            runtime_view=runtime_view, producer=authorize_direct_sources_locked, grants=grants)
 
     def observe_native_direct_source(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorization_event_id, read):
@@ -4198,16 +4199,16 @@ class AgentConversationService:
                 if not all(known) or any(old != new for old, new in zip(known, events)):
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
-            body_view = None
-            if (owns_handoff and closed_access and producer is authorize_body_reads_locked
-                    and type(runtime_view) is Turn and runtime_view is not turn):
-                with storage_phase("native_body_handoff_view_check"):
-                    if runtime_view == turn:
-                        body_view = runtime_view
+            grant_view = None
             if (owns_handoff and closed_access and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
-                    and (producer is authorize_direct_sources_locked or body_view is not None)):
+                    and producer in (authorize_direct_sources_locked, authorize_body_reads_locked)
+                    and type(runtime_view) is Turn and runtime_view is not turn):
+                with storage_phase("native_source_handoff_view_check"):
+                    if runtime_view == turn:
+                        grant_view = runtime_view
+            if grant_view is not None:
                 updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, events,
-                    retain_checkpoint=True, runtime_view=body_view)
+                    retain_checkpoint=True, runtime_view=grant_view)
             else:
                 return self._append_pending_retrieval_suffix(conn, turn, events,
                     guarded_image=guarded_prefix[1] if guarded_prefix is not None else None)
