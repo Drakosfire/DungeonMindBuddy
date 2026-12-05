@@ -170,6 +170,50 @@ it.each([true,false])('opens only the pinned saved passage when its digest is va
   expect(screen.queryByText('Unrelated notes.')).toBeNull();
 });
 
+it('copies a verified related-page excerpt and reopens it from a Plan or Play card', async () => {
+  const {preview, answer, claim, result} = await relatedFixture();
+  const turnId = '00000000-0000-4000-8000-000000000001';
+  const excerpt = 'old bath house';
+  const start = result.markdown.indexOf(excerpt);
+  const passages = [{start_byte: start, end_byte: start + excerpt.length,
+    content_sha256: createHash('sha256').update(excerpt).digest('hex')}];
+  preview.answer_segments = [{...claim, passages}];
+  const source = vi.spyOn(api, 'getAgentRelatedPage')
+    .mockResolvedValueOnce({...result, turn_id: turnId})
+    .mockResolvedValue({schema: 'dmb_agent_related_page_passage_read_v1', world_id: 'world',
+      turn_id: turnId, read_id: claim.read_id, segment_index: 0, title: 'Edge · saved revision 3',
+      passages, excerpts: [excerpt]});
+  const writeText = vi.fn().mockResolvedValue(undefined);
+  const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+  Object.defineProperty(navigator, 'clipboard', {configurable: true, value: {writeText}});
+  try {
+    const reply = render(<SavedCitationAnswer preview={preview} answer={answer} worldId="world" turnId={turnId}/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Read supporting passage · Edge · saved revision 3'}));
+    fireEvent.click(await screen.findByRole('button', {name: 'Copy Plan citation'}));
+    await screen.findByText('Citation copied');
+    const markdown = `[Read supporting passage](#dmb-ref:citation:related_${turnId}_${claim.read_id}_0)`;
+    expect(writeText).toHaveBeenCalledWith(markdown);
+    reply.unmount();
+    const content = markdownToTiptapDoc(markdown).doc.content;
+    const card = render(<ReadOnlyBodyContent content={content} sceneWorldId="world"/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Read supporting passage'}));
+    expect(await screen.findByText(excerpt)).toBeVisible();
+    expect(screen.queryByText(result.markdown)).not.toBeInTheDocument();
+    card.unmount();
+    render(<ReadOnlyBodyContent content={content} sceneWorldId="other-world"/>);
+    fireEvent.click(screen.getByRole('button', {name: 'Read supporting passage'}));
+    await screen.findByText(/exact cited passage is unavailable/);
+    expect(screen.queryByText(excerpt)).not.toBeInTheDocument();
+    expect(source.mock.calls).toEqual([
+      ['world', turnId, claim.read_id], ['world', turnId, claim.read_id, 0],
+      ['other-world', turnId, claim.read_id, 0],
+    ]);
+  } finally {
+    if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard);
+    else Reflect.deleteProperty(navigator, 'clipboard');
+  }
+});
+
 it.each(['world','surface','read','digest','extra'])('rejects malformed saved-page preview %s before showing a marker',async change=>{
   const {preview,answer,claim}=await relatedFixture();
   if(change==='world')claim.page.world_id='foreign';

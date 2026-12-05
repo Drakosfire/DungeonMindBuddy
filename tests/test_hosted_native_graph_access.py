@@ -6293,6 +6293,61 @@ def test_hosted_saved_replay_binds_trace_before_read(hosted, monkeypatch):
     assert (params["turn_id"], params["trace_id"]) == (turn, trace)
 
 
+def test_saved_related_page_citation_returns_only_the_recorded_utf8_passage():
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from unittest.mock import Mock
+
+    from application_state.agent_conversation.build_related_pages import (
+        PageReference, RelatedPageClaim, RelatedPagePassage, RelatedPageRead,
+    )
+    from application_state.agent_conversation.native_completion import SurfaceNativeCompletionV1
+    from application_state.agent_conversation.types import Turn
+    from apps.live_control_server.services.build_related_pages import open_page
+
+    prefix, excerpt = "Préface\n\n", "The old bath house."
+    other_excerpt = "A separate clue."
+    before_other = prefix + excerpt + "\n\n"
+    markdown = before_other + other_excerpt + "\n\nUnrelated notes."
+    page = PageReference(world_id="world", document_id=uuid4(), registry_revision=3,
+                         title="Edge", visibility="internal",
+                         content_sha256=sha256(markdown.encode()).hexdigest())
+    read = RelatedPageRead(event_id=uuid4(), sequence=0, read_id=uuid4(),
+                           selection_event_id=uuid4(), page=page, markdown=markdown)
+    passage = RelatedPagePassage(start_byte=len(prefix.encode()),
+                                 end_byte=len((prefix + excerpt).encode()),
+                                 content_sha256=sha256(excerpt.encode()).hexdigest())
+    claim = RelatedPageClaim(kind="related_page_claim", read_id=read.read_id, page=page,
+                             text="There is a bath house.", passages=[passage])
+    other_passage = RelatedPagePassage(start_byte=len(before_other.encode()),
+                                       end_byte=len((before_other + other_excerpt).encode()),
+                                       content_sha256=sha256(other_excerpt.encode()).hexdigest())
+    other_claim = claim.model_copy(update={"passages": [other_passage]})
+    turn = Turn.model_construct(world_id="world", turn_id=uuid4(), status="completed",
+                                completion=SurfaceNativeCompletionV1.model_construct(answer_segments=[claim, other_claim]),
+                                graph_context_execution=SimpleNamespace(events=[read]))
+    service = Mock()
+    service.inspect_turn.return_value = turn
+
+    result = open_page(service, "world", turn.turn_id, read.read_id, segment_index=0)
+    assert result["excerpts"] == [excerpt]
+    assert result["passages"] == [passage.model_dump(mode="json")]
+    assert "markdown" not in result
+    second = open_page(service, "world", turn.turn_id, read.read_id, segment_index=1)
+    assert second["excerpts"] == [other_excerpt]
+    assert second["passages"] == [other_passage.model_dump(mode="json")]
+    with pytest.raises(ValueError, match="another World"):
+        open_page(service, "other-world", turn.turn_id, read.read_id, segment_index=0)
+    with pytest.raises(ValueError, match="segment is absent"):
+        open_page(service, "world", turn.turn_id, read.read_id, segment_index=2)
+    claim.passages.clear()
+    with pytest.raises(ValueError, match="exact recorded passage"):
+        open_page(service, "world", turn.turn_id, read.read_id, segment_index=0)
+    claim.passages.append(passage.model_copy(update={"content_sha256": "0" * 64}))
+    with pytest.raises(ValueError, match="differs from the recorded passage"):
+        open_page(service, "world", turn.turn_id, read.read_id, segment_index=0)
+
+
 def test_hosted_related_page_read_binds_saved_turn(hosted, monkeypatch):
     from unittest.mock import Mock
 
@@ -6314,6 +6369,16 @@ def test_hosted_related_page_read_binds_saved_turn(hosted, monkeypatch):
     assert response.status_code == 200, response.text
     assert response.headers["cache-control"] == "no-store"
     read.assert_called_once_with(service, "managed", turn, read_id)
+
+    read.reset_mock()
+    assert hosted.client.request("GET", path + "?segment_index=0", session="other-session").status_code == 403
+    for selector in ("00", "-1", "16384", "0&segment_index=1"):
+        assert hosted.client.request("GET", path + f"?segment_index={selector}").status_code == 422
+    read.assert_not_called()
+    exact_passage = hosted.client.request("GET", path + "?segment_index=0")
+    assert exact_passage.status_code == 200, exact_passage.text
+    assert exact_passage.headers["cache-control"] == "no-store"
+    read.assert_called_once_with(service, "managed", turn, read_id, segment_index=0)
 
     def transfer_during_read(*_args):
         hosted.records["managed"] = hosted.records["managed"].model_copy(

@@ -5378,7 +5378,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(getHistoricalRulesPassage).not.toHaveBeenCalled();
   });
 
-  it.each([["plan", "ruling"], ["play", "ruling"], ["plan", "ordinary"], ["play", "ordinary"]] as const)
+  it.each([["plan", "passage"], ["plan", "ruling"], ["play", "ruling"], ["plan", "ordinary"], ["play", "ordinary"]] as const)
   ("uses the existing %s request owner for a %s composer send", async (surface, route) => {
     const question = "Can I willingly end movement in another creature’s space?";
     vi.mocked(postWorldPlanAgentTurn).mockRejectedValueOnce(new Error("Fixture stops after request"));
@@ -5391,7 +5391,9 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await waitFor(() => expect(ruling).toBeEnabled());
     const standard = screen.getByRole("button", { name: "Send message" });
     expect(standard.compareDocumentPosition(ruling) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
-    if (route === "ruling") fireEvent.click(ruling);
+    if (surface === "play") expect(screen.queryByRole("button", { name: "Find source passages" })).not.toBeInTheDocument();
+    if (route === "passage") fireEvent.click(screen.getByRole("button", { name: "Find source passages" }));
+    else if (route === "ruling") fireEvent.click(ruling);
     else fireEvent.keyDown(input, { key: "Enter" });
     const owner = surface === "plan" ? vi.mocked(postWorldPlanAgentTurn) : vi.mocked(postWorldPlayAgentTurn);
     await waitFor(() => expect(owner).toHaveBeenCalledTimes(1));
@@ -5401,11 +5403,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
       expect(request.message).toContain("cite the exact passages");
       expect(request.message).toContain("what the GM has to decide");
       expect(request.message.endsWith(question)).toBe(true);
+    } else if (route === "passage") {
+      expect(request.message).toContain("exact passages in the published adventure saved in this World");
+      expect(request.message).toContain("say what is missing");
+      expect(request.message.endsWith(question)).toBe(true);
     } else expect(request.message).toBe(question);
     expect(request.owner_scope).toEqual({ kind: "world", world_id: WORLD });
     if (surface === "plan") {
       expect(request).toMatchObject({ primary_work: { kind: "plan", object_id: "plan-one" } });
-      expect((request as WorldPlanAgentTurnRequestV1).plan_requested_operation).toBe(route === "ruling" ? "discuss" : undefined);
+      expect((request as WorldPlanAgentTurnRequestV1).plan_requested_operation).toBe(route === "ordinary" ? undefined : "discuss");
     } else expect(request).toMatchObject({ primary_work: { kind: "run", object_id: RUN }, play_target: { scene_id: "scene:west-gate" } });
   });
 

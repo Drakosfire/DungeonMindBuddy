@@ -234,6 +234,10 @@ export function assertionPdfCitationId(turnId: string, citationIndex: number): s
 }
 
 export function parseSavedTextCitationId(refId: string) {
+  const related = /^related_([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})_([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})_(0|[1-9][0-9]{0,4})$/.exec(refId);
+  if (related && Number(related[3]) <= 16383) {
+    return { kind: "related" as const, turnId: related[1]!, readId: related[2]!, citationIndex: Number(related[3]) };
+  }
   const match = /^(passage|excerpt)_([a-f0-9]{8}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{4}-[a-f0-9]{12})_(0|[1-9][0-9]{0,4})$/.exec(refId);
   if (!match || Number(match[3]) > 16383) return null;
   return { kind: match[1] === 'passage' ? 'passage' as const : 'excerpt' as const,

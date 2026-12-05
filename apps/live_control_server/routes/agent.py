@@ -1909,11 +1909,18 @@ def get_world_turn_related_page(world_id: str, turn_id: UUID, read_id: UUID, req
 
     require_conversation_access(request, world_id, authorize_local=enforce_native_graph_gm)
     verified=_verified_world_id(world_id)
-    if request.query_params:
-        raise HTTPException(status_code=422,detail={"code":"related_page_selector_invalid"})
+    selector = list(request.query_params.multi_items())
+    if selector:
+        if len(selector) != 1 or selector[0][0] != "segment_index":
+            raise HTTPException(status_code=422, detail={"code": "related_page_selector_invalid"})
+        value = selector[0][1]
+        if not (0 < len(value) <= 5 and value.isascii() and value.isdecimal()
+                and value == str(int(value)) and int(value) <= 16383):
+            raise HTTPException(status_code=422, detail={"code": "related_page_selector_invalid"})
     from apps.live_control_server.services.build_related_pages import open_page
     try:
-        result = open_page(_conversation_service(request),verified,turn_id,read_id)
+        kwargs = {"segment_index": int(selector[0][1])} if selector else {}
+        result = open_page(_conversation_service(request), verified, turn_id, read_id, **kwargs)
     except ApplicationStateError as exc:
         raise HTTPException(status_code=exc.status_code,detail={"code":"related_page_turn_unavailable"}) from exc
     except (ValueError,ValidationError,KeyError) as exc:
