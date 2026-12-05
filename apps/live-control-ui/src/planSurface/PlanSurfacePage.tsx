@@ -2117,6 +2117,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
   const offerPlayPreparation = Boolean(documentId && markdown.trim() && needsPlayPreparation);
+  const playPreparationNeedsEditor = sourceEditing || composing || cardsViewActive;
   const canAddOpeningScene = playableStructure.status === "ready" && playableStructure.index.beats.length === 1
     && playableStructure.index.scenes.length === 0 && playableStructure.index.choices.length === 0 && playableStructure.index.options.length === 0;
   const cardProjectionDirty = documentId !== null
@@ -2669,14 +2670,16 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               onClick={() => { setAutoSavePaused(false); void saveRef.current(); }} />
           ) : null}
           <SurfaceContextPopover title="Review for Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" showLabel
-            label={offerPlayPreparation ? "Prepare Plan for Play" : startingPlay ? "Verifying saved Plan…" : "Review this Plan for Play"}
+            label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Review this Plan for Play"}
             visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Review for Play"}
             className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
             data-guided-control={offerPlayPreparation ? undefined : "plan start-play"}
-            aria-describedby={!offerPlayPreparation && status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
-            title={offerPlayPreparation ? "Turn these headings and notes into playable scenes while keeping the existing text"
+            aria-describedby={offerPlayPreparation && playPreparationNeedsEditor ? "world-plan-prepare-play-reason"
+              : !offerPlayPreparation && status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
+            title={offerPlayPreparation ? playPreparationNeedsEditor ? "Return to the editor to prepare the whole Plan."
+              : "Turn these headings and notes into playable scenes while keeping the existing text"
               : canStartPlayFromSavedPlan ? "Review saved paths and encounters before starting Play" : "Save and reopen a clean, committed Plan before starting Play."}
-            disabled={offerPlayPreparation ? !editor || sourceEditing || composing || cardsViewActive || structureProtectionRef.current
+            disabled={offerPlayPreparation ? !editor || playPreparationNeedsEditor || structureProtectionRef.current
               : !canStartPlayFromSavedPlan}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart&&<DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin}
@@ -2692,6 +2695,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
           </SurfaceContextPopover>
+          {offerPlayPreparation && playPreparationNeedsEditor && (
+            <span id="world-plan-prepare-play-reason" className="sr-only">Return to the editor to prepare the whole Plan.</span>
+          )}
           {status === "ready" && documentId && !offerPlayPreparation && !canStartPlayFromSavedPlan && !startingPlay ? (
             <span id="world-plan-start-play-reason" className="sr-only" data-testid="world-plan-start-play-disabled">
               Save and reopen a clean, committed Plan before starting Play.
