@@ -3410,9 +3410,91 @@ shows a longer observed wait.
 Independent review approved the integrated executable head against main
 `a3b788064ff` after the availability fallback. All 57 focused checks
 passed. The disposable fixtures were removed and the test conversation
-returned 404. Q13, the combined cohort and the live surface checks
-remain open.
+returned 404. The combined cohort and the live surface checks remain open.
 [Focused Q15 qualification and proof ablation](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
+
+###### Q13 recovered the historical proof and missed its early finish
+
+Ordinary writer-off Build at `f46a01acf43a` reached **3/3** and reopened
+all **44** offered citations. The direct reader opened the existing
+360-byte proof in place of the old 649-byte match. The final evidence
+vote selected the new read as direct support. The earlier vote had
+omitted the 649-byte read. Removing the new proof from the candidate
+packet removes the recovered item. The retained [#5376](https://github.com/Drakosfire/DungeonMindBuddy/pull/5376)
+Q13 packet used the same 360-byte source range and slice digest to
+qualify 3/3.
+
+Prefer an eligible disjoint passage when the uncached incumbent
+overlaps charged bytes and the alternative is no wider with the same
+number of literal matches. The reader keeps the current grant, term
+queries and shared cap. The existing Q12 companion and cached paths
+keep their precedence. The original uncached choice remains the fallback
+if an unavailable alternative leaves enough budget. The held check
+reproduced 155 of 200 published direct outcomes. Four changed, with
+1,912 fewer physical bytes across those choices and no witness loss
+under fixed writer selection. Q13's writer inclusion required the
+ordinary check. Equal match counts can involve different terms, so the
+combined cohort still matters.
+
+| Q13 dispatch measurement | Retained `fd92d0edae7c` | Integrated `f46a01acf43a` |
+| --- | ---: | ---: |
+| Required evidence / exact citation reopens | 2/3 / 20 | 3/3 / 44 |
+| First Jev transport entry | 0.232 s | 0.312 s |
+| Jev calls / source grant groups | 5 / 4 | 10 / 6 |
+| Physical recap ranges / bytes | 52 / 47,713 | 63 / 56,198 |
+| Writer packet bytes | 31,899 | 37,047 |
+| App SELECT / mutation / commit tags | 936 / 84 / 89 | ≥1,385 / ≥123 / ≥127 |
+| Verified writer-ready | 8.903 s | 18.175 s |
+| Local writer transport | 9.136 s | 18.377 s |
+
+The two initial retrieval requests were byte-identical between arms.
+Both second ballots asked to finish if selected reads succeeded. The
+candidate's second response chose a different exact source, and one
+direct read returned `native_body_unavailable`. That source was
+unselected in the retained arm and differs from the source of the
+recovered proof. In a held reconstruction, none of its five published
+proofs matched any of the 17 direct query terms. The ordinary trace
+recorded zero byte transfers from it. The failed direct read prevented
+the exact selected-batch closure, which the retained arm satisfied
+with 41 observation proofs.
+
+The candidate made five more retrieval ballots. They included two
+partial Graph observations and a metadata expansion. Every final
+packet proof had an attributable acquisition origin. The first two
+ballots supplied all three required items. The later ballots added
+38 exact proof occurrences and no additional required item in the
+recorded packet. They may affect the answer outside the registered
+witnesses. The writer provider was disabled.
+
+Disjoint Jev transport time rose from 2.215 to 4.920 s, App storage from
+3.482 to 6.352 s, acquisition from 2.046 to 2.751 s, and controller
+preparation from 0.450 to 2.025 s. The candidate retained 96 of 117
+App rows, so its operation counts are lower bounds. Fresh decisions
+diverged on the identical requests, before the changed direct choice.
+This run confirms the evidence recovery and a slower observed route.
+It gives no basis to attribute the elapsed difference to the rank rule.
+
+The historical #5376 Q13 run reached writer-ready in 6.186 s from the
+same dispatch boundary. It discovered lexical matches before one
+candidate ballot, authorized 80 selected section reads and made
+three total Jev calls. It used no separate final evidence-selection
+vote. Its 122,749-byte writer request, broader catalogue and reported
+controller identifier differ from the current run. Inspect the
+historical request-owned discovery and the current Build search ballot
+before adding another ranking treatment. Current Plan already uses
+`NativeBodyNavigation.discover_initial` after its scope is authorized.
+Any comparable Build path needs the same scoped grant, anchored skip,
+productive follow-up and recovery controls. A fully examined source
+with no matching passage and a failed authorized read have different
+consequences for finish. Qualify that distinction before letting it
+close a batch.
+
+The integrated head was independently reviewed against main
+`eb29eeb26ab`. All 67 focused checks passed. Both disposable fixtures
+were removed and the test conversation returned 404. This is a
+single-case qualification. The combined cohort, latency gate and
+signed-in Build, Plan and Play verification remain open.
+[Q13 proof and timing receipts](evidence/shared-recap-reviewed-cohort-fd92d0ed.json)
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 

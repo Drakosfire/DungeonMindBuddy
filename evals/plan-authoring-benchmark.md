@@ -19,6 +19,8 @@ The [direct companion check](../Docs/Reports/REPORT-retrieval-rebuilds.md#the-sh
 
 The [compound shortlist check](../Docs/Reports/REPORT-retrieval-rebuilds.md#one-published-proof-replaced-two-q15-ranges) replaces two adjacent shortlisted ranges with one exact published proof from the existing secondary nomination. It preserves the literal matches, priority and shared byte allowance. Check one open on success, ordered recovery under the same budget on unavailability, and propagation of integrity failures.
 
+The [disjoint direct-read check](../Docs/Reports/REPORT-retrieval-rebuilds.md#q13-recovered-the-historical-proof-and-missed-its-early-finish) uses an equally matched and no-wider proof to avoid overlap with a turn's existing exact-source coverage. Check availability, stale or overlapping candidates, fallback within the charged budget and the exact citation through the writer.
+
 The [route window checks](../tests/test_native_source_candidate_scope.py) keep separate exact passages for the endpoints of one verified route. A single-character interior match keeps its ordinary lexical rank. When two campaign or session windows tie, leave the ordinary priority in place. Qualify used evidence after the existing durable section grants and shared recap cap.
 
 The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
