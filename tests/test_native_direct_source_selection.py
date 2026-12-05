@@ -1120,7 +1120,8 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
     progress = trace.native_source_read_progress
     assert [row.sequence for row in progress] == [grant.sequence for grant in grants]
     assert [row.label for row in progress] == [grant.presentation_name for grant in grants]
-    assert [row.status for row in progress] == ['complete', *('granted' for _ in grants[1:])]
+    settled = 'complete' if observed[0].excerpt is not None else 'unavailable'
+    assert [row.status for row in progress] == [settled, *('granted' for _ in grants[1:])]
     assert announced == [grant.presentation_name[:128] for grant in grants[:2]]
 
 
