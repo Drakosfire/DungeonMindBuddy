@@ -9,7 +9,7 @@ it('shows names and versions and requires explicit scene/encounter choices',asyn
  api.preview.mockResolvedValue({request,scenes:[{scene_id:'scene:z-gate',name:'The Gate',encounter_name:'Gate guardians',enemies:['Keeper'],template},{scene_id:'scene:a-landing',name:'The Landing',encounter_name:null,enemies:[],template:null}],excluded_orphan_count:1});
  const changed=vi.fn(), prepare=vi.fn(), review=vi.fn();
  render(<WorldSessionPreparation worldId="elderwyld" source={source} entrySceneId="scene:z-gate" onChange={changed} onPrepareScene={prepare}
-   planReview={{routes:new Map([['scene:z-gate',[{optionId:'option:cross',targetId:'scene:a-landing',label:'Cross the gate',sceneTitle:'The Landing'}]],
+   planReview={{passageLinks:new Map(),routes:new Map([['scene:z-gate',[{optionId:'option:cross',targetId:'scene:a-landing',label:'Cross the gate',sceneTitle:'The Landing'}]],
      ['scene:absent',[{optionId:'option:orphan',targetId:'scene:z-gate',label:'Orphan',sceneTitle:'The Gate'}]]]),onReviewScene:review}}/>);
  await screen.findByText(/Gate guardians · version 3 · Keeper/);expect(screen.getAllByRole('option').map(option=>(option as HTMLOptionElement).value)).toEqual(['scene:z-gate','scene:a-landing']);expect(screen.getByText(/links belong to scenes absent/)).toBeInTheDocument();
  fireEvent.click(screen.getByRole('button', {name:'Prepare encounter for The Landing'}));
@@ -17,6 +17,7 @@ it('shows names and versions and requires explicit scene/encounter choices',asyn
  expect(screen.getByText('1 connected path · 1 encounter selected')).toBeInTheDocument();
  expect(screen.getByText('Cross the gate → The Landing')).toBeInTheDocument();
  expect(screen.getByText('No connected paths')).toBeInTheDocument();
+ expect(screen.getByText(/GM will need to look up source titles and page numbers manually/)).toBeInTheDocument();
  expect(screen.queryByText(/Orphan →/)).not.toBeInTheDocument();
  fireEvent.click(screen.getByRole('button',{name:'Review The Gate in Plan'}));
  expect(review).toHaveBeenCalledExactlyOnceWith('scene:z-gate');

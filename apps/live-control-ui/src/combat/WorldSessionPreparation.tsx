@@ -4,6 +4,7 @@ import {exactIntent} from './exactIntent';
 
 export type PlanHandoffReview = {
  routes: ReadonlyMap<string, readonly { optionId: string; targetId: string; label: string; sceneTitle: string }[]>;
+ passageLinks?: ReadonlyMap<string, number>;
  onReviewScene: (sceneId: string) => void;
  onPrepareChoice?: (sceneId: string) => void;
  onFindSources?: (sceneId: string) => void;
@@ -17,12 +18,16 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
   return()=>{live=false;};
  },[worldId,sourceKey,entrySceneId]);
  const encounterCount = preview?.request.encounters.filter(scene => scene.template !== null).length ?? 0;
+ const linkedSceneCount = preview?.scenes.filter(scene => (planReview?.passageLinks?.get(scene.scene_id) ?? 0) > 0).length ?? 0;
  const pathCount = preview?.scenes.reduce((count, scene) => count + (planReview?.routes.get(scene.scene_id)?.length ?? 0), 0) ?? 0;
  return <section aria-label="Session preparation"><h3>{planReview ? 'What will be available in Play' : 'Prepare this session'}</h3>
  {planReview ? <p>Check the handoff before starting. Connect any choices the GM should be able to follow, link passages the GM may need, and select prepared encounters. Linear scenes can start without a connected path.</p>
    : <p>Capture these saved encounters for this session. Combat starts only when you choose it in Play.</p>}
  {message&&<p role="status">{message}</p>}
  {preview&&<>{planReview && <p><strong>{pathCount} connected {pathCount === 1 ? 'path' : 'paths'} · {encounterCount} {encounterCount === 1 ? 'encounter' : 'encounters'} selected</strong></p>}
+ {planReview?.passageLinks && <p>{linkedSceneCount
+   ? `${linkedSceneCount} of ${preview.scenes.length} scenes have saved passage links.`
+   : "No saved passage links. The GM will need to look up source titles and page numbers manually."}</p>}
  <label>Begin at <select disabled={disabled} value={preview.request.entry_scene_id??''} onChange={event=>{const next={...preview,request:{...preview.request,entry_scene_id:event.target.value||null}};setPreview(next);onChange(next.request);}}>
  {!preview.scenes.length&&<option value="">Opening Beat</option>}{preview.scenes.map(scene=><option key={scene.scene_id} value={scene.scene_id}>{scene.name}</option>)}</select></label>
  <ul>{preview.scenes.map(scene=><li key={scene.scene_id}><strong>{scene.name}</strong>{scene.template?<label><input type="checkbox" disabled={disabled} checked={!!preview.request.encounters.find(choice=>choice.scene_id===scene.scene_id)?.template} onChange={event=>{const next={...preview,request:{...preview.request,encounters:preview.request.encounters.map(choice=>choice.scene_id===scene.scene_id?{...choice,template:event.target.checked?scene.template:null}:choice)}};setPreview(next);onChange(next.request);}}/>{scene.encounter_name} · version {scene.template.revision}{scene.enemies.length?` · ${scene.enemies.join(', ')}`:''}</label>:<span> · No prepared encounter {onPrepareScene ? <button type="button" disabled={disabled}
@@ -35,6 +40,7 @@ export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,on
      </ul> : <span>No connected paths</span>}
      {' '}{planReview.onPrepareChoice && <button type="button" disabled={disabled}
        aria-label={`Connect a choice for ${scene.name}`} onClick={() => planReview.onPrepareChoice?.(scene.scene_id)}>Connect a choice</button>}
+     {planReview.passageLinks && <span> · {planReview.passageLinks.get(scene.scene_id) || "No"} saved passage {planReview.passageLinks.get(scene.scene_id) === 1 ? "link" : "links"}</span>}
      {' '}{planReview.onFindSources && <button type="button" disabled={disabled}
        aria-label={`Find source passages for ${scene.name}`} onClick={() => planReview.onFindSources?.(scene.scene_id)}>Find source passages</button>}
      {' '}<button type="button" disabled={disabled} aria-label={`Review ${scene.name} in Plan`}
