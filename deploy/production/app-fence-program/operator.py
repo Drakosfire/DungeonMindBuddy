@@ -708,12 +708,7 @@ def apply():
         and qualification["target_schema"] == TARGET_SCHEMA
     )
     assert qualification["evidence_sha256"] == gate["evidence_sha256"]
-    assert all(
-        gate[key] is True
-        for key in (
-            "focused_source_verified",
-        )
-    )
+    assert gate["focused_source_verified"] is True
     assert (
         gate["full_release_qualification"] == "verified_exact_image_and_migration_scope"
     )
