@@ -29,7 +29,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
@@ -2915,6 +2915,22 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       )}>
       {(presentationHosts) => <WorldPlanConversationRegistration
         presentationHosts={presentationHosts}
+        sceneCitationTarget={navigationSceneId && editor?.isEditable && !composing && !structureProtectionRef.current
+          && playableStructure.status === "ready" && playableStructure.index.scenes.some(scene => scene.sceneId === navigationSceneId)
+          ? {
+            identity: cardScopeKey,
+            label: navigationSceneTitle,
+            attach: (refId, label) => {
+              const active = editorRef.current;
+              if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
+                || authoringHoldRef.current !== null || sourceEditingRef.current) {
+                throw new Error("Reopen the intended editable Plan scene before adding a passage.");
+              }
+              const issues = getLiveFidelityWarnings(active.getJSON());
+              if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+              return attachSavedSceneCitation(active, navigationSceneId, refId, label);
+            },
+          } : undefined}
         worldId={worldId}
         worldName={worldName}
         documentId={documentId}

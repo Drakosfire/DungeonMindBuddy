@@ -8,7 +8,8 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { planCardScopeKey } from './planCardEditing';
+import { planCardRange, planCardScopeKey } from './planCardEditing';
+import { parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
 import { parseTableJson, TABLE_LANGUAGE } from '../preparedTables/tableGrammar';
 import { admittedSavedStatblockTarget, savedStatblockHref, type SavedStatblockTarget } from '../statblocks/savedStatblockLocation';
@@ -648,6 +649,27 @@ export function insertSavedSceneStatblock(editor: Editor, expected: EditorState,
   const link = schema.marks.link.create({ href });
   const paragraph = schema.nodes.paragraph.create(null, schema.text(title, [link]));
   insertAfterSceneCue(editor, expected, paragraph);
+}
+
+/** Place a verified citation at the start of the intended scene body, independent of cursor position. */
+export function attachSavedSceneCitation(editor: Editor, sceneId: string, refId: string, label: string) {
+  if (!parseSavedTextCitationId(refId) && !parseAssertionPdfCitationId(refId)) {
+    throw new Error("Open the exact source passage before adding it to a scene.");
+  }
+  const state = editor.state;
+  const range = planCardRange(state.doc, sceneId);
+  if (editor.isDestroyed || !editor.isEditable || !range) throw new Error("Reopen the intended scene before adding the passage.");
+  let exists = false;
+  state.doc.nodesBetween(range.from, range.to, node => {
+    if (node.type.name === "runbookReference" && node.attrs.refType === "citation" && node.attrs.refId === refId) exists = true;
+  });
+  if (exists) return false;
+  const reference = editor.schema.nodes.runbookReference.create({kind: "ref", refType: "citation", refId, label});
+  const tr = state.tr.insert(range.from, editor.schema.nodes.paragraph.create(null, reference));
+  verifyRoundtrip(editor, tr.doc);
+  editor.view.dispatch(closeHistory(tr));
+  if (!editor.state.doc.eq(tr.doc)) throw new Error("The editor refused the citation. Reopen the intended scene and try again.");
+  return true;
 }
 
 function insertAfterSceneCue(editor: Editor, expected: EditorState, node: PMNode) {
