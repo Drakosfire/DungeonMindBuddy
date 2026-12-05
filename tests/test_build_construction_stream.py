@@ -408,16 +408,11 @@ def test_retrieval_trail_is_opt_in_ordered_and_bounded(enabled):
 
 
 def test_issued_saved_source_reads_stream_without_leaking_the_search_query():
-    from types import SimpleNamespace
-    from apps.live_control_server.services.native_retrieval_activity import observe_native_retrieval
-
-    observed = []
-    adapter = SimpleNamespace(context_capture=SimpleNamespace(observe=observed.append))
+    from apps.live_control_server.services.native_retrieval_activity import announce_source_search, observed_native_source_reads
 
     def work():
-        observe_native_retrieval(adapter, 'source_search', 'search-handle', label='private search query')
-        observe_native_retrieval(adapter, 'source_search', 'search-handle', completed=True)
-        observe_native_retrieval(adapter, 'source_section_read', 'section-handle', label='Session 6 recap')
+        announce_source_search()
+        list(observed_native_source_reads((('section-handle', object(), 'Session 6 recap'),)))
         return {'status': 'complete'}
 
     async def run():
@@ -430,7 +425,6 @@ def test_issued_saved_source_reads_stream_without_leaking_the_search_query():
         assert events[-1]['kind'] == 'result'
 
     asyncio.run(run())
-    assert len(observed) == 3
 
 
 def test_retrieval_observer_failure_cannot_interrupt_reply():

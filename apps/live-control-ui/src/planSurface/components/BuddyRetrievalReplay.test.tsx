@@ -503,6 +503,21 @@ it('shows a durably issued source as queued even when the read never settled', (
   expect(screen.queryByText('Reading Session 3 recap')).toBeNull()
 })
 
+it('shows the completed prefix and the unresolved named source in saved ledger order', () => {
+  const trace = {
+    terminal_status: 'interrupted', observations: [],
+    native_assertion_steps: [{ sequence: 11, revision_id: 'revision', subject_ids: [], assertion_ids: [], unavailable_count: 0 }],
+    native_source_read_progress: [
+      { sequence: 10, operation: 'read', status: 'complete', current: false, label: 'Session 3 recap' },
+      { sequence: 12, operation: 'read', status: 'granted', current: false, label: 'Session 4 recap' },
+    ],
+  } as BuddyTurnContextTrace
+  const steps = replaySteps(trace)
+  expect(steps.map(step => step.sequence)).toEqual([10, 11, 12])
+  expect(steps[0].source?.activity).toBe('Read Session 3 recap.')
+  expect(steps[2].source?.activity).toBe('No read outcome was recorded for Session 4 recap.')
+})
+
 it('uses a compact step control and keeps the graph on source beats in Evidence', () => {
   const start = lookup(1, 'Lysandra')
   const source: RetrievalStep = {

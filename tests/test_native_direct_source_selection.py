@@ -1051,11 +1051,10 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
             and e.authorization_event_id in {g.event_id for g in grants}]
         assert not observations or max(g.sequence for g in grants) < min(e.sequence for e in observations)
         trace = a.service.list_context_trace_attempts(world_id=a.world_id, turn_id=turn.turn_id)[-1]
-        activity = [e for e in trace.observations if e.kind == 'context_decision' and e.policy_version == 'native_source_document_read_progress_v3']
-        assert [item.item_ids[0] for item in activity] == [native_direct_source_handle(
-            grant.authority, grant.source_artifact_id, grant.source_revision_id, grant.content_sha256,
-        ) for grant in grants]
-        assert all(item.action == 'expanded' for item in activity)
+        activity = trace.native_source_read_progress
+        assert [item.sequence for item in activity] == [grant.sequence for grant in grants]
+        assert [item.label for item in activity] == [grant.presentation_name for grant in grants]
+        assert all(item.status == 'granted' and item.label for item in activity)
         reads.append((kwargs['source_artifact_id'], kwargs['source_revision_id']))
         return original_read(context, **kwargs)
 
@@ -1086,8 +1085,9 @@ def test_direct_grant_batch_cannot_cross_selected_search(application_state_dsn):
 def test_mid_group_read_failure_retains_grants_and_prior_observation(publication_lane, tmp_path, monkeypatch):
     from tests.test_surface_native_build_ordinary import _fresh_case
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1
+    from apps.live_control_server.services import build_construction_stream
     original = core.DirectNativeSourceBatch.read
-    adapters, reads = [], []
+    adapters, reads, announced = [], [], []
 
     def failing_read(*args, **kwargs):
         reads.append(kwargs['source_artifact_id'])
@@ -1096,6 +1096,8 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
         return original(*args, **kwargs)
 
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', failing_read)
+    monkeypatch.setattr(build_construction_stream, 'observe_retrieval',
+        lambda event: announced.append(event['label']) if event['stage'] == 'source' else None)
     with pytest.raises(AssertionError):  # Existing ordinary fixture requires HTTP200.
         _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
             native_body='direct_support', direct_source=True,
@@ -1111,14 +1113,11 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
     assert not any(type(e) is NativeWriterAuthorizedV1 for e in events)
     assert turn.status == 'interrupted' and turn.completion is None
     trace = a.service.list_context_trace_attempts(world_id=a.world_id, turn_id=turn.turn_id)[-1]
-    queued = [e.item_ids[0] for e in trace.observations if e.kind == 'context_decision'
-        and e.policy_version == 'native_source_document_read_progress_v3']
-    completed = [e.item_ids[0] for e in trace.observations if e.kind == 'context_decision'
-        and e.policy_version == 'native_source_document_read_progress_v2' and e.action == 'retrieved']
-    assert queued == [native_direct_source_handle(
-        grant.authority, grant.source_artifact_id, grant.source_revision_id, grant.content_sha256,
-    ) for grant in grants]
-    assert completed == queued[:1]
+    progress = trace.native_source_read_progress
+    assert [row.sequence for row in progress] == [grant.sequence for grant in grants]
+    assert [row.label for row in progress] == [grant.presentation_name for grant in grants]
+    assert [row.status for row in progress] == ['complete', *('granted' for _ in grants[1:])]
+    assert announced == [grant.presentation_name[:128] for grant in grants[:2]]
 
 
 @pytest.mark.parametrize('component', ['graph_context_receipt', 'graph_context_execution'])
