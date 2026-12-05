@@ -104,8 +104,10 @@ offers as the ordinary default. A bounded preview must reuse an exact,
 currently scoped capture, preserve every eligible choice and still require
 the selected-read grant. Prove that its prompt cost buys evidence or avoids
 work before using it on ordinary turns. The parked comparative producer
-grew the search record and hid choices. The Q15 offline result proves that
-short prefixes can expose the missing text and leaves selection unverified.
+grew the search record and hid choices. In a matched Q15 decision pair,
+short prefixes exposed the missing text, added 746 metered Jev input
+tokens, and still left the containing passage unselected. Keep the
+metadata wire on the ordinary path.
 [Preview evidence and costs](../Reports/REPORT-retrieval-rebuilds.md#bound-the-q15-preview-idea-before-adding-prompt-work)
 
 Qualify shortlist admission after a publication change even when source

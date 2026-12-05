@@ -2984,6 +2984,35 @@
         "exact_reopen_and_index_binding_verified_for_target_source": 1,
         "adjacent_proofs_covering_q14_missing_item": [],
         "same_source_direct_read_bytes_in_ordinary_q14": 1804
+      },
+      "contiguous_section_tail_geometry": {
+        "sources_with_exact_body_digest": 48,
+        "authored_sections": 446,
+        "oversized_sections": 9,
+        "candidate_proofs": 9,
+        "candidate_widths": [
+          1161,
+          1207,
+          1222,
+          1435,
+          1478,
+          1484,
+          1498,
+          1623,
+          1736
+        ],
+        "frontmatter_crossings": 0,
+        "heading_crossings": 0,
+        "planning_crossings": 0,
+        "rule": "Last two contiguous primary groups of one oversized authored section, only when the exact union fits the existing single-span limit.",
+        "q14_left_bytes": 760,
+        "q14_left_literal_matches": 2,
+        "q14_right_bytes": 863,
+        "q14_right_literal_matches": 0,
+        "q14_merged_bytes": 1623,
+        "q14_merged_literal_matches": 2,
+        "q14_merged_covers_missing_item": true,
+        "geometry_only": true
       }
     },
     "native_sdk_entry_cost": {
@@ -5774,6 +5803,77 @@
           },
           "capture_revision": "11899be382d55b28b5fe1ef69dabc4fe99cb586b",
           "wire_verified_against_provider_authorization": true
+        },
+        "matched_preview_decision_pair": {
+          "scope": "SDK transport and returned candidate choices only. Original authenticated request and seven bounded prefixes plus the existing warning; all other fields identical. One request per arm, original first, no retries.",
+          "comparison_boundary": "Jev transport entry to SDK result",
+          "app_or_core_calls": 0,
+          "citation_reopens": 0,
+          "writer_calls": 0,
+          "writer_ready_measured": false,
+          "arms": [
+            {
+              "arm": "original",
+              "requested_model": "jev-1.14.0",
+              "context_mode": "default",
+              "request_bytes": 38608,
+              "request_sha256": "e4ede7da710ec084ce5d3adea784152fa14d803798d84eaa3a47192825a08b85",
+              "request_input_estimate": 20016,
+              "peak_question_input_estimate": 11000,
+              "wire_exact": true,
+              "lifecycle": [
+                "sending",
+                "response_received"
+              ],
+              "http_status": 200,
+              "returned_model": "jev-1.14.0",
+              "input_tokens": 9676,
+              "cached_input_tokens": null,
+              "output_tokens": 2397,
+              "available_cost": null,
+              "transport_to_headers_ms": 495.568,
+              "transport_to_result_ms": 496.787,
+              "selected_candidates": 13,
+              "selected_exact_sections": 11,
+              "target_selected": false,
+              "fallback_operation": "finish_retrieval",
+              "post_read_plan": "review_after_reads"
+            },
+            {
+              "arm": "prefix_4096",
+              "requested_model": "jev-1.14.0",
+              "context_mode": "default",
+              "request_bytes": 41729,
+              "request_sha256": "4d26f64699b65487e90583b650013946848d89074ea557b6a83d9d2cc75d19bf",
+              "request_input_estimate": 21432,
+              "peak_question_input_estimate": 12416,
+              "wire_exact": true,
+              "lifecycle": [
+                "sending",
+                "response_received"
+              ],
+              "http_status": 200,
+              "returned_model": "jev-1.14.0",
+              "input_tokens": 10422,
+              "cached_input_tokens": null,
+              "output_tokens": 2397,
+              "available_cost": null,
+              "transport_to_headers_ms": 481.712,
+              "transport_to_result_ms": 482.715,
+              "selected_candidates": 17,
+              "selected_exact_sections": 11,
+              "target_selected": false,
+              "fallback_operation": "finish_retrieval",
+              "post_read_plan": "review_after_reads"
+            }
+          ],
+          "retained_selections": 11,
+          "original_graph_objects": 1,
+          "preview_graph_objects": 5,
+          "dropped_exact_sections": 2,
+          "added_exact_sections": 2,
+          "same_saved_page": true,
+          "disposition": "Retain current metadata wire. The added tokens did not recover the target in this pair."
         }
       },
       "Q16": {

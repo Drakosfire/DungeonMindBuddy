@@ -2918,15 +2918,32 @@ text to the seven joined rows.
 | Equal prefix allowance, 4 KiB | 2,776 | 3,121 | Yes |
 | Matched-term-centered allowance, 4 KiB | 2,727 | 3,078 | No |
 
-Only local scoring used the witness. These projections establish what text
-would be visible and its request size. They leave Jev's choice, packet
-coverage and end-to-end cost unverified. In this case a literal-term-centered
-slice can hide the material even with enough room for a prefix to expose it.
-Keep the current wire until a bounded change earns a place on the ordinary
-path. The smallest useful check preserves all ballot choices, the source
-and Graph caps, grant-before-read and exact citation reopening. It uses
-already captured bytes, has no new source read or durable preview record,
-and accounts for the additional prompt bytes and any change in Jev calls.
+Only local scoring used the witness. A literal-term-centered slice can
+hide the material even with enough room for a prefix to expose it.
+
+A single matched decision pair sent the authenticated original and the
+4 KiB equal-prefix projection through the same Jev SDK, in that order.
+Both used default context, requested and returned Jev 1.14.0, and received
+HTTP 200 without retries. The trial changed only seven candidate previews
+and the existing untrusted-text warning. All candidate choices stayed
+available. Both responses skipped the target and asked to review after
+selected reads. The preview response dropped two exact sections, added
+two different sections and added four Graph objects. It kept the same
+saved-page selection. Eleven selections stayed the same.
+
+| One Jev boundary | Original → bounded preview |
+| --- | ---: |
+| Serialized bytes | 38,608 → 41,729 |
+| Metered input / output tokens | 9,676 / 2,397 → 10,422 / 2,397 |
+| Exact sections / Graph objects / saved pages selected | 11 / 1 / 1 → 11 / 5 / 1 |
+| Transport entry → SDK result | 496.8 → 482.7 ms |
+
+Neither response selected the missing proof. The result provides no basis
+to add this preview to the ordinary wire. The two fresh responses can vary
+even on identical input. This was a single transport-only pair, with no
+App or Core work, source reads, writer packet, citation reopen, or
+end-to-end latency result. Cached input and cost were unavailable. Gold
+stayed local. [Matched decision receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The older comparative producer reached 3/3 on Q13 in 20.23 s with six
 Jev calls, compared with 35.67 s and seven calls in the older ordinary
@@ -2937,13 +2954,34 @@ choices. The PR was parked. The merged wire seam and the parked producer
 provide different evidence. [Merged wire #5204](https://github.com/Drakosfire/DungeonMindBuddy/pull/5204)
 [Parked comparative producer #5258](https://github.com/Drakosfire/DungeonMindBuddy/pull/5258)
 
+###### Keep Q14 publication separate from term scheduling
+
 The archived term index confirms that the existing adjacent publication
 supplies no covering Q14 proof of the exact selected source. Its one
 adjacent proof reopens and its term binding matches. This leaves the
-1341-byte, two-term complete-line candidate as verified geometry only.
+1,341-byte, two-term complete-line candidate as verified geometry only.
 Substituting the older 3,829-byte prefix in a held slot after Core term
 scheduling made no difference because the parent never reached the term
 result. Keep the proof shape and nomination as separate gates.
+
+The missing evidence sits in an 863-byte primary passage with zero literal
+matches. Its preceding 760-byte passage has two matches. Both are the final
+groups of the same oversized played section. Joining those two contiguous
+groups produces a 1,623-byte range with the two query matches and the
+missing evidence. The existing adjacent rule only emits a span shorter than
+the left primary passage. That rule cannot produce this range. The lexical
+owner also enumerates `recap_passage` proofs. Existing adjacent proofs are
+reserved for the direct-read fallback, so adding one there would leave
+the ordinary term nomination unchanged.
+
+Apply the geometry rule without the evaluation answer. For each oversized
+authored section, combine its last two contiguous primary groups when
+their exact union fits the existing single-span cap. This yielded nine
+prospective proofs over 48 digest-verified recaps and 446 sections.
+Widths were 1,161–1,736 bytes, with no heading, frontmatter or planning
+crossings. Q14 was scored after generation. This remains a publication
+candidate. Exact Core term scheduling, the App shortlist, ordinary Jev
+selection, and citation reopening still need proof.
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
