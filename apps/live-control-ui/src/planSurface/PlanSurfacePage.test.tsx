@@ -3166,7 +3166,8 @@ it("counts distinct saved passage targets in scene cues and choice consequences"
     id, kind, title: id, titleContent: [], bodyText: "", bodyContent: [], order: 0, parentId: null, children: [], ...attributes,
   });
   const option = part("option", "option", {bodyContent: [passage(first), passage(second)]});
-  const choice = part("choice", "choice", {sceneId: "arrival", children: [option], bodyContent: [passage(first)]});
+  const choiceOnly = "passage_33333333-3333-4333-8333-333333333333_2";
+  const choice = part("choice", "choice", {sceneId: "arrival", children: [option], bodyContent: [passage(first), passage(choiceOnly)]});
   const beat = part("beat", "beat", {children: [choice]});
   const arrival = part("arrival", "scene", {parentId: "beat", bodyContent: [passage("older-citation-kind")]});
   const yard = part("yard", "scene", {parentId: "beat", bodyContent: [{type: "paragraph", content: [
@@ -3174,7 +3175,7 @@ it("counts distinct saved passage targets in scene cues and choice consequences"
     {type: "text", text: "Open source", marks: [{type: "link", attrs: {href: "/build?world=world&documentId=fixture"}}]},
   ]}]});
   expect([...countScenePassageLinks([arrival, yard], [beat, arrival, yard, choice, option])]).toEqual([
-    ["arrival", 2], ["yard", 0],
+    ["arrival", 3], ["yard", 0],
   ]);
 });
 
