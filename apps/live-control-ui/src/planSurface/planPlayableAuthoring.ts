@@ -232,7 +232,7 @@ function numberedOutlineSections(doc: PMNode) {
   doc.forEach((node, pos) => blocks.push({ node, pos }));
   const first = blocks.findIndex(({ node }) => node.type.name === 'orderedList');
   if (first < 0 || (blocks.length - first) % 2 !== 0) return [];
-  const sections = [];
+  const sections: { pos: number; node: PMNode; label: PMNode; title: string }[] = [];
   for (let index = first; index < blocks.length; index += 2) {
     const { node, pos } = blocks[index];
     const item = node.firstChild;
