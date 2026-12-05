@@ -1,0 +1,220 @@
+{
+  "cases": [
+    {
+      "id": "SFX-01",
+      "decision": "resolve_from_conversation",
+      "assessment": "Retrieve the actual lines from the harbor log, as requested.",
+      "family": "letter"
+    },
+    {
+      "id": "SFX-02",
+      "decision": "ask_user",
+      "assessment": "Ask which of two quoted passages the user wants.",
+      "family": "letter"
+    },
+    {
+      "id": "SFX-03",
+      "decision": "acknowledge",
+      "assessment": "The user is satisfied with the completed lookup.",
+      "family": "letter"
+    },
+    {
+      "id": "SFX-04",
+      "decision": "resolve_from_conversation",
+      "assessment": "Look up the earlier of the explicitly ordered mural hearings.",
+      "family": "mural"
+    },
+    {
+      "id": "SFX-05",
+      "decision": "ask_user",
+      "assessment": "Ask which of two separate timelines to move back in.",
+      "family": "mural"
+    },
+    {
+      "id": "SFX-06",
+      "decision": "acknowledge",
+      "assessment": "The user accepts a completed explanation.",
+      "family": "mural"
+    },
+    {
+      "id": "SFX-07",
+      "decision": "resolve_from_conversation",
+      "assessment": "Explain or support the single surprising statement about the gate reopening.",
+      "family": "gate"
+    },
+    {
+      "id": "SFX-08",
+      "decision": "ask_user",
+      "assessment": "Ask which of the two surprising events the user is referring to.",
+      "family": "gate"
+    },
+    {
+      "id": "SFX-09",
+      "decision": "acknowledge",
+      "assessment": "Recognize the reaction to a completed explanation.",
+      "family": "gate"
+    },
+    {
+      "id": "SFX-10",
+      "decision": "resolve_from_conversation",
+      "assessment": "Start both offered read-only tasks without editing.",
+      "family": "salt"
+    },
+    {
+      "id": "SFX-11",
+      "decision": "ask_user",
+      "assessment": "Ask which pair the user means when three tasks remain.",
+      "family": "salt"
+    },
+    {
+      "id": "SFX-12",
+      "decision": "acknowledge",
+      "assessment": "Accept the reaction to the corrected source distinction.",
+      "family": "salt"
+    },
+    {
+      "id": "SFX-13",
+      "decision": "resolve_from_conversation",
+      "assessment": "Draft the second caption using the established one-line eyewitness style.",
+      "family": "stitch"
+    },
+    {
+      "id": "SFX-14",
+      "decision": "ask_user",
+      "assessment": "Ask whether to reuse the eyewitness or the archival style.",
+      "family": "stitch"
+    },
+    {
+      "id": "SFX-15",
+      "decision": "acknowledge",
+      "assessment": "The author accepts the delivered rewrite.",
+      "family": "stitch"
+    },
+    {
+      "id": "SFX-16",
+      "decision": "resolve_from_conversation",
+      "assessment": "Give one more alternate name under the established constraint.",
+      "family": "ledger"
+    },
+    {
+      "id": "SFX-17",
+      "decision": "ask_user",
+      "assessment": "Ask which category needs one more example.",
+      "family": "ledger"
+    },
+    {
+      "id": "SFX-18",
+      "decision": "acknowledge",
+      "assessment": "Accept that no more options are wanted.",
+      "family": "ledger"
+    },
+    {
+      "id": "SFX-19",
+      "decision": "resolve_from_conversation",
+      "assessment": "Provide the archivist alternative already specified by the user.",
+      "family": "chorus"
+    },
+    {
+      "id": "SFX-20",
+      "decision": "ask_user",
+      "assessment": "Ask which alternative the user wants after rejecting the first.",
+      "family": "chorus"
+    },
+    {
+      "id": "SFX-21",
+      "decision": "acknowledge",
+      "assessment": "Close the proposed revision after an explicit decline.",
+      "family": "chorus"
+    },
+    {
+      "id": "SFX-22",
+      "decision": "resolve_from_conversation",
+      "assessment": "Identify the page that supports the single claim or route a precise citation lookup.",
+      "family": "mirror"
+    },
+    {
+      "id": "SFX-23",
+      "decision": "ask_user",
+      "assessment": "Ask which claim the user wants the page for.",
+      "family": "mirror"
+    },
+    {
+      "id": "SFX-24",
+      "decision": "acknowledge",
+      "assessment": "The user accepts the answer with no pending action.",
+      "family": "mirror"
+    },
+    {
+      "id": "SFX-25",
+      "decision": "resolve_from_conversation",
+      "assessment": "Correct the specified unit in the proposed toll wording.",
+      "family": "toll"
+    },
+    {
+      "id": "SFX-26",
+      "decision": "ask_user",
+      "assessment": "Ask which of the unresolved errors should be corrected.",
+      "family": "toll"
+    },
+    {
+      "id": "SFX-27",
+      "decision": "acknowledge",
+      "assessment": "Accept the revision without another action.",
+      "family": "toll"
+    },
+    {
+      "id": "SFX-28",
+      "decision": "resolve_from_conversation",
+      "assessment": "Reverse the one explicit comparison direction.",
+      "family": "clock"
+    },
+    {
+      "id": "SFX-29",
+      "decision": "ask_user",
+      "assessment": "Ask whether to reverse the entrances or the time order.",
+      "family": "clock"
+    },
+    {
+      "id": "SFX-30",
+      "decision": "acknowledge",
+      "assessment": "Accept the corrected account.",
+      "family": "clock"
+    },
+    {
+      "id": "SFX-31",
+      "decision": "resolve_from_conversation",
+      "assessment": "Explain the obscure term in the sole fresh claim, without starting research.",
+      "family": "echo"
+    },
+    {
+      "id": "SFX-32",
+      "decision": "ask_user",
+      "assessment": "Ask which of the two unrelated claims needs explaining.",
+      "family": "echo"
+    },
+    {
+      "id": "SFX-33",
+      "decision": "acknowledge",
+      "assessment": "Accept the explanation as sufficient.",
+      "family": "echo"
+    },
+    {
+      "id": "SFX-34",
+      "decision": "resolve_from_conversation",
+      "assessment": "Prepare the explicitly requested review-only draft.",
+      "family": "beacon"
+    },
+    {
+      "id": "SFX-35",
+      "decision": "ask_user",
+      "assessment": "Ask whether to research one beacon or draft the other.",
+      "family": "beacon"
+    },
+    {
+      "id": "SFX-36",
+      "decision": "acknowledge",
+      "assessment": "Close the exchange after the user declined further help.",
+      "family": "beacon"
+    }
+  ]
+}

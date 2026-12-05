@@ -1,6 +1,6 @@
 # Jev short follow-up routing benchmark
 
-**Draft protocol. No model run yet.**
+**Draft protocol. An expanded 54-case pilot has run. Qualification is pending.**
 
 Can Jev use conversation context to decide whether Buddy should reason about a
 short follow-up, ask the GM a question, or acknowledge a finished exchange? This
@@ -83,3 +83,39 @@ on each choice, at least 80% of matched sets wholly correct, and at least a
 20-point accuracy gain over final-message-only on the same cases. Report paired
 uncertainty by scenario family. The 18 draft cases calibrate the benchmark and
 do not count toward the qualification result.
+
+## Expanded 54-case pilot
+
+The 18 draft cases were rerun alongside [36 new synthetic conversations](right_action_intent/short_followup/expanded-cases.json).
+The expansion adds 12 cases per expected choice and keeps the [evaluator key](right_action_intent/short_followup/expanded-evaluator-key.json)
+outside candidate requests. It includes matched endings such as “Earlier,”
+“It did?”, “Same style,” and “Other way.” Score the new cases separately from
+the 18 previously seen cases. The same author designed and scored these fixtures.
+They are an expansion pilot, before independent qualification.
+
+On 2026-12-04, the configured TypeSafe Jev 1.14.0 route through Vercel AI Gateway
+completed five shuffled passes of all three context arms, 810 decisions total.
+The dispatcher allowed up to 16 calls in flight and completed in about 20
+seconds. No transport errors occurred. One tied choice in the new
+recent-exchange arm counted as invalid. Across the run Jev reported 412,355
+input and 39,770 output tokens. Cached input and billed cost were unavailable.
+
+| Context | Original 18 across five passes | New 36 across five passes | Combined |
+| --- | ---: | ---: | ---: |
+| Final message only | 50/90 | 105/180 | 155/270 |
+| Last exchange | 75/90 | 126/180 | 201/270 |
+| Normal Build context | 85/90 | 149/180 | 234/270 |
+
+Normal Build scored 30, 30, 30, 30, and 29 out of 36 on the new cases. Thirty-five
+new cases took the same route on all five passes. Recall on the new cases was
+45/60 for resolve from conversation, 50/60 for ask the user, and 54/60 for
+acknowledge. Jev fully solved 35 of 60 new matched-ending groups across the five
+passes. The normal-context score was 24.4 percentage points above final
+message alone, while the new-case resolve and ask recalls and the matched-set
+score fell below their draft qualification gates.
+
+Two repeatable false positives were “It did?” after two separate events and
+“Same style” after two different caption styles. Repeatable unnecessary
+clarifications included “Earlier” after explicitly ordered hearings and “?”
+after the single unfamiliar phrase “acoustic resonance.” Keep both kinds of
+miss in the next independent holdout.
