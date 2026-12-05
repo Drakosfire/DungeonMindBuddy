@@ -2161,6 +2161,26 @@ does not qualify a selection rule or show how later Jev decisions would
 change. [Object expansion and grant](../../apps/live_control_server/services/native_object_navigation.py#L44)
 · [Complete support requirement](../../apps/live_control_server/services/native_graph_reads.py#L910)
 
+Graph materialization took 780.7 ms. Its assertion lookup, bounded source
+batch, and 80 serial support-open intervals took 52.2, 45.5, and 654.1 ms
+respectively. The three child groups did not overlap. The support-open
+timer includes per-reference fallback metadata and text opens. It does not
+count SQL calls or include the App grant and observation transactions.
+This repeats the dominant cost in the earlier Q04 capture. [Q04 timing
+receipt](evidence/ordinary-q04-graph-support-open-accounting.json)
+
+The 4 KiB cumulative ceiling is what excluded Q06's 584-byte passage.
+Admitting it at that point would cover 4,167 of 5,929 substantive bytes
+(70.3%), within the independent 80% ceiling. A fixed replay of the original
+Q04 and Q09 ledgers removed the absolute cumulative ceiling and kept the
+same individual-span and physical-transfer limits. The 80%
+cumulative arm transferred 41,838 more bytes in Q04 and 36,213 more in Q09.
+Each turn would admit 37 additional ranges and displace one under the
+retained order. The highest per-recap coverage was 78.3% and 79.9%,
+respectively. This bounds the cost in those two old captures. It gives no
+latency or packet-coverage result for the changed allowance. The draft keeps
+the current limits. [Fixed ordered ledger comparison](evidence/shared-recap-source-prevalence-79738a904ba.json)
+
 For both recaps the selected body handle pointed to the exact direct
 incumbent. Running the ordinary coverage predicate on the captured prefix
 showed that the body handle was unresolved before the direct observation

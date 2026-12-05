@@ -1014,7 +1014,35 @@
         }
       ]
     },
-    "limitations": "Offline scope and coverage projection; an actual skip must prevent physical acquisition and preserve whole-assertion closure. No runtime rule, Gold-based selection, later provider responses, or timing are qualified."
+    "limitations": "Offline scope and coverage projection; an actual skip must prevent physical acquisition and preserve whole-assertion closure. No runtime rule, Gold-based selection, later provider responses, or timing are qualified.",
+    "graph_process_timing": {
+      "trace_sha256": "4b49aac34e237562eb5b1a9f8231b94a3e3c4ed47e7d1859fdf1d2092479801d",
+      "clock": "host monotonic nanoseconds",
+      "children_overlap": false,
+      "includes_app_grant_and_observation": false,
+      "intervals": [
+        {
+          "name": "native_selected_graph_materialization",
+          "count": 1,
+          "ms": 780.665
+        },
+        {
+          "name": "native_graph_assertion_lookup",
+          "count": 1,
+          "ms": 52.206
+        },
+        {
+          "name": "native_graph_source_batch",
+          "count": 1,
+          "ms": 45.549
+        },
+        {
+          "name": "native_graph_source_open",
+          "count": 80,
+          "ms": 654.052
+        }
+      ]
+    }
   },
   "held_q06_body_fulfillment": [
     {
@@ -1031,5 +1059,49 @@
       "covered_by_exact_direct_observation": true,
       "would_still_skip_if_direct_observation_replaced_with_distinct_passage": false
     }
-  ]
+  ],
+  "held_absolute_cumulative_ceiling_comparison": {
+    "extent_snapshot_sha256": "110ec2181dbb4a2b7e1d3b6037283c926ddc48c07bdf493883f9f45dcdb3a385",
+    "cases": {
+      "Q04": {
+        "ordered_ledger_sha256": "08a3bb916f65b49ba61115c5e95bf4124905fac13f2e497aea30a0aa7d7c8a1d",
+        "ranges_in_ledger": 301,
+        "current": {
+          "ranges": 252,
+          "bytes": 148802,
+          "max_substantive_ratio": 0.741968
+        },
+        "relative_cumulative_only": {
+          "ranges": 288,
+          "bytes": 190640,
+          "max_substantive_ratio": 0.782628
+        },
+        "newly_admitted": 37,
+        "displaced": 1
+      },
+      "Q09": {
+        "ordered_ledger_sha256": "992d90eb58c55535e86f0307ae4d490c21594353149b8f077ce046e1dfd3bf31",
+        "ranges_in_ledger": 232,
+        "current": {
+          "ranges": 176,
+          "bytes": 129852,
+          "max_substantive_ratio": 0.792453
+        },
+        "relative_cumulative_only": {
+          "ranges": 212,
+          "bytes": 166065,
+          "max_substantive_ratio": 0.799031
+        },
+        "newly_admitted": 37,
+        "displaced": 1
+      }
+    },
+    "fixed_conditions": "Old ordered requests and their original geometry, verified extent and body size per revision, same per-span limit and same strict physical limit. No provider or App calls.",
+    "q06_exact_prior_prefix": {
+      "substantive_body_bytes": 5929,
+      "union_with_target_bytes": 4167,
+      "draft_limit_bytes": 4096,
+      "relative_only_limit_bytes": 4743
+    }
+  }
 }
