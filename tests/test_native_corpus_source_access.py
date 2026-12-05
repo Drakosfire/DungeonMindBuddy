@@ -638,8 +638,15 @@ def test_published_recap_search_mixes_only_truncated_episode_membership(
     assert incomplete
 
 
-def test_published_recap_search_keeps_shorter_choices_for_contended_revision(monkeypatch):
+@pytest.mark.parametrize('route_priority, transfer_order, expected_opened', [
+    (False, ('p3', 'p1', 'p2', 'p5', 'p4', 'p0'), ('p3', 'p1', 'p2', 'p5', 'p4')),
+    (True, ('p0', 'p1', 'p3', 'p2', 'p4', 'p5'), ('p0', 'p1', 'p3', 'p2', 'p4')),
+], ids=['shorter-within-tier', 'route-priority-preserved'])
+def test_published_recap_search_keeps_shorter_choices_for_contended_revision(
+    monkeypatch, route_priority, transfer_order, expected_opened,
+):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.services import native_source_candidate_scope
 
     access = object()
     budget = core.NativeRecapTransferBudget(lambda: access)
@@ -663,7 +670,7 @@ def test_published_recap_search_keeps_shorter_choices_for_contended_revision(mon
     pins = {match.pin.evidence_ref_id: match.pin for match in matches}
 
     def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
-        assert order == ('p3', 'p1', 'p2', 'p5', 'p4', 'p0')
+        assert order == transfer_order
         opened = []
         for ref in order:
             pin = pins[ref]
@@ -677,12 +684,15 @@ def test_published_recap_search_keeps_shorter_choices_for_contended_revision(mon
 
     monkeypatch.setattr(core, 'search_admitted_native_spans',
                         lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    if route_priority:
+        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+                            lambda *_: ({'p0'}, True))
     monkeypatch.setattr(core, '_open_recap_passages', open_passages)
     opened, incomplete = core._search_published_recaps(
         SimpleNamespace(source_presentation={}), access, sources,
         'What happened in the tower ruins?', reserve_transfer=budget,
     )
-    assert opened == ('p3', 'p1', 'p2', 'p5', 'p4')
+    assert opened == expected_opened
     assert incomplete
 
 

@@ -286,8 +286,8 @@ Check both acquisition and admission on fresh ordinary routes. The first ballot 
 The capped lexical search keeps the existing term-ranked shortlist and
 exact prose previews. When several shortlisted ranges from one revision
 would exceed its remaining substantive or physical allowance, that revision
-tries its smaller ranges first within its existing shortlist slots. Other
-revisions keep their slots. The same shared reservation owner still
+tries its smaller ranges first within the same chronology or rare-name
+priority tier. Other revisions keep their slots. The same shared reservation owner still
 authorizes each actual transfer. The ordering check performs no reads and
 does not consume the allowance. The fixed Q10 replay kept the 951-byte
 covering range and reduced the transferred union from 3,568 to 2,715 bytes

@@ -624,7 +624,7 @@ class NativeRecapTransferBudget:
         with self._lock:
             return self._reservation(key, ((pin.start_byte, pin.end_byte),)) is not None
 
-    def prioritize_shortlist(self, pins):
+    def prioritize_shortlist(self, pins, *, priority=()):
         """Prefer smaller ranges when siblings compete for the remaining allowance."""
         ordered = list(pins)
         groups = {}
@@ -638,7 +638,9 @@ class NativeRecapTransferBudget:
                 siblings = [ordered[index] for index in indices]
                 extents = tuple((pin.start_byte, pin.end_byte) for pin in siblings)
                 if self._reservation(key, extents) is None:
-                    siblings.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+                    siblings.sort(key=lambda pin: (
+                        pin.evidence_ref_id not in priority, pin.end_byte - pin.start_byte,
+                    ))
                     for index, pin in zip(indices, siblings, strict=True):
                         ordered[index] = pin
         return tuple(ordered)
@@ -760,7 +762,10 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     if not selected:
         return (), incomplete
     if isinstance(reserve_transfer, NativeRecapTransferBudget):
-        selected = tuple(pin.evidence_ref_id for pin in reserve_transfer.prioritize_shortlist(pins[ref] for ref in selected))
+        prioritized = reserve_transfer.prioritize_shortlist(
+            (pins[ref] for ref in selected), priority=priority,
+        )
+        selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
         prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
     )
