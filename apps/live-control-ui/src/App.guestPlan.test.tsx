@@ -56,10 +56,10 @@ it("opens the normal Plan surface in the session World", async () => {
   }, { timeout: 8000 });
   expect(screen.queryByRole("heading", { name: "Sign in to DungeonMind" })).not.toBeInTheDocument();
   expect(screen.getAllByText("New Plan").length).toBeGreaterThan(0);
-  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+  fireEvent.click(await screen.findByRole("button", { name: "Edit Markdown source" }));
   fireEvent.change(screen.getByRole("textbox", { name: "Plan Markdown" }), { target: { value: "# Guest Plan\n\nA clue." } });
   expect(screen.getByRole("textbox", { name: "Plan Markdown" })).toHaveValue("# Guest Plan\n\nA clue.");
-  fireEvent.click(screen.getByRole("button", { name: "Edit" }));
   fireEvent.click(screen.getByRole("button", { name: "Save Plan" }));
   await waitFor(() => expect(saved).toContain("A clue."));
   for (const path of ["/api/live/workspace-documents/world-plans", "/api/live/tiptap/markdown-write/prepare", "/api/live/tiptap/markdown-write/commit"]) {
