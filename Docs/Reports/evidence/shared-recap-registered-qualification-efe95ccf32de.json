@@ -3078,6 +3078,237 @@
           "literal_rank": 34,
           "app_shortlisted": false,
           "app_opened": false
+        },
+        "combined_primary_publication_rejected": {
+          "scope": "15 retained cases, old balance with original publication vs current balance and all nine hypothetical pins; exact hit/scope input replay, no provider/DB",
+          "changed_cases": 13,
+          "lexical_losses": {
+            "Q07": 2,
+            "Q10": 1,
+            "Q12": 2,
+            "Q16": 4
+          },
+          "Q14": {
+            "balance": true,
+            "baseline_requested": 217,
+            "baseline_scanned": 215,
+            "baseline_matches": 125,
+            "combined_requested": 219,
+            "combined_scanned": 213,
+            "combined_matches": 124,
+            "new_in_scope": 2,
+            "new_scanned": 2,
+            "new_opened": 2,
+            "open_order_changed": true,
+            "incoming_count": 2,
+            "outgoing_count": 2,
+            "lexical_gained": 1,
+            "lexical_lost": 0,
+            "packet_plus_lexical_gained": 1,
+            "packet_plus_lexical_lost": 0,
+            "packet_standalone_coverage": 3
+          },
+          "Q16": {
+            "q16_863_candidates": 1,
+            "q16_863_baseline_opened": 1,
+            "q16_863_combined_opened": 0,
+            "balance": true,
+            "baseline_requested": 217,
+            "baseline_scanned": 215,
+            "baseline_matches": 130,
+            "combined_requested": 219,
+            "combined_scanned": 213,
+            "combined_matches": 129,
+            "new_in_scope": 2,
+            "new_scanned": 2,
+            "new_opened": 2,
+            "open_order_changed": true,
+            "incoming_count": 3,
+            "outgoing_count": 4,
+            "lexical_gained": 0,
+            "lexical_lost": 4,
+            "packet_plus_lexical_gained": 0,
+            "packet_plus_lexical_lost": 0,
+            "packet_standalone_coverage": 4
+          },
+          "all_old_scans_preserved": null
+        },
+        "single_primary_publication_rejected": {
+          "scope": "15 retained cases, old balance with original publication vs current balance and all nine hypothetical pins; exact hit/scope input replay, no provider/DB",
+          "changed_cases": 11,
+          "lexical_losses": {
+            "Q10": 1
+          },
+          "Q14": {
+            "balance": true,
+            "baseline_requested": 217,
+            "baseline_scanned": 215,
+            "baseline_matches": 125,
+            "combined_requested": 218,
+            "combined_scanned": 214,
+            "combined_matches": 125,
+            "new_in_scope": 1,
+            "new_scanned": 1,
+            "new_opened": 1,
+            "open_order_changed": true,
+            "incoming_count": 1,
+            "outgoing_count": 1,
+            "lexical_gained": 1,
+            "lexical_lost": 0,
+            "packet_plus_lexical_gained": 1,
+            "packet_plus_lexical_lost": 0,
+            "packet_standalone_coverage": 3
+          },
+          "Q16": {
+            "target_scanned": true,
+            "target_matched": true,
+            "target_shortlisted": true,
+            "target_attempted": true,
+            "target_opened": true,
+            "q16_863_scanned": 0,
+            "q16_863_matched": 0,
+            "q16_863_shortlisted": 0,
+            "target_contains_863": 1,
+            "q16_863_candidates": 1,
+            "q16_863_baseline_opened": 1,
+            "q16_863_combined_opened": 0,
+            "balance": true,
+            "baseline_requested": 217,
+            "baseline_scanned": 215,
+            "baseline_matches": 130,
+            "combined_requested": 218,
+            "combined_scanned": 214,
+            "combined_matches": 129,
+            "new_in_scope": 1,
+            "new_scanned": 1,
+            "new_opened": 1,
+            "open_order_changed": true,
+            "incoming_count": 2,
+            "outgoing_count": 3,
+            "lexical_gained": 0,
+            "lexical_lost": 0,
+            "packet_plus_lexical_gained": 0,
+            "packet_plus_lexical_lost": 0,
+            "packet_standalone_coverage": 4
+          },
+          "all_old_scans_preserved": null
+        },
+        "append_only_term_schedule_rejected": {
+          "scope": "hypothetical append-only Core request order; not supported by current App interleaving; no App replay",
+          "changed_cases": 0,
+          "lexical_losses": {},
+          "Q14": {
+            "old_scanned_preserved": 215,
+            "old_scanned_total": 215,
+            "new_in_scope": 2,
+            "new_scanned": 0,
+            "target_in_scope": true,
+            "target_scanned": false,
+            "target_matched": false,
+            "target_raw_rank": null
+          },
+          "Q16": {
+            "old_scanned_preserved": 215,
+            "old_scanned_total": 215,
+            "new_in_scope": 2,
+            "new_scanned": 0,
+            "target_in_scope": true,
+            "target_scanned": false,
+            "target_matched": false,
+            "target_raw_rank": null
+          },
+          "all_old_scans_preserved": true
+        },
+        "direct_route_rejected": {
+          "scope": "offline lower/upper physical prefix bounds; not an exact direct-grant prefix",
+          "pending_same_ballot_sections": 0,
+          "results": {
+            "lexical_lower_bound": {
+              "baseline": {
+                "winner_is_original": true,
+                "winner_is_tail": false,
+                "winner_width": 1804,
+                "winner_score": 4,
+                "tail_fits_before": false,
+                "tail_scanned": false,
+                "tail_score": null,
+                "original_score": 4,
+                "scanned_count": 10,
+                "physical_same_source_before": 2800
+              },
+              "added": {
+                "winner_is_original": true,
+                "winner_is_tail": false,
+                "winner_width": 1804,
+                "winner_score": 4,
+                "tail_fits_before": false,
+                "tail_scanned": true,
+                "tail_score": 2,
+                "original_score": 4,
+                "scanned_count": 9,
+                "physical_same_source_before": 2800
+              }
+            },
+            "all_ledger_upper_bound": {
+              "baseline": {
+                "winner_is_original": true,
+                "winner_is_tail": false,
+                "winner_width": 1804,
+                "winner_score": 4,
+                "tail_fits_before": false,
+                "tail_scanned": false,
+                "tail_score": null,
+                "original_score": 4,
+                "scanned_count": 10,
+                "physical_same_source_before": 4006
+              },
+              "added": {
+                "winner_is_original": true,
+                "winner_is_tail": false,
+                "winner_width": 1804,
+                "winner_score": 4,
+                "tail_fits_before": false,
+                "tail_scanned": true,
+                "tail_score": 2,
+                "original_score": 4,
+                "scanned_count": 9,
+                "physical_same_source_before": 4006
+              }
+            }
+          }
+        },
+        "actual_secondary_owner_held_projection": {
+          "scope": "Actual App search and capped balance with mocked Core term rows and opens using exact retained bytes/pins. No real term query, provider, or storage I/O.",
+          "controls": 15,
+          "unchanged_open_orders": 14,
+          "lexical_witness_losses": 0,
+          "stored_writer_proofs_removed": 0,
+          "secondary_term_batches": 2,
+          "secondary_requested_term_pins": 4,
+          "Q14": {
+            "primary_requested": 217,
+            "secondary_requested": 2,
+            "previous_opens": 30,
+            "candidate_opens": 30,
+            "previous_charged_bytes": 30481,
+            "candidate_charged_bytes": 31153,
+            "old_donor_bytes": 951,
+            "new_tail_bytes": 1623,
+            "lexical_witness_gain": 1
+          },
+          "Q15": {
+            "primary_requested": 232,
+            "secondary_requested": 2,
+            "open_order_unchanged": true,
+            "stored_writer_passage_proofs_preserved": 14
+          },
+          "Q16": {
+            "primary_requested": 217,
+            "secondary_requested": 0,
+            "open_order_unchanged": true,
+            "opens": 31,
+            "existing_exact_witness_width": 863
+          }
         }
       }
     },

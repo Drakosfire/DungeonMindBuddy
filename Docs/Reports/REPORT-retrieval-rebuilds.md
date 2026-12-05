@@ -3001,6 +3001,54 @@ why the containing passage gets a slot without widening the shortlist or
 dropping existing evidence, then verify ordinary selection and reopening.
 [Schedule and identity receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
+Promoting every confirmed-window hit or breaking all literal-score ties at
+the cutoff opened the tail in the held Q14 replay. Both variants also lost
+three lexical witnesses. The old writer packet did not independently
+cover them after removing the passage that the new order displaced. A
+single tied-slot promotion preserved the witnesses and still missed the
+tail. Retain the literal priority outside the existing verified
+same-revision budget swap.
+
+Publishing all nine tails as ordinary term candidates recovered the Q14
+lexical witness, while losing two in Q07, one in Q10, two in Q12 and four
+in Q16. It displaced the exact 863-byte Q16 proof from the held opens.
+Publishing only the Q14 tail still lost one Q10 lexical witness. In that
+variant, the wider tail contained the Q16 proof and opened, preserving
+that range's bytes but changing its citation identity. Putting all new
+proofs at the end preserved the previous Core scans and scheduled none
+of the added proofs. These are held projections. The unchanged physical
+caps and identical old packet unions cannot qualify the changed
+acquisition paths.
+
+Q14's actual direct grant reused the 1,804-byte passage from the lexical
+capture. At least 2,800 bytes for that revision had already opened when
+the direct path ran. The proposed 1,623-byte tail does not overlap those
+ranges and cannot fit. Replacing the 951-byte range instead preserves its
+two terms in a different selected passage of the same priority tier and
+fits inside the current cap. The 951-byte range was absent from the
+stored writer's reopened passage proofs. A held swap preserves 30 opens,
+increases the projected transfer by 672 bytes, and gains the missing
+lexical witness without losing the original three. Literal overlap is
+still only a ranking signal. Keep the old packet and exact reopen checks.
+
+Keep the nine section tails separate from primary term scheduling. Only
+a standalone cutoff with a window confirmed by primary matches can check
+one extra term wave, and an existing successful primary swap skips the
+extra lookup. Candidate tail sources must already appear in the confirmed
+window and have multiple shortlisted passages. The exact tail's terms
+must match the continuity established by the primary scope. A replacement
+must preserve the donor's terms elsewhere in the same priority tier and
+pass the existing per-attempt reservation. Tail registration is additive.
+Existing primary proofs, adjacent fallbacks, and user citation authority
+stay intact.
+
+In the held replay Q14 keeps 30 opens and gains one coverable item. Q15
+keeps its opens despite the optional lookup. Q16 keeps its existing
+31 opens and 863-byte swap with zero extra lookup. Other held cases have
+no applicable window. These are simulations with retained exact term and
+proof data. Verify actual signed publication, index binding, secondary
+metadata work, ordinary selection and citation reopening before release.
+
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
 The retained App rows include SDK entry and controller outcome settlement

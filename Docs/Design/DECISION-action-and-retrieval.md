@@ -403,6 +403,18 @@ for later reads. An ordinary Build Q10 check delivered all six required
 items with the same five Jev calls and four source groups. Gate activation
 on the remaining ordinary cases, surfaces and serving cohort.
 [Refused-slot replay](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
+
+Keep optional section tails out of the ordinary term schedule. A confirmed
+standalone cutoff can use one term-only batch for section tails from
+already corroborated revisions when the ordinary window swap has no
+eligible replacement. A tail cannot establish the window. It can replace
+one slot only within the same exact revision and priority tier, while
+preserving the existing matched terms and fitting both byte allowances.
+Retain the original shortlist when no swap qualifies. The held controls
+preserved Q16's ordinary swap without a secondary lookup and recovered a
+newly coverable Q14 item. Measure the added lookup and writer-ready result
+in an ordinary turn before activation.
+[Section-tail qualification](../Reports/REPORT-retrieval-rebuilds.md#keep-q14-publication-separate-from-term-scheduling)
 [Ordinary Q10 qualification](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 
 The opening source offers in 19 retained Build ballots contained labels and
