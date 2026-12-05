@@ -424,11 +424,11 @@ class NativeBodyNavigation:
         if type(turn.graph_context_receipt) not in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             return tuple(rows)
         from .native_source_candidate_scope import (
-            explicit_source_pairs, opening_session_end, post_cutoff_source_pairs, post_named_recap_source_pairs, preferred_source_pairs,
+            explicit_source_pairs, opening_session_end, post_named_recap_source_pairs, preferred_source_pairs, recap_pairs_after,
         )
         self._source_choices()
         from application_state.agent_conversation.native_corpus import (
-            NativeAuthoredSourceReadV1, request_source_discovery_enabled,
+            NativeAuthoredSourceReadV1, lexical_session_cutoff, request_source_discovery_enabled,
         )
         references = set()
         if search is None or opening_session_end(turn.user_text) is not None:
@@ -442,7 +442,8 @@ class NativeBodyNavigation:
                         and request_source_discovery_enabled(
                             turn.graph_context_receipt, turn.graph_context_execution))
         query = view.query if view.query is not None else _navigation_query(turn)
-        excluded = post_cutoff_source_pairs(turn.user_text, self._source_display)
+        cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
+        excluded = recap_pairs_after(cutoff, self._source_display) if cutoff is not None else set()
         excluded |= post_named_recap_source_pairs(
             getattr(query, "named_recap_bound", None),
             self._source_display,
@@ -635,8 +636,7 @@ class NativeBodyNavigation:
 
     def _capture_search(self, grant, world_id, context):
         from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
-        from application_state.agent_conversation.native_corpus import lexical_query_text
-        from application_state.agent_conversation.corpus_source_search import session_cutoff
+        from application_state.agent_conversation.native_corpus import lexical_query_text, lexical_session_cutoff
 
         turn = self.adapter.fence.turn
         query = lexical_query_text(turn.graph_context_execution, turn.user_text)
@@ -644,8 +644,7 @@ class NativeBodyNavigation:
             raise ValueError("Native source capture query differs from its grant")
         cutoff = None
         if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
-            cutoffs = (session_cutoff(text) for text in {turn.user_text, query})
-            cutoff = min((int(match[1]) for match in cutoffs if match is not None), default=None)
+            cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
         trace = getattr(self.adapter, "trace", None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             capture = capture_native_sources(managed_world_id=world_id,

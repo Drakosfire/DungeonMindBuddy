@@ -65,8 +65,7 @@ def _writer_assertion_reads(execution, *, passages_only):
     if len(campaigns) != 1 or None in campaigns:
         return records
     campaign, = campaigns
-    from .corpus_source_search import session_cutoff
-    cutoff = session_cutoff(execution.policy.action.intent.message)
+    cutoff = bodies.lexical_session_cutoff(execution, execution.policy.action.intent.message)
     included = []
     for event, read in records:
         metadata = read.assertion.metadata
@@ -80,7 +79,7 @@ def _writer_assertion_reads(execution, *, passages_only):
                 payload = temporal.payload
                 episode = payload.get("episode") if isinstance(payload, Mapping) else None
                 session = re.fullmatch(r"session-(\d+)", episode) if isinstance(episode, str) else None
-                if session is not None and int(session[1]) > int(cutoff[1]):
+                if session is not None and int(session[1]) > cutoff:
                     continue
         included.append((event, read))
     return tuple(included)

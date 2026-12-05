@@ -203,3 +203,54 @@ def test_contextual_search_capture_uses_granted_query_and_keeps_original(monkeyp
     with pytest.raises(ValueError, match="differs from its grant"):
         navigation._capture_search(literal_grant, captured.world_id, SimpleNamespace(principal=None))
     assert searches == [query]
+
+
+def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(monkeypatch):
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    captured = _build_capture()
+    proposal = captured.bind_result(
+        '{"route":"return_to_jev","request":"By the end of Session 9, what name was used?","basis":[1]}'
+    )
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    execution = SimpleNamespace(events=(), policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id),
+    )))
+    turn = SimpleNamespace(user_text="Check again", graph_context_execution=execution,
+        graph_context_receipt=SurfaceNativeContextReceiptV1.model_construct())
+    view = SimpleNamespace(turn=turn, query=SimpleNamespace())
+    navigation = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    navigation._source_display = {
+        (str(n), "r"): {"label": f"Session {n}", "session_id": f"session-{n}", "kind": "recap",
+            "status": "available", "origin_matches_current_metadata": True, "campaign_id": "c1"}
+        for n in (8, 10)
+    }
+    navigation._direct_sources = {str(n): ((str(n), "r"), "digest", {}) for n in (8, 10)}
+    monkeypatch.setattr(navigation, "_source_choices", lambda: [])
+    monkeypatch.setattr(navigation, "_expanded", lambda _: True)
+    found = navigation._scoped_offers([SimpleNamespace(handle=str(n)) for n in (8, 10)], None, view=view)
+    assert [row.handle for row in found] == ["8"]
+
+
+def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch):
+    from application_state.agent_conversation import native_writer
+
+    original = "As of Session 8, check again."
+    captured = _build_capture(original_message=original)
+    proposal = captured.bind_result(
+        '{"route":"return_to_jev","request":"By the end of Session 9, which name was used?","basis":[1]}'
+    )
+    search = ContextualBuildSearchV1.from_proposal(captured, proposal, submission_id=UUID(int=6))
+    execution = SimpleNamespace(policy=SimpleNamespace(action=SimpleNamespace(
+        contextual_source_search=search, intent=SimpleNamespace(world_id=captured.world_id, message=original),
+    )))
+    scope = SimpleNamespace(axis="dungeonbuddy.scope:campaign", value="c1")
+    records = tuple((None, SimpleNamespace(assertion=SimpleNamespace(metadata=SimpleNamespace(
+        scope=(scope,), temporal_scope=SimpleNamespace(kind="domain_ref",
+            schema_term="dungeonbuddy.time:fictional_anchor_v1", payload={"episode": f"session-{n}"}),
+    )))) for n in (8, 9, 10))
+    support = SimpleNamespace(catalog=SimpleNamespace(source=SimpleNamespace(registered_campaign_id="c1")))
+    monkeypatch.setattr(native_writer.assertions, "selected_read_records", lambda _: records)
+    monkeypatch.setattr(native_writer.bodies, "writer_passage_supports", lambda *_: (support,))
+    assert native_writer._writer_assertion_reads(execution, passages_only=True) == records[:1]

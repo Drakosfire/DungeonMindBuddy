@@ -740,12 +740,20 @@ def native_corpus_search_handle(query_sha256):
 
 def lexical_query_text(execution, original_message):
     """Return the query owned by the policy while preserving the raw turn."""
-    action = getattr(execution.policy, "action", None)
+    action = getattr(getattr(execution, "policy", None), "action", None)
     search = getattr(action, "contextual_source_search", None)
     if search is None:
         return original_message
     search.require_request(world_id=action.intent.world_id, original_message=original_message)
     return search.query
+
+
+def lexical_session_cutoff(execution, original_message):
+    from .corpus_source_search import session_cutoff
+
+    query = lexical_query_text(execution, original_message)
+    matches = (session_cutoff(text) for text in {original_message, query})
+    return min((int(match[1]) for match in matches if match is not None), default=None)
 
 
 def body_frame(reads):
