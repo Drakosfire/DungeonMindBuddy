@@ -16,7 +16,6 @@ import { SurfaceContextAction, SurfaceContextStatus } from "../surfaceInteractio
 
 import { DocumentConversationDock, type PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import { usePublishWorldBuildConversation, type SavedWorldBuildConversationContext } from "../agentInteraction/WorldAgentConversation";
-import type { AppChromeToolsGeneration } from "../chrome/AppChrome";
 import { authenticatedApiFetch, getBuildSourceNavigation } from "../api/liveApi";
 import { MarkdownCanvas } from "../markdownCanvas/MarkdownCanvas";
 import {
@@ -54,13 +53,11 @@ function BuildPresentableSourceView({
   editSlots,
   navigationTarget,
   composeBridge,
-  onEditorTools,
 }: {
   composeBridge: BuildComposeBridge;
   session: MarkdownCanvasSessionValue;
   editSlots: MarkdownCanvasSlots;
   navigationTarget: BuildSourceNavigationTarget;
-  onEditorTools?: (tools: AppChromeToolsGeneration | null) => void;
 }) {
   useBuildAutosave(session);
   const { status: authStatus, subject } = useHostedAuthStatus();
@@ -108,13 +105,6 @@ function BuildPresentableSourceView({
     return () => window.clearTimeout(timer);
   }, [authStatus, subject, session.editor, session.documentKey, session.record, session.snapshot, session.dirty, session.handleEditorUpdate, navigationTarget.status]);
   useEffect(() => {
-    onEditorTools?.({ target: { kind: "document", id: session.record!.document_id },
-      tools: { sections: [{ id: "build-document", title: "Document", defaultOpen: true, actions: [],
-        panel: <BuildEditorToolsPanel editor={session.editor}/> }] } });
-    return () => onEditorTools?.(null);
-  }, [onEditorTools, session.editor, session.record?.document_id]);
-
-  useEffect(() => {
     const handle = (event: Event) => {
       const action = (event as CustomEvent<BuildStudioAction>).detail;
       if (action === "image") void openMedia();
@@ -141,6 +131,10 @@ function BuildPresentableSourceView({
       <BuildSourceReader showOutline={false} title={session.record!.title}
         markdown={session.snapshot!.committed_markdown ?? ""} dirty={session.dirty} navigationTarget={navigationTarget} />
     </details> : null}
+    {session.editor && <details>
+      <summary>Format and outline</summary>
+      <BuildEditorToolsPanel editor={session.editor} />
+    </details>}
     {showEmptySourcePrompt ? <section className="build-empty-document-prompt" data-testid="build-empty-document-prompt" aria-label="A beginning for this page">
       <div className="build-empty-document-prompt__art" aria-hidden="true">
         <svg viewBox="0 0 120 104" fill="none">
@@ -291,8 +285,7 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
  * Document authority lives on MarkdownCanvasSession (provider is owned by BuildSurfacePage).
  * Saved evidence remains separate from the directly editable working document.
  */
-export function BuildSurfaceShell({ onEditorTools, onReviewTarget, onDocumentHeader }: {
-  onEditorTools?: (tools: AppChromeToolsGeneration | null) => void;
+export function BuildSurfaceShell({ onReviewTarget, onDocumentHeader }: {
   onReviewTarget?: (target: HTMLDivElement | null) => void;
   onDocumentHeader?: (target: HTMLDivElement | null) => void;
 }) {
@@ -583,7 +576,6 @@ export function BuildSurfaceShell({ onEditorTools, onReviewTarget, onDocumentHea
           editSlots={editSlots}
           navigationTarget={navigationTarget}
           composeBridge={composeBridge}
-          onEditorTools={onEditorTools}
         />
       )}
       <div className="build-run-review-host" ref={onReviewTarget} />

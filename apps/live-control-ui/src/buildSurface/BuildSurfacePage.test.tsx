@@ -16,7 +16,7 @@ import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
-import { AppChrome, type AppChromeToolsGeneration } from "../chrome/AppChrome";
+import { AppChrome } from "../chrome/AppChrome";
 import type { MarkdownCanvasSessionValue } from "../markdownCanvas/markdownCanvasTypes";
 import * as markdownCanvasSessionModule from "../markdownCanvas/MarkdownCanvasSession";
 import { useAgentInteraction } from "../agentInteraction/AgentInteractionProvider";
@@ -620,16 +620,15 @@ describe("BuildSurfacePage", () => {
     let current!: MarkdownCanvasSessionValue;
     function Probe() { current = useMarkdownCanvasSession(); return null; }
     function Workspace() {
-      const [tools, setTools] = useState<AppChromeToolsGeneration | null>(null);
-      return <AppChrome activeRoute="build" editorTools={tools} editToolboxLayout="dock" workspaceLayout="bounded">
+      return <AppChrome activeRoute="build" editToolboxLayout="dock" workspaceLayout="bounded">
         <MarkdownCanvasSessionProvider documentId={DOC_ID} surface="build" kind="worldbuilding_source" saveConflictsWith={BUILD_SAVE_CONFLICTS_WITH}>
-          <BuildReferenceCapability documentId={DOC_ID}><BuildSurfaceShell onEditorTools={setTools} /><Probe /></BuildReferenceCapability>
+          <BuildReferenceCapability documentId={DOC_ID}><BuildSurfaceShell /><Probe /></BuildReferenceCapability>
         </MarkdownCanvasSessionProvider>
       </AppChrome>;
     }
     render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider><Workspace /><ToolHost /></PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
     const mountedEditor = await screen.findByTestId("build-markdown-editor");
-    await user.click(screen.getByRole("button", { name: "Edit", exact: true }));
+    await user.click(screen.getByText("Format and outline", { selector: "summary" }));
     const outline = screen.getByRole("navigation", { name: "On this page" });
     const guards = within(outline).getAllByRole("button", { name: "Guard", exact: true });
     expect(guards).toHaveLength(2);
@@ -658,7 +657,7 @@ describe("BuildSurfacePage", () => {
     expect(editor.querySelector("[contenteditable=\"true\"]")).not.toBeNull();
     expect(screen.queryByRole("button", { name: "Read source" })).not.toBeInTheDocument();
     expect(screen.getByTestId("build-navbar-save")).toBeDisabled();
-    await user.click(screen.getByRole("button", { name: "Edit", exact: true }));
+    await user.click(screen.getByText("Format and outline", { selector: "summary" }));
     expect(within(screen.getByRole("navigation", { name: "On this page" })).getByRole("button", { name: "Guard headquarters" })).toBeInTheDocument();
     expect(screen.getByRole("group", { name: "Text formatting" })).toBeInTheDocument();
     expect(editor.querySelector("[contenteditable=\"true\"]")).not.toBeNull();
