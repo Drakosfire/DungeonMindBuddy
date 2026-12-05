@@ -5242,12 +5242,28 @@ def test_pending_native_authorization_refuses_bad_proof_or_lost_current_fence(mo
 
 
 @pytest.mark.parametrize('failure', ['missing_prompt', 'changed_prompt', 'wire', 'access', 'expired'])
-def test_pending_native_sdk_entry_refuses_missing_capture_or_lost_access(monkeypatch, failure):
+@pytest.mark.parametrize('guarded', [False, True])
+def test_pending_native_sdk_entry_refuses_missing_capture_or_lost_access(monkeypatch, failure, guarded):
     from datetime import timedelta
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from application_state.agent_conversation.service import NativeCheckpointHandoff
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
     from tests.test_surface_native_execution import outcomes
     with pending_native_dispatch_case(monkeypatch) as (state, auth, proof, _, call):
         call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)
+        handoff, guards = NativeCheckpointHandoff(), []
+        if guarded:
+            saved = state.turn.model_copy(deep=True)
+            image = repository.RetrievalCheckpointImage((), 0)
+            handoff.committed = saved, image
+            state.authorize = PendingBuildWorldAccess(state.turn.world_id, lambda _: False if state.denied else None)
+
+            def check_guard(_conn, turn, checkpoint):
+                assert turn is saved and checkpoint is image
+                guards.append(turn)
+
+            monkeypatch.setattr(repository, 'guard_retrieval_checkpoint', check_guard)
         before = state.persisted
         entry = outcomes(auth, len(state.turn.graph_context_execution.events))[0]
         if failure == 'missing_prompt': state.prompt_count = 0
@@ -5256,9 +5272,36 @@ def test_pending_native_sdk_entry_refuses_missing_capture_or_lost_access(monkeyp
         elif failure == 'access': state.denied = True
         else: state.now += timedelta(hours=1)
         with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
-            call('enter_pending_app_page_sdk', outcome=entry, prepared_request_json=proof['request_json'])
+            call('enter_pending_app_page_sdk', outcome=entry, prepared_request_json=proof['request_json'],
+                checkpoint_handoff=handoff)
+        assert len(guards) == int(guarded) and handoff.committed is None
         assert state.persisted == before
         assert not any(e.event_id == entry.event_id for e in state.turn.graph_context_execution.events)
+
+
+def test_pending_native_sdk_entry_loads_durable_turn_after_lease_advance(monkeypatch):
+    from datetime import timedelta
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from application_state.agent_conversation.service import NativeCheckpointHandoff
+    from tests.test_surface_native_execution import outcomes
+
+    with pending_native_dispatch_case(monkeypatch) as (state, auth, proof, _, call):
+        saved, fresh = call('authorize_pending_native_retrieval', authorization=auth, prepared_input_proof=proof)
+        assert fresh
+        handoff = NativeCheckpointHandoff((saved, repository.RetrievalCheckpointImage((), 0)))
+        state.turn = saved.model_copy(update={
+            'revision': saved.revision + 1,
+            'claim_expires_at': saved.claim_expires_at + timedelta(seconds=30),
+        })
+        state.authorize = PendingBuildWorldAccess(state.turn.world_id, lambda _: None)
+        state.locks.clear()
+        entry = outcomes(auth, len(state.turn.graph_context_execution.events))[0]
+        updated, fresh = call('enter_pending_app_page_sdk', outcome=entry,
+            prepared_request_json=proof['request_json'], checkpoint_handoff=handoff)
+        assert fresh and updated.graph_context_execution.events[-1] == entry
+        assert state.locks == ['world', 'conversation', 'turn']
+        assert handoff.committed is None
 
 
 @pytest.mark.parametrize('failure', [

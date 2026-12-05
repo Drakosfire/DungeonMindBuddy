@@ -4247,7 +4247,8 @@ class AgentConversationService:
 
     def authorize_pending_native_retrieval(self, world_id, conversation_id, turn_id, *,
                                            expected_revision, expected_attempt, authorization,
-                                           prepared_input_proof, authorize_current_access):
+                                           prepared_input_proof, authorize_current_access,
+                                           checkpoint_handoff=None):
         """Admit exact native SDK bytes under the pending pointer/claim fence.
 
         This grants dispatch admission only. Core public access and selected-read
@@ -4255,6 +4256,9 @@ class AgentConversationService:
         """
         from .native_retrieval import NativeRetrievalAuthorizedV1, verify_input
         from .build_pending_app_coverage import pending_writer_access_pages
+        owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
+        if owns_handoff:
+            checkpoint_handoff.committed = None
         world_id = _world_id(world_id)
         if (type(authorization) is not NativeRetrievalAuthorizedV1
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4285,7 +4289,12 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('Pending retrieval identity was reused with changed content')
-            return self._append_pending_retrieval_suffix(conn, turn, (authorization,))
+            if not owns_handoff or _locked_pending_append_input(turn, authorize_current_access) is None:
+                return self._append_pending_retrieval_suffix(conn, turn, (authorization,))
+            updated, fresh, committed = self._append_pending_retrieval_suffix(
+                conn, turn, (authorization,), retain_checkpoint=True)
+        checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def record_pending_native_selection(self, world_id, conversation_id, turn_id, *,
                                         expected_revision, expected_attempt, selection,
@@ -4407,7 +4416,8 @@ class AgentConversationService:
 
     def enter_pending_app_page_sdk(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, outcome,
-                                    prepared_request_json, authorize_current_access):
+                                    prepared_request_json, authorize_current_access,
+                                    checkpoint_handoff=None):
         """True is the one-shot SDK-entry grant for an already admitted request.
 
         A lost entry response must not be retried as another model call. Exact
@@ -4417,6 +4427,7 @@ class AgentConversationService:
         from .native_execution import BuildAppPageSelectionAuthorizedV1, BuildSourceScopeAuthorizedV1
         from .types import ProviderAttemptAuthorizedEventV5
         from .build_source_free import BuildAppPageCatalogObservedV1
+        from .native_retrieval import NativeRetrievalAuthorizedV1
         world_id = _world_id(world_id)
         if (type(outcome) is not ProviderOutcomeEventV1 or outcome.outcome != 'sdk_entered'
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4427,9 +4438,15 @@ class AgentConversationService:
             outcome = ProviderOutcomeEventV1.model_validate_json(outcome.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        guarded_prefix = None
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+                final_event_type=NativeRetrievalAuthorizedV1)
+            if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
+                guarded_prefix = owned
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             authorizations = [event for event in turn.graph_context_execution.events
                               if isinstance(event, ProviderAttemptAuthorizedEventV1)]
             authorization = authorizations[-1] if authorizations else None
@@ -4437,7 +4454,6 @@ class AgentConversationService:
                        or type(authorization) is BuildSourceScopeAuthorizedV1)
             writer_selection = (type(authorization) is ProviderAttemptAuthorizedEventV5 and authorization.context_phase == 'writer_selection')
             from .build_pending_app_coverage import BuildAppCoverageAuthorizedV1, pending_app_coverage_reads
-            from .native_retrieval import NativeRetrievalAuthorizedV1
             if (not initial and not writer_selection and type(authorization) not in (BuildAppPageSelectionAuthorizedV1, BuildAppCoverageAuthorizedV1, NativeRetrievalAuthorizedV1)
                     or authorization is None or outcome.provider_attempt_id != authorization.provider_attempt_id):
                 raise ApplicationStateValidationError('Pending SDK entry lacks its latest admitted Build controller')
@@ -4460,7 +4476,8 @@ class AgentConversationService:
                     return turn, False
                 raise ApplicationStateConflictError('Pending controller already has an observed SDK outcome')
             if type(authorization) is NativeRetrievalAuthorizedV1:
-                return self._append_pending_retrieval_suffix(conn, turn, (outcome,))
+                return self._append_pending_retrieval_suffix(conn, turn, (outcome,),
+                    guarded_image=guarded_prefix[1] if guarded_prefix is not None else None)
             return self._append_pending_checked(conn, turn, outcome, expected_revision,
                 authorize_current_access=authorize_current_access)
 

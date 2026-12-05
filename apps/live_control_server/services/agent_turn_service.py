@@ -1633,6 +1633,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, outcome: Any,
         prepared_request_json: str, authorize_current_access: Callable[..., bool],
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def record_pending_app_controller_outcome(
@@ -1940,6 +1941,7 @@ class _ClaimFence:
                 else:
                     if self._checkpoint_handoff is not None and type(self.service) is AgentConversationService:
                         if method_name in {
+                            "authorize_pending_native_retrieval", "enter_pending_app_page_sdk",
                             "record_pending_app_controller_outcome", "record_pending_native_selection",
                             "record_pending_build_writer_selection", "authorize_pending_build_writer",
                             "authorize_native_direct_sources", "observe_native_direct_sources",

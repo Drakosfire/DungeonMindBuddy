@@ -3293,6 +3293,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 
 @pytest.mark.parametrize("interrupt_after,finish_after_reads", [
     (None, False), (None, True), ("grant", True), ("observation", True), ("ballot_response", True),
+    ("ballot_authorization_rollback", True), ("ballot_authorization_ack", True),
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
     ("source_grant_ack", True),
 ])
@@ -3382,7 +3383,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
 
     appended = []
-    guarded_selections, guarded_writers, guarded_sources = [], [], []
+    guarded_entries, guarded_selections, guarded_writers, guarded_sources = [], [], [], []
     guard_checkpoint = repository.guard_retrieval_checkpoint
 
     def track_guard(conn, turn, checkpoint):
@@ -3392,6 +3393,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 guarded = guarded_sources
             elif type(last) is t.BuildWriterEvidenceSelectionV2:
                 guarded = guarded_writers
+            elif last.kind == "native_retrieval_authorized_v1":
+                guarded = guarded_entries
             else:
                 guarded = guarded_selections
             if not guarded and interrupt_after is None:
@@ -3459,10 +3462,15 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     committed, staged_handoffs = [], []
     if interrupt_after in {
+        "ballot_authorization_rollback", "ballot_authorization_ack",
         "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
     }:
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
         append_suffix = AgentConversationService._append_pending_retrieval_suffix
         interrupt_type = {
+            "ballot_authorization_rollback": NativeRetrievalAuthorizedV1,
+            "ballot_authorization_ack": NativeRetrievalAuthorizedV1,
             "ballot_response": t.ProviderOutcomeEventV1,
             "writer_selection": t.BuildWriterEvidenceSelectionV2,
             "writer_selection_ack": t.BuildWriterEvidenceSelectionV2,
@@ -3538,6 +3546,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
+    dispatched_native_entries = []
+
     def before_provider(adapter, provider):
         if not adapters:
             assert provider == "typesafe"
@@ -3554,6 +3564,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 assert opening.context_phase == "select" and entered.outcome == "sdk_entered"
                 assert opening.provider_attempt_id == entered.provider_attempt_id
                 assert repository.get_turn(conn, turn.world_id, turn.turn_id) == turn
+        if provider == "typesafe":
+            dispatched_native_entries.extend(
+                event for event in adapter.fence.turn.graph_context_execution.events
+                if event.kind == "native_retrieval_authorized_v1"
+                and event.provider_attempt_id == adapter.last_provider_attempt_id
+            )
         adapters.append(adapter)
 
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
@@ -3561,12 +3577,16 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         direct_source=True, before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
     if interrupt_after in {
+        "ballot_authorization_rollback", "ballot_authorization_ack",
         "ballot_response", "writer_selection", "writer_selection_ack", "source_grant_rollback", "source_grant_ack",
     }:
         assert case.response.status_code >= 400, case.response.text
         staged, = staged_handoffs
         assert not guarded_writers
-        if interrupt_after == "ballot_response":
+        if interrupt_after.startswith("ballot_authorization_"):
+            assert not guarded_entries and not guarded_selections and not physical_reads
+            assert not dispatched_native_entries
+        elif interrupt_after == "ballot_response":
             assert not guarded_selections and not physical_reads
         elif interrupt_after.startswith("source_grant_"):
             assert guarded_selections and not guarded_sources and not physical_reads
@@ -3608,7 +3628,13 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert len(locked_admissions) == sum(row['operation'] in admission_operations for row in trace['app_storage'])
     assert locked_admissions
     rows = trace['retrieval_work']
+    entries = [row for row in trace['app_storage'] if row['operation'] == 'enter_pending_app_page_sdk']
+    assert len(guarded_entries) == sum("turn_decode_validation" not in row["metrics"] for row in entries)
+    assert [event.provider_attempt_id for event in guarded_entries] == [
+        event.provider_attempt_id for event in dispatched_native_entries
+    ]
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
+    assert len(guarded_entries) == len(selections)
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
     assert len(guarded_writers) == 1
