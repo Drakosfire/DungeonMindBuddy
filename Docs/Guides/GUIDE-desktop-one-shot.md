@@ -59,6 +59,11 @@ the GM to look up the source separately.
 cold open, the next review suggests that scene. Choose another scene in the menu
 when you want to start there.
 
+In Plan’s **Document** view, open **Scene ideas**, enter a title, and choose
+**Save idea**. It saves with the Plan and stays out of the playable scene list.
+When ready, choose **Place before**, select an existing scene, and choose
+**Place scene**. The idea becomes a playable card at that position.
+
 If you know the source, open **Browse saved sources** in scene prep. Load the
 World’s saved documents, choose a document and section, check the preview, and
 choose **Add passage to** the named scene. The link opens that section in Plan

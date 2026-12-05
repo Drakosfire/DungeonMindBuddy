@@ -29,7 +29,9 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, prepareSceneIdeaPlacement, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { PlanSceneIdeas } from "./components/PlanSceneIdeas";
+import { readSceneIdeas, writeSceneIdeas } from "./sceneIdeas";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
@@ -1957,6 +1959,35 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     });
   };
 
+  const updateSceneIdeas = (ideas: string[], placement?: {title: string; beforeSceneId: string}) => {
+    if (!isCurrentEditTarget() || guestBuildActive() || composing || sourceEditingRef.current || cardsViewActive
+      || recoveryConflict || structureProtectionRef.current || fidelityBlocked || authoringHoldRef.current !== null
+      || pendingWriteRef.current !== null || presentationRef.current) throw new Error("Open a ready Plan in Document view to edit scene ideas.");
+    const active = editorRef.current;
+    const original = markdownRef.current;
+    let next = writeSceneIdeas(original, ideas);
+    let placedSceneId: string | undefined;
+    if (placement) {
+      if (!active || !readSceneIdeas(original).includes(placement.title)) throw new Error("The scene idea is no longer available.");
+      if (!active.state.doc.eq(active.schema.nodeFromJSON(markdownToTiptapDoc(original).doc))) {
+        throw new Error("The Plan editor is updating. Try placing the idea again.");
+      }
+      const result = prepareSceneIdeaPlacement(active, placement.beforeSceneId, placement.title);
+      next = preserveLeadingYamlFrontmatter(next, result.body);
+      placedSceneId = result.sceneId;
+    }
+    if (next === original) return;
+    markdownRef.current = next;
+    setMarkdown(next);
+    persistEditorDraft(titleRef.current, next, ++editGenerationRef.current);
+    setAutoSavePaused(false);
+    setError(null);
+    if (placedSceneId) {
+      setEditorGeneration(value => value + 1);
+      setMessage("Scene placed in the adventure.");
+    }
+  };
+
   const saveRef = useRef(save);
   saveRef.current = save;
   const persistEditorDraftRef = useRef(persistEditorDraft);
@@ -2757,6 +2788,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               }} />
           )}
         </section>}
+        {status === "ready" && !guestBuildActive() && !cardsViewActive && !sourceEditing && !composing && <PlanSceneIdeas
+            key={`ideas:${navigationIdentity}`} markdown={markdown} scenes={navigationScenes}
+            disabled={saving || recoveryConflict || fidelityBlocked || !!presentationRef.current}
+            onSave={ideas => updateSceneIdeas(ideas)}
+            onPlace={(title, beforeSceneId) => updateSceneIdeas(readSceneIdeas(markdownRef.current).filter(idea => idea !== title), {title, beforeSceneId})} />}
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}

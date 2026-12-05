@@ -185,6 +185,29 @@ function newOpeningScene(editor: Editor, label: string) {
     editor.schema.text(label));
 }
 
+/** Prepare a placed title without mutating the mounted editor until the Plan saves the whole draft. */
+export function prepareSceneIdeaPlacement(editor: Editor, beforeSceneId: string, title: string) {
+  if (editor.isDestroyed || !editor.isEditable || planCardScopeKey.getState(editor.state)?.active) {
+    throw new Error('Open the editable Plan Document to place the idea.');
+  }
+  const state = editor.state;
+  const before = indexPlayableStructureV2(state.doc.toJSON());
+  if (before.status !== 'ready' || !before.index.scenes.some(scene => scene.sceneId === beforeSceneId)) {
+    throw new Error('Select a scene from the current Plan.');
+  }
+  let position: number | undefined;
+  state.doc.forEach((node, offset) => {
+    if (node.type.name === 'heading' && node.attrs.playableElementKind === 'scene'
+      && node.attrs.playableElementId === beforeSceneId) position = offset;
+  });
+  if (position === undefined) throw new Error('The selected scene heading is no longer available.');
+  const heading = newOpeningScene(editor, title);
+  const next = state.tr.insert(position, heading).doc;
+  if (indexPlayableStructureV2(next.toJSON()).status !== 'ready') throw new Error('The idea could not be placed here.');
+  verifyRoundtrip(editor, next);
+  return {body: tiptapJsonToSemanticMarkdown(next.toJSON()), sceneId: heading.attrs.playableElementId as string};
+}
+
 function hasPlayableContent(node: PMNode) {
   if (node.textContent.trim()) return true;
   let media = node.type.name === 'mediaImage';
