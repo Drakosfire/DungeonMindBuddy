@@ -4,6 +4,7 @@ from uuid import UUID
 import pytest
 
 from application_state.agent_conversation.contextual_followup import (
+    BoundContextualFollowupV1,
     ContextualHandoffV1,
     ContextualQuestionV1,
     ContextualReplyV1,
@@ -140,3 +141,21 @@ def test_last_message_alone_cannot_ground_a_contextual_handoff():
         captured.bind_result(
             '{"route":"return_to_jev","request":"Verify the name in played records.","basis":[5]}'
         )
+
+
+@pytest.mark.parametrize("result", [
+    {"route": "return_to_jev", "request": "Check the name.", "basis": [99]},
+    {"route": "return_to_jev", "request": "Check the name.", "basis": [5]},
+    {"route": "ask_user", "question": "Which?", "options": [
+        {"label": "Name", "request": "Check the played records."},
+        {"label": "Name", "request": "Check the current draft."},
+    ]},
+])
+def test_replay_rechecks_result_even_with_correct_input_hash(result):
+    captured = _build_capture()
+    valid = captured.bind_result('{"route":"reply_user","reply":"Understood."}')
+    replayed = BoundContextualFollowupV1.model_validate_json(json.dumps(
+        {"input_sha256": valid.input_sha256, "result": result}
+    ))
+    with pytest.raises(ValueError):
+        replayed.require_input(captured)

@@ -91,12 +91,15 @@ class ContextualFollowupInputV1(Strict):
 
     def bind_result(self, raw: str) -> "BoundContextualFollowupV1":
         result = decode_contextual_followup(raw, message_count=len(self.dialogue))
+        self.require_prior_basis(result)
+        return BoundContextualFollowupV1(input_sha256=canonical_sha256(self), result=result)
+
+    def require_prior_basis(self, result: ContextualFollowupV1) -> None:
         if isinstance(result, ContextualHandoffV1) and not any(
             index < len(self.dialogue) and self.dialogue[index - 1].text.strip()
             for index in result.basis
         ):
             raise ValueError("A contextual handoff needs a nonblank prior message")
-        return BoundContextualFollowupV1(input_sha256=canonical_sha256(self), result=result)
 
 
 class BoundContextualFollowupV1(Strict):
@@ -106,8 +109,11 @@ class BoundContextualFollowupV1(Strict):
     result: ContextualFollowupV1
 
     def require_input(self, captured: ContextualFollowupInputV1) -> None:
+        """Replay a trusted App proposal through the same input checks."""
         if self.input_sha256 != canonical_sha256(captured):
             raise ValueError("Clarification input changed after model dispatch")
+        _validate_result(self.result, message_count=len(captured.dialogue))
+        captured.require_prior_basis(self.result)
 
 
 def build_followup_input(
@@ -138,6 +144,11 @@ def decode_contextual_followup(raw: str, *, message_count: int) -> ContextualFol
     if len(raw.encode("utf-8")) > 16_384:
         raise ValueError("Clarification output exceeds its byte limit")
     result = _RESULT.validate_python(strict_json(raw))
+    _validate_result(result, message_count=message_count)
+    return result
+
+
+def _validate_result(result: ContextualFollowupV1, *, message_count: int) -> None:
     if isinstance(result, ContextualHandoffV1):
         if max(result.basis) > message_count or len(set(result.basis)) != len(result.basis):
             raise ValueError("Clarification basis must identify distinct supplied messages")
@@ -146,4 +157,3 @@ def decode_contextual_followup(raw: str, *, message_count: int) -> ContextualFol
         requests = {normalize("NFC", " ".join(option.request.split()).casefold()) for option in result.options}
         if len(labels) != len(result.options) or len(requests) != len(result.options):
             raise ValueError("Clarification choices must have distinct labels and requests")
-    return result
