@@ -253,12 +253,23 @@ Luna matched **50/54** expected routes and passed the structural result
 contract on all 54. Gateway receipts confirmed the pinned OpenAI provider
 for `openai/gpt-6-luna`. Median inference was 1,634 ms. Receipts reported
 38,133 uncached input tokens, zero cached input tokens, 3,434 output tokens,
-and $0.0087773 total cost. Semantic scoring of replies, option labels and
-handoff wording remains open.
+and $0.0087773 total cost.
+
+A local review checked each output against the dialogue and the independent
+expectations. **42/54** passed both route and meaning. The pass counts were
+14/18 direct replies, 12/18 choice questions, and 16/18 handoffs. Four misses
+changed the required route. Eight chose the right route but missed the
+meaning or dropped a material constraint. In six choice questions, the title
+or question identified the right alternatives, but the individual requests
+omitted details needed if the GM clicked one. Examples included the year,
+which agenda item must remain, the materials to correct, or the audience for
+a rewrite. One reply interpreted a quoted stage response as an instruction
+to pause. One handoff treated a printer's date as evidence of posting order.
+Case-level evaluator notes remain local.
 
 The two panels shared 40 dialogues. Jev forwarded 12 of them. Luna matched the
-expected route on nine of those, including five direct replies and four
-handoffs. The other three proposed more work where the expected outcome was
+expected route and meaning on nine of those, including five direct replies
+and four handoffs. The other three proposed more work where the expected outcome was
 a direct reply. This comparison pairs independent outputs. The joined
 workflow still needs to execute the grounded request, reopen the citation,
 and verify the final turn in signed-in Buddy. Any tuning informed by these
