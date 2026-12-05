@@ -612,6 +612,8 @@ Carry the validated live retrieval state through Jev decisions, source reads and
 
 ### Keep the admitted prefix in memory between steps
 
+The [priority queue](../Roadmaps/ROADMAP-shared-retrieval.md#restore-the-admitted-turn-and-remove-redundant-app-work) brings forward the guarded Build ballot owner and four App deletions. Remove unused execution reads from trace snapshots and standalone progress commits. Batch compatible reads from one ballot and delete repeated prefix proofs. Each slice preserves the current claim, its recovery facts, and exact evidence.
+
 The shared execution owner carries one typed, validated prefix for the active attempt across Build, Plan and Play. Reuse that prefix when constructing the next Jev ballot, admitting the recorded result, or handing evidence to the writer. Serialize only the bytes required at provider, persistence and delivery boundaries. Stage each new suffix separately and advance the in-memory prefix only after App confirms the checkpoint commit. Discard a rolled-back suffix. Release the lock and connection before Jev or source I/O.
 
 At the next admission, verify current access and claim expiry and prove the retained prefix still matches the exact committed execution checkpoint for the same World, conversation, turn and attempt. A changed checkpoint requires re-admission from durable state unless the lock proves only the fence advanced and the execution is identical. A lost claim or revoked access refuses the operation. Worker loss or uncertain commit recovers from the last durable checkpoint. Keep exact request and response binding, source grant before I/O, and a separate durable observation after I/O. Reconstruct for recovery and at boundaries that cannot prove equality.
