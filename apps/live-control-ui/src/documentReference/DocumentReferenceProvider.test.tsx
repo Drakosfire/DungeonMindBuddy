@@ -51,11 +51,11 @@ describe('one surface document inspection capability',()=>{
     await screen.findByRole('heading',{name:'Saved Edge'}); fireEvent.keyDown(document,{key:'Escape'});
     expect(link).toHaveFocus();expect(screen.queryByRole('region',{name:'Document reference'})).not.toBeInTheDocument();
   });
-  it('keeps nested inspector history without changing source position or tool ownership',async()=>{
+  it('keeps nested inspector history without changing source position or projection ownership',async()=>{
     const load=vi.fn().mockImplementation(target=>Promise.resolve(target.documentId===A?saved:{...saved,title:'Nested source',markdown:'# Nested body'}));
     const dismiss=vi.fn();
     render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="plan" load={load}>
-      <PeekClaim kind="tools" active label="Tool draft" onDismiss={dismiss}><input aria-label="Tool draft" defaultValue="unsaved"/></PeekClaim>
+      <PeekClaim kind="projection" active label="Projection draft" onDismiss={dismiss}><input aria-label="Projection draft" defaultValue="unsaved"/></PeekClaim>
       <MarkdownDocumentReader markdown={source}/>
     </DocumentReferenceProvider>));
     fireEvent.click(screen.getByRole('link',{name:'Edge'}));await screen.findByRole('heading',{name:'Saved Edge'});
@@ -63,7 +63,7 @@ describe('one surface document inspection capability',()=>{
     fireEvent.click(await within(pane).findByRole('link',{name:'Nested'}));await screen.findByRole('heading',{name:'Nested source'});
     fireEvent.click(screen.getByRole('button',{name:'← Previous reference'}));await screen.findByRole('heading',{name:'Saved Edge'});await within(pane).findByRole('link',{name:'Nested'});
     expect(pane.scrollTop).toBe(143);expect(dismiss).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button',{name:'Close reference'}));expect(screen.getByLabelText('Tool draft')).toHaveValue('unsaved');
+    fireEvent.click(screen.getByRole('button',{name:'Close reference'}));expect(screen.getByLabelText('Projection draft')).toHaveValue('unsaved');
   });
   it('retires late A/B/A responses and results after dismissal or source change',async()=>{
     const pending:((value:DocumentInspection)=>void)[]=[];
