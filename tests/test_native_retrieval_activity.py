@@ -9,18 +9,23 @@ from tests.application_state.test_native_plan_statements import native_read_admi
 def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lock(lane,tmp_path,monkeypatch,direct_source):
     from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
     from tests.test_surface_native_build_ordinary import _fresh_case
     adapters, before_io = [], []
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
+    install_recap_passage_reader(monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), [])
     def inspect_before_io(operation):
         adapter = adapters[-1]
         turn = adapter.fence.turn
         captured = adapter.service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[-1]
         progress = captured.native_source_read_progress[-1]
         assert progress.operation == operation and progress.status == 'granted' and progress.current
-        assert progress.label.strip() if operation == 'read' else progress.label is None
+        if operation == 'read':
+            assert progress.label and progress.label.strip()
+        else:
+            assert progress.label is None
         before_io.append(progress.sequence)
     original_search=core.capture_native_sources
     def search(**kwargs):
@@ -45,7 +50,16 @@ def test_ordinary_native_progress_is_durable_before_core_io_and_outside_claim_lo
                     and '_progress_v' in row.policy_version for row in captured.observations)
     assert [row.operation for row in progress] == (['read'] if direct_source else ['search', 'read'])
     assert [row.sequence for row in progress] == before_io
-    assert all(row.status == 'complete' for row in progress)
+    events = case.turn.graph_context_execution.events
+    outcomes = {event.authorization_event_id: event for event in events
+                if event.kind in ('native_body_read_observed_v1', 'native_direct_source_observed_v1')}
+    for row in progress:
+        if row.operation == 'read':
+            outcome = outcomes[events[row.sequence].event_id]
+            assert row.status == ('complete' if outcome.excerpt is not None else 'unavailable')
+        else:
+            search = next(event for event in events if event.kind == 'native_body_search_observed_v1')
+            assert row.status == ('partial' if search.unavailable_source_count or search.published_recaps_incomplete else 'complete')
     assert case.turn.status=='completed' and case.turn.completion.native_body_citations
     trace, = [log for log in logs if log.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)
               and 'ready_offset_ms' in log.get('writer_timing', {})]

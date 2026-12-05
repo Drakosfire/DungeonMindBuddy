@@ -1034,6 +1034,8 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(publicati
     adapters, calls, reads = [], [], []
     original_grant = AgentConversationService.authorize_native_direct_sources
     original_read = core.DirectNativeSourceBatch.read
+    view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
+    install_recap_passage_reader(monkeypatch, view_type, [])
 
     def grant(service, *args, **kwargs):
         result = original_grant(service, *args, **kwargs)
@@ -1088,6 +1090,8 @@ def test_mid_group_read_failure_retains_grants_and_prior_observation(publication
     from apps.live_control_server.services import build_construction_stream
     original = core.DirectNativeSourceBatch.read
     adapters, reads, announced = [], [], []
+    view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
+    install_recap_passage_reader(monkeypatch, view_type, [])
 
     def failing_read(*args, **kwargs):
         reads.append(kwargs['source_artifact_id'])
