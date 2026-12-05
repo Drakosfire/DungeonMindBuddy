@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useLayoutEffect, useRef, useState } from 'react';
 import { listWorkspacePageInventory } from '../../api/liveApi';
 import type { WorkspaceDocumentRecord } from '../../api/types';
 import { readSavedTextCitation } from './sourceCitationReads';
@@ -13,6 +13,11 @@ export function PlanSavedSourcePicker({worldId, target}: {worldId: string; targe
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
+  const mounted = useRef(false);
+  useLayoutEffect(() => {
+    mounted.current = true;
+    return () => { mounted.current = false; };
+  }, []);
   const sections = source ? savedSourceSections(source.markdown, source.title) : [];
 
   async function run(action: () => Promise<void>) {
@@ -64,6 +69,7 @@ export function PlanSavedSourcePicker({worldId, target}: {worldId: string; targe
       <button type="button" disabled={busy} onClick={() => void run(async () => {
         const refId = `section_${source.documentId}_${source.sha256}_${index}`;
         const passage = await readSavedTextCitation(worldId, refId);
+        if (!mounted.current) return;
         const changed = target.attach(refId, `${source.title} · ${passage.title}`);
         setNotice(changed ? 'Passage added to the scene.' : 'This passage is already on the scene.');
       })}>Add passage to {target.label}</button>

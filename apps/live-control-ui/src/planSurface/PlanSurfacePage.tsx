@@ -31,6 +31,7 @@ import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashContr
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, setPlanOptionDestinations } from "./planPlayableAuthoring";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
+import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
@@ -2737,7 +2738,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
             setPaneOpen(true);
           }}>Ask Buddy for sources</button>}
-          {sceneCitationTarget && !activePublication && <PlanSavedSourcePicker key={cardScopeKey}
+          {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={`sources:${cardScopeKey}`}
             worldId={worldId} target={sceneCitationTarget} />}
           {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
             && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (

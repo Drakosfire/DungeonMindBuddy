@@ -4551,6 +4551,39 @@ it('opens a citation from the editable Plan card without writing to the Plan', a
   expect(save).not.toHaveBeenCalled();
 });
 
+it('attaches a saved Build section through the selected Plan scene and reopens its citation', async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  const id = '00000000-0000-4000-8000-000000000087';
+  const markdown = '## Consequences\nThe locked gate opens at dawn.';
+  const digest = createHash('sha256').update(markdown).digest('hex');
+  const record = { document_id: id, world_id: worldId, title: 'Publisher source',
+    kind: 'worldbuilding_source', status: 'active', content_status: 'committed' } as const;
+  const snapshot = { record, committed_markdown: markdown, committed_content_sha256: digest } as
+    Awaited<ReturnType<typeof liveApi.getCommittedPageSnapshot>>;
+  vi.spyOn(liveApi, 'listWorkspacePageInventory').mockResolvedValue({
+    schema_version: 'dmb_workspace_document_registry_v1', records: [snapshot.record], campaign_tags: [],
+    next_before_updated_at: null, next_before_document_id: null,
+  });
+  const read = vi.spyOn(liveApi, 'getCommittedPageSnapshot').mockResolvedValue(snapshot);
+  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
+  const prep = within(await screen.findByRole('region', {name: 'Prepare Warehouse'}));
+  fireEvent.click(prep.getByText('Browse saved sources'));
+  fireEvent.click(prep.getByRole('button', {name: 'Load World sources'}));
+  fireEvent.change(await prep.findByLabelText('Source document'), {target: {value: id}});
+  const add = await prep.findByRole('button', {name: 'Add passage to Warehouse'});
+  fireEvent.click(add);
+  await prep.findByText('Passage added to the scene.');
+  const markdownEditor = screen.getByTestId('world-owned-plan-editor').querySelector('.ProseMirror') as HTMLElement & {editor: Editor};
+  expect(markdownEditor.editor.getJSON().content).toEqual(expect.arrayContaining([
+    expect.objectContaining({content: [expect.objectContaining({type: 'runbookReference', attrs: expect.objectContaining({refId: `section_${id}_${digest}_0`})})]}),
+  ]));
+  fireEvent.click(await screen.findByRole('button', {name: 'Publisher source · Consequences'}));
+  const passage = await screen.findByRole('region', {name: 'Opened source passage'});
+  expect(passage).toHaveTextContent('The locked gate opens at dawn.');
+  expect(read).toHaveBeenCalledTimes(3);
+});
+
 it('connects a named choice from the selected scene without using the editor cursor', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
