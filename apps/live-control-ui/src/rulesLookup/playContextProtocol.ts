@@ -15,6 +15,9 @@ const owner = (v: unknown): v is string => typeof v === 'string' && v.length > 0
 const uuid = (v: unknown): v is string => typeof v === 'string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(v);
 const marker = (v: unknown, kind: 'beat' | 'scene'): v is string => typeof v === 'string' && v.length <= 135
   && new RegExp(`^${kind}:[a-z0-9][a-z0-9._-]{0,127}$`).test(v);
+const inspectionKey = (v: unknown) => record(v) && 'inspected_scene_id' in v ? ['inspected_scene_id'] : [];
+const validInspection = (basis: Record<string, unknown>) => !('inspected_scene_id' in basis)
+  || marker(basis.inspected_scene_id, 'scene') && basis.inspected_scene_id !== basis.scene_id;
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 function unicode(s: string): boolean {
   for (let i = 0; i < s.length; i++) {
@@ -33,13 +36,14 @@ const edition = (v: unknown): boolean => keys(v, ['edition_revision', 'edition_r
 function isPlayWorkSources(b:unknown,m:unknown):boolean {
   if (!keys(b, ['schema', 'world_id', 'run_id', 'run_revision', 'runbook_object_id', 'runbook_object_revision',
     'runbook_work_revision_id', 'runbook_revision_n', 'runbook_content_sha256', 'beat_id', 'scene_id', 'marker_grammar_version',
-    'edition_revision', 'edition_revision_id', 'content_sha256', 'scene_note', 'scene_note_sha256'])
+    'edition_revision', 'edition_revision_id', 'content_sha256', 'scene_note', 'scene_note_sha256', ...inspectionKey(b)])
     || b.schema !== 'dmb_play_run_turn_context_receipt_v2' || !owner(b.world_id) || !owner(b.run_id) || !owner(b.runbook_object_id)
     || !integer(b.run_revision, 1) || !integer(b.runbook_object_revision, 1) || !integer(b.runbook_revision_n, 1)
     || !uuid(b.runbook_work_revision_id) || !digest(b.runbook_content_sha256)
     || !edition({ edition_revision: b.edition_revision, edition_revision_id: b.edition_revision_id, content_sha256: b.content_sha256 })
     || (b.edition_revision === 0 && b.content_sha256 !== b.runbook_content_sha256)
     || !marker(b.beat_id, 'beat') || !(b.scene_id === null || marker(b.scene_id, 'scene')) || b.marker_grammar_version !== 'v2'
+    || !validInspection(b)
     || (b.scene_id === null && (b.scene_note !== null || b.scene_note_sha256 !== null))
     || (b.scene_note === null ? b.scene_note_sha256 !== null : typeof b.scene_note !== 'string' || !unicode(b.scene_note)
       || bytes(b.scene_note) > 32768 || !digest(b.scene_note_sha256))) return false;
@@ -78,6 +82,7 @@ export function isSharedPlayWork(value:unknown,request?:WorldPlayAgentTurnReques
     &&rulesCanonical(request.primary_work.play_content_basis)===rulesCanonical({edition_revision:b.edition_revision,
       edition_revision_id:b.edition_revision_id,content_sha256:b.content_sha256})
     &&!!request.play_target&&request.play_target.beat_id===b.beat_id&&request.play_target.scene_id===b.scene_id
+    &&request.play_target.inspected_scene_id===b.inspected_scene_id
     &&request.play_target.marker_grammar_version===b.marker_grammar_version;
 }
 
@@ -139,6 +144,7 @@ export function isWorldPlayGraphReceipt(value: unknown, request?: WorldPlayAgent
     && request.primary_work.expected_revision === b.run_revision
     && rulesCanonical(request.primary_work.play_content_basis) === rulesCanonical({edition_revision:b.edition_revision,edition_revision_id:b.edition_revision_id,content_sha256:b.content_sha256})
     && !!request.play_target && request.play_target.beat_id === b.beat_id && request.play_target.scene_id === b.scene_id
+    && request.play_target.inspected_scene_id === b.inspected_scene_id
     && request.play_target.marker_grammar_version === b.marker_grammar_version;
 }
 
@@ -257,19 +263,21 @@ export function isPlaySourceContext(value: unknown, request?: WorldPlayAgentTurn
   const b = value.basis;
   if (!keys(b, ['schema','world_id','run_id','run_revision','runbook_object_id','runbook_object_revision',
     'runbook_work_revision_id','runbook_revision_n','runbook_content_sha256','beat_id','scene_id','marker_grammar_version',
-    'edition_revision','edition_revision_id','content_sha256','scene_note_sha256'])
+    'edition_revision','edition_revision_id','content_sha256','scene_note_sha256', ...inspectionKey(b)])
     || b.schema !== 'dmb_agent_play_source_basis_v1' || !owner(b.world_id) || !owner(b.run_id) || !owner(b.runbook_object_id)
     || !integer(b.run_revision,1) || !integer(b.runbook_object_revision,1) || !integer(b.runbook_revision_n,1)
     || !uuid(b.runbook_work_revision_id) || !digest(b.runbook_content_sha256)
     || !edition({edition_revision:b.edition_revision,edition_revision_id:b.edition_revision_id,content_sha256:b.content_sha256})
     || (b.edition_revision === 0 && b.content_sha256 !== b.runbook_content_sha256)
     || !marker(b.beat_id,'beat') || !(b.scene_id === null || marker(b.scene_id,'scene')) || b.marker_grammar_version !== 'v2'
+    || !validInspection(b)
     || !(b.scene_note_sha256 === null || digest(b.scene_note_sha256)) || (b.scene_id === null && b.scene_note_sha256 !== null)) return false;
   return !request || request.graph_request.mode === 'none' && request.owner_scope.world_id === b.world_id
     && request.primary_work.object_id === b.run_id && request.primary_work.expected_revision === b.run_revision
     && rulesCanonical(request.primary_work.play_content_basis) === rulesCanonical({edition_revision:b.edition_revision,
       edition_revision_id:b.edition_revision_id,content_sha256:b.content_sha256})
     && request.play_target.beat_id === b.beat_id && request.play_target.scene_id === b.scene_id
+    && request.play_target.inspected_scene_id === b.inspected_scene_id
     && request.play_target.marker_grammar_version === b.marker_grammar_version;
 }
 

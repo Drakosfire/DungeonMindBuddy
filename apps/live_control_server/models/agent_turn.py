@@ -994,6 +994,7 @@ class AgentPlaySourceBasisV1(PlayRunTurnContextReceiptV1):
     edition_revision_id: UUID | None
     content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
     scene_note_sha256: str | None = Field(pattern=r"^[a-f0-9]{64}$")
+    inspected_scene_id: str | None = Field(default=None, pattern=r"^scene:[a-z0-9][a-z0-9._-]{0,127}$", exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def exact_edition(self):

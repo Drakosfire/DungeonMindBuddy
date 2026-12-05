@@ -889,6 +889,21 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
     assert "choice:who-gets-through" in provider_context
     assert "The line surges against the wagons." not in provider_context
 
+    looked_ahead, inspection_receipt = resolve_world_play_session_turn_snapshot(
+        root=tmp_path, world_id=world.world_id, run_id=run.run_id,
+        run_revision=run.run_revision, content_basis=basis, inspected_scene_id="scene:the-crush",
+    )
+    inspection_text = render_agent_play_surface_context(looked_ahead)
+    assert inspection_receipt.scene_id == receipt.scene_id == "scene:gate-line"
+    assert inspection_receipt.inspected_scene_id == "scene:the-crush"
+    assert inspection_text is not None and "look-ahead only" in inspection_text
+    assert "The line surges against the wagons." in inspection_text
+    with pytest.raises(WorldPlaySurfaceContextError, match="Inspected Scene is absent"):
+        resolve_world_play_session_turn_snapshot(
+            root=tmp_path, world_id=world.world_id, run_id=run.run_id,
+            run_revision=run.run_revision, content_basis=basis, inspected_scene_id="scene:foreign",
+        )
+
     latest = read_content(run_id=run.run_id, world_id=world.world_id)
     revised = commit_content(
         run_id=run.run_id, world_id=world.world_id, command_id=str(uuid.uuid4()),
@@ -923,6 +938,10 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
     assert "A later note." not in historical_render
     assert changed.run_revision > run.run_revision
     assert revised.accepted_edition_revision > receipt.edition_revision
+    reopened_inspection = resolve_historical_world_play_turn_snapshot(
+        root=tmp_path, world_id=world.world_id, receipt=inspection_receipt,
+    )
+    assert render_agent_play_surface_context(reopened_inspection) == inspection_text
 
 
 def test_session_context_utf8_budget_rejects_instead_of_clipping() -> None:

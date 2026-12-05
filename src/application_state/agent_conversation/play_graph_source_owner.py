@@ -37,6 +37,7 @@ def read_native_play_current_moment(conn, basis: t.PlayRunTurnContextReceiptV2, 
         raise ValueError('Native Play immutable source identity/body is unavailable or inconsistent')
     from apps.live_control_server.services.agent_play_surface_context import (
         extract_v2_play_authored_slices,_world_play_turn_context,render_agent_play_surface_context,
+        resolve_inspected_play_scene,
     )
     from apps.live_control_server.services.play_run_reference_manifest import derive_play_run_reference_elements_v2
     membership=derive_play_run_reference_elements_v2(row['markdown'])
@@ -48,7 +49,8 @@ def read_native_play_current_moment(conn, basis: t.PlayRunTurnContextReceiptV2, 
     if beat is None or beat.kind!='beat' or basis.scene_id is not None and (scene is None or scene.kind!='scene'):
         raise ValueError('Native Play source target has no authored body')
     context=_world_play_turn_context(basis.world_id,basis.world_id,basis,beat,scene,
-        edition_revision=basis.edition_revision,scene_note=None)
+        edition_revision=basis.edition_revision,scene_note=None,
+        inspected_scene=resolve_inspected_play_scene(slices,basis))
     text=render_agent_play_surface_context(context,include_edition_revision=include_edition_revision)
     if not isinstance(text,str) or len(text.encode('utf-8'))>32768:
         raise ValueError('Native Play moment exceeds its source budget')

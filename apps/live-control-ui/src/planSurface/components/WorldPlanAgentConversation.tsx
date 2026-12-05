@@ -399,9 +399,13 @@ function parsePendingPlayTurn(worldId: string, serialized: string|null, storageK
       || typeof value.request.primary_work.expected_content_sha256 !== "string"
       || !/^[0-9a-f]{64}$/.test(value.request.primary_work.expected_content_sha256)))
     || (value.request.surface.surface_id === "play" && (!isSavedPlayContentBasis(value.request.primary_work.play_content_basis) || !isRecord(value.request.graph_request) || !["none", "world"].includes(String(value.request.graph_request.mode))))
-    || (value.request.surface.surface_id === "play" && isRecord(value.request.graph_request) && (!hasExactKeys(value.request.play_target, ["beat_id", "scene_id", "marker_grammar_version"])
+    || (value.request.surface.surface_id === "play" && isRecord(value.request.graph_request) && (!hasExactKeys(value.request.play_target, ["beat_id", "scene_id", "marker_grammar_version",
+      ...(isRecord(value.request.play_target) && "inspected_scene_id" in value.request.play_target ? ["inspected_scene_id"] : [])])
       || typeof value.request.play_target.beat_id !== "string" || !/^beat:[a-z0-9][a-z0-9._-]{0,127}$/.test(value.request.play_target.beat_id)
       || !(value.request.play_target.scene_id === null || typeof value.request.play_target.scene_id === "string" && /^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(value.request.play_target.scene_id))
+      || ("inspected_scene_id" in value.request.play_target && (typeof value.request.play_target.inspected_scene_id !== "string"
+        || !/^scene:[a-z0-9][a-z0-9._-]{0,127}$/.test(value.request.play_target.inspected_scene_id)
+        || value.request.play_target.inspected_scene_id === value.request.play_target.scene_id))
       || value.request.play_target.marker_grammar_version !== "v2"))
     || !isSavedPlayGraphRequest(value.request.graph_request, worldId)
     || ("build_draft_context" in value.request && (value.request.surface.surface_id!=="build"
@@ -5742,7 +5746,8 @@ export function WorldPlanAgentConversation({
       owner_scope: { kind: "world", world_id: admittedRun.worldId },
       primary_work: { kind: "run", object_id: admittedRun.runId, expected_revision: admittedRun.runRevision,
         play_content_basis: admittedRun.contentBasis },
-      play_target: { beat_id: admittedRun.beatId, scene_id: admittedRun.sceneId, marker_grammar_version: "v2" },
+      play_target: { beat_id: admittedRun.beatId, scene_id: admittedRun.sceneId, marker_grammar_version: "v2",
+        ...(admittedRun.inspectedSceneId ? { inspected_scene_id: admittedRun.inspectedSceneId } : {}) },
       client_work_state: "saved_clean",
       graph_request: useWorldGraphForAsk ? { mode: "world", world_id: admittedRun.worldId, campaign_id: null,
         revision_pin: null, focus: { kind: "none", session_id: null, campaign_id: null } } : {mode:"none"},

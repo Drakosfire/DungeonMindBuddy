@@ -438,6 +438,7 @@ class PlayRunTurnContextReceiptV2(PlayRunTurnContextReceiptV1):
     content_sha256: str = Field(pattern=r"^[0-9a-f]{64}$")
     scene_note: str | None = None
     scene_note_sha256: str | None = Field(default=None, pattern=r"^[0-9a-f]{64}$")
+    inspected_scene_id: str | None = Field(default=None, pattern=r"^scene:[a-z0-9][a-z0-9._-]{0,127}$", exclude_if=lambda value: value is None)
 
     @model_validator(mode="after")
     def validate_edition_and_note(self) -> "PlayRunTurnContextReceiptV2":
@@ -890,6 +891,7 @@ class SubmittedPlayTargetV1(ClosedRulesModel):
     beat_id: MarkerBeat
     scene_id: MarkerScene | None
     marker_grammar_version: Literal["v2"] = "v2"
+    inspected_scene_id: MarkerScene | None = Field(default=None, exclude_if=lambda value: value is None)
 
 from .authored_graph_references import AuthoredReferencesV2
 from .play_authored_sources import PlayAuthoredSourceContextV1
@@ -6756,6 +6758,7 @@ class TurnSubmission(StrictModel):
                     or receipt.run_revision != intent.primary_work.expected_revision
                     or receipt.beat_id != intent.play_target.beat_id
                     or receipt.scene_id != intent.play_target.scene_id
+                    or receipt.inspected_scene_id != intent.play_target.inspected_scene_id
                     or receipt.marker_grammar_version != intent.play_target.marker_grammar_version):
                 raise ValueError("Rules-only Play requires its exact admitted source receipt")
             return self
