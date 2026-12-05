@@ -795,7 +795,7 @@ class NativeRecapTransferBudget:
         groups = defaultdict(list)
         for index, pin in enumerate(ordered):
             groups[pin.source_artifact_id, pin.source_revision_id, pin.content_sha256].append((index, pin))
-        updated = {}
+        updated, replacements = {}, {}
         with self._lock:
             for tail in tails:
                 key = tail.source_artifact_id, tail.source_revision_id, tail.content_sha256
@@ -820,8 +820,9 @@ class NativeRecapTransferBudget:
                     continue
                 first, second = sorted((left_index, right_index))
                 updated[first], updated[second] = tail, None
+                replacements[left.evidence_ref_id] = replacements[right.evidence_ref_id] = tail.evidence_ref_id
         result = (updated.get(index, pin) for index, pin in enumerate(ordered))
-        return tuple(pin for pin in result if pin is not None)
+        return tuple(pin for pin in result if pin is not None), replacements
 
     def covers_pin(self, pin):
         """Prove that replaying captured bytes adds no new coverage."""
@@ -982,6 +983,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
+    fallback = {}
     if isinstance(reserve_transfer, NativeRecapTransferBudget):
         prioritized = reserve_transfer.prioritize_shortlist(
             (pins[ref] for ref in selected), priority=priority, matched_terms=hits,
@@ -1024,12 +1026,15 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                                 tail_pins, matched_terms=hits,
                                 source_frequencies=_source_match_counts(hits, addresses), priority=priority)
                             if balanced == prioritized:
-                                balanced = reserve_transfer.coalesce_section_tails(prioritized, tail_pins,
+                                balanced, replacements = reserve_transfer.coalesce_section_tails(prioritized, tail_pins,
                                     matched_terms=hits, priority=priority)
+                                if replacements:
+                                    fallback['section_tail_fallback'] = (tuple(pin.evidence_ref_id for pin in prioritized),
+                                                                         replacements)
                 prioritized = balanced
         selected = tuple(pin.evidence_ref_id for pin in prioritized)
     passages, complete = _open_recap_passages(
-        prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
+        prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer, **fallback,
     )
     return passages, incomplete or not complete
 
@@ -1072,10 +1077,24 @@ def _capture_named_recap_passages(prepared, scoped_access, sources, *, reserve_t
     return passages, not complete or len(order) != len(by_ref) or not passages
 
 
-def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None):
+def _open_recap_passages(prepared, scoped_access, by_ref, order, *, reserve_transfer=None,
+                         section_tail_fallback=None):
     batch = open_admitted_native_evidence_spans(scoped_access, order, reserve_transfer=reserve_transfer)
+    opened = batch.passages
+    if section_tail_fallback and any(passage is None for passage in opened):
+        # Recover only the donors of an unavailable compound. Keep the original
+        # offer order and let Core charge the same reservation on the retry.
+        original_order, replacements = section_tail_fallback
+        by_id = dict(zip(order, opened, strict=True))
+        retry = tuple(ref for ref in original_order if ref in replacements and by_id[replacements[ref]] is None)
+        if retry:
+            recovered = open_admitted_native_evidence_spans(scoped_access, retry, reserve_transfer=reserve_transfer)
+            by_id.update(zip(retry, recovered.passages, strict=True))
+            available = {ref: tail for ref, tail in replacements.items() if by_id[tail] is not None}
+            effective_order = dict.fromkeys(available.get(ref, ref) for ref in original_order)
+            opened = tuple(by_id.get(ref) for ref in effective_order)
     passages, extents = [], set()
-    for passage in batch.passages:
+    for passage in opened:
         if passage is None or not passage.text.strip():
             continue
         pin = passage.pin

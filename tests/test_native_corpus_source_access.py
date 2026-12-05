@@ -1062,9 +1062,10 @@ def test_recap_section_tail_coalesces_only_equivalent_shortlisted_ranges(conditi
     ordered = (sibling, other, head)
     priority = ('head',) if condition == 'priority' else ()
 
-    result = budget.coalesce_section_tails(ordered, (tail,), matched_terms=terms, priority=priority)
+    result, replacements = budget.coalesce_section_tails(ordered, (tail,), matched_terms=terms, priority=priority)
 
     assert result == ((tail, other) if condition == 'fit' else ordered)
+    assert replacements == ({'head': 'tail', 'sibling': 'tail'} if condition == 'fit' else {})
     assert budget._charged == ({key: 60} if condition == 'cap' else {})
     assert budget._covered == ({key: [(750, 810)]} if condition == 'cap' else {})
 
@@ -1419,10 +1420,11 @@ def test_corpus_rejects_missing_batched_provenance(lane, monkeypatch):
         capture(lane, prepared=prepared)
 
 
-@pytest.mark.parametrize('mode', ['tail', 'coalesce', 'fallback', 'no_window', 'unavailable', 'wrong_source'])
+@pytest.mark.parametrize('mode', ['tail', 'coalesce', 'coalesce-unavailable', 'coalesce-charged',
+                                 'coalesce-integrity', 'fallback', 'no_window', 'unavailable', 'wrong_source'])
 def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypatch, mode):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
-    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 
     def pin(ref, artifact, start, end):
         return SimpleNamespace(evidence_ref_id=ref, source_artifact_id=artifact,
@@ -1440,7 +1442,8 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
     else:
         specs.append(('alternative', 'unrelated', 0, 10, ('tower',)))
     pins = {name: pin(name, artifact, lo, hi) for name, artifact, lo, hi, _ in specs}
-    bounds = (0, 550) if mode == 'coalesce' else (600, 850)
+    coalescing = mode.startswith('coalesce')
+    bounds = (0, 550) if coalescing else (600, 850)
     pins['tail'] = pin('tail', 'wrong' if mode == 'wrong_source' else 'target', *bounds)
     primary = tuple(SimpleNamespace(pin=pins[name], matched_terms=matched)
                     for name, _, _, _, matched in specs)
@@ -1475,25 +1478,33 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
         assert tuple(tokens) == calls[0][1] and kwargs == {'max_matches': 1}
         if mode == 'unavailable':
             raise PersistenceUnavailableError('unavailable')
-        matched_terms = ('tower', 'road', 'ford') if mode == 'coalesce' else ('tower', 'bridge')
+        matched_terms = ('tower', 'road', 'ford') if coalescing else ('tower', 'bridge')
         return SimpleNamespace(matches=(SimpleNamespace(pin=pins['tail'],
             matched_terms=matched_terms),), complete=True)
 
-    def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
+    def open_passages(_access, order, *, reserve_transfer):
         opened_orders.append(order)
         opened = []
         for ref in order:
+            if ref == 'tail' and mode == 'coalesce-integrity':
+                raise PersistenceIntegrityError('invalid tail bytes')
+            if ref == 'tail' and mode == 'coalesce-unavailable':
+                opened.append(None)
+                continue
             selected = pins[ref]
             artifact = SimpleNamespace(source_artifact_id=selected.source_artifact_id,
                 source_classification='dungeonbuddy.source:session_recap')
             revision = SimpleNamespace(source_revision_id=selected.source_revision_id,
                 content_sha256=selected.content_sha256)
-            if reserve_transfer(artifact, revision, selected, 1000):
-                opened.append(ref)
-        return tuple(opened), len(opened) == len(order)
+            admitted = reserve_transfer(artifact, revision, selected, 1000)
+            failed_after_reservation = ref == 'tail' and mode == 'coalesce-charged'
+            opened.append(SimpleNamespace(pin=selected, text='recap')
+                          if admitted and not failed_after_reservation else None)
+        return SimpleNamespace(passages=tuple(opened), complete=None not in opened)
 
     monkeypatch.setattr(core, 'search_admitted_native_spans', search)
-    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passages)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _prepared, _source, passage: passage.pin.evidence_ref_id)
     kwargs = dict(reserve_transfer=budget, recap_session_cutoff=10, balance_recap_window=True,
         section_tails={('target', 'target-rev'): ('tail',),
                        ('unrelated', 'unrelated-rev'): ('never-offer',)})
@@ -1503,11 +1514,17 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
                 sources, 'What happened at the tower as of session 10?', **kwargs)
         assert len(calls) == 2 and not opened_orders
         return
+    if mode == 'coalesce-integrity':
+        with pytest.raises(PersistenceIntegrityError, match='invalid tail bytes'):
+            core._search_published_recaps(SimpleNamespace(source_presentation=presentation), object(), sources,
+                'What happened at the tower as of session 10?', **kwargs)
+        assert len(calls) == 2 and len(opened_orders) == 1
+        return
     opened, incomplete = core._search_published_recaps(
         SimpleNamespace(source_presentation=presentation), object(), sources,
         'What happened at the tower as of session 10?', **kwargs)
     assert len(calls) == (1 if mode in ('fallback', 'no_window') else 2)
-    assert len(opened_orders) == 1
+    assert len(opened_orders) == (2 if mode in ('coalesce-unavailable', 'coalesce-charged') else 1)
     assert incomplete
     if mode == 'tail':
         assert 'tail' in opened and 'donor' not in opened and 'lead' in opened
@@ -1516,6 +1533,13 @@ def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypat
         assert len(opened) == 31 and opened[:2] == ('tail', 'other')
         assert not {'lead', 'donor'}.intersection(opened)
         assert budget._charged[('target', 'target-rev', 'target-digest')] == 600
+    elif mode in ('coalesce-unavailable', 'coalesce-charged'):
+        assert opened_orders[1] == ('lead', 'donor')
+        expected = ('lead', 'donor', 'other') if mode == 'coalesce-unavailable' else ('donor', 'other')
+        assert opened[:len(expected)] == expected and 'tail' not in opened
+        assert budget._charged[('target', 'target-rev', 'target-digest')] == (
+            600 if mode == 'coalesce-unavailable' else 750
+        )
     elif mode == 'fallback':
         assert 'alternative' in opened and 'tail' not in opened
     else:
