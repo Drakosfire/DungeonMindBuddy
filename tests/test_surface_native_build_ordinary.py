@@ -3716,7 +3716,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     inline_writer_events = []
     settle_writer = repository._persist_plan_writer_frontier
 
-    def compare_writer_settlement(conn, turn, execution, image):
+    def compare_writer_settlement(conn, turn, execution, image, *, guarded_checkpoint=None):
         # Exercise the old full-write storage path with the same validated
         # writer event and exact prepared request identity in a rollback scope.
         with conn.transaction(force_rollback=True):
@@ -3729,7 +3729,21 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 conn, world_id=turn.world_id, turn_id=turn.turn_id,
                 expected_revision=turn.revision, execution=execution,
             )
-        settled = settle_writer(conn, turn, execution, image)
+        assert guarded_checkpoint is not None and guarded_checkpoint.marker_version is not None
+        with monkeypatch.context() as patch:
+            def reject_full_dump(*args, **kwargs):
+                pytest.fail("Writer settlement serialized the committed execution again")
+
+            patch.setattr(type(execution), "model_dump", reject_full_dump)
+            if interrupt_after is None:
+                with conn.transaction(force_rollback=True):
+                    assert conn.execute(
+                        "UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
+                        "WHERE turn_id=%s", (turn.turn_id,),
+                    ).rowcount == 1
+                    assert settle_writer(conn, turn, execution, image,
+                                         guarded_checkpoint=guarded_checkpoint) is None
+            settled = settle_writer(conn, turn, execution, image, guarded_checkpoint=guarded_checkpoint)
         assert inline.graph_context_execution == settled.graph_context_execution
         inline_writer_events.append(inline.graph_context_execution.events[-1])
         return settled

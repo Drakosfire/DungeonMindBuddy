@@ -466,7 +466,7 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
     prefix = previous.graph_context_execution
     prior_count = len(prefix.events)
     if (len(execution.events) <= prior_count
-            or tuple(execution.events[:prior_count]) != tuple(prefix.events)
+            or any(new is not old and new != old for new, old in zip(execution.events, prefix.events))
             or execution.model_copy(update={"events": prefix.events}) != prefix):
         raise ApplicationStateIntegrityError("Retrieval append changed its committed history")
     image = (guarded_image.storage if guarded_image is not None
@@ -479,7 +479,9 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
     if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
         if start_checkpoint:
             _activate_plan_checkpoint(conn, previous)
-        return _persist_plan_writer_frontier(conn, previous, execution, image), None
+        return _persist_plan_writer_frontier(
+            conn, previous, execution, image, guarded_checkpoint=guarded_image,
+        ), None
     after = _append_plan_session_events(conn, world_id=previous.world_id,
         turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count,
         start_checkpoint=start_checkpoint)
@@ -515,7 +517,7 @@ def _writer_prefix_digest(prefix):
 
 
 @storage_phase("write_readback")
-def _persist_plan_writer_frontier(conn, turn, execution, session_image):
+def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guarded_checkpoint=None):
     """Settle the ordered checkpoint with its newly admitted writer event."""
     prior_count = len(turn.graph_context_execution.events)
     if len(execution.events) != prior_count + 1:
@@ -525,21 +527,41 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image):
         raise ApplicationStateIntegrityError("Plan writer admission changed its locked root or provenance")
     prior = dict(before[0])
     started = database_clock(conn)
-    payload = execution.model_dump(mode="json", by_alias=True)
-    candidate = dict(payload, events=payload["events"][:-1])
-    digest = _writer_prefix_digest(candidate)
+    # An exact marker has already proven this private prefix under the root
+    # lock. Committed suffix rows are append-only. Bind the writer append to
+    # the same marker, and let PostgreSQL assemble the final inline execution.
+    marker = guarded_checkpoint.marker_version if guarded_checkpoint is not None else None
+    payload = digest = None
+    prefix_filter = expected_filter = ""
+    prefix_args = expected_args = ()
+    if marker is not None:
+        prefix_filter = (
+            " AND EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint c "
+            "WHERE c.turn_id=agent.turn.turn_id AND c.revision=agent.turn.revision "
+            "AND c.attempt=agent.turn.attempt AND c.base_count=%s AND c.event_count=%s "
+            "AND c.xmin::text=%s AND c.ctid::text=%s)"
+        )
+        prefix_args = (guarded_checkpoint.base_count, prior_count, *marker)
+        event = execution.events[-1].model_dump(mode="json", by_alias=True)
+    else:
+        payload = execution.model_dump(mode="json", by_alias=True)
+        candidate = dict(payload, events=payload["events"][:-1])
+        digest = _writer_prefix_digest(candidate)
+        expected_filter = " WHERE pg_catalog.sha256(pg_catalog.jsonb_send(execution))=%s"
+        expected_args = (digest,)
+        event = payload["events"][-1]
     ack = None
     with conn.cursor(row_factory=dict_row, binary=True) as cursor:
-        if digest is not None:
+        if marker is not None or digest is not None:
             cursor.execute(
                 "WITH prefix AS MATERIALIZED ("
                 "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, "
                 "graph_context_execution) AS execution FROM agent.turn "
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
-                "AND revision=%s AND attempt=%s), "
+                "AND revision=%s AND attempt=%s" + prefix_filter + "), "
                 "expected AS (SELECT jsonb_set(execution, '{events}', "
                 "(execution->'events') || jsonb_build_array(%s::jsonb)) AS execution "
-                "FROM prefix WHERE pg_catalog.sha256(pg_catalog.jsonb_send(execution))=%s) "
+                "FROM prefix" + expected_filter + ") "
                 "UPDATE agent.turn SET graph_context_execution=expected.execution, "
                 "revision=revision+1, updated_at=clock_timestamp() FROM expected "
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
@@ -548,12 +570,12 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image):
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
-                (turn.world_id, turn.turn_id, turn.revision, turn.attempt,
-                 Jsonb(payload["events"][-1]), digest,
+                (turn.world_id, turn.turn_id, turn.revision, turn.attempt, *prefix_args,
+                 Jsonb(event), *expected_args,
                  turn.world_id, turn.turn_id, turn.revision, turn.attempt),
             )
             ack = cursor.fetchone()
-        if ack is None:
+        if ack is None and marker is None:
             # PostgreSQL remains the exact comparison owner for unsupported
             # representations or a digest mismatch. The claim is still locked.
             cursor.execute(
