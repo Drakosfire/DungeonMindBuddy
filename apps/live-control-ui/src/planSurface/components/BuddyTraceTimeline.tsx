@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react'
 import type { BuddyTraceObservation, BuddyTurnContextTrace } from '../../api/buddyContextTraceTypes'
-import { nativeRetrievalActivity } from './nativeRetrievalActivity'
+import { nativeGraphReadActivity, nativeRetrievalActivity } from './nativeRetrievalActivity'
 
 type Call = Extract<BuddyTraceObservation, { kind: 'provider_call' }>
 type Failure = Extract<BuddyTraceObservation, { kind: 'failure' }>
@@ -196,6 +196,11 @@ export function BuddyTraceTimeline({ trace }: { trace: BuddyTurnContextTrace }) 
       </li>)}</ol>}
     {failed && !stop && <p role="alert">The reply stopped. The exact step and reason were not captured.</p>}
     {trace.capture_status === 'incomplete' && <p role="note">The capture is partial. Later activity may be missing.</p>}
-    {rows.length === 0 && !failed && <p>No meaningful execution steps were captured.</p>}
+    {!!trace.native_graph_read_progress?.length && <ul aria-label="Graph read outcomes">
+      {trace.native_graph_read_progress.map(read => <li key={read.sequence}>
+        {nativeGraphReadActivity(read, trace.terminal_status === null)}
+      </li>)}
+    </ul>}
+    {rows.length === 0 && !trace.native_graph_read_progress?.length && !failed && <p>No meaningful execution steps were captured.</p>}
   </div>
 }

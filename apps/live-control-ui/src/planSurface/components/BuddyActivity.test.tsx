@@ -24,6 +24,17 @@ function mount(captured: BuddyTurnContextTrace, lifecycle: AgentConversationTurn
   return {load,loadPrompt}
 }
 describe('live activity entrance',()=>{
+  it('shows a granted Graph read while running and incomplete support after reload', async () => {
+    const graphRead={sequence:3,record_kind:'assertion',status:'granted',current:true} as const
+    const live=mount({...trace([]), native_graph_read_progress:[graphRead]})
+    await screen.findByRole('button',{name:'Reading selected Graph assertions…'})
+    expect(live.load).toHaveBeenCalledTimes(1)
+
+    live.load.mockResolvedValue({schema:'dmb_agent_turn_context_trace_response_v1',world_id:'world',conversation_id:'conversation',turn_id:'turn',attempts:[{
+      ...trace([]), native_graph_read_progress:[{...graphRead,status:'partial'}],
+    }]})
+    await screen.findByRole('button',{name:'The selected Graph assertions read returned incomplete support.'}, {timeout:3500})
+  })
   it('uses actual observed events and expands the full timeline without prompts',async()=>{
     const {load,loadPrompt}=mount(trace([{kind:'provider_call',sequence:0,elapsed_ms:1200,
       provider:'typesafe',model:'jev',outcome:'response_received'}]))

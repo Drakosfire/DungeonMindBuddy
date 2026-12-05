@@ -96,7 +96,6 @@ def observe_graph_read(adapter, query, record_kind, grant):
     from application_state.agent_conversation.native_execution import uses_build_source_observation
     from .agent_turn_service import _require_fresh_execution_append
     from .native_graph_reads import read_selected
-    from .native_retrieval_activity import observe_native_retrieval
 
     trace = getattr(adapter, "trace", None)
     phase = getattr(trace, "phase", nullcontext)
@@ -105,8 +104,6 @@ def observe_graph_read(adapter, query, record_kind, grant):
         if context is None or context.query != query:
             raise ValueError("Native Graph reads require the original public query context")
         event_id = uuid4()
-        target = f"native-{record_kind}-read:{grant.event_id}"
-    observe_native_retrieval(adapter, record_kind + "_read", target)
     reads, unavailable = read_selected(context, grant, context.principal,
         measure_work=getattr(trace, "phase", None), measure_detail=getattr(trace, "measure_host_work", nullcontext),
         reserve_transfer=getattr(adapter, 'reserve_recap_transfer', None))
@@ -120,6 +117,4 @@ def observe_graph_read(adapter, query, record_kind, grant):
         result = adapter.fence.append("observe_native_read", "event_id", event_id, **fields)
     adapter.turn = _require_fresh_execution_append(result)
     observed = next(event for event in adapter.fence.turn.graph_context_execution.events if event.event_id == event_id)
-    unavailable = observed.status != "complete"
-    observe_native_retrieval(adapter, record_kind + "_read", target, completed=True, unavailable=unavailable)
-    return unavailable
+    return observed.status != "complete"

@@ -17,7 +17,7 @@ from .neighborhood_replay import NeighborhoodReplay, ReplayExclusionStep, Effect
 
 from pydantic import BaseModel, ConfigDict, Field, model_serializer, model_validator
 
-from .native_replay import NativeReplayAssertionStep, NativeDiscoveryReplay
+from .native_replay import NativeReplayAssertionStep, NativeDiscoveryReplay, NativeGraphReadProgress
 
 MAX_CONTEXT_TRACE_BYTES = 1_048_576
 MAX_CONTEXT_TRACE_OBSERVATIONS = 2048
@@ -457,6 +457,7 @@ class TurnContextTraceV1(TraceModel):
     writer_evidence_sequences: list[int] | None = Field(default=None, max_length=2048)
     effective_retrieval_selections: list[EffectiveRetrievalSelection] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)
     native_assertion_steps: list[NativeReplayAssertionStep] | None = Field(default=None, max_length=2048)
+    native_graph_read_progress: list[NativeGraphReadProgress] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)
     native_discovery_replay: NativeDiscoveryReplay | None = Field(default=None, exclude_if=lambda value: value is None)
     retrieval_intent: ReplayRetrievalIntent | None = Field(default=None, exclude_if=lambda value: value is None)
     retrieval_exclusion_steps: list[ReplayExclusionStep] | None = Field(default=None, max_length=2048, exclude_if=lambda value: value is None)

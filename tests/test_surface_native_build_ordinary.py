@@ -5342,6 +5342,9 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
             ).fetchone() == (claim.turn_id,)
             stored = repository.get_turn(conn, claim.world_id, claim.turn_id)
             assert stored.graph_context_execution.events[-1] == grant
+        captured = AgentConversationService().list_context_trace_attempts(world_id=claim.world_id, turn_id=claim.turn_id)[-1]
+        assert any(row.sequence == grant.sequence and row.status == 'granted' and row.current
+                   for row in captured.native_graph_read_progress)
         with monkeypatch.context() as resumed:
             resumed.setattr(native_graph_reads, "read_selected",
                 lambda *_args, **_kwargs: pytest.fail("An unresolved grant reopened Core"))
@@ -5418,19 +5421,18 @@ def test_pending_build_shared_object_navigation_settles_graph_support(lane, tmp_
         assert row["metrics"]["native_graph_access"]["count"] == 2
         assert row["metrics"]["native_graph_event"]["failures"] == 0
         assert row["metrics"]["native_graph_access"]["failures"] == 0
-    assert len(progress) == len(opened_grants) * 2
-    assert all(row["metrics"]["commit"]["count"] == 1 for row in progress)
+    assert progress == []
+    captured = AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)[-1]
+    assert len(captured.native_graph_read_progress) == len(opened_grants)
+    assert all(row.status == 'complete' for row in captured.native_graph_read_progress)
     for index, (grant_row, observation_row) in enumerate(zip(authorization, observation, strict=True)):
-        start, finish = progress[2 * index:2 * index + 2]
         grant_lookup, _, check, materialization, _, prepare_observation = (
             s["attributes"] for s in phases[6 * index:6 * (index + 1)]
         )
         ordered = (grant_row["end_offset_ms"], grant_lookup["start_offset_ms"],
-                   start["start_offset_ms"], start["end_offset_ms"],
                    check["start_offset_ms"], materialization["start_offset_ms"],
                    materialization["end_offset_ms"], prepare_observation["end_offset_ms"],
-                   observation_row["start_offset_ms"], observation_row["end_offset_ms"],
-                   finish["start_offset_ms"])
+                   observation_row["start_offset_ms"], observation_row["end_offset_ms"])
         assert all(a <= b + 0.1 for a, b in zip(ordered, ordered[1:]))
     citations = case.turn.completion.native_assertion_citations
     assert citations and {citation.read_event_id for citation in citations} <= set(conclusion.read_event_ids)

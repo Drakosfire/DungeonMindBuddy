@@ -1,4 +1,12 @@
-import type { BuddyTraceObservation } from '../../api/buddyContextTraceTypes'
+import type { BuddyTraceObservation, NativeGraphReadProgress } from '../../api/buddyContextTraceTypes'
+
+export function nativeGraphReadActivity(read: NativeGraphReadProgress, running: boolean): string {
+  const subject = read.record_kind === 'assertion' ? 'selected Graph assertions' : 'selected Graph statements'
+  if (read.status === 'granted') return running && read.current
+    ? `Reading ${subject}…` : `No read outcome was recorded for ${subject}.`
+  if (read.status === 'partial') return `The ${subject} read returned incomplete support.`
+  return `Read ${subject}.`
+}
 
 /** Display-only projections of the native owner's issued operation. */
 export function nativeRetrievalActivity(event: BuddyTraceObservation): string | null {
@@ -14,8 +22,6 @@ export function nativeRetrievalActivity(event: BuddyTraceObservation): string | 
     native_source_search_progress_v1: 'retained source search',
     native_source_section_read_progress_v1: 'selected source section',
     native_source_document_read_progress_v1: 'selected source document',
-    native_assertion_read_progress_v1: 'selected Graph assertions',
-    native_statement_read_progress_v1: 'selected Graph statements',
   }
   const subject = subjects[named ? event.policy_version.replace(/_v2$/, '_v1') : event.policy_version]
   if (!subject) return null
