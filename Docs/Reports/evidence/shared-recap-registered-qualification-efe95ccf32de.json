@@ -5568,6 +5568,45 @@
       "app_removed": true,
       "core_removed": true
     },
-    "final_receipt_guard_matches_held_projection": true
+    "final_receipt_guard_matches_held_projection": true,
+    "remaining_items": {
+      "Q15": {
+        "covering_proof_bytes": 760,
+        "first_observed_gap": "authenticated_section_offer_to_selected_read",
+        "exact_label_prefixes": [
+          {
+            "prefix": 22,
+            "owning_source_projection_count_for_exact_handle": 1,
+            "authenticated_exact_label_matches": 1,
+            "reconstructed_exact_label_matches": 1,
+            "operation": "select_candidates",
+            "observed_exact_host_exclusion": false,
+            "observed_host_selection": false
+          },
+          {
+            "prefix": 53,
+            "owning_source_projection_count_for_exact_handle": 1,
+            "authenticated_exact_label_matches": 1,
+            "reconstructed_exact_label_matches": 1,
+            "operation": "finish_retrieval",
+            "observed_exact_host_exclusion": false,
+            "observed_host_selection": false
+          }
+        ]
+      },
+      "Q16": {
+        "covering_proof_bytes": 863,
+        "first_observed_gap": "literal_nomination_to_shortlist",
+        "held_literal_rank": 49,
+        "requested_rank": 164,
+        "exact_order_joined_catalogue_pins": 31,
+        "exact_physical_transfer_prefix_matched": true,
+        "prior_transfers": 0,
+        "in_first_shortlist": false,
+        "admitted_same_revision_spans": 4,
+        "fits_alone": true,
+        "fits_after_admitted_spans": false
+      }
+    }
   }
 }

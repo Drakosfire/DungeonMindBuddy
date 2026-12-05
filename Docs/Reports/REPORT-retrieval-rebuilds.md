@@ -2792,6 +2792,16 @@ expansion control verifies that the scope-bound choice restores the whole
 offer. Both test conversations returned 404 after deletion, and the owned
 App and Core fixtures were removed. The final receipt guard preserves the
 same held offer outcomes. Full-cohort and signed-in gates remain open.
+
+The remaining Q15 item is downstream of catalogue construction. Its
+760-byte proof matched a unique section label in both retained provider
+ballots after search. The exact handle has no selected read. The remaining
+Q16 item is upstream of choice. An in-memory replay matched all 31
+ordinary published catalogue pins in order and the exact transfer prefix.
+Its 863-byte proof was held literal rank 49 and fell outside the shortlist.
+It fits alone and would exceed the allowance after the four admitted
+same-revision spans. The earlier rank 33 observation came from a different
+recorded ordering. Neither current gap is another final-ballot omission.
 [Whole-source ballot receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 The archived term index confirms that the existing adjacent publication
