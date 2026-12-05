@@ -82,7 +82,7 @@ function mediaImageExtension(): AnyExtension {
 }
 
 function readOnlyBodyExtensions(activatable: boolean): AnyExtension[] {
-  return [StarterKit, PreparedTableNode, WebSourceLink, PlayableElementHeadingAttributes, CalloutNode,
+  return [StarterKit, PreparedTableNode.configure({readOnly:true}), WebSourceLink, PlayableElementHeadingAttributes, CalloutNode,
     ...DECISION_CONSEQUENCE_EXTENSIONS, ...PLAN_TABLE_EXTENSIONS, READ_ONLY_RUNBOOK_REFERENCE,
     graphNodeReferenceExtension(activatable), mediaImageExtension(), StarterIllustration];
 }
