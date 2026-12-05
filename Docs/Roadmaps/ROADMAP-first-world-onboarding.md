@@ -21,6 +21,19 @@ The immediate deliverable is one playable original scene that demonstrates the w
 
 The [desktop one-shot guide](../Guides/GUIDE-desktop-one-shot.md) records the verified production walkthrough and the steps from Build through Play. Keep the short written reference and matching captioned video available where the writer needs them. Use existing feedback and focused checks on each break.
 
+## Next desktop milestone: outline a session worth running
+
+The single-scene walkthrough establishes the starting point. The next delivery target is a whole session the GM can understand in one view. The [outline-first design](../Design/DESIGN-outline-first-plan.md) works through two ingested adventures and illustrates the proposed screens. Deliver these as separate reviewable changes in order.
+
+| Slice | User outcome | Focused acceptance |
+| --- | --- | --- |
+| 1. Outline from Cards | Zoom out from an existing card to beat groups and scene titles. Open any scene and return to the same place. | On a saved multibeat Plan, verify document order, scene identity, keyboard traversal, and return after editing a card. An empty Plan offers a first scene. |
+| 2. Author the flow | Name beats and scenes before writing prose. Add labeled destinations, reorder a scene, and save from the Plan toolbar. | Build the two Hempholm aftermath routes and their shared raid. Delete one destination and repair its link. Reopen in Document, Cards and Outline with all other content intact. |
+| 3. Outline from a World source | Bring a saved source and its reviewed graph references into the outline manually or through a Buddy proposal. | In Sheep, reopen the passage supporting pursuit and the tower map. Omit one proposed scene, add a GM invention, and verify authorship, citations and saved selections. Repeat manually with an original page. |
+| 4. Use the outline during Play | Inspect a branch, follow the party’s actual choice, and open the prepared fight beside the current card. | From a saved Conks Plan, inspect a future scene without advancing, start the Marrow encounter once, change HP and resume the same round after reload. A second run can bypass the fight. Record only played outcomes. |
+
+For the December 5 planning session, use current Cards and the linked figures as prototypes. Watch the GM assemble the outline before showing the proposed screens. Record where they lose their place or need to rebuild information. Use that evidence to refine slice 1 before adding more controls. Each slice depends on the preceding saved Plan behavior. The current encounter and tracker can be exercised independently while the outline is developed.
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
