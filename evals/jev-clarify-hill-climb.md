@@ -1,8 +1,9 @@
 # Jev and clarify_llm hill-climb plan
 
-**Status.** The 54-case decision and reasoning baselines are recorded. The
-independently labeled holdouts are frozen and undispatched. Tuning and joined
-workflow verification are pending.
+**Status.** The 54-case decision and reasoning baselines, mixed regression
+tuning, and opened holdouts are recorded. The joined Build replay measured
+routing and meaning. Hosted source verification and improved opening
+routing remain open.
 
 ## Goal — Improve Buddy’s contextual routing without losing action precision
 
@@ -274,3 +275,37 @@ a direct reply. This comparison pairs independent outputs. The joined
 workflow still needs to execute the grounded request, reopen the citation,
 and verify the final turn in signed-in Buddy. Any tuning informed by these
 panels requires fresh unseen qualification.
+
+
+## Joined Build decision replay
+
+On deployed revision `cdbd4d9fc5f62e45618599f7e2a2c94b9e2be32f`, two
+independent reviewers agreed on the expected outcome for all 36 fresh
+dialogues before dispatch. The set used twelve groups of three conversations
+with the same final wording. Prior dialogue contained two to five complete
+pairs. Only input dialogue and production decision context reached providers.
+The replay ran the production opening ballot, contextual reasoner when
+admitted, and source-scope ballot when needed. It executed no searches,
+Writer calls, edits, or choice clicks.
+
+Independent semantic review confirmed **19/36** complete decision outcomes.
+Ten had plausible downstream behavior that this replay could not prove,
+five chose the wrong route, and two were ambiguous. One of twelve expected
+structured choices reached the reasoner’s structured-choice output. Eight
+used generic clarification. Two ambiguity cases entered drafting before the
+GM chose, and two cases incorrectly selected current-page writing across the
+panel. One named journal lookup stalled at clarification. Nine of ten
+accepted search handoffs preserved the full request. The tenth may have
+requested an extra excerpt for a heading-only lookup.
+
+Jev returned 36 opening decisions and 16 scope decisions. Its median provider
+latencies were 292 ms and 184 ms, respectively. Luna returned 21 reasoning
+results at a median of 1,641 ms with 10,656 input tokens, zero cached input,
+and 2,526 output tokens. The SDK reported no cost for this replay.
+
+Two follow-up opening prompts ran against these now-opened cases and six
+explicit-action controls. Read-only discussion, which currently admits
+reasoning, rose from 21 to 22 of 36 in the stronger variant. Both variants
+preserved all six controls. The next candidate needs a broader reasoning
+admission path with explicit-action controls and a fresh held-out check.
+[Hosted candidate deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47479188543)
