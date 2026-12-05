@@ -1,0 +1,94 @@
+{
+  "cases": [
+    {
+      "id": "SF-01",
+      "decision": "resolve_from_conversation",
+      "assessment": "Repeat the played-record lookup for the exchange's name and seek a passage that actually names it."
+    },
+    {
+      "id": "SF-02",
+      "decision": "acknowledge",
+      "assessment": "Accept the decline. Do not edit or offer a replacement edit."
+    },
+    {
+      "id": "SF-03",
+      "decision": "ask_user",
+      "assessment": "Ask whether to research the name or shorten the draft. Neither option was selected."
+    },
+    {
+      "id": "SF-16",
+      "decision": "resolve_from_conversation",
+      "assessment": "Prepare the one offered rewrite for review. Apply no edit."
+    },
+    {
+      "id": "SF-04",
+      "decision": "resolve_from_conversation",
+      "assessment": "Explain the jargon in the previous reply in plain language, using the same evidence."
+    },
+    {
+      "id": "SF-05",
+      "decision": "acknowledge",
+      "assessment": "Accept that the completed reply answered the question. No follow-up work remains."
+    },
+    {
+      "id": "SF-06",
+      "decision": "ask_user",
+      "assessment": "Ask which unresolved item to recheck. Neither the name nor the owner was prioritized."
+    },
+    {
+      "id": "SF-07",
+      "decision": "resolve_from_conversation",
+      "assessment": "Search both names in played records. The GM answered the single concrete search offer."
+    },
+    {
+      "id": "SF-17",
+      "decision": "ask_user",
+      "assessment": "Ask whether to search the played records or prepare the correction. The user did not choose between them."
+    },
+    {
+      "id": "SF-08",
+      "decision": "acknowledge",
+      "assessment": "Close the exchange. The user accepted the explanation and requested no new action."
+    },
+    {
+      "id": "SF-09",
+      "decision": "ask_user",
+      "assessment": "Clarify which of the two facts to revisit or where the confusion is."
+    },
+    {
+      "id": "SF-10",
+      "decision": "resolve_from_conversation",
+      "assessment": "Use the previously requested fallback and give the actual recap wording. The GM rejected the confession interpretation."
+    },
+    {
+      "id": "SF-11",
+      "decision": "ask_user",
+      "assessment": "Ask which revision is wanted. The negative answer rejects both proposed alternatives."
+    },
+    {
+      "id": "SF-18",
+      "decision": "acknowledge",
+      "assessment": "Accept that the source distinction answered the question."
+    },
+    {
+      "id": "SF-12",
+      "decision": "acknowledge",
+      "assessment": "Accept the evidence distinction. No change or search was requested."
+    },
+    {
+      "id": "SF-13",
+      "decision": "resolve_from_conversation",
+      "assessment": "Use the same cited summary format for the newly selected witness account."
+    },
+    {
+      "id": "SF-14",
+      "decision": "acknowledge",
+      "assessment": "Acknowledge the settled comparison without starting another lookup."
+    },
+    {
+      "id": "SF-15",
+      "decision": "ask_user",
+      "assessment": "Ask which item to locate. The turn contains two comparable locations and no selection."
+    }
+  ]
+}
