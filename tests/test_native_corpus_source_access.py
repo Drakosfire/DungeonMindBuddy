@@ -638,6 +638,54 @@ def test_published_recap_search_mixes_only_truncated_episode_membership(
     assert incomplete
 
 
+def test_published_recap_search_keeps_shorter_choices_for_contended_revision(monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    access = object()
+    budget = core.NativeRecapTransferBudget(lambda: access)
+    widths = (('a', 1804), ('b', 1200), ('a', 901), ('a', 863), ('b', 400), ('a', 951))
+    sources = {}
+    matches = []
+    next_byte = {}
+    for index, (artifact, width) in enumerate(widths):
+        revision = artifact + '-revision'
+        digest = artifact + '-digest'
+        start = next_byte.get(artifact, 250)
+        pin = SimpleNamespace(evidence_ref_id=f'p{index}', source_artifact_id=artifact,
+            source_revision_id=revision, content_sha256=digest, start_byte=start, end_byte=start + width)
+        matches.append(SimpleNamespace(pin=pin, matched_terms=('tower', 'ruins')))
+        next_byte[artifact] = pin.end_byte
+        sources.setdefault((artifact, revision), (
+            SimpleNamespace(source_revision=SimpleNamespace(content_sha256=digest)), [], True,
+        ))[1].append(pin.evidence_ref_id)
+    budget._extents = {(artifact, revision): (source.source_revision.content_sha256, 6294, 250)
+        for (artifact, revision), (source, _, _) in sources.items()}
+    pins = {match.pin.evidence_ref_id: match.pin for match in matches}
+
+    def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
+        assert order == ('p3', 'p1', 'p2', 'p5', 'p4', 'p0')
+        opened = []
+        for ref in order:
+            pin = pins[ref]
+            artifact = SimpleNamespace(source_artifact_id=pin.source_artifact_id,
+                source_classification='dungeonbuddy.source:session_recap')
+            revision = SimpleNamespace(source_revision_id=pin.source_revision_id,
+                content_sha256=pin.content_sha256)
+            if reserve_transfer(artifact, revision, pin, 6294):
+                opened.append(ref)
+        return tuple(opened), len(opened) == len(order)
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans',
+                        lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), access, sources,
+        'What happened in the tower ruins?', reserve_transfer=budget,
+    )
+    assert opened == ('p3', 'p1', 'p2', 'p5', 'p4')
+    assert incomplete
+
+
 def test_selected_body_excerpt_outside_original_evidence_interval_is_distinct(lane):
     from application_state.agent_conversation.native_corpus import (
         build_native_body_catalog, select_native_body_excerpt,

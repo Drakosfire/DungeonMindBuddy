@@ -595,21 +595,21 @@ class NativeRecapTransferBudget:
                 extents[pair] = extent
         return extents
 
-    def _reservation(self, key, start, end, body_size=None):
+    def _reservation(self, key, ranges, body_size=None):
         extent = self._extents.get(key[:2])
         if extent is None or extent[0] != key[2]:
             return None
         _, size, substantive_start = extent
-        if ((body_size is not None and body_size != size)
-                or not substantive_start <= start < end <= size):
-            return None
         limit = recap_coverage_limit(size - substantive_start)
-        width = end - start
-        total = self._charged.get(key, 0) + width
-        if width > limit or total >= size:
+        if ((body_size is not None and body_size != size)
+                or any(not substantive_start <= start < end <= size or end - start > limit
+                       for start, end in ranges)):
+            return None
+        total = self._charged.get(key, 0) + sum(end - start for start, end in ranges)
+        if total >= size:
             return None
         merged = []
-        for low, high in sorted((*self._covered.get(key, ()), (start, end))):
+        for low, high in sorted((*self._covered.get(key, ()), *ranges)):
             if merged and low <= merged[-1][1]:
                 merged[-1] = merged[-1][0], max(high, merged[-1][1])
             else:
@@ -622,7 +622,26 @@ class NativeRecapTransferBudget:
         """Check a shortlisted recap pin before ranking it for a text read."""
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
-            return self._reservation(key, pin.start_byte, pin.end_byte) is not None
+            return self._reservation(key, ((pin.start_byte, pin.end_byte),)) is not None
+
+    def prioritize_shortlist(self, pins):
+        """Prefer smaller ranges when siblings compete for the remaining allowance."""
+        ordered = list(pins)
+        groups = {}
+        for index, pin in enumerate(ordered):
+            key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+            groups.setdefault(key, []).append(index)
+        with self._lock:
+            for key, indices in groups.items():
+                if len(indices) < 2:
+                    continue
+                siblings = [ordered[index] for index in indices]
+                extents = tuple((pin.start_byte, pin.end_byte) for pin in siblings)
+                if self._reservation(key, extents) is None:
+                    siblings.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+                    for index, pin in zip(indices, siblings, strict=True):
+                        ordered[index] = pin
+        return tuple(ordered)
 
     def covers_pin(self, pin):
         """Prove that replaying captured bytes adds no new coverage."""
@@ -635,7 +654,7 @@ class NativeRecapTransferBudget:
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         with self._lock:
-            reservation = self._reservation(key, proof.start_byte, proof.end_byte, body_size)
+            reservation = self._reservation(key, ((proof.start_byte, proof.end_byte),), body_size)
             if reservation is None:
                 return False
             self._charged[key], self._covered[key] = reservation
@@ -718,12 +737,11 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     result = search_admitted_native_spans(scoped_access, candidates, tokens, transfer_waves=waves,
         max_matches=MAX_NATIVE_SPAN_SEARCH_CANDIDATES * waves)
     hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
-    addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
-                 for match in result.matches}
+    pins = {match.pin.evidence_ref_id: match.pin for match in result.matches}
+    addresses = {ref: (pin.source_artifact_id, pin.source_revision_id) for ref, pin in pins.items()}
     chronology, explicit_route = chronological_passage_handles(user_text, hits, addresses, displays)
     allows_pin = getattr(reserve_transfer, 'allows_pin', None)
-    eligible = [match.pin.evidence_ref_id for match in result.matches
-                if allows_pin is None or allows_pin(match.pin)]
+    eligible = [ref for ref, pin in pins.items() if allows_pin is None or allows_pin(pin)]
     limit = MAX_NATIVE_SPAN_SEARCH_MATCHES
     priority = chronology
     if len(eligible) > limit and chronology and not explicit_route:
@@ -741,6 +759,8 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, res
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
+    if isinstance(reserve_transfer, NativeRecapTransferBudget):
+        selected = tuple(pin.evidence_ref_id for pin in reserve_transfer.prioritize_shortlist(pins[ref] for ref in selected))
     passages, complete = _open_recap_passages(
         prepared, scoped_access, by_ref, selected, reserve_transfer=reserve_transfer,
     )
