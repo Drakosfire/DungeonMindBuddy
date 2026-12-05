@@ -1,3 +1,4 @@
+import { InlinePreparedRoll } from "../preparedTables/InlinePreparedRoll";
 import {PreparedTableNode} from "../preparedTables/PreparedTableNode";
 import {parseTableFence} from "../preparedTables/tableGrammar";
 import { useContext, useLayoutEffect, useMemo, useRef, useState, type MouseEvent } from "react";
@@ -198,12 +199,14 @@ export function ReadOnlyBodyContent({
   unsupportedMessage,
   testId,
   onActivateGraphNode,
+  preparedRollScope,
 }: {
   content?: readonly JSONContent[];
   fallbackText?: string;
   className?: string;
   unsupportedMessage?: string;
   testId?: string;
+  preparedRollScope?: string;
   /** Opt-in only; callers without a World-scoped handler retain inert reference spans. */
   onActivateGraphNode?: (nodeId: string, trigger?: HTMLElement) => void;
 }) {
@@ -228,7 +231,7 @@ export function ReadOnlyBodyContent({
   const [slots, setSlots] = useState<{ html: string; elements: HTMLElement[] } | null>(null);
   useLayoutEffect(() => {
     if (!html || !body.current) { setSlots(null); return; }
-    setSlots({ html, elements: Array.from(body.current.querySelectorAll<HTMLElement>("span[data-media-asset-id],span[data-md-ref-type=citation]")) });
+    setSlots({ html, elements: Array.from(body.current.querySelectorAll<HTMLElement>("span[data-media-asset-id],span[data-md-ref-type=citation],div[data-prepared-roll-source]")) });
   }, [html]);
 
   const handleClick = (event: MouseEvent<HTMLDivElement>) => {
@@ -265,6 +268,14 @@ export function ReadOnlyBodyContent({
       dangerouslySetInnerHTML={renderedHtml}
     />
     {slots?.html === html ? slots.elements.map((element, index) => {
+      const rollSource = element.dataset.preparedRollSource;
+      if (rollSource !== undefined) {
+        if (!preparedRollScope) return null;
+        const tableId = element.parentElement?.dataset.preparedTable;
+        const storageKey = `buddy.inline-roll:${JSON.stringify([preparedRollScope, tableId, index])}`;
+        return createPortal(<InlinePreparedRoll source={rollSource} storageKey={storageKey} slot={element} />,
+          element, JSON.stringify([storageKey, rollSource]));
+      }
       if (element.dataset.mdRefType === "citation") {
         const refId = element.dataset.mdRefId ?? "";
         if (!citationWorld || !parseAssertionPdfCitationId(refId)) return null;

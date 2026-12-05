@@ -1033,7 +1033,7 @@ export function PlayCurrentMomentCockpit({
               aria-labelledby="play-workspace-heading"
             >
               <SceneCard
-                identity={sceneCardIdentity(currentScene.id)}
+                identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 choices={playSceneCardChoices(decisions, run.progress.selections)}
                 variant="play-current"
@@ -1112,7 +1112,7 @@ export function PlayCurrentMomentCockpit({
               aria-labelledby="play-workspace-heading"
             >
               <SceneCard
-                identity={sceneCardIdentity(inspectedScene.id)}
+                identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 choices={playSceneCardChoices(inspectedDecisions, run.progress.selections)}
                 variant="play-inspection"
