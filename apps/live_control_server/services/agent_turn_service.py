@@ -2089,10 +2089,14 @@ class _PolicyExecutionAdapter:
     """Parent-owned persistence gate for one Plan/World Graph harness turn."""
 
     @cached_property
-    def reserve_recap_transfer(self):
+    def recap_transfer_budget(self):
         from ..integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
 
-        return NativeRecapTransferBudget().reserve
+        return NativeRecapTransferBudget()
+
+    @property
+    def reserve_recap_transfer(self):
+        return self.recap_transfer_budget.reserve
 
     def _broker_receipt(self) -> Any:
         """Frozen authority exposed to the shared Graph/source broker."""

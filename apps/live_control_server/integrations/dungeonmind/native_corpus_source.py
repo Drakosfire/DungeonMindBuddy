@@ -26,7 +26,8 @@ from dungeonmind.application.vnext import (
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache, NativeTextSourceMetadata
 from dungeonmind.contracts.vnext.native_source import (
-    MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
+    MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
+    MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES,
 )
 from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
@@ -571,14 +572,14 @@ class NativeRecapTransferBudget:
         self._charged = {}
         self._lock = Lock()
 
-    def reserve(self, artifact, revision, proof, body_size):
+    def reserve(self, artifact, revision, proof, body_size, *, allow_replay=False):
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
         with self._lock:
             total = self._charged.get(key, 0) + width
-            if total >= body_size:
+            if total + (width if allow_replay else 0) >= body_size:
                 return False
             self._charged[key] = total
             return True
@@ -784,17 +785,7 @@ def _recap_passage_planning(access, pin):
     return 'unknown'
 
 
-def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
-    from collections import Counter
-    from itertools import batched
-    import re
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
-    from application_state.agent_conversation.corpus_source_search import terms
-    from application_state.agent_conversation.native_reads import score_source_match
-
-    query = set(terms(user_text))
-    if not query:
-        return None
+def _direct_recap_refs(fresh, source):
     published, legacy = [], []
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
@@ -803,35 +794,58 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
         if 'recap_passage' in kinds:
             published.append(ref)
         legacy.append(ref)
+    return published, legacy
+
+
+def _nominate_direct_recap(fresh, source, query, published):
+    from collections import Counter
+    from itertools import batched
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
+
+    revision = source.source_revision
+    _, session, _ = fresh.source_presentation.get(
+        (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
+        ('', 'unestablished', None),
+    )
+    locator_terms = {'session', 'recap'}
+    if isinstance(session, int):
+        locator_terms.add(str(session))
+    tokens = tuple(sorted(query - locator_terms or query))
+    if (not tokens or len(tokens) > MAX_NATIVE_SPAN_SEARCH_TERMS * MAX_NATIVE_TEXT_PASSAGE_WAVES
+            or any(len(term) > 64 for term in tokens)):
+        return None
+    candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    pins = {}
+    scores = Counter()
+    for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
+        for match in search_admitted_native_spans(
+            fresh.access, candidates, token_batch, max_matches=len(candidates),
+        ).matches:
+            key = match.pin.evidence_ref_id
+            if pins.setdefault(key, match.pin) != match.pin:
+                raise ValueError('Direct recap nomination changed between term batches')
+            scores[key] += len(match.matched_terms)
+    if not scores:
+        return None
+    return pins[max(scores, key=lambda key: (
+        scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
+    ))]
+
+
+def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None):
+    from collections import Counter
+    import re
+    from application_state.agent_conversation.corpus_source_search import terms
+    from application_state.agent_conversation.native_reads import score_source_match
+
+    query = set(terms(user_text))
+    if not query:
+        return None
+    published, legacy = _direct_recap_refs(fresh, source)
     if published:
-        revision = source.source_revision
-        _, session, _ = fresh.source_presentation.get(
-            (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
-            ('', 'unestablished', None),
-        )
-        locator_terms = {'session', 'recap'}
-        if isinstance(session, int):
-            locator_terms.add(str(session))
-        tokens = tuple(sorted(query - locator_terms or query))
-        if (len(tokens) > MAX_NATIVE_SPAN_SEARCH_TERMS * MAX_NATIVE_TEXT_PASSAGE_WAVES
-                or any(len(term) > 64 for term in tokens)):
+        pin = _nominate_direct_recap(fresh, source, query, published)
+        if pin is None:
             return None
-        candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
-        pins = {}
-        scores = Counter()
-        for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
-            for match in search_admitted_native_spans(
-                fresh.access, candidates, token_batch, max_matches=len(candidates),
-            ).matches:
-                key = match.pin.evidence_ref_id
-                if pins.setdefault(key, match.pin) != match.pin:
-                    raise ValueError('Direct recap nomination changed between term batches')
-                scores[key] += len(match.matched_terms)
-        if not scores:
-            return None
-        pin = pins[max(scores, key=lambda key: (
-            scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
-        ))]
         passage, = open_admitted_native_evidence_spans(
             fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
         ).passages
@@ -881,12 +895,17 @@ def _registered_recap_passage(prepared, source, passage):
 
 
 class DirectNativeSourceBatch:
-    """Resolve consecutive direct grants using one original and one fresh catalog."""
+    """Resolve consecutive direct grants against the admitted source catalog."""
 
-    def __init__(self, prepared, authority, scope, *, reserve_transfer=None):
+    # Even the widest allowed passage at every position must fit one Core wave.
+    published_group_limit = min(MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
+                                MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES // MAX_NATIVE_TEXT_PASSAGE_BYTES)
+
+    def __init__(self, prepared, authority, scope, *, reserve_transfer=None, transfer_budget=None):
         self.prepared = prepared
         self.authority = authority
         self.reserve_transfer = reserve_transfer
+        self.transfer_budget = transfer_budget
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -900,21 +919,101 @@ class DirectNativeSourceBatch:
             )
             return self._read_fresh(fresh, source_artifact_id, source_revision_id, content_sha256, user_text)
 
-    def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
-        from application_state.agent_conversation.native_corpus import build_native_full_document
-
-        key = (source_artifact_id, source_revision_id, content_sha256)
+    def _eligible_source(self, fresh, key):
         original_index = self.prepared.direct_source_index
         if key not in original_index:
             raise ValueError("Direct source choice is absent from its original admitted catalogue")
         epoch = fresh.access.source_view.epoch
         if epoch == self.prepared.access.source_view.epoch:
-            eligible = original_index[key]
-        else:
-            if epoch != self.fresh_epoch:
-                self.fresh_index = fresh.direct_source_index
-                self.fresh_epoch = epoch
-            eligible = self.fresh_index.get(key)
+            return original_index[key]
+        if epoch != self.fresh_epoch:
+            self.fresh_index = fresh.direct_source_index
+            self.fresh_epoch = epoch
+        return self.fresh_index.get(key)
+
+    def published_choice(self, key):
+        if self.reserve_transfer is not None and self.transfer_budget is None:
+            return False
+        source = self.prepared.direct_source_index.get(key)
+        return source is not None and is_registered_recap(source)
+
+    def read_published_group(self, keys, *, user_text):
+        """Return a verified prefix, leaving deferred sources to single reads."""
+        if not 2 <= len(keys) <= self.published_group_limit:
+            raise ValueError("Direct recap group exceeds its single-wave limit")
+        try:
+            return self._read_published_group(keys, user_text)
+        except (PersistenceIntegrityError, PersistenceUnavailableError, ValueError):
+            # Replay in source order so earlier sources can settle even when
+            # a later nomination or passage read fails.
+            return None
+
+    def _read_published_group(self, keys, user_text):
+        from application_state.agent_conversation.corpus_source_search import terms
+
+        query = set(terms(user_text))
+        result = [None] * len(keys)
+        first_deferred = len(keys)
+
+        with ExitStack() as scope:
+            fresh = _refresh_native_context(
+                self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
+            )
+            selected = []
+            for index, key in enumerate(keys):
+                source = self._eligible_source(fresh, key)
+                if source is None:
+                    continue
+                if not is_registered_recap(source):
+                    return None
+                selected_context = replace(fresh, _selected_metadata=source)
+                published, _ = _direct_recap_refs(selected_context, source)
+                if not published:
+                    return None  # Preserve the single-source legacy nomination.
+                pin = _nominate_direct_recap(selected_context, source, query, published)
+                if pin is not None:
+                    selected.append((index, source, selected_context, pin))
+            refs = tuple(pin.evidence_ref_id for _, _, _, pin in selected)
+            if len(set(refs)) != len(refs):
+                return None
+            if refs:
+                positions = {pin.evidence_ref_id: index for index, _, _, pin in selected}
+
+                def reserve_replayable(artifact, revision, proof, body_size):
+                    nonlocal first_deferred
+                    if first_deferred < len(keys):
+                        return False
+                    if self.transfer_budget.reserve(artifact, revision, proof, body_size, allow_replay=True):
+                        return True
+                    first_deferred = positions[proof.evidence_ref_id]
+                    return False
+
+                passages = open_admitted_native_evidence_spans(
+                    fresh.access, refs,
+                    reserve_transfer=reserve_replayable if self.transfer_budget is not None else None,
+                ).passages
+                for (index, source, selected_context, pin), passage in zip(selected, passages, strict=True):
+                    if index < first_deferred and passage is not None:
+                        if passage.pin != pin:
+                            raise ValueError('Direct recap passage differs from its exact nomination')
+                        result[index] = _registered_recap_passage(selected_context, source, passage)
+        # A single fresh epoch brackets the whole group. Never settle a result
+        # produced across a binding or authority change.
+        with refresh_native_text_source_access_scope(
+            repository=self.prepared.repository, context=self.prepared.access,
+        ) as current:
+            if current.source_view.epoch != fresh.access.source_view.epoch:
+                return None
+        if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
+            raise ValueError('Native source ownership changed during the selected recap read')
+        _guest_access(self.prepared.principal, self.authority.managed_world_id)
+        return tuple(result[:first_deferred])
+
+    def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
+        from application_state.agent_conversation.native_corpus import build_native_full_document
+
+        key = (source_artifact_id, source_revision_id, content_sha256)
+        eligible = self._eligible_source(fresh, key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
