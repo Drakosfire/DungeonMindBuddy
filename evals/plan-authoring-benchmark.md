@@ -25,7 +25,7 @@ The [fresh Build claim check](../tests/test_surface_native_build_decision.py) ke
 
 The [shared Graph offer check](../tests/test_native_plan_assertions.py) compares exact cold and warm query bytes under one immutable Graph pin. Count assertion wire conversions independently of Core search and entity admission. A changed Graph pin rebuilds the digests. A record outside the exact parsed snapshot is hashed independently. Selected reads and citation reopening use the committed grant and current evidence authority.
 
-The [Graph reply qualification check](../apps/live-control-ui/src/shared/nativeAssertionProtocol.test.ts) verifies the current audience metadata and standing-based metadata that App can return with a saved Graph assertion. Mixed or malformed metadata fails. Qualify the full saved receipt and the ability to continue the conversation separately from opening a citation preview.
+The [saved Play Graph reply check](../apps/live-control-ui/src/rulesLookup/playContextProtocol.test.ts) verifies the current audience metadata on a saved assertion with exact settled Graph membership. Mixed or malformed metadata fails. Qualify the full saved receipt and the ability to continue the conversation separately from opening a citation preview.
 
 The [retrieval replay checks](../tests/test_agent_context_trace_projection.py) preserve the predicate and its direction relative to a recorded hop through the saved trace. The [live stream check](../tests/test_build_construction_stream.py) verifies the same fields appear on the observed hop. Missing predicates stay absent. These presentation fields require no additional retrieval or model calls.
 
