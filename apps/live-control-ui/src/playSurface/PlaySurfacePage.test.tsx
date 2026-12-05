@@ -10,7 +10,7 @@ import { createHash, webcrypto } from "node:crypto";
 import { getWorldPlayRunContent, putWorldPlayRunContentCommand } from "../api/playRunContentApi";
 import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
-import { act, fireEvent, render as rtlRender, screen, waitFor, type RenderOptions } from "@testing-library/react";
+import { within, act, fireEvent, render as rtlRender, screen, waitFor, type RenderOptions } from "@testing-library/react";
 import type { ReactElement } from "react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -307,8 +307,7 @@ describe("Play selected-World admission", () => {
     window.history.replaceState({}, "", "/play?world=world-b&choose=1");
     render(<PlaySurfacePage />);
     expect(getRulesCatalog).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole("button", { name: "Tools", exact: true }));
-    fireEvent.click(screen.getByRole("button", { name: "Rules Lookup", exact: true }));
+    fireEvent.click(await within(screen.getByTestId("surface-context-host")).findByRole("button", { name: "Rules Lookup", exact: true }));
     expect(await screen.findByText("No rules source is available.")).toBeInTheDocument();
     expect(getRulesCatalog).toHaveBeenCalledTimes(1);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
