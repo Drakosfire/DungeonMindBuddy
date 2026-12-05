@@ -339,7 +339,8 @@ def _capture_event_passages(prepared, sources, source_order=()):
 
 def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                            repository=None, resolve_identity=None, prepared=None, user_text=None,
-                           source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
+                           source_scope_text=None, recap_session_cutoff=None, balance_recap_window=False,
+                           reserve_transfer=None):
     """Acquire lexical inputs after the caller has durably authorized search."""
     if principal is None or principal.role != "gm":
         raise ValueError("GM authority is required for cross-campaign source inspection")
@@ -397,6 +398,7 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
                         source_scope_text=selection_text, recap_session_cutoff=recap_session_cutoff,
+                        balance_recap_window=balance_recap_window,
                         reserve_transfer=reserve_transfer,
                     )
                     published_recaps += passages
@@ -865,7 +867,8 @@ def _source_match_counts(hits, addresses):
 
 
 def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
-                             source_scope_text=None, recap_session_cutoff=None, reserve_transfer=None):
+                             source_scope_text=None, recap_session_cutoff=None, balance_recap_window=False,
+                             reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
     from itertools import zip_longest
     from math import fsum
@@ -875,8 +878,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
     )
     from application_state.agent_conversation.corpus_source_search import terms
     from ...services.native_source_candidate_scope import (
-        as_of_passage_handles, chronological_passage_handles, has_source_scope_besides_cutoff,
-        rare_named_section_handles,
+        as_of_passage_handles, chronological_passage_handles, rare_named_section_handles,
     )
 
     query = terms(user_text)
@@ -886,11 +888,11 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
     for pair, (source, refs, complete) in sources.items():
         presentation = prepared.source_presentation.get((*pair, source.source_revision.content_sha256))
         if presentation is not None:
-            name, session, campaign = presentation
+            _, session, campaign = presentation
             if isinstance(session, int) and campaign:
                 positions[pair] = (campaign, session)
                 displays[pair] = dict(kind='recap', status='available', origin_matches_current_metadata=True,
-                                      campaign_id=campaign, session_id=f'session-{session}', label=name)
+                                      campaign_id=campaign, session_id=f'session-{session}')
         by_ref.update((ref, source) for ref in refs)
         incomplete |= not complete or not refs
     if not tokens or not by_ref:
@@ -945,8 +947,7 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *,
                 matched_terms=hits if recap_session_cutoff is not None else None)
             incomplete |= refilled != prioritized
             prioritized = refilled
-            if (recap_session_cutoff is not None and not explicit_route and not any(
-                    has_source_scope_besides_cutoff(text, displays) for text in {user_text, scope_text})):
+            if balance_recap_window and recap_session_cutoff is not None and not explicit_route:
                 window = as_of_passage_handles(scope_text, hits, addresses, displays)
                 chosen = {pin.evidence_ref_id for pin in prioritized}
                 alternatives = tuple(pins[ref] for ref in eligible if ref in window and ref not in chosen)
