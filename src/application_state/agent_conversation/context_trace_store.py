@@ -419,14 +419,25 @@ class TurnContextTraceStore:
                 or turn[3] != attempt or turn[4] is None or turn[4] <= turn[5]
             ):
                 raise ApplicationStateConflictError("trace append is fenced by a stale or expired claim")
+            row = _trace_row(conn, turn_id, attempt)
+            if row is None:
+                raise ApplicationStateNotFoundError("context trace was not started")
+            with storage_phase("context_trace_append_decode"):
+                trace = _load_trace(row[1])
+            if trace.trace_id != trace_id or trace.world_id != world_id or trace.conversation_id != conversation_id or trace.turn_id != turn_id or trace.attempt != attempt:
+                raise ApplicationStateConflictError("context trace identity changed")
+            if trace.closed_at is not None:
+                raise ApplicationStateConflictError("context trace is already closed")
             execution = None
             # An earlier turn's source reference is proved by its own trace.
-            # An earlier attempt of this turn needs the current execution proof.
-            same_turn_snapshot = isinstance(observation, TraceContextSnapshot) and any(
-                ref.turn_id == turn_id and ref.attempt < attempt
-                for material in observation.materials for ref in material.historical_source_reads
+            # A new snapshot can use the current execution to prove retry input.
+            needs_retry_proof = (
+                isinstance(observation, TraceContextSnapshot)
+                and observation.sequence == len(trace.observations)
+                and any(_same_turn_input_reference(trace, observation, ref)
+                        for material in observation.materials for ref in material.historical_source_reads)
             )
-            if same_turn_snapshot or isinstance(observation, (
+            if needs_retry_proof or isinstance(observation, (
                 TracePromptReference, TraceGraphTool, TraceAuthoredGraphReferenceV1,
             )):
                 # After waiting for the claim lock, take a fresh statement snapshot
@@ -441,15 +452,6 @@ class TurnContextTraceStore:
                     "FROM agent.turn WHERE world_id=%s AND turn_id=%s",
                     (prompt_attempt, prompt_attempt, world_id, turn_id),
                 ).fetchone()[0]
-            row = _trace_row(conn, turn_id, attempt)
-            if row is None:
-                raise ApplicationStateNotFoundError("context trace was not started")
-            with storage_phase("context_trace_append_decode"):
-                trace = _load_trace(row[1])
-            if trace.trace_id != trace_id or trace.world_id != world_id or trace.conversation_id != conversation_id or trace.turn_id != turn_id or trace.attempt != attempt:
-                raise ApplicationStateConflictError("context trace identity changed")
-            if trace.closed_at is not None:
-                raise ApplicationStateConflictError("context trace is already closed")
             if isinstance(observation, TraceAuthoredGraphReferenceV1):
                 validate_authored_reference_observation(observation, execution, trace)
             if observation.sequence < len(trace.observations):
@@ -674,6 +676,23 @@ def _writer_evidence_sequences(
     ]
 
 
+def _same_turn_input_reference(
+    trace: TurnContextTraceV1, snapshot: TraceContextSnapshot, ref: TraceHistoricalSourceReferenceV1,
+) -> bool:
+    if ((ref.world_id, ref.conversation_id, ref.turn_id) != (trace.world_id, trace.conversation_id, trace.turn_id)
+            or ref.attempt >= trace.attempt):
+        return False
+    return snapshot.snapshot_kind == "provider_input" or (
+        snapshot.snapshot_kind == "validated_answer" and any(
+            ref == prior_ref
+            for prior in trace.observations
+            if isinstance(prior, TraceContextSnapshot)
+            and prior.stage == "before" and prior.snapshot_kind == "provider_input"
+            for material in prior.materials for prior_ref in material.historical_source_reads
+        )
+    )
+
+
 def _historical_sources_available(conn, trace: TurnContextTraceV1,
                                   snapshot: TraceContextSnapshot, current_sequence: int, execution=None) -> bool:
     """Validate observational references without creating Graph/read authority."""
@@ -683,12 +702,7 @@ def _historical_sources_available(conn, trace: TurnContextTraceV1,
             if ref.world_id != trace.world_id or ref.conversation_id != trace.conversation_id:
                 return False
             same_turn = False
-            input_reference = snapshot.snapshot_kind == 'provider_input' or (
-                snapshot.snapshot_kind == 'validated_answer' and any(ref == prior_ref
-                    for prior in trace.observations if isinstance(prior,TraceContextSnapshot)
-                    and prior.stage == 'before' and prior.snapshot_kind == 'provider_input'
-                    for item in prior.materials for prior_ref in item.historical_source_reads))
-            if isinstance(execution,dict) and input_reference:
+            if isinstance(execution, dict) and _same_turn_input_reference(trace, snapshot, ref):
                 from .authored_graph_references import POLICY
                 policy=execution.get('policy',{})
                 events=execution.get('events',[])
@@ -696,8 +710,8 @@ def _historical_sources_available(conn, trace: TurnContextTraceV1,
                 current_providers={e.get('provider_attempt_id'):e for e in events
                     if e.get('kind')=='provider_attempt_authorized_v3' and e.get('sequence',-1)>=trace.execution_start_sequence
                     and all(e.get(k)==writer.get(k) for k in ('provider','model','api_mode'))}
-                same_turn=(policy.get('authored_graph_reference_policy')==POLICY and ref.turn_id==trace.turn_id
-                    and ref.attempt<trace.attempt and any(e.get('kind')=='build_authored_provider_inclusion_v1'
+                same_turn=(policy.get('authored_graph_reference_policy')==POLICY
+                    and any(e.get('kind')=='build_authored_provider_inclusion_v1'
                         and str(ref.source_read_event_id) in e.get('source_read_event_ids',[])
                         and e.get('provider_attempt_id') in current_providers
                         and e.get('envelope_sha256')==current_providers[e['provider_attempt_id']].get('envelope_sha256')

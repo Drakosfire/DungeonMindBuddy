@@ -165,6 +165,44 @@ def test_observational_trace_appends_skip_execution_reconstruction(application_s
     ) == [saved]
 
 
+@pytest.mark.parametrize(("kind", "queries"), [
+    ("provider_response", 0), ("validated_answer", 0), ("provider_input", 1),
+])
+def test_prior_attempt_reference_only_reads_execution_for_retry_input(
+    application_state_dsn, monkeypatch, kind, queries,
+):
+    from application_state.agent_conversation.context_trace import TraceHistoricalSourceReferenceV1
+
+    service, turn, identity, trace = _setup_turn()
+    current = identity | {"attempt": turn.attempt + 1, "trace_id": uuid4()}
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("UPDATE agent.turn SET attempt=%s WHERE turn_id=%s", (current["attempt"], turn.turn_id))
+    service.start_context_trace(**current, started_at=datetime.now(UTC))
+    reference = TraceHistoricalSourceReferenceV1(
+        world_id=turn.world_id, conversation_id=turn.conversation_id, turn_id=turn.turn_id,
+        attempt=turn.attempt, trace_id=trace.trace_id, source_read_event_id=uuid4(),
+        source_read_id="earlier-passage", content_sha256="a" * 64,
+    )
+    observation = TraceContextSnapshot(
+        sequence=0, elapsed_ms=0, stage="before" if kind == "provider_input" else "after", snapshot_kind=kind,
+        materials=[TraceContextMaterial(item_id="prior", state="model_context", role="source",
+                                        historical_source_reads=[reference])],
+    )
+    execution_reads = []
+    execute = psycopg.Connection.execute
+
+    def track_execution(conn, query, *args, **kwargs):
+        if "reconstruct_plan_execution" in query:
+            execution_reads.append(query)
+        return execute(conn, query, *args, **kwargs)
+
+    monkeypatch.setattr(psycopg.Connection, "execute", track_execution)
+    saved = service.append_context_trace(**current, observation=observation)
+    assert len(execution_reads) == queries
+    assert saved.capture_failure_code == "historical_source_unavailable"
+    assert not saved.observations
+
+
 def test_settled_progress_appends_in_order_with_one_trace_write(application_state_dsn, monkeypatch):
     from application_state.agent_conversation import context_trace_store
     from application_state.agent_conversation.context_trace import TraceContextDecision
