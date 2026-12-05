@@ -4,7 +4,7 @@ from contextlib import ExitStack, closing, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
-from itertools import groupby
+from itertools import groupby, takewhile
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -875,12 +875,17 @@ class NativeBodyNavigation:
         a.turn = result[0]
         if method in {'authorize_native_direct_sources', 'authorize_native_body_reads',
                       'observe_native_body_reads', 'observe_native_direct_sources'}:
-            by_id = {event.event_id: event for event in result[0].graph_context_execution.events}
+            events = result[0].graph_context_execution.events
+            by_id = {event.event_id: event for event in events}
             ids = tuple(row['event_id'] for row in fields.get('reads', fields.get('grants', ())))
             if fields.get('authorize_following_search') is True:
                 from application_state.agent_conversation.native_reads import following_lexical_grant_id
                 ids += (following_lexical_grant_id(ids[-1]),)
-            return tuple(by_id[event_id] for event_id in ids)
+            exported = tuple(by_id[event_id] for event_id in ids)
+            if fields.get('following_passage_handles'):
+                from application_state.agent_conversation.native_reads import following_passage_grants
+                exported += following_passage_grants(events, exported[-1])
+            return exported
         if pending:
             return next(e for e in result[0].graph_context_execution.events if e.event_id == fields['event_id'])
         return result[0].graph_context_execution.events[-1]
@@ -915,8 +920,7 @@ class NativeBodyNavigation:
         ))
 
     def select(self, handles):
-        # Reuse transports across selected work. Each source operation retains
-        # its own durable grant and outcome boundaries.
+        # Reuse transports across selected work and publish each grant before I/O.
         from application_state.agent_conversation.service import reuse_source_append_connection
 
         measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
@@ -928,7 +932,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_corpus import (
             NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
         )
-        from application_state.agent_conversation.native_reads import NativeBodyCapture
+        from application_state.agent_conversation.native_reads import NativeBodyCapture, selected_body_extents
         from ..integrations.dungeonmind.native_corpus_source import (
             DirectNativeSourceBatch, NativeCorpusContext, is_recap_artifact, read_native_corpus_member,
             reopen_published_recap_passages,
@@ -958,6 +962,7 @@ class NativeBodyNavigation:
         from .native_retrieval_activity import announce_source_search, observed_native_source_reads
         completed_handles = set()
         next_search_grant = None
+        next_passage_grants = ()
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered:
                 continue  # Its exact text was already read in this selected batch.
@@ -1000,46 +1005,32 @@ class NativeBodyNavigation:
                         covered = partial(self._selection_covers_section, turn.graph_context_execution, selection)
                     if covered(handle):
                         continue
-                    if handle.startswith("native-full-document:"):
-                        catalog_sha, section, kind = handle.removeprefix("native-full-document:"), None, "full_document"
-                    else:
-                        catalog_sha, section = handle.removeprefix("native-body:").split(":", 1)
-                        kind = "section"
+                    catalogs = {}
                     if turn is not None:
                         _, search, _, _ = self._events(turn)
                         search_event_id = search.event_id
                         selection_handles = tuple(selection.selected_handles)
-                        catalog = next(row for row in search.catalogs if row.catalog_sha256 == catalog_sha)
                     else:
-                        search_event_id, selection_handles, catalog = session.source_batch_catalog(catalog_sha)
-                    catalogs = {catalog_sha: catalog}
-                    extents = [(handle, catalog_sha, section)]
-                    if kind == 'section' and 'native-full-document:' + catalog_sha not in selection_handles:
-                        position = selection_handles.index(handle)
-                        following_selections = selection_handles[position + 1:]
-                        for following, selected in zip(handles[index + 1:], following_selections):
-                            if following != selected or not following.startswith('native-body:'):
-                                break
-                            if covered(following):
-                                if not covered(following, current_selection_only=True):
-                                    break
-                                completed_handles.add(following)
-                                continue
-                            if following not in offered:
-                                break
-                            following_sha, following_section = following.removeprefix('native-body:').split(':', 1)
-                            if 'native-full-document:' + following_sha in selection_handles:
-                                break
-                            if following_sha not in catalogs:
-                                if turn is None:
-                                    _, _, catalogs[following_sha] = session.source_batch_catalog(following_sha)
-                                else:
-                                    catalogs[following_sha] = next(row for row in search.catalogs
-                                        if row.catalog_sha256 == following_sha)
-                            extents.append((following, following_sha, following_section))
-                    grants = self._commit('authorize_native_body_reads', grants=tuple(dict(
-                        event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
-                        retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
+                        catalog_sha = handle.split(':', 2)[1]
+                        search_event_id, selection_handles, catalogs[catalog_sha] = session.source_batch_catalog(catalog_sha)
+                    if next_passage_grants:
+                        grants, next_passage_grants = next_passage_grants, ()
+                        extents = tuple((self._handle(g), g.catalog_sha256, g.section_id) for g in grants)
+                        if handle != extents[0][0]:
+                            raise ValueError('Current source extent group differs from its durable grants')
+                        opened = {row[0] for row in extents}
+                        end = handles.index(extents[-1][0], index) + 1
+                        completed_handles.update(h for h in handles[index:end] if h not in opened)
+                    else:
+                        kind, extents, skipped = selected_body_extents(handles[index:], selection_handles, covered, offered)
+                        completed_handles.update(skipped)
+                        grants = self._commit('authorize_native_body_reads', grants=tuple(dict(
+                            event_id=uuid4(), search_event_id=search_event_id, catalog_sha256=digest,
+                            retrieval_kind=kind, section_id=section_id) for _, digest, section_id in extents))
+                    for _, digest, _ in extents:
+                        if digest not in catalogs:
+                            catalogs[digest] = (session.source_batch_catalog(digest)[2] if turn is None else
+                                next(row for row in search.catalogs if row.catalog_sha256 == digest))
                     from application_state.agent_conversation.build_pending_native import read_source_authority
                     body_authority = (context.authority if turn is None else
                         read_source_authority(turn.graph_context_receipt, turn.graph_context_execution))
@@ -1062,12 +1053,21 @@ class NativeBodyNavigation:
                 finally:
                     if reads:
                         next_index = index + len(direct_group)
-                        following = (len(reads) == len(direct_group) and next_index < len(handles)
-                                     and handles[next_index] == search_handle and search_handle in offered)
-                        fields = {'authorize_following_search': True} if following else {}
+                        following_search = False
+                        fields = {}
+                        if len(reads) == len(direct_group) and next_index < len(handles):
+                            following_search = handles[next_index] == search_handle and search_handle in offered
+                            if following_search:
+                                fields['authorize_following_search'] = True
+                            else:
+                                passages = tuple(takewhile(lambda h: h.startswith('native-body:'), handles[next_index:]))
+                                if passages and all(h in offered for h in passages):
+                                    fields['following_passage_handles'] = passages
                         observed = self._commit('observe_native_direct_sources', reads=tuple(reads), **fields)
-                        if following:
+                        if following_search:
                             next_search_grant = observed[-1]
+                        else:
+                            next_passage_grants = observed[len(reads):]
                         completed_handles.update(h for h, _, _ in direct_group[:len(reads)])
                 continue
             if not is_direct and not is_search:

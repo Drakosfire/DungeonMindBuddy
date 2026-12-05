@@ -2644,7 +2644,7 @@ class AgentConversationService:
                         NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1)
                     from .native_reads import (_NativeReadOperation, authorize_direct_sources_locked,
                         authorize_body_reads_locked, observe_body_reads_locked, observe_direct_sources_locked,
-                        following_lexical_grant_id)
+                        following_lexical_grant_id, _following_passage_grant_id)
                     family = ({authorize_direct_sources_locked: NativeDirectSourceAuthorizedV1,
                         observe_direct_sources_locked: NativeDirectSourceObservedV1,
                         authorize_body_reads_locked: NativeBodyReadAuthorizedV1,
@@ -2659,6 +2659,14 @@ class AgentConversationService:
                                 or event[-1].event_id != following_lexical_grant_id(event[-2].event_id)):
                             raise ApplicationStateValidationError('Native observation group lost its following lexical grant')
                         group = event[:-1]
+                    if (family is NativeDirectSourceObservedV1
+                            and native_source_materializer.arguments.get('following_passage_handles')):
+                        count = len(native_source_materializer.arguments['reads'])
+                        group, grants = event[:count], event[count:]
+                        if (len(group) != count or any(type(grant) is not NativeBodyReadAuthorizedV1
+                                or grant.event_id != _following_passage_grant_id(group[-1].event_id, index)
+                                for index, grant in enumerate(grants))):
+                            raise ApplicationStateValidationError('Native observation group changed its following passage grants')
                     if type(event) is not tuple or not group or family is None or any(type(item) is not family for item in group):
                         raise ApplicationStateValidationError("Native source groups require their exact closed producer and event family")
                     source_batch = event
@@ -3380,9 +3388,11 @@ class AgentConversationService:
 
     def observe_native_direct_sources(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, reads, authorize_current_access=None,
-            checkpoint_handoff=None, runtime_view=None, authorize_following_search=False):
+            checkpoint_handoff=None, runtime_view=None, authorize_following_search=False, following_passage_handles=()):
         from .native_reads import observe_direct_sources_locked
         following = {'authorize_following_search': authorize_following_search} if authorize_following_search is not False else {}
+        if following_passage_handles != ():
+            following['following_passage_handles'] = following_passage_handles
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
