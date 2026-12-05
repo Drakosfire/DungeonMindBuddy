@@ -626,6 +626,17 @@ The earlier work removed internal JSON round trips in execution and work-context
 
 Carry state across **one measured handoff per PR**. Final writer selection to App writer admission is live. Use the deployed trace to choose the next same-prefix reload in the shared path. Count full-prefix loads, bytes, codec passes, guard reads, staging copies and peak retained bytes per attempt where material. Prove exact packets and citation reopens with matched writer-off runs and keep the recovery and authority failures in the comparison. The design is delivered when each ordinary Build, Plan and Play handoff either consumes the current admitted state or names and tests the condition that requires reconstruction. [Priority and acceptance](../Roadmaps/ROADMAP-shared-retrieval.md#high-priority-after-redundant-work-removal--keep-live-retrieval-state-in-memory)
 
+The guarded Build ballot uses its authorization transaction to admit the Turn.
+SDK entry, outcome, and selection compare the current locked row and exact
+checkpoint marker against the admitted state. Each commits its own suffix to
+preserve the one-shot transport fence and the response-to-selection recovery
+boundary. The session publishes one detached Turn at admission and copies only
+new events into the runtime view after later commits. A lost acknowledgment
+discards the session. App's committed events determine subsequent recovery.
+The ballot owner ends at selection, a failed outcome, or a different operation.
+Lease renewal still uses the existing durable renewal. Later source, Graph,
+and writer boundaries have their own checks. [Session owner](../../src/application_state/agent_conversation/native_plan_session.py)
+
 #### Reuse the prepared ballot scope at dispatch
 
 The pending Build ballot constructor validates its Turn and prepares the source pins and scope hash. Dispatch reuses that hash for the same execution prefix, receipt, provenance, question, turn identity and attempt. A changed prefix or request refuses the prepared dispatch. A lease-only revision can use the same ballot because App checks the current revision, claim expiry and access under the lock. The locked authorization still derives the scope from the durable Turn and verifies the exact parent and Jev request bytes. The existing durable authorization and SDK-entry records protect recovery after an uncertain send. [Dispatcher](../../apps/live_control_server/services/plan_jev_dispatch.py) · [App verification](../../src/application_state/agent_conversation/native_retrieval.py)
