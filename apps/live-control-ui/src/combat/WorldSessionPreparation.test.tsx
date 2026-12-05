@@ -26,3 +26,24 @@ it('shows names and versions and requires explicit scene/encounter choices',asyn
  expect(screen.getByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
  fireEvent.change(screen.getByRole('combobox'),{target:{value:'scene:a-landing'}});expect(changed.mock.lastCall?.[0].entry_scene_id).toBe('scene:a-landing');
 });
+
+it('explains a linear handoff and offers preparation for the selected opening scene', async () => {
+ const source = {playable_artifact_id:'doc-a',expected_playable_revision:2,
+   expected_playable_work_revision_id:'rev-a',expected_playable_content_sha256:'a'.repeat(64)};
+ const request = {...source,schema_version:'dmb_world_session_create_v1',entry_scene_id:'scene:gate',encounters:[]};
+ api.preview.mockResolvedValue({request,scenes:[
+   {scene_id:'scene:gate',name:'Gate',template:null},
+   {scene_id:'scene:landing',name:'Landing',template:null},
+ ],excluded_orphan_count:0});
+ const onChange = vi.fn(), onPrepareChoice = vi.fn(), onFindSources = vi.fn();
+ render(<WorldSessionPreparation worldId="elderwyld" source={source} onChange={onChange}
+   planReview={{routes:new Map(),passageLinks:new Map(),onReviewScene:vi.fn(),onPrepareChoice,onFindSources}}/>);
+ expect(await screen.findByText(/The GM can browse scenes in Plan order/)).toBeInTheDocument();
+ expect(onChange).toHaveBeenLastCalledWith(request);
+ fireEvent.change(screen.getByRole('combobox'),{target:{value:'scene:landing'}});
+ fireEvent.click(screen.getByRole('button',{name:'Connect an opening choice'}));
+ fireEvent.click(screen.getByRole('button',{name:'Find passages for the opening scene'}));
+ expect(onPrepareChoice).toHaveBeenCalledExactlyOnceWith('scene:landing');
+ expect(onFindSources).toHaveBeenCalledExactlyOnceWith('scene:landing');
+ expect(onChange).toHaveBeenLastCalledWith({...request,entry_scene_id:'scene:landing'});
+});
