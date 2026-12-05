@@ -1071,7 +1071,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/context-trace\/[0-9a-f-]+\/(?:identities(?:\?offset=(?:0|[1-9][0-9]{0,7}))?|(?:native-)?steps\/\d+\/assertion\?assertion_id=[^&#]+)$/.test(path)) {
     return method === "GET" && init?.body == null;
   }
-  if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/(?:related-pages|saved-sections\/\d+)\/[0-9a-f-]+$/.test(path)) {
+  const relatedPage = /^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/related-pages\/[0-9a-f-]+(?:\?segment_index=(0|[1-9][0-9]{0,4}))?$/.exec(path);
+  if (relatedPage) {
+    return method === "GET" && init?.body == null
+      && (relatedPage[1] === undefined || Number(relatedPage[1]) <= 16383);
+  }
+  if (/^\/api\/live\/agent\/worlds\/[^/?#]+\/conversation\/turns\/[0-9a-f-]+\/saved-sections\/\d+\/[0-9a-f-]+$/.test(path)) {
     return method === "GET" && init?.body == null;
   }
   const conversationLifecycle = /^\/api\/live\/agent\/worlds\/([a-z0-9][a-z0-9_-]{0,62})\/conversations\/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\/(?:resume|archive|trash|restore|delete)$/.exec(path);

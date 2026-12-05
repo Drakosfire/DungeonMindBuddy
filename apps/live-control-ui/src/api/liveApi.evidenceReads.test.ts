@@ -239,6 +239,32 @@ it.each(['export','12345678-1234-1234-1234-123456789012/export','-1','1.5'])('do
   expect(new Headers(fetch.mock.calls[0][1]?.headers).has('Authorization')).toBe(false);
 });
 
+it.each(['?segment_index=0', '?segment_index=16383', '?segment_index=16384', '?segment_index=01',
+  '?segment_index=0&segment_index=1', '?segment_index=0&world_id=other'])(
+  'fences hosted related passage reads to a single bounded selector %s', async query => {
+    vi.stubGlobal('window', {location: {href: 'https://buddy.example/plan'}, dispatchEvent: vi.fn(), addEventListener: vi.fn(), removeEventListener: vi.fn()});
+    try {
+      const api = await setup();
+      const fetch = vi.spyOn(globalThis, 'fetch').mockResolvedValue(Response.json({fixture: true}));
+      const turn = '11111111-1111-4111-8111-111111111111';
+      const read = '22222222-2222-4222-8222-222222222222';
+      const path = `/api/live/agent/worlds/world/conversation/turns/${turn}/related-pages/${read}`;
+      if (query === '?segment_index=0' || query === '?segment_index=16383') {
+        await expect(api.getAgentRelatedPage('world', turn, read, Number(query.split('=')[1])))
+          .resolves.toEqual({fixture: true});
+        expect(fetch).toHaveBeenCalledExactlyOnceWith(path + query, expect.objectContaining({
+          credentials: 'same-origin', redirect: 'error', cache: 'no-store',
+        }));
+      } else {
+        await expect(api.authenticatedApiFetch(path + query)).rejects.toMatchObject({status: 0});
+        expect(fetch).not.toHaveBeenCalled();
+      }
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  },
+);
+
 const planRoute='/api/live/agent/worlds/world/conversations/11111111-1111-4111-8111-111111111111/work-plans/22222222-2222-4222-8222-222222222222';
 it.each(['PUT','POST'])('never repeats an uncertain work-plan %s',async method=>{const api=await setup();api.setNativeGraphAccessToken('synthetic-plan-token');const fetch=vi.spyOn(globalThis,'fetch').mockRejectedValue(new TypeError('unknown outcome'));await expect(api.authenticatedApiFetch(planRoute+(method==='POST'?'/continue':''),{method,body:'{}'})).rejects.toThrow();expect(fetch).toHaveBeenCalledTimes(1);expect(new Headers(fetch.mock.calls[0][1]?.headers).get('Authorization')).toBe('Bearer synthetic-plan-token')});
 it.each(['/export','/continue/export','-other'])('does not authorize near-miss work-plan %s',async suffix=>{const api=await setup();api.setNativeGraphAccessToken('synthetic-plan-token');const fetch=vi.spyOn(globalThis,'fetch').mockResolvedValue(Response.json({}));await api.authenticatedApiFetch(planRoute+suffix);expect(new Headers(fetch.mock.calls[0][1]?.headers).has('Authorization')).toBe(false)});
