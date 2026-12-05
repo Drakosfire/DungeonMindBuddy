@@ -39,6 +39,22 @@ ordinary action, destination, source-scope, and stopping behavior.
   stopping case and preserve the explicit-requirements, challenge, and
   coverage controller controls. Keep latency and reported cost visible.
 
+## Stopping point
+
+Recorded December 4, 2026. The plan and selection manifest are merged. The
+last verified Jev baseline is 46/54 with full dialogue. The initial
+`clarify_llm` comparison covered 18 cases. Both pinned providers finished at
+15/18 exact route matches after Relace capacity recovery. GPT-6 Luna had a
+1.52-second median successful response versus 9.43 seconds for Relace. Three
+Relace responses exhausted the shared output budget. The benchmark captures
+decisions only. The joined Buddy workflow has yet to run.
+
+Resume at step 1. Freeze the evaluator-only outcome key for all 54 dialogues,
+then run the full-context baseline with both providers pinned and retain the
+18-case pilot separately. The 48-ballot regression blend is pinned. The
+independent holdouts, prompt tuning, and ordinary joined workflow are still
+pending. [Conversation roadmap checkpoint](../Docs/Roadmaps/ROADMAP-conversation-experience.md#stopping-point--december-4-2026)
+
 ## Registered work and frozen inputs
 
 [Selection manifest](right_action_intent/hill-climb-selection.json) pins
