@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay } from './planPlayableAuthoring';
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -130,6 +130,14 @@ it('prepares plain one-shot notes for Play without losing or moving them',()=>{
  expect(indexPlayableStructureV2(editor.getJSON())).toMatchObject({status:'ready',index:{scenes:[expect.anything()]}});
  editor.commands.undo();expect(editor.getJSON().content).toEqual(before);
 });
+it('suggests interleaved routes and leaves the reunion optional', () => {
+ expect(suggestOutlineRoutes([
+   '1. Cold open — The party splits', '2. Exchange — Two leads', '3. Bath House — An empty chair',
+   '4. Exchange — How far?', '5. Bath House — The room moves', '6. Let the two groups meet',
+ ])).toEqual([[1, 2], [3], [4], [], [], []]);
+ expect(suggestOutlineRoutes(['Arrival', 'Gate — Search', 'End'])).toEqual([[], [], []]);
+});
+
 it('creates independent routes from the outline without changing the original beats', () => {
  const source = '# Edge\n\n## Split\n\nBoth groups set out.\n\n## Exchange\n\n- Check the cellar.\n\n## Bath House\n\n- Ask about the empty chair.\n\n## Reunion\n\nMeet if someone calls.';
  mount(source);

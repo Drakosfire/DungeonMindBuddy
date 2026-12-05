@@ -236,6 +236,28 @@ export function previewPlanOutline(state: EditorState): string[] {
   return titles;
 }
 
+/** Repeated section labels can identify interleaved routes without treating card order as a path. */
+export function suggestOutlineRoutes(titles: readonly string[]): number[][] {
+  const routes = titles.map((): number[] => []);
+  const tracks = new Map<string, number[]>();
+  for (let index = 1; index < titles.length - 1; index++) {
+    const title = titles[index].replace(/^\d+[.)]\s+/, '');
+    const label = title.match(/^(.+?)\s+[—–]\s+\S/)?.[1].trim().toLowerCase();
+    if (!label) return routes;
+    const track = tracks.get(label) ?? [];
+    track.push(index);
+    tracks.set(label, track);
+  }
+  if (tracks.size < 2 || [...tracks.values()].some(track => track.length < 2)) return routes;
+  for (const track of tracks.values()) {
+    routes[0].push(track[0]);
+    for (let index = 0; index < track.length - 1; index++) {
+      routes[track[index]].push(track[index + 1]);
+    }
+  }
+  return routes;
+}
+
 export function prepareUnstructuredPlanForPlay(
   editor: Editor,
   expectedState: EditorState,

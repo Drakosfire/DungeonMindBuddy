@@ -28,7 +28,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations } from "./planPlayableAuthoring";
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -2656,11 +2656,12 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                     setOutlinePreview(null);
                   } else if (editor && isCurrentEditTarget(true)) {
                     const titles = offerPlayPreparation ? previewPlanOutline(editor.state) : [];
-                    setOutlinePreview({ documentId, worldId, state: editor.state, titles, routes: titles.map(() => []) });
+                    setOutlinePreview({ documentId, worldId, state: editor.state, titles, routes: suggestOutlineRoutes(titles) });
                   }
                 }} />}>
               {outlinePreview && offerPlayPreparation && (
                 <>
+                  <p>Review the suggested routes. Connect a final card only if you want it to lead to another scene.</p>
                   <ol aria-label="Proposed cards">
                     {outlinePreview.titles.map((title, index) => (
                       <li key={index}>
