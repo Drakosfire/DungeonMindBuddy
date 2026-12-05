@@ -2923,12 +2923,23 @@ export type PlayRunReferenceManifestSchema =
 export type PlayActiveRunSchema = "dmb_play_active_run_v1";
 export type PlayableReferenceKind = "scene" | "beat" | "choice" | "option";
 
+export interface PlaySessionFork {
+  fork_id: string;
+  from_scene_id: string;
+  rejoin_scene_id: string;
+  title: string;
+  cue: string;
+  visited: boolean;
+}
+
 export interface PlayRunProgress {
   current_scene_id: string | null;
   current_beat_id: string | null;
   resolved_beat_ids: string[];
   selections: Record<string, string>;
   notes_by_element_id: Record<string, string>;
+  session_forks?: PlaySessionFork[];
+  active_fork_id?: string;
 }
 
 export interface PlayRunRecord {

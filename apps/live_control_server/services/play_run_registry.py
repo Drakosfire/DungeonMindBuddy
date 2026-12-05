@@ -124,6 +124,24 @@ class CreatePlayRunRequest(BaseModel):
         )
 
 
+class PlaySessionFork(BaseModel):
+    model_config = ConfigDict(extra="forbid", strict=True)
+
+    fork_id: str = Field(pattern=r"^fork:[0-9a-f]{32}$")
+    from_scene_id: str
+    rejoin_scene_id: str
+    title: str = Field(min_length=1, max_length=120)
+    cue: str = Field(max_length=8000)
+    visited: bool
+
+    @field_validator("title")
+    @classmethod
+    def _nonblank_title(cls, title: str) -> str:
+        if not title.strip() or title != title.strip():
+            raise ValueError("Fork title must be nonblank and trimmed")
+        return title
+
+
 class PlayRunProgress(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
 
@@ -132,6 +150,8 @@ class PlayRunProgress(BaseModel):
     resolved_beat_ids: list[str]
     selections: dict[str, str]
     notes_by_element_id: dict[str, str]
+    session_forks: list[PlaySessionFork] = Field(default_factory=list, max_length=64, exclude_if=lambda value: not value)
+    active_fork_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 class ReplacePlayRunProgressRequest(BaseModel):
@@ -368,6 +388,8 @@ def _canonicalize_progress(progress: PlayRunProgress) -> PlayRunProgress:
         resolved_beat_ids=sorted(set(progress.resolved_beat_ids)),
         selections=dict(progress.selections),
         notes_by_element_id=dict(progress.notes_by_element_id),
+        session_forks=progress.session_forks,
+        active_fork_id=progress.active_fork_id,
     )
 
 
@@ -379,6 +401,8 @@ def _progress_is_empty(progress: PlayRunProgress) -> bool:
         and canonical.resolved_beat_ids == []
         and canonical.selections == {}
         and canonical.notes_by_element_id == {}
+        and not canonical.session_forks
+        and canonical.active_fork_id is None
     )
 
 
@@ -638,6 +662,16 @@ def _admit_progress_v2(
                 "current_scene_id does not belong to current_beat_id",
                 status_code=status_code,
             )
+    forks = {fork.fork_id: fork for fork in canonical.session_forks}
+    if len(forks) != len(canonical.session_forks) or any(
+        fork.from_scene_id not in scenes or fork.rejoin_scene_id not in scenes
+        for fork in canonical.session_forks
+    ):
+        reject("session_forks")
+    if canonical.active_fork_id is not None:
+        active = forks.get(canonical.active_fork_id)
+        if active is None or not active.visited or active.from_scene_id != canonical.current_scene_id:
+            reject("active_fork_id")
     for beat_id in canonical.resolved_beat_ids:
         if beat_id not in beats:
             reject("resolved_beat_ids")
@@ -659,6 +693,7 @@ def _admit_progress_v2(
             and element_id not in scenes
             and element_id not in choices
             and element_id not in options
+            and element_id not in forks
         ):
             reject("notes_by_element_id")
     return canonical
@@ -687,6 +722,8 @@ def _admit_progress(
             status_code=status_code,
         )
     canonical = _canonicalize_progress(progress)
+    if canonical.session_forks or canonical.active_fork_id is not None:
+        raise PlayRunRegistryError("Session forks require a Beat-first Playable", status_code=status_code)
     by_id = {element.element_id: element for element in elements}
 
     def require(element_id: str, kinds: set[str], field_name: str) -> object:

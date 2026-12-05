@@ -294,15 +294,17 @@ function PlaySurfacePublisher({
   currentMoment: { beatId: string; beatTitle: string; sceneId: string | null; sceneTitle: string | null } | null;
   inspectedSceneId?: string;
 }) {
+  const activeForkId = admittedRun?.progress.active_fork_id;
+  const conversationBlocked = sessionCopy || Boolean(activeForkId);
   const authority = useMemo(
     () => playPublicationAuthority({ admittedRun, runQuery }),
     [admittedRun, runQuery],
   );
   const agentContextContribution = useMemo(
     () => buildPlaySurfaceAgentContext(
-      sessionCopy ? null : admittedRun,
+      conversationBlocked ? null : admittedRun,
     ),
-    [admittedRun, sessionCopy],
+    [admittedRun, conversationBlocked],
   );
 
   const publication = useMemo<SurfaceInteractionPublication>(() => ({
@@ -317,13 +319,13 @@ function PlaySurfacePublisher({
       ...agentContextContribution,
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
-    tools: [RULES_LOOKUP_TOOL, COMBAT_TOOL, ...(preparedTables ? [TABLE_TOOL] : [])],
+    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [COMBAT_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : [])],
     editCommands: [],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(preparedTables ? [TABLE_PROJECTION] : [])],
     projectionBindings: preparedTables ? [{id:TABLE_BINDING_ID,value:preparedTables}] : [],
-  }), [authority, agentContextContribution, sessionCopy, preparedTables]);
+  }), [authority, agentContextContribution, sessionCopy, activeForkId, preparedTables]);
 
-  usePublishWorldPlayConversation(!sessionCopy && contentBasis != null && admittedRun?.schema_version === "dmb_world_play_run_record_v2"
+  usePublishWorldPlayConversation(!conversationBlocked && contentBasis != null && admittedRun?.schema_version === "dmb_world_play_run_record_v2"
     ? {
       worldId: admittedRun.world_id,
       runId: admittedRun.run_id,
@@ -335,7 +337,8 @@ function PlaySurfacePublisher({
       beatId: currentMoment?.beatId ?? null,
       sceneId: currentMoment?.sceneId ?? null,
       ...(inspectedSceneId ? { inspectedSceneId } : {}),
-    } : null, sessionCopy ? "Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes." : null);
+    } : null, activeForkId ? "Rejoin a prepared scene to ask Buddy about this Run."
+      : sessionCopy ? "Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes." : null);
 
   const agentContext = useMemo(
     () => ({
@@ -352,9 +355,9 @@ function PlaySurfacePublisher({
 
   usePublishSurfaceInteraction(publication);
   useRulesLookupProjection("play", true);
-  const runEncounterContext=useMemo(()=>admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
+  const runEncounterContext=useMemo(()=>!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
     worldId:admittedRun.world_id,runId:admittedRun.run_id,sceneId:currentMoment.sceneId,sceneTitle:currentMoment.sceneTitle??'Scene',tourRun:runPins(admittedRun),
-  }:null,[admittedRun,currentMoment?.sceneId,currentMoment?.sceneTitle]);
+  }:null,[activeForkId,admittedRun,currentMoment?.sceneId,currentMoment?.sceneTitle]);
   useCombatProjection("play", true,runEncounterContext);
   usePreparedTablesProjection();
   usePublishAgentSurfaceContext(agentContext);
@@ -1084,7 +1087,7 @@ function PlayRuntimePage() {
   const sessionCopyIdentity = v2Deck?.effectiveContent
     ? JSON.stringify([v2Deck.effectiveContent.world_id, v2Deck.effectiveContent.run_id, v2Deck.effectiveContent.origin])
     : null;
-  const noteDraftIdentity = JSON.stringify([sessionCopyIdentity, admittedRun?.run_revision, v2Deck?.currentSceneId ?? null]);
+  const noteDraftIdentity = JSON.stringify([sessionCopyIdentity, admittedRun?.run_revision, admittedRun?.progress.active_fork_id ?? v2Deck?.currentSceneId ?? null]);
   const sessionCopyBlocked = Boolean(v2Deck?.effectiveContent && (
     hasUnsubmittedPlayRunContent(v2Deck.effectiveContent)
     || sessionDraftState?.identity === sessionCopyIdentity && sessionDraftState.hasUnsubmitted
@@ -1210,7 +1213,10 @@ function PlayRuntimePage() {
           data-play-document-id={publication.documentId ?? ""}
         >
 
-          {selectedWorldId && v2Deck.run.schema_version === "dmb_world_play_run_record_v2" && v2Deck.effectiveContent ? <SessionReviewPanel key={`review:${v2Deck.run.run_id}`} runId={v2Deck.run.run_id} worldId={selectedWorldId} runRevision={v2Deck.run.run_revision} content={v2Deck.effectiveContent} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} sceneTitles={Object.fromEntries(v2Deck.beats.flatMap(beat=>[[beat.id,beat.title],...beat.scenes.map(scene=>[scene.id,scene.title])]))}/> : null}
+          {selectedWorldId && v2Deck.run.schema_version === "dmb_world_play_run_record_v2" && v2Deck.effectiveContent ? <SessionReviewPanel key={`review:${v2Deck.run.run_id}`} runId={v2Deck.run.run_id} worldId={selectedWorldId} runRevision={v2Deck.run.run_revision} content={v2Deck.effectiveContent} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} sceneTitles={Object.fromEntries([
+            ...v2Deck.beats.flatMap(beat=>[[beat.id,beat.title],...beat.scenes.map(scene=>[scene.id,scene.title])]),
+            ...(v2Deck.run.progress.session_forks ?? []).map(fork=>[fork.fork_id,fork.title]),
+          ])}/> : null}
           {v2Deck.effectiveContent ? <PlaySessionContentEditor
             key={sessionCopyIdentity}
             content={v2Deck.effectiveContent}
@@ -1220,7 +1226,7 @@ function PlayRuntimePage() {
             onUnsubmittedChange={onSessionDraftStateChange}
             runRevision={v2Deck.run.run_revision}
             externalMutationBlocked={tableHeld}
-            canPropose={!sessionCopyBlocked&&!tableHeld}
+            canPropose={!sessionCopyBlocked&&!tableHeld&&!admittedRun?.progress.active_fork_id}
           /> : null}
           {sessionCopyBlocked ? (
             <p role="status" aria-label="Session copy Agent availability" className="play-muted"

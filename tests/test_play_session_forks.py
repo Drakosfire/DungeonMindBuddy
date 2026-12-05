@@ -1,0 +1,76 @@
+from uuid import UUID
+
+import pytest
+
+from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+from application_state.play.service import _admit_progress_payload, _validate_session_fork_transition
+
+
+RUN_ID = UUID("33333333-3333-4333-8333-333333333333")
+FORK_ID = "fork:" + "a" * 32
+BASE = {
+    "current_beat_id": "beat:first",
+    "current_scene_id": "scene:gate",
+    "resolved_beat_ids": [],
+    "selections": {},
+    "notes_by_element_id": {"scene:gate": "A prepared note."},
+}
+FORK = {
+    "fork_id": FORK_ID,
+    "from_scene_id": "scene:gate",
+    "rejoin_scene_id": "scene:room",
+    "title": "Follow the runner",
+    "cue": "The runner drops a key.",
+    "visited": False,
+}
+MANIFEST = {
+    "schema_version": "dmb_play_run_reference_manifest_v2",
+    "run_id": str(RUN_ID),
+    "playable_artifact_id": "44444444-4444-4444-8444-444444444444",
+    "playable_revision": 1,
+    "playable_content_sha256": "a" * 64,
+    "sealed_at": "2026-12-04T00:00:00Z",
+    "beats": [
+        {"beat_id": "beat:first", "beat_kind": "spine"},
+        {"beat_id": "beat:second", "beat_kind": "spine"},
+    ],
+    "scenes": [
+        {"scene_id": "scene:gate", "beat_id": "beat:first"},
+        {"scene_id": "scene:room", "beat_id": "beat:second"},
+    ],
+    "choices": [],
+    "options": [],
+    "edges": [],
+}
+
+
+def admit(progress, previous=BASE):
+    result = _admit_progress_payload(progress, MANIFEST, run_id=RUN_ID, status_code=422)
+    _validate_session_fork_transition(previous, result)
+    return result
+
+
+def test_session_fork_rejoins_prepared_scene_and_keeps_notes_and_visit():
+    available = admit(BASE | {"session_forks": [FORK]})
+    active = admit(available | {
+        "session_forks": [FORK | {"visited": True}], "active_fork_id": FORK_ID,
+        "notes_by_element_id": BASE["notes_by_element_id"] | {FORK_ID: "The party took the key."},
+    }, available)
+    assert active["current_scene_id"] == "scene:gate"
+    rejoined = admit(active | {
+        "active_fork_id": None, "current_scene_id": "scene:room", "current_beat_id": "beat:second",
+    }, active)
+    assert "active_fork_id" not in rejoined
+    assert rejoined["session_forks"] == [FORK | {"visited": True}]
+    assert rejoined["notes_by_element_id"] == active["notes_by_element_id"]
+
+
+def test_session_fork_rejects_destination_outside_the_run():
+    with pytest.raises(ApplicationStateConflictError, match="session_forks"):
+        admit(BASE | {"session_forks": [FORK | {"rejoin_scene_id": "scene:foreign"}]})
+
+
+def test_session_fork_rejects_clearing_active_state_without_rejoining():
+    active = admit(BASE | {"session_forks": [FORK | {"visited": True}], "active_fork_id": FORK_ID})
+    with pytest.raises(ApplicationStateValidationError, match="Rejoin"):
+        admit(active | {"active_fork_id": None}, active)
