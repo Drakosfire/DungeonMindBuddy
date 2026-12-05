@@ -1081,6 +1081,10 @@
   color: #716b61;
 }
 
+.play-decision-relevance .play-decision-follow {
+  margin: .2rem 0 .2rem .55rem;
+}
+
 .play-decision-clear {
   align-self: flex-start;
   min-height: 2.4rem;

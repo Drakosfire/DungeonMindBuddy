@@ -1647,7 +1647,7 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     expect(screen.queryByTestId("play-decision")).not.toBeInTheDocument();
   });
 
-  it("selects Follow it with one CAS and shows both emphasized branch rows after authority", async () => {
+  it("records an outcome and follows its destination with separate scoped progress writes", async () => {
     const user = userEvent.setup();
     vi.mocked(liveApi.putPlayRunProgress).mockResolvedValue(
       breachRun({
@@ -1691,6 +1691,59 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Lower Tunnels — emphasized");
     expect(screen.getByRole("navigation", { name: "Contents" }).querySelector('[data-current="true"]')).toHaveTextContent("North Gate");
     expect(screen.getByRole("heading", { name: "North Gate" })).toBeInTheDocument();
+    vi.mocked(liveApi.putPlayRunProgress).mockResolvedValue(breachRun({
+      run_revision: 6,
+      progress: breachProgress({
+        current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit",
+        resolved_beat_ids: ["beat:hold-breach"],
+        selections: { "choice:keep": "option:keep", "choice:surviving-brood": "option:follow-brood" },
+        notes_by_element_id: { "scene:north-gate": "keep me" },
+      }),
+    }));
+    await user.click(screen.getByRole("button", { name: "Continue to Tunnel Pursuit" }));
+    expect(liveApi.putPlayRunProgress).toHaveBeenCalledTimes(2);
+    expect(vi.mocked(liveApi.putPlayRunProgress).mock.calls[1]?.[1]).toEqual({
+      expected_run_revision: 5,
+      progress: expect.objectContaining({
+        current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit",
+        resolved_beat_ids: ["beat:hold-breach"],
+        selections: { "choice:keep": "option:keep", "choice:surviving-brood": "option:follow-brood" },
+        notes_by_element_id: { "scene:north-gate": "keep me" },
+      }),
+    });
+    const destination = await screen.findByRole("heading", { name: "Tunnel Pursuit" });
+    await waitFor(() => expect(destination).toHaveFocus());
+  });
+
+  it("keeps an inspected outcome read-only and follows it through the World progress writer from the current card", async () => {
+    const user = userEvent.setup();
+    const selections = { "choice:surviving-brood": "option:follow-brood" };
+    const selectedProgress = breachProgress({ selections });
+    const run = worldRunRecord({ progress: selectedProgress });
+    const deck = { ...readyBreachDeck(breachRun({progress: selectedProgress})), run };
+    const updated = worldRunRecord({ run_revision: 5, progress: breachProgress({
+      current_scene_id: "scene:tunnel-pursuit", selections,
+    }) });
+    vi.mocked(liveApi.putWorldPlayRunProgress).mockResolvedValue(updated);
+    const onAuthoritativeRun = vi.fn();
+    const cockpit = (currentDeck: typeof deck) => <PlayCurrentMomentCockpit deck={currentDeck} mutationStatus="idle"
+      onMutationStatus={vi.fn()} onAuthoritativeRun={onAuthoritativeRun} />;
+    const view = render(cockpit({ ...readyBreachDeck(breachRun({progress: updated.progress})), run: updated }));
+    const contents = within(screen.getByRole("navigation", {name: "Contents"}));
+    await user.click(contents.getByRole("button", {name: /North Gate/}));
+    const inspection = screen.getByTestId("play-workspace-inspect");
+    expect(within(inspection).getByTestId("play-decision-relevance")).toHaveTextContent("Tunnel Pursuit");
+    expect(within(inspection).queryByRole("button", {name: /Continue to/})).not.toBeInTheDocument();
+    expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+    view.unmount();
+    render(cockpit(deck));
+    await user.click(screen.getByRole("button", {name: "Continue to Tunnel Pursuit"}));
+    expect(liveApi.putWorldPlayRunProgress).toHaveBeenCalledExactlyOnceWith(run.run_id, run.world_id, {
+      expected_run_revision: run.run_revision,
+      progress: expect.objectContaining({ current_beat_id: "beat:hold-breach", current_scene_id: "scene:tunnel-pursuit", selections }),
+    });
+    expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+    await waitFor(() => expect(onAuthoritativeRun).toHaveBeenCalledWith(updated, null));
   });
 
   it("does not show Follow as selected while the write is in flight", async () => {
@@ -1755,6 +1808,7 @@ describe("PlayCurrentMomentCockpit Decision interaction", () => {
     );
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Tunnel Pursuit — de-emphasized");
     expect(screen.getByTestId("play-decision-relevance")).toHaveTextContent("Lower Tunnels — default");
+    expect(screen.queryByRole("button", { name: "Continue to Tunnel Pursuit" })).not.toBeInTheDocument();
     expect(screen.getByRole("navigation", { name: "Contents" }).querySelector('[data-current="true"]')).toHaveTextContent("North Gate");
   });
 

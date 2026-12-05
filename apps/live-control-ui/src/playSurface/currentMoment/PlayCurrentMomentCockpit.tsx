@@ -223,6 +223,37 @@ function playSceneCardChoices(decisions: readonly NativeRunbookChoiceV2[], selec
   }));
 }
 
+function DecisionBranches({ deck, choice, selectedOptionId, locked, onFollow }: {
+  deck: NativeRunbookReadyV2;
+  choice: NativeRunbookChoiceV2;
+  selectedOptionId: string;
+  locked: boolean;
+  onFollow?: (scene: NativeRunbookSceneV2) => void;
+}) {
+  const branch = choiceBranchRelevance(deck, choice);
+  const activatedTargets = new Set(deck.manifest.edges.filter(edge =>
+    edge.option_id === selectedOptionId && edge.effect === "activate").map(edge => edge.target_id));
+  const shown = new Set<string>();
+  return branch.length ? (
+    <ul className="play-decision-relevance" data-testid="play-decision-relevance">
+      {branch.map(row => {
+        const destination = onFollow && activatedTargets.has(row.targetId)
+          ? sceneInAnyBeat(deck, row.targetId) ?? deck.beats.find(beat => beat.id === row.targetId)?.scenes[0]
+          : null;
+        const follow = destination && destination.id !== deck.currentSceneId && !shown.has(destination.id);
+        if (follow) shown.add(destination.id);
+        return <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>
+          {row.title} — {row.relevance}
+          {follow && <button className="play-decision-clear play-decision-follow" type="button" disabled={locked}
+            onClick={() => onFollow?.(destination)}>
+            Continue to {destination.title}
+          </button>}
+        </li>;
+      })}
+    </ul>
+  ) : null;
+}
+
 function DecisionBlock({
   deck,
   decisions,
@@ -230,6 +261,7 @@ function DecisionBlock({
   mutationsOpen,
   onSelect,
   onClear,
+  onFollow,
 }: {
   deck: NativeRunbookReadyV2;
   decisions: NativeRunbookChoiceV2[];
@@ -237,6 +269,7 @@ function DecisionBlock({
   mutationsOpen: boolean;
   onSelect: (choice: NativeRunbookChoiceV2, optionId: string) => void;
   onClear: (choice: NativeRunbookChoiceV2) => void;
+  onFollow: (scene: NativeRunbookSceneV2) => void;
 }) {
   if (decisions.length === 0) return null;
   const selections = deck.run.progress.selections;
@@ -245,7 +278,6 @@ function DecisionBlock({
     <div className="play-decisions" data-testid="play-decisions">
       {decisions.map((choice) => {
         const selected = selectedOptionForChoice(choice, selections);
-        const branch = selected == null ? [] : choiceBranchRelevance(deck, choice);
         const groupId = `play-decision-${choice.id}`;
         return (
           <section
@@ -293,15 +325,8 @@ function DecisionBlock({
                   className="play-body play-decision-consequence"
                   testId="play-decision-consequence"
                 />
-                {branch.length > 0 ? (
-                  <ul className="play-decision-relevance" data-testid="play-decision-relevance">
-                    {branch.map((row) => (
-                      <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>
-                        {row.title} — {row.relevance}
-                      </li>
-                    ))}
-                  </ul>
-                ) : null}
+                <DecisionBranches deck={deck} choice={choice} selectedOptionId={selected.id}
+                  locked={locked} onFollow={onFollow} />
                 {mutationsOpen ? (
                   <button
                     type="button"
@@ -406,6 +431,7 @@ export function PlayCurrentMomentCockpit({
   const moreNavbarToggleRef = useRef<HTMLButtonElement | null>(null);
   const compactPanelFocusRef = useRef<"scenes" | "outcomes">("scenes");
   const workspaceHeadingRef = useRef<HTMLHeadingElement | null>(null);
+  const focusAfterFollowRef = useRef(false);
   const returnInspectionToMoreRef = useRef(false);
   sceneNoteDraftsRef.current = sceneNoteDrafts;
 
@@ -461,7 +487,8 @@ export function PlayCurrentMomentCockpit({
     if (returnInspectionToMoreRef.current) {
       returnInspectionToMoreRef.current = false;
       queueMicrotask(() => moreNavbarToggleRef.current?.focus());
-    } else if (workspace.kind === "scene-inspect") {
+    } else if (workspace.kind === "scene-inspect" || focusAfterFollowRef.current) {
+      focusAfterFollowRef.current = false;
       queueMicrotask(() => workspaceHeadingRef.current?.focus());
     }
   }, [workspace]);
@@ -748,13 +775,15 @@ export function PlayCurrentMomentCockpit({
   }, [sceneNoteScope, activeSceneNoteDraft?.state, activeSceneNoteDraft?.text,
     sceneNoteChangedOnServer, externalMutationBlocked, mutationStatus, run.run_revision]);
 
-  const makeSceneCurrent = (scene: NativeRunbookSceneV2) => {
+  const makeSceneCurrent = (scene: NativeRunbookSceneV2, focusAfterSave = false) => {
     void replaceProgress({
       ...run.progress,
       current_beat_id: scene.beatId,
       current_scene_id: scene.id,
-    });
+    }, focusAfterSave ? { onSaved: () => { focusAfterFollowRef.current = true; } } : undefined);
   };
+
+  const followScene = (scene: NativeRunbookSceneV2) => makeSceneCurrent(scene, true);
 
   const selectOption = (choice: NativeRunbookChoiceV2, optionId: string) => {
     const planned = planSelectOption(run.progress.selections, choice, optionId);
@@ -882,17 +911,9 @@ export function PlayCurrentMomentCockpit({
     } : undefined,
     renderSelectedContext: ({ id }) => {
       const choice = source.find((entry) => entry.id === id);
-      if (!choice) return null;
-      const branch = choiceBranchRelevance(deck, choice);
-      return branch.length ? (
-        <ul className="play-decision-relevance" data-testid="play-decision-relevance">
-          {branch.map((row) => (
-            <li key={row.targetId} data-target-id={row.targetId} data-relevance={row.relevance}>
-              {row.title} — {row.relevance}
-            </li>
-          ))}
-        </ul>
-      ) : null;
+      const selected = choice && selectedOptionForChoice(choice, run.progress.selections);
+      return choice && selected ? <DecisionBranches deck={deck} choice={choice} selectedOptionId={selected.id}
+        locked={saving || !mutationsOpen} onFollow={writable ? followScene : undefined} /> : null;
     },
   });
 
@@ -1101,6 +1122,7 @@ export function PlayCurrentMomentCockpit({
                 mutationsOpen={mutationsOpen}
                 onSelect={selectOption}
                 onClear={clearSelection}
+                onFollow={followScene}
               />
             </article>
           ) : null}
