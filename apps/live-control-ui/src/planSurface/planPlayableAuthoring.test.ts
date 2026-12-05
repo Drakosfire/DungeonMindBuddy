@@ -4,7 +4,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -138,6 +138,27 @@ it('suggests interleaved routes and leaves the reunion optional', () => {
  expect(suggestOutlineRoutes(['Arrival', 'Gate — Search', 'End'])).toEqual([[], [], []]);
 });
 
+it('converts pasted numbered labels and preserves the intervening bullet lists', () => {
+ mount('**Session 31 in Edge**\n\n1. **Cold open**\n\n- Start here.\n\n2. **Bath House**\n\n- Ask the Wolf.');
+ const before = editor.getJSON();
+ expect(previewPlanOutline(editor.state)).toEqual(['1. Cold open', '2. Bath House']);
+ prepareUnstructuredPlanForPlay(editor, editor.state, [[1], []]);
+ const result = indexPlayableStructureV2(editor.getJSON());
+ expect(result).toMatchObject({ status: 'ready', index: { scenes: [expect.anything(), expect.anything()] } });
+ const nodes = editor.getJSON().content ?? [];
+ expect(nodes.filter(node => node.type === 'paragraph')[0]).toEqual(before.content?.[0]);
+ expect(nodes.filter(node => node.type === 'bulletList' && node.content?.[0].attrs?.playableElementKind !== 'option'))
+   .toEqual(before.content?.filter(node => node.type === 'bulletList'));
+ editor.commands.undo();
+ expect(editor.getJSON()).toEqual(before);
+});
+it('keeps an explicit section heading when its body has numbered questions and bullets', () => {
+ mount('# Adventure\n\n## Opening\n\nAn NPC waits.\n\n1. First question\n\n- First answer.\n\n2. Second question\n\n- Second answer.');
+ const original = editor.getJSON().content ?? [];
+ expect(previewPlanOutline(editor.state)).toEqual(['Opening']);
+ prepareUnstructuredPlanForPlay(editor, editor.state, [[]]);
+ expect(editor.getJSON().content?.slice(3)).toEqual(original.slice(2));
+});
 it('creates independent routes from the outline without changing the original beats', () => {
  const source = '# Edge\n\n## Split\n\nBoth groups set out.\n\n## Exchange\n\n- Check the cellar.\n\n## Bath House\n\n- Ask about the empty chair.\n\n## Reunion\n\nMeet if someone calls.';
  mount(source);
