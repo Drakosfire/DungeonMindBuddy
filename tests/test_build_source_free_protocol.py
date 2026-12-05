@@ -6554,3 +6554,68 @@ def test_pending_startup_traces_access_and_source_in_execution_order(monkeypatch
         'pending_build_startup_world_access' if call == 'access' else 'pending_build_startup_source_binding'
         for call in expected]
     assert [row['failed'] for row in rows] == [False] * (len(rows) - 1) + [outcome != 'success']
+
+
+def test_build_runtime_resolves_check_again_before_corpus_acquisition():
+    import asyncio
+    from types import SimpleNamespace
+
+    import httpx
+
+    from application_state.agent_conversation.build_contextual_execution import (
+        BuildReasoningAuthorizedV1, BuildReasoningOutcomeV1, BuildReasoningSettledV1,
+    )
+    from application_state.agent_conversation.native_corpus import lexical_query_text
+    from apps.live_control_server.services.build_contextual_reasoning import resolve_admitted_build_search
+
+    receipt, policy, events, _ = pending_catalog_case()
+    intent = policy.action.intent.model_copy(update={"message": "Check again"})
+    policy = policy.model_copy(update={"action": policy.action.model_copy(update={"intent": intent})})
+    turn = t.Turn.model_construct(
+        turn_id=uuid4(), world_id=intent.world_id, user_text=intent.message,
+        conversation_id=receipt.conversation_observation.conversation_id,
+        idempotency_key=uuid4(), graph_context_receipt=receipt,
+    )
+    execution = pending_execution(receipt, policy, events)
+    transport_entries = []
+    proposed_query = "Find the Exchange name in the played source material."
+
+    def append(method, event_name, event, **proof):
+        nonlocal execution
+        assert method == "append_build_contextual_reasoning" and event_name == "event"
+        assert proof["captured"].dialogue[-1].text == "Check again"
+        execution = pending_execution(receipt, policy, [*execution.events, event])
+        return turn, True
+
+    adapter = SimpleNamespace(
+        request=intent, native_principal=SimpleNamespace(role="gm"), pending_build_access=object(),
+        build_frozen_history=[{"turn_id": str(uuid4()), "user": "Which name did the played material use for the Exchange?",
+            "assistant": "The draft has a title, but I haven't found it in a played source."}],
+        fence=SimpleNamespace(turn=turn, append=append),
+        _broker_execution=lambda: execution,
+    )
+
+    async def respond(request):
+        transport_entries.append(request)
+        assert type(execution.events[-2]) is BuildReasoningAuthorizedV1
+        assert execution.events[-1].outcome == "sending"
+        original = json.loads(json.loads(request.content)["input"])
+        assert original[-1]["text"] == "Check again"
+        assert original[0]["text"] == adapter.build_frozen_history[0]["user"]
+        return httpx.Response(200, request=request, json={
+            "id": "resp_followup", "object": "response", "created_at": 1,
+            "model": "gpt-6-luna", "status": "completed", "output": [{
+                "type": "message", "id": "followup_reply", "role": "assistant", "status": "completed",
+                "content": [{"type": "output_text", "annotations": [], "text": json.dumps(
+                    {"route": "return_to_jev", "request": proposed_query, "basis": [1]})}],
+            }],
+        })
+
+    transport = httpx.MockTransport(respond)
+    assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is not None
+    assert type(execution.events[-2]) is BuildReasoningOutcomeV1
+    assert type(execution.events[-1]) is BuildReasoningSettledV1
+    assert lexical_query_text(execution, turn.user_text) == proposed_query
+    assert turn.user_text == "Check again"
+    assert asyncio.run(resolve_admitted_build_search(adapter, transport=transport, api_key="synthetic")) is None
+    assert len(transport_entries) == 1

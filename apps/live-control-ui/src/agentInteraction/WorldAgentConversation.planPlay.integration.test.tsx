@@ -3705,7 +3705,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
 
   it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
     const superseded = state === 'superseded';
-    const continuations = state === 'contextual' ? ['Verify the exact wording in the played recap.', 'Check the draft.'] : undefined;
+    const continuations = state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
     const context = await buildGraphContext();
     const authority = context.receipt.graph_authority;
     const reference = (kind: string, object_id: string, revision: string) => ({
@@ -3754,6 +3754,11 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const option = await screen.findByRole('button',{name:'The played recap'});
     const composer = screen.getByLabelText('Message DungeonBuddy');
+    if (continuations) {
+      expect(screen.getByText(continuations[0], {exact:true})).toBeVisible();
+      expect(option).toHaveAccessibleDescription(continuations[0]);
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    }
     if (superseded) {
       expect(option).toBeDisabled();
       expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
