@@ -1,0 +1,80 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Hempholm · Plan and Play prototype</title></head><body>
+<div id="hempholm-at-table">
+<header class="hm-nav"><b>DungeonMind</b><span>Adventure</span><nav aria-label="Workspace mode"><button data-mode="Plan">Plan</button><button data-mode="Play">Play</button></nav></header>
+<main><div class="hm-head"><div><small>OF CONKS &amp; CONS</small><h1>Hempholm</h1></div><button id="hm-zoom"></button></div>
+<div class="hm-strip" id="hm-strip" aria-label="Scenes"></div>
+<div id="hm-stage"></div><footer id="hm-status" aria-live="polite"></footer></main>
+</div>
+<style>
+#hempholm-at-table{background:#f4efe6;color:#38291e;border-radius:9px;overflow:hidden;font:16px/1.45 Georgia,serif;container-type:inline-size}
+#hempholm-at-table *{box-sizing:border-box}
+#hempholm-at-table h1,#hempholm-at-table h2,#hempholm-at-table p{margin:0;color:inherit}
+#hempholm-at-table h1{font:bold 34px/1.15 Georgia,serif}
+#hempholm-at-table h2{font:bold 28px/1.18 Georgia,serif}
+#hempholm-at-table h3{font:700 12px/1.4 system-ui;letter-spacing:.09em;text-transform:uppercase;color:#78452d;margin:0 0 6px}
+#hempholm-at-table small{font:700 11px/1.5 system-ui;letter-spacing:.12em;color:#796544}
+#hempholm-at-table button{font:600 14px/1.3 system-ui;color:#473827;background:#fffaf0;border:1px solid #bda987;border-radius:5px;padding:9px 12px;cursor:pointer}
+#hempholm-at-table button:hover{box-shadow:0 0 0 2px #ad866955}
+#hempholm-at-table button:focus-visible{outline:3px solid #355a8b;outline-offset:2px}
+#hempholm-at-table .hm-nav,#hempholm-at-table .hm-head,#hempholm-at-table .hm-strip,#hempholm-at-table .actions{display:flex;align-items:center;gap:9px;flex-wrap:wrap}
+#hempholm-at-table .hm-nav{padding:13px 22px;background:#20251f;color:#ede2ca;gap:17px;font:14px system-ui}
+#hempholm-at-table .hm-nav b{font:20px Georgia;color:#e9bc76}
+#hempholm-at-table .hm-nav nav{margin-left:auto;display:flex;gap:3px}
+#hempholm-at-table .hm-nav button{background:transparent;color:#eae1d2;border-color:#646658}
+#hempholm-at-table .hm-nav button[aria-pressed=true]{background:#ead9b3;color:#302a20}
+#hempholm-at-table main{padding:20px clamp(12px,3%,32px)}
+#hempholm-at-table .hm-head{justify-content:space-between;margin-bottom:15px}
+#hempholm-at-table .hm-strip{padding:9px 0 14px;border-top:1px solid #cdbf9f}
+#hempholm-at-table .hm-strip button{padding:5px 9px;font-size:12px;border-radius:20px}
+#hempholm-at-table .hm-strip [aria-pressed=true]{border-color:#933329;color:#80291e;background:#f7e6d8}
+#hempholm-at-table article{border:1px solid #c9b896;border-radius:7px;background:#fffaf0;padding:19px clamp(14px,3%,30px);box-shadow:0 3px 8px #5941250a}
+#hempholm-at-table article header{border-bottom:1px solid #d8c9ae;padding-bottom:12px;margin-bottom:14px}
+#hempholm-at-table .hm-kind{color:#8b3428}
+#hempholm-at-table .read{background:#f7ebe0;border-left:3px solid #a11d18;padding:11px 15px;margin:14px 0;font-style:italic}
+#hempholm-at-table .actions{margin-top:15px}
+#hempholm-at-table .primary{background:#7e3026;color:#fff8e9;border-color:#7e3026}
+#hempholm-at-table footer{font:13px system-ui;color:#675b47;padding-top:13px}
+#hempholm-at-table .flow{display:grid;grid-template-columns:1fr 42px 1.12fr 42px 1fr;align-items:center;gap:0;padding:26px 0}
+#hempholm-at-table .fork{display:grid;gap:16px}
+#hempholm-at-table .flow button{width:100%;text-align:left;padding:14px 12px;font:600 17px Georgia;min-height:74px}
+#hempholm-at-table .flow button small{display:block;font-size:10px;margin-bottom:4px}
+#hempholm-at-table .flow button[aria-pressed=true]{outline:2px solid #903a2d}
+#hempholm-at-table .wire{height:112px;width:100%;color:#ac9976;pointer-events:none}
+#hempholm-at-table .summary{border-top:1px solid #d8c9ae;padding-top:12px}
+#hempholm-at-table .summary strong{font-family:Georgia,serif}
+@media(prefers-reduced-motion:no-preference){#hempholm-at-table .reveal{animation:hm-in .24s ease-out}@keyframes hm-in{from{transform:scale(.976);opacity:.65}to{transform:scale(1);opacity:1}}}
+@container(max-width:560px){#hempholm-at-table .flow{grid-template-columns:1fr;padding:15px 0;gap:9px}#hempholm-at-table .fork{border-left:2px solid #bdac8f;padding-left:14px;gap:6px}#hempholm-at-table .wire{display:none}#hempholm-at-table .flow button{min-height:45px}#hempholm-at-table .hm-nav{gap:8px;padding:9px}}
+</style>
+<script>
+(()=>{
+const r=document.getElementById('hempholm-at-table'),q=s=>r.querySelector(s);
+const scenes={
+ tree:['Surface tree down','False victory','The last limb settles into the dirt. Beyond it stand the first roofs of Hempholm.','Give the players a moment to look back at the village. Which roofs are still standing?','GM note','Let the victory breathe. The caretaker alarm comes hours later.'],
+ feast:['Premature celebration','Heroes’ party','Someone has rolled the best keg into the Shacks. Three children elbow through the crowd, each insisting they saw the final blow.','Let the party recount their victory. The children want to borrow their weapons and reenact the fight on the hill.','Rules now','For each hour spent drinking, call for a DC 10 Constitution save against drunkenness.'],
+ fire:['Hempholm caught fire','Firefighting','The first bucket comes back empty. Across the lane, someone is still beating sparks off the thatch.','Ask who joins the bucket line and who gets people out. The Shacks can shelter villagers who have lost their homes.','Rules now','Fighting the blaze calls for DC 12 Strength (Athletics). Failure costs one level of exhaustion. Roll d4 for houses lost.'],
+ raid:['Caretaker rampage','Caretaker assault','An alarm cuts through the street. The earth lifts in small ridges, and the first knotted shape claws its way into the lantern light.','The caretakers strike villagers and buildings. Bring them in groups and give the party room to use the creatures’ fear of fire.','Prepared encounter','20 caretakers in four groups of five. They retreat underground after a few hours or when fifteen have fallen.']
+};
+const defaults={mode:'Plan',view:'card',pick:'tree',current:'tree',visited:['tree']};
+let s={...defaults};
+const btn=(a,id,label,primary=false)=>'<button data-action="'+a+'" data-id="'+id+'" class="'+(primary?'primary':'')+'">'+label+'</button>';
+const card=id=>scenes[id][0];
+function node(id,label){return '<button data-action="inspect" data-id="'+id+'" aria-pressed="'+(id===s.pick)+'"><small>'+label+'</small>'+card(id)+'</button>'}
+function wire(join){return '<svg class="wire" viewBox="0 0 42 112" preserveAspectRatio="none" aria-hidden="true"><path d="'+(join?'M0 8 L21 8 L21 104 L0 104 M21 56 H42':'M0 56 H21 M21 56 V8 H42 M21 56 V104 H42')+'" fill="none" stroke="currentColor" stroke-width="2"/></svg>'}
+function render(){
+r.querySelectorAll('[data-mode]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.mode===s.mode)));
+q('#hm-zoom').textContent=s.view==='card'?'↗  Zoom out to outline':'↙  Open selected card';
+q('#hm-strip').innerHTML=Object.keys(scenes).map(id=>'<button data-action="inspect" data-id="'+id+'" aria-pressed="'+(id===s.pick)+'">'+card(id)+'</button>').join('');
+const [name,beat,read,table,kind,detail]=scenes[s.pick];let body='';
+const advance=s.mode==='Play'&&s.pick!==s.current?btn('follow',s.pick,'Follow into this scene',true):'';
+if(s.view==='outline'){body='<header><small class="hm-kind">SCENE OUTLINE</small><h2>After the tree falls</h2></header><div class="flow">'+node('tree','THE TURNING POINT')+wire(false)+'<div class="fork">'+node('feast','VILLAGE SPARED')+node('fire','VILLAGE ON FIRE')+'</div>'+wire(true)+node('raid','HOURS LATER · PARTY STAYS')+'</div><div class="summary"><strong>'+name+'</strong><div class="actions">'+btn('open',s.pick,'Open prepared card',!advance)+advance+'</div></div>'}
+else{body='<header><small class="hm-kind">SPINE  /  '+name.toUpperCase()+'</small><h2>'+beat+'</h2></header><h3>At the table</h3><p>'+table+'</p><div class="read"><h3>Read aloud</h3>'+read+'</div><h3>'+kind+'</h3><p>'+detail+'</p><div class="actions">'+(advance|| (s.mode==='Plan'?btn('begin',s.pick,'Play from this card',true):btn('outline',s.pick,'Explore the next scene',true)))+'</div>'}
+q('#hm-stage').innerHTML='<article class="reveal">'+body+'</article>';
+q('#hm-status').textContent=s.mode==='Plan'?'Planning · Prepared adventure':'At the table · '+s.visited.map(card).join(' → ')+(s.pick!==s.current?'   |   Inspecting '+name:'');
+}
+r.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;const id=b.dataset.id;if(b.dataset.mode)s.mode=b.dataset.mode;else if(b.id==='hm-zoom')s.view=s.view==='card'?'outline':'card';else switch(b.dataset.action){case'inspect':s.pick=id;break;case'open':s.view='card';break;case'outline':s.view='outline';break;case'begin':s.mode='Play';s.current=id;s.visited=[id];s.view='card';break;case'follow':s.current=id;s.pick=id;s.visited=[...s.visited,id].slice(-12);s.view='card';break;}
+render();if(!b.isConnected)q('#hm-zoom').focus({preventScroll:true})});
+render();
+})();
+</script>
+</body></html>
