@@ -738,7 +738,9 @@ class NativeBodyNavigation:
                 kind="Source lexical navigation; not evidence or semantic completeness"))
             rows.extend(self._keyword_offers(view))
             return self._scoped_offers(rows, search, view=view)
-        plan = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None) == "plan"
+        surface = getattr(getattr(turn.graph_context_receipt, "work_context", None), "surface_id", None)
+        plan = surface == "plan"
+        offer_passage_after_document = surface in {"plan", "play"}
 
         acquired_by_source = defaultdict(list)
         for read, catalog in acquired:
@@ -746,7 +748,7 @@ class NativeBodyNavigation:
 
         def opened(excerpts, start, end, *, section_vote=False):
             return any(excerpt.section.byte_start <= start and excerpt.section.byte_end >= end
-                and not (section_vote and plan
+                and not (section_vote and offer_passage_after_document
                          and excerpt.selector_policy == 'native_full_document_v1')
                 for excerpt in excerpts)
 
