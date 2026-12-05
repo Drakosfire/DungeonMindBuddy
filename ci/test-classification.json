@@ -1146,6 +1146,7 @@
       "tests/test_con_ready_play_worldkeeper_consumer.py",
       "tests/test_consolidate_elderwyld.py",
       "tests/test_context_formatter.py",
+      "tests/test_contextual_followup.py",
       "tests/test_conversation_first_proof.py",
       "tests/test_conversation_work_plan_routes.py",
       "tests/test_core_withdrawal_consumer.py",
