@@ -4392,6 +4392,45 @@ def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, t
     assert not any(event.kind == "native_read_batch_concluded_v1" for event in events)
 
 
+def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
+    lane, application_state_dsn, tmp_path, monkeypatch,
+):
+    import psycopg
+    from apps.live_control_server.services import build_related_pages
+
+    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
+    public_materialize = build_related_pages.materialize
+    rewrites = []
+
+    def materialize(pointer):
+        snapshot = public_materialize(pointer)
+        with psycopg.connect(application_state_dsn, options="-c lock_timeout=1000") as conn:
+            rewritten = conn.execute(
+                "UPDATE agent.plan_execution_checkpoint c SET revision=c.revision "
+                "FROM agent.turn t WHERE c.turn_id=t.turn_id AND t.world_id=%s AND t.status='running' "
+                "RETURNING c.turn_id",
+                (pointer.world_id,),
+            ).fetchone()
+            assert rewritten is not None
+            rewrites.append(rewritten[0])
+        return snapshot
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    monkeypatch.setattr(build_related_pages, "materialize", materialize)
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        finish_after_reads=True, capture_pending=True, dispatch=send,
+    )
+    assert rewrites == [case.turn.turn_id]
+    assert case.response.status_code == 503 and not case.writer.calls
+    assert case.turn.status == "interrupted"
+    assert not any(isinstance(event, t.RelatedPageRead) for event in case.turn.graph_context_execution.events)
+
+
 def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import plan_source_turn
 

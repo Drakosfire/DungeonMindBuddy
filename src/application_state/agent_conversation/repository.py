@@ -254,8 +254,8 @@ def _lock_plan_checkpoint(conn, turn_id, revision, attempt, count, *, start=Fals
     return checkpoint
 
 
-def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None):
-    actual = conn.execute(
+def _read_locked_checkpoint_marker(conn, turn_id, *, check_extent):
+    return conn.execute(
         """
         SELECT c.revision, c.attempt, c.base_count, c.event_count,
                c.xmin::text, c.ctid::text,
@@ -267,8 +267,12 @@ def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None):
                )
         FROM agent.plan_execution_checkpoint c WHERE c.turn_id=%s FOR UPDATE OF c
         """,
-        (marker_version is not None, turn.turn_id),
+        (check_extent, turn_id),
     ).fetchone()
+
+
+def _verify_plan_checkpoint(conn, turn, base_count, *, marker_version=None):
+    actual = _read_locked_checkpoint_marker(conn, turn.turn_id, check_extent=marker_version is not None)
     expected = (turn.revision, turn.attempt, base_count, len(turn.graph_context_execution.events))
     if (actual is None or actual[:4] != expected
             or (marker_version is not None and (actual[4:6] != marker_version or actual[6] is not True))):
@@ -281,6 +285,21 @@ class RetrievalCheckpointImage:
     storage: tuple
     base_count: int
     marker_version: tuple[str, str] | None = None
+
+
+def capture_retrieval_checkpoint(conn, turn):
+    """Capture the checkpoint of a private Turn already loaded under the root lock."""
+    marker = _read_locked_checkpoint_marker(conn, turn.turn_id, check_extent=True)
+    if marker is None:
+        return None
+    revision, attempt, base_count, event_count, xmin, ctid, extent_ok = marker
+    if ((revision, attempt, event_count) != (turn.revision, turn.attempt, len(turn.graph_context_execution.events))
+            or extent_ok is not True):
+        raise ApplicationStateIntegrityError('Loaded retrieval prefix differs from its locked checkpoint')
+    storage = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
+    if storage is None:
+        raise ApplicationStateIntegrityError('Loaded retrieval prefix has no locked root')
+    return RetrievalCheckpointImage(storage, base_count, (xmin, ctid))
 
 
 def guard_retrieval_checkpoint(conn, turn, checkpoint):
