@@ -4122,10 +4122,13 @@ class AgentConversationService:
         from .build_app_access import PendingBuildWorldAccess
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
-        from .native_corpus import NativeBodyReadAuthorizedV1, NativeBodySearchAuthorizedV1, NativeDirectSourceAuthorizedV1
+        from .native_corpus import (NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
+            NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1,
+            NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1)
         from .native_execution import SurfaceNativeExecutionV1
-        from .native_plan_assertions import NativePlanAssertionReadAuthorizedV1
-        from .native_plan_statements import NativePlanStatementReadAuthorizedV1
+        from .native_plan_assertions import (NativePlanAssertionReadAuthorizedV1,
+            NativePlanAssertionReadObservedV1, NativePlanAssertionReadObservedV2)
+        from .native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
         from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
         world_id = _world_id(world_id)
         if (not any(producer is allowed for allowed in (authorize_read, observe_selected_read_locked,
@@ -4150,7 +4153,11 @@ class AgentConversationService:
             observe_body_search_locked: (NativeBodySearchAuthorizedV1,),
         }.get(producer)
         if granting:
-            predecessor_types = (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)
+            # The next grant still proves its current selection under App's lock.
+            # A settled read already owns the exact prefix of that same ballot.
+            predecessor_types = (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
+                NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1, NativePlanAssertionReadObservedV2,
+                NativeDirectSourceObservedV1, NativeBodyReadObservedV1, NativeBodySearchObservedV1)
         reuse_locked_owner = closed_access and predecessor_types is not None
         guarded_prefix = None
         owns_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff
