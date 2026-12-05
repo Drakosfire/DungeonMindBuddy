@@ -8920,13 +8920,6 @@ export function WorldPlanAgentConversation({
               </div>
             </details>
           ) : null}
-          {!isBuild && !guestBuildActive() && !playEditMode && (
-            <button type="submit" value="scene-ruling"
-              title="Ask Buddy for a cited ruling on this card"
-              disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
-              Ask for a ruling
-            </button>
-          )}
           <button
             type="submit"
             aria-label={!isReadOnly && detectedComposerIntent === "propose" ? "Propose edit" : "Send message"}
@@ -8937,6 +8930,13 @@ export function WorldPlanAgentConversation({
           >
             {sending || composing || buildCompose.busy || playCompose.busy ? "Working…" : saveInFlight ? "Saving…" : "Send"}
           </button>
+          {!isBuild && !guestBuildActive() && !playEditMode && (
+            <button type="submit" value="scene-ruling"
+              title="Ask Buddy for a cited ruling on this card"
+              disabled={composerBusy || !composerMessage.trim() || (!isReadOnly && playableTargetStale)}>
+              Ask for a ruling
+            </button>
+          )}
         </div>
         {error && !authorizationBlocked && !hasUncertainPlanNotice && !hasUncertainPlayNotice
           ? <p role="alert" ref={node => observeReplyFailure(node, error)}>{error}</p> : null}
