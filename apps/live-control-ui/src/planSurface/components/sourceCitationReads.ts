@@ -41,14 +41,25 @@ export function passageChoices(completion:PassageCompletion,worldId:string,turnI
 export function relatedPageChoice(segment:Extract<import('../../api/types').WorldBuildRelatedPageCompletionV1['answer_segments'][number],{kind:'related_page_claim'}>,worldId:string,turnId:string,index:number):CitationChoice {
     const page=segment.page;
     const title=`${page.title} · saved revision ${page.registry_revision}`;
+    const passages=segment.passages ?? [];
     return {key:`related:${segment.read_id}:${index}`,number:index+1,segmentIndex:index,
-      title,label:`Read full document · ${title}`,kind:'document' as const,load:async()=>{
+      title,label:`${passages.length ? 'Read supporting passage' : 'Read full document'} · ${title}`,
+      kind:passages.length ? 'passage' : 'document',load:async()=>{
         const result=await getAgentRelatedPage(worldId,turnId,segment.read_id);
         if(page.world_id!==worldId || !exact(result,['schema','world_id','turn_id','read_id','page','markdown'])
           || result.schema!=='dmb_agent_related_page_read_v1' || result.world_id!==worldId || result.turn_id!==turnId
           || result.read_id!==segment.read_id || canonical(result.page)!==canonical(page)
           || typeof result.markdown!=='string' || await hash(result.markdown)!==page.content_sha256)throw new Error('Related page binding differs');
-        return result.markdown;
+        if (!passages.length) return result.markdown;
+        const bytes=new TextEncoder().encode(result.markdown);
+        const decoder=new TextDecoder('utf-8',{fatal:true,ignoreBOM:true});
+        const excerpts=await Promise.all(passages.map(async passage=>{
+          if (passage.end_byte>bytes.length) throw new Error('Related page passage is outside the saved document');
+          const excerpt=decoder.decode(bytes.subarray(passage.start_byte,passage.end_byte));
+          if (await hash(excerpt)!==passage.content_sha256) throw new Error('Related page passage binding differs');
+          return excerpt;
+        }));
+        return excerpts.join('\n\n');
       }};
 }
 

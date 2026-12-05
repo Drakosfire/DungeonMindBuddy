@@ -107,6 +107,30 @@ it.each(['world','turn','read','page','hash'])('refuses a changed related-page %
   expect(screen.queryByText('Changed source')).toBeNull();
 });
 
+it.each([true,false])('opens only the pinned saved passage when its digest is valid (%s)',async valid=>{
+  const {preview,answer,claim,result}=await relatedFixture();
+  const before='Préface\n\n', passage='The old bath house stands by the river.';
+  const markdown=before+passage+'\n\nUnrelated notes.';
+  const encoder=new TextEncoder();
+  async function digest(text:string) {
+    const bytes=await crypto.subtle.digest('SHA-256',encoder.encode(text));
+    return Array.from(new Uint8Array(bytes),b=>b.toString(16).padStart(2,'0')).join('');
+  }
+  const page={...claim.page,content_sha256:await digest(markdown)};
+  preview.answer_segments=[{...claim,page,passages:[{
+    start_byte:encoder.encode(before).length,end_byte:encoder.encode(before+passage).length,
+    content_sha256:await digest(valid ? passage : 'wrong passage'),
+  }]}];
+  const parsed=readSavedCitationPreview(preview,'world','plan',answer);
+  expect(parsed?.status).toBe('ready');
+  vi.spyOn(api,'getAgentRelatedPage').mockResolvedValue({...result,page,markdown});
+  render(<SavedCitationAnswer preview={parsed} answer={answer} worldId="world" turnId="turn"/>);
+  fireEvent.click(screen.getByRole('button',{name:'Read supporting passage · Edge · saved revision 3'}));
+  if (valid) expect(await screen.findByText(passage)).toBeVisible();
+  else expect(await screen.findByText(/exact cited passage is unavailable/)).toBeVisible();
+  expect(screen.queryByText('Unrelated notes.')).toBeNull();
+});
+
 it.each(['world','surface','read','digest','extra'])('rejects malformed saved-page preview %s before showing a marker',async change=>{
   const {preview,answer,claim}=await relatedFixture();
   if(change==='world')claim.page.world_id='foreign';

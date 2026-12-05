@@ -110,14 +110,9 @@ def project(row):
             "status": "ready",
             "surface_id": completion.surface_id,
             "answer_segments": [
-                s.model_dump(mode="json", by_alias=True) if s.kind == "session_summary" else {
+                s.model_dump(mode="json", by_alias=True) if s.kind in {"session_summary", "related_page_claim"} else {
                     "kind": s.kind,
                     "text": s.text,
-                    **(
-                        {"read_id": str(s.read_id), "page": s.page.model_dump(mode="json")}
-                        if s.kind == "related_page_claim"
-                        else {}
-                    ),
                     **(
                         {"content_sha256": s.content_sha256}
                         if s.kind == "saved_source_claim"

@@ -87,8 +87,21 @@ class RelatedPageDraftClaim(Frozen):
     read_id: UUID
 
 
+class RelatedPagePassage(Frozen):
+    start_byte: int = Field(strict=True, ge=0)
+    end_byte: int = Field(strict=True, gt=0)
+    content_sha256: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+    @model_validator(mode="after")
+    def ordered(self):
+        if self.end_byte <= self.start_byte:
+            raise ValueError("Related page passage must have a nonempty byte range")
+        return self
+
+
 class RelatedPageClaim(RelatedPageDraftClaim):
     page: PageReference
+    passages: list[RelatedPagePassage] = Field(default_factory=list, exclude_if=lambda value: not value)
 
 
 def question_name(index):
@@ -493,22 +506,49 @@ def validate_packet(packet, execution):
         raise ValueError("Related authored pages differ from exact admitted reads")
 
 
-def project_claim(segment, reads):
+def project_claim(segment, reads, *, passage_quotes=()):
     """Derive the existing page pin from one actual read, never model metadata."""
     selected = RelatedPageDraftClaim.model_validate(segment)
     rows = [read for read in reads if read.read_id == selected.read_id]
     if len(rows) != 1:
         raise ValueError("Related page claim selects an unadmitted read")
-    return RelatedPageClaim(**selected.model_dump(), page=rows[0].page)
+    from .source_quote_binding import unique_quote_span
+
+    read = rows[0]
+    passages = {}
+    for quote in passage_quotes:
+        span = unique_quote_span(read.markdown, quote)
+        if span is None:
+            passages.clear()
+            break
+        start, end = span
+        start_byte = len(read.markdown[:start].encode("utf-8"))
+        excerpt = read.markdown[start:end].encode("utf-8")
+        passages[span] = RelatedPagePassage(
+            start_byte=start_byte,
+            end_byte=start_byte + len(excerpt),
+            content_sha256=sha256(excerpt).hexdigest(),
+        )
+    return RelatedPageClaim(
+        **selected.model_dump(), page=read.page,
+        passages=[passages[span] for span in sorted(passages)],
+    )
 
 
 def validate_claims(completion, execution):
     rows = {e.read_id: e for e in records(execution)}
     for claim in completion.answer_segments:
-        if isinstance(claim, RelatedPageClaim) and (
-            claim.read_id not in rows or claim.page != rows[claim.read_id].page
-        ):
+        if not isinstance(claim, RelatedPageClaim):
+            continue
+        read = rows.get(claim.read_id)
+        if read is None or claim.page != read.page:
             raise ValueError("Related page claim selects an unincluded exact page")
+        content = read.markdown.encode("utf-8")
+        for passage in claim.passages:
+            excerpt = content[passage.start_byte:passage.end_byte]
+            if (len(excerpt) != passage.end_byte - passage.start_byte
+                    or sha256(excerpt).hexdigest() != passage.content_sha256):
+                raise ValueError("Related page passage differs from its exact saved bytes")
 
 
 def validate_inclusion(event, execution, request_json):
