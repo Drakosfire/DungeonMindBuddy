@@ -1169,6 +1169,10 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(
         reads.append((kwargs['source_artifact_id'], kwargs['source_revision_id']))
         return original_read(context, **kwargs)
 
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
     monkeypatch.setattr(AgentConversationService, 'authorize_native_direct_sources', grant)
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', read)
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
@@ -1176,7 +1180,7 @@ def test_ordinary_multiple_direct_sources_are_granted_before_each_read(
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
         native_body='direct_support', direct_source=True,
         native_source_text='# Additional source\nSeparate source evidence.\n',
-        before_provider=lambda adapter, _: adapters.append(adapter))
+        before_provider=lambda adapter, _: adapters.append(adapter), capture_pending=True, dispatch=send)
     events = case.turn.graph_context_execution.events
     granted = [e for e in events if type(e) is NativeDirectSourceAuthorizedV1]
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1]
