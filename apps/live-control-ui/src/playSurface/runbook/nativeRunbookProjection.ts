@@ -205,6 +205,8 @@ export function canonicalizePlayRunProgress(progress: PlayRunProgress): PlayRunP
     resolved_beat_ids: [...new Set(progress.resolved_beat_ids)].sort(),
     selections: { ...progress.selections },
     notes_by_element_id: { ...progress.notes_by_element_id },
+    ...(Object.keys(progress.group_scene_ids ?? {}).length ? { group_scene_ids: { ...progress.group_scene_ids } } : {}),
+    ...(progress.active_group ? { active_group: progress.active_group } : {}),
     ...(progress.session_forks?.length ? { session_forks: progress.session_forks } : {}),
     ...(progress.active_fork_id ? { active_fork_id: progress.active_fork_id } : {}),
   };

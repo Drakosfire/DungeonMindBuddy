@@ -150,6 +150,8 @@ class PlayRunProgress(BaseModel):
     resolved_beat_ids: list[str]
     selections: dict[str, str]
     notes_by_element_id: dict[str, str]
+    group_scene_ids: dict[str, str] = Field(default_factory=dict, max_length=12, exclude_if=lambda value: not value)
+    active_group: str | None = Field(default=None, exclude_if=lambda value: value is None)
     session_forks: list[PlaySessionFork] = Field(default_factory=list, max_length=64, exclude_if=lambda value: not value)
     active_fork_id: str | None = Field(default=None, exclude_if=lambda value: value is None)
 
@@ -388,6 +390,8 @@ def _canonicalize_progress(progress: PlayRunProgress) -> PlayRunProgress:
         resolved_beat_ids=sorted(set(progress.resolved_beat_ids)),
         selections=dict(progress.selections),
         notes_by_element_id=dict(progress.notes_by_element_id),
+        group_scene_ids=dict(progress.group_scene_ids),
+        active_group=progress.active_group,
         session_forks=progress.session_forks,
         active_fork_id=progress.active_fork_id,
     )
@@ -401,6 +405,8 @@ def _progress_is_empty(progress: PlayRunProgress) -> bool:
         and canonical.resolved_beat_ids == []
         and canonical.selections == {}
         and canonical.notes_by_element_id == {}
+        and not canonical.group_scene_ids
+        and canonical.active_group is None
         and not canonical.session_forks
         and canonical.active_fork_id is None
     )
@@ -662,6 +668,11 @@ def _admit_progress_v2(
                 "current_scene_id does not belong to current_beat_id",
                 status_code=status_code,
             )
+    for name, scene_id in canonical.group_scene_ids.items():
+        if not name or name != name.strip() or len(name) > 60 or scene_id not in scenes:
+            reject("group_scene_ids")
+    if canonical.active_group is not None and canonical.active_group not in canonical.group_scene_ids:
+        reject("active_group")
     forks = {fork.fork_id: fork for fork in canonical.session_forks}
     if len(forks) != len(canonical.session_forks) or any(
         fork.from_scene_id not in scenes or (fork.rejoin_scene_id is not None and fork.rejoin_scene_id not in scenes)
@@ -722,6 +733,8 @@ def _admit_progress(
             status_code=status_code,
         )
     canonical = _canonicalize_progress(progress)
+    if canonical.group_scene_ids or canonical.active_group is not None:
+        raise PlayRunRegistryError("Group checkpoints require a Beat-first Playable", status_code=status_code)
     if canonical.session_forks or canonical.active_fork_id is not None:
         raise PlayRunRegistryError("Session forks require a Beat-first Playable", status_code=status_code)
     by_id = {element.element_id: element for element in elements}

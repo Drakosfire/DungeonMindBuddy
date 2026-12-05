@@ -794,6 +794,20 @@ export function PlayCurrentMomentCockpit({
   }, [sceneNoteScope, activeSceneNoteDraft?.state, activeSceneNoteDraft?.text,
     sceneNoteChangedOnServer, externalMutationBlocked, mutationStatus, run.run_revision]);
 
+  const groupCheckpoints = Object.entries(run.progress.group_scene_ids ?? {});
+  const switchGroup = (name: string, scene: NativeRunbookSceneV2) => {
+    if (!mutationsOpen || mutationStatus === "saving" || activeFork) return;
+    const saved = { ...run.progress.group_scene_ids };
+    if (run.progress.active_group && currentScene) saved[run.progress.active_group] = currentScene.id;
+    void replaceProgress({
+      ...run.progress,
+      group_scene_ids: { ...saved, [name]: scene.id },
+      active_group: name,
+      current_beat_id: scene.beatId,
+      current_scene_id: scene.id,
+    });
+  };
+
   const makeSceneCurrent = (scene: NativeRunbookSceneV2, focusAfterSave = false) => {
     void replaceProgress({
       ...run.progress,
@@ -998,6 +1012,36 @@ export function PlayCurrentMomentCockpit({
           {deck.beats.map(beat => <optgroup key={beat.id} label={beat.title}>{beat.scenes.map(scene => <option key={scene.id} value={scene.id}>{!activeFork && scene.id === currentScene?.id ? "Current: " : ""}{scene.title}</option>)}</optgroup>)}
         </SurfaceContextSelect>
         {workspace.kind === "scene-inspect" ? <SurfaceContextAction className="play-surface-context__return" type="button" aria-label="Return to current" title={`Return to current scene: ${currentTitle ?? "none"}`} onClick={closeToCurrent}>Current</SurfaceContextAction> : null}
+        {worldOwnedRun && <details>
+          <summary>Party groups{run.progress.active_group ? ` · ${run.progress.active_group}` : ""}</summary>
+          {groupCheckpoints.map(([name, sceneId]) => {
+            const scene = sceneInAnyBeat(deck, sceneId);
+            return scene && <SurfaceContextAction key={name} disabled={!mutationsOpen || saving || Boolean(activeFork) || name === run.progress.active_group}
+              onClick={() => switchGroup(name, scene)}>Resume {name}</SurfaceContextAction>;
+          })}
+          {(inspectedScene ?? currentScene) && groupCheckpoints.length < 12 && (
+            <form onSubmit={event => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const input = form.elements.namedItem("partyGroup");
+              const scene = inspectedScene ?? currentScene;
+              if (!(input instanceof HTMLInputElement) || !scene) return;
+              const name = input.value.trim();
+              if (!name || groupCheckpoints.some(([existing]) => existing === name)) {
+                input.setCustomValidity(name ? "A group already uses that name." : "Enter a group name.");
+                input.reportValidity();
+                return;
+              }
+              switchGroup(name, scene);
+            }}>
+              <label>Group name <input name="partyGroup" maxLength={60} required onInput={event => event.currentTarget.setCustomValidity("")} /></label>
+              <SurfaceContextAction type="submit" disabled={!mutationsOpen || saving || Boolean(activeFork)}>
+                Start group at {(inspectedScene ?? currentScene)?.title}
+              </SurfaceContextAction>
+            </form>
+          )}
+          {activeFork && <p>Rejoin the prepared scene before switching groups.</p>}
+        </details>}
         <button ref={notesNavbarToggleRef} className="surface-context-action play-surface-context__notes" type="button" aria-expanded={notesOpen} aria-label={`Notes · ${workspace.kind === "scene-inspect" ? "current scene " : ""}${currentTitle ?? "no current scene"}`} title={`Notes for current scene: ${currentTitle ?? "none"}`} onClick={() => setNotesOpen(value => !value)} disabled={!sceneNoteId}>
           Notes{workspace.kind === "scene-inspect" ? " (current)" : ""}
         </button>
