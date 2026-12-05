@@ -513,7 +513,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
 ])
 def test_ordinary_build_registered_recap_reopens_exact_published_passage(
-    publication_lane, tmp_path, monkeypatch, route, with_draft,
+    publication_lane, tmp_path, monkeypatch, route, with_draft, *, interrupt_body=False,
 ):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
@@ -610,10 +610,29 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
     if not lexical:
         monkeypatch.setattr(core, 'capture_native_sources', lambda **_: pytest.fail('Direct lookup scanned the corpus'))
+    if interrupt_body:
+        from apps.live_control_server.services import native_retrieval_activity
+
+        announce = native_retrieval_activity.observed_native_source_reads
+
+        def interrupt_after_first(group):
+            reads = iter(announce(group))
+            yield next(reads)
+            raise ValueError('Synthetic interruption after the first selected passage')
+
+        monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=('lexical-sections' if lexical else True),
         native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send)
+    if interrupt_body:
+        assert case.response.status_code == 503 and not case.writer.calls
+        assert case.turn.status == 'interrupted'
+        grants = [e for e in case.turn.graph_context_execution.events if type(e) is t.NativeBodyReadAuthorizedV1]
+        observed, = [e for e in case.turn.graph_context_execution.events if type(e) is t.NativeBodyReadObservedV1]
+        assert len(grants) == 2 and observed.authorization_event_id == grants[0].event_id
+        assert observed.excerpt.text.encode() in {fragment, second}
+        return
     assert case.response.status_code == 200, case.response.text
     assert requested and published
     execution = case.turn.graph_context_execution
@@ -664,6 +683,76 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert replay.status_code == 200, replay.text
         assert replay.json()['knowledge_context']['delivery_replay'] is True
         assert (len(case.decisions.calls), len(case.writer.calls)) == calls
+
+
+@pytest.mark.parametrize('path', ['guarded', 'renewed', 'changed_view', 'partial'])
+def test_ordinary_published_body_observation_uses_committed_grant_checkpoint(
+    publication_lane, tmp_path, monkeypatch, path,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+    from application_state.errors import ApplicationStateIntegrityError
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    authorize = AgentConversationService.authorize_native_body_reads
+    guard = repository.guard_retrieval_checkpoint
+    commit = _ClaimFence.commit
+    guards, retained, traces = [], [], []
+
+    def grant(service, *args, **kwargs):
+        if path == 'changed_view':
+            kwargs['runtime_view'] = kwargs['runtime_view'].model_copy(update={'user_text': 'Changed runtime view'})
+        exposed, fresh = authorize(service, *args, **kwargs)
+        checkpoint = kwargs['checkpoint_handoff'].committed
+        retained.append(checkpoint is not None)
+        if checkpoint is not None:
+            private, _ = checkpoint
+            assert fresh and exposed == private and exposed is not private
+            old_view = kwargs['runtime_view'].graph_context_execution.events
+            exposed_events = exposed.graph_context_execution.events
+            assert all(a is b for a, b in zip(old_view, exposed_events))
+            assert exposed_events[-1] is not private.graph_context_execution.events[-1]
+        return exposed, fresh
+
+    def check_guard(conn, turn, checkpoint):
+        if type(turn.graph_context_execution.events[-1]) is NativeBodyReadAuthorizedV1:
+            guards.append(turn.revision)
+            if path == 'guarded':
+                with conn.transaction(force_rollback=True):
+                    conn.execute('UPDATE agent.plan_execution_checkpoint SET event_count=event_count+1 WHERE turn_id=%s',
+                                 (turn.turn_id,))
+                    with pytest.raises(ApplicationStateIntegrityError, match='current event checkpoint'):
+                        guard(conn, turn, checkpoint)
+        return guard(conn, turn, checkpoint)
+
+    def commit_after_renewal(fence, method, **fields):
+        if path == 'renewed' and method == 'observe_native_body_reads':
+            with fence.renewer._lock:
+                active = fence.renewer._turn
+                renewed = fence.service.renew_turn_claim(active.world_id, active.conversation_id, active.turn_id,
+                    expected_revision=active.revision)
+                assert renewed.revision == active.revision + 1
+                fence.renewer._turn = renewed
+        return commit(fence, method, **fields)
+
+    monkeypatch.setattr(AgentConversationService, 'authorize_native_body_reads', grant)
+    monkeypatch.setattr(repository, 'guard_retrieval_checkpoint', check_guard)
+    monkeypatch.setattr(_ClaimFence, 'commit', commit_after_renewal)
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+                        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
+    test_ordinary_build_registered_recap_reopens_exact_published_passage(
+        publication_lane, tmp_path, monkeypatch, 'broad', False, interrupt_body=path == 'partial',
+    )
+    guarded = path in {'guarded', 'partial'}
+    assert retained == [path != 'changed_view']
+    assert len(guards) == int(guarded)
+    grant_scope, = (row for trace in traces for row in trace.get('app_storage', ())
+                    if row['operation'] == 'authorize_native_body_reads')
+    observation, = (row for trace in traces for row in trace.get('app_storage', ())
+                    if row['operation'] == 'observe_native_body_reads')
+    assert ('turn_decode_validation' in observation['metrics']) is not guarded
+    assert grant_scope['metrics']['commit']['count'] == observation['metrics']['commit']['count'] == 1
 
 
 @pytest.mark.parametrize('outcome',['unavailable','integrity','binding'])
