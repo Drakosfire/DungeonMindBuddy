@@ -154,54 +154,39 @@ it('opens existing dmb-node links without changing their persisted identity', as
     expect(exportMarkdownWithAdapter(current.editor!.getJSON())).toContain('dmb-node:ent:fellinor');
 });
 
-function layoutCommand(id = 'row-2') { return publication!.editCommands.find(command => command.id === `build-layout-${id}`)!; }
 function layoutSession() {
     const content = { type: 'doc', content: ['First', 'Second', 'Third'].map(text => ({ type: 'paragraph', content: [{ type: 'text', text }] })) };
     return { ...session('doc-a', null, makeEditor(content)), pageComposerEnabled: true };
 }
-it('publishes layout discovery through shared Edit without requiring a managed World', async () => {
-    current = layoutSession(); render(<Harness />);
-    expect(layoutCommand().availability.status).toBe('enabled');
-    await act(async () => { await layoutCommand().invoke(); });
+it('creates and undoes a row from the document layout control without a managed World', () => {
+    current = layoutSession();
+    render(<Harness />);
+    fireEvent.click(screen.getByText('Page layout', { selector: 'summary' }));
+    const button = screen.getByRole('button', { name: 'Two-column row' });
+    expect(button).toBeEnabled();
+    expect(publication!.editCommands.some(command => command.id.startsWith('build-layout-'))).toBe(false);
+    fireEvent.click(button);
     expect(current.editor!.state.doc.firstChild?.type.name).toBe('pageRow');
-    expect(layoutCommand().availability.status).toBe('disabled');
+    expect(button).toBeDisabled();
     act(() => { current.editor!.commands.undo(); });
     expect(current.editor!.state.doc.firstChild?.type.name).toBe('paragraph');
 });
-it('rejects retained layout callbacks after editor replacement, conflict, read-only and unmount', async () => {
-    current = layoutSession(); const view = render(<Harness />);
-    const oldEditor = current.editor!, retained = layoutCommand().invoke;
-    current = layoutSession(); view.rerender(<Harness />);
-    await act(async () => { await retained(); });
-    expect(oldEditor.state.doc.firstChild?.type.name).toBe('paragraph');
-    const next = layoutCommand().invoke;
-    current = { ...current, phase: 'conflict' }; view.rerender(<Harness />);
-    await act(async () => { await next(); });
-    expect(current.editor!.state.doc.firstChild?.type.name).toBe('paragraph');
-    current = { ...current, phase: 'ready_clean' }; view.rerender(<Harness />);
-    const readonly = layoutCommand().invoke;
-    act(() => current.editor!.setEditable(false));
-    await act(async () => { await readonly(); });
-    expect(current.editor!.state.doc.firstChild?.type.name).toBe('paragraph');
-    act(() => current.editor!.setEditable(true));
-    const unmounted = layoutCommand().invoke; view.unmount();
-    await act(async () => { await unmounted(); });
-    expect(current.editor!.state.doc.firstChild?.type.name).toBe('paragraph');
-});
-it('rechecks the current block instead of acting on a stale eligible selection', async () => {
-    current = layoutSession(); render(<Harness />); const retained = layoutCommand().invoke;
-    act(() => current.editor!.commands.setTextSelection(current.editor!.state.doc.content.size - 1));
-    await act(async () => { await retained(); });
-    expect(current.editor!.state.doc.firstChild?.type.name).toBe('paragraph');
-});
-
-it('updates shared Edit availability across silent editability changes without document writes', () => {
-    current = layoutSession(); current.editor!.setEditable(false, false); render(<Harness />);
-    const before = current.editor!.getJSON(), transaction = vi.fn(); current.editor!.on('transaction', transaction);
-    expect(layoutCommand().availability.status).toBe('disabled');
+it('refreshes direct layout availability without document writes and hides it in conflict', () => {
+    current = layoutSession();
+    current.editor!.setEditable(false, false);
+    const view = render(<Harness />);
+    fireEvent.click(screen.getByText('Page layout', { selector: 'summary' }));
+    const button = screen.getByRole('button', { name: 'Two-column row' });
+    const before = current.editor!.getJSON(), transaction = vi.fn();
+    current.editor!.on('transaction', transaction);
+    expect(button).toBeDisabled();
     act(() => current.editor!.setEditable(true, false));
-    expect(layoutCommand().availability.status).toBe('enabled');
+    expect(button).toBeEnabled();
     act(() => current.editor!.setEditable(false, false));
-    expect(layoutCommand().availability.status).toBe('disabled');
-    expect(transaction).not.toHaveBeenCalled(); expect(current.editor!.getJSON()).toEqual(before);
+    expect(button).toBeDisabled();
+    expect(transaction).not.toHaveBeenCalled();
+    expect(current.editor!.getJSON()).toEqual(before);
+    current = { ...current, phase: 'conflict' };
+    view.rerender(<Harness />);
+    expect(screen.queryByText('Page layout', { selector: 'summary' })).not.toBeInTheDocument();
 });
