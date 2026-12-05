@@ -887,9 +887,13 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
         continuation.append((decodes.count if decodes is not None else 0, storage['commit'].count))
         return result
 
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
     monkeypatch.setattr(AgentConversationService, '_pending_native_read_operation', inspect_grant)
-    case=_fresh_case(publication_lane,tmp_path,monkeypatch,None,False,False,False,
-        native_body='direct_support',direct_source='mixed')
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body='direct_support', direct_source='mixed', capture_pending=True, dispatch=send)
     execution=case.turn.graph_context_execution
     reads=acquired_body_reads(execution)
     assert any(isinstance(e,NativeBodySearchAuthorizedV1) for e in execution.events)
