@@ -135,10 +135,24 @@ before reserving transfer. Nomination can prefer the next highest-ranked pin
 that fits without making another text read. Current source selection and Graph
 support share that reservation within the attempt, including authored Graph
 references. The ordinary Plan reclaim exception ends at the acknowledged
-pre-opening prefix, before any source or Graph support grant. Track explicit
-recap attachments separately. Their current owner reads the stored body to
-resolve an authored selector. A user opening a saved citation has its own
-exact-range reopen path.
+pre-opening prefix, before any source or Graph support grant.
+
+Explicit recap attachments still need bounded admission. Build and Plan's
+authored source reader opens the full stored body to derive the original
+section selector. Play has a separate pre-claim reader that also opens the
+body during recovery. These explicit source reads bypass the automatic
+allowance. The stored section ID binds the original global line geometry.
+An exact published passage has a different selector and can split that
+section. Require an authenticated match or fresh exact selection before
+reserving and opening the bounded range. Test pre-transfer refusal for an
+unsupported recap selector, exact recovery and non-recap behavior. Saved
+citation opening remains its own viewer route. [Build and Plan owner](../../apps/live_control_server/services/native_authored_references.py#L18) · [Play owner](../../apps/live_control_server/services/native_play_graph_owner.py#L37) · [Selector derivation](../../src/application_state/agent_conversation/native_source_catalog.py#L62)
+
+The integrated ordinary Build run at `70eefc4da326` passed the automatic
+cap and verified **72/72 required items** with **3,570 exact reopens**.
+Its **9.795 s** median missed the **6.54 s** gate. Keep the evidence wins
+while resolving the latency shortfall and qualifying the signed-in routes.
+[Integrated comparison](../Reports/REPORT-retrieval-rebuilds.md#the-integrated-recap-candidate-recovered-all-evidence-and-missed-the-speed-gate)
 
 Replay of the old ordered acquisition ledgers admitted 252 of 301 ranges in
 Q04 and 176 of 232 in Q09. Transferred bytes would have fallen from 207,520 to

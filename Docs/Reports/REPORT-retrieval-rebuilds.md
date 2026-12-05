@@ -3651,6 +3651,67 @@ the cohort's 2.363 s median shortfall.
 · [Guarded loader](../../src/application_state/agent_conversation/service.py#L3583)
 · [Existing checkpoint proof](../../src/application_state/agent_conversation/repository.py#L285)
 
+###### The integrated recap candidate recovered all evidence and missed the speed gate
+
+Draft [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924) at
+`70eefc4da326` produced **15/15 verified writer-ready packets, 72/72 evidence
+items and 3,570 exact citation reopens**. Q12, Q13 and Q15 each recovered their
+missing item in the same run. Every case was measured against the shared
+automatic recap cap and passed. Median dispatch to verified writer-ready
+was **9.795 s**, up from **8.903 s** at `fd92d0edae7c` and **3.255 s above**
+the 6.54 s gate. Two of 15 cases met the time bound in each run. The draft
+remains unmerged and signed-in acceptance remains open.
+
+Both runs used the same 15 registered ordinary Build requests, exact recap
+bytes, Graph `rev:5c052d7d5bd8e97bfa06fcf161278905`, source-authority epoch
+388, Core revision and Jev configuration. They used fresh Jev responses and
+intercepted local writer transport with the writer provider off. Publication
+reproduced 658 prior indexed proof identities and nine indexed section tails.
+The scoring pass used the retained extent manifest after verifying the same
+qualified Graph and source digests. Both owned databases were removed and
+all 15 synthetic conversations returned 404 after deletion. Gold and raw
+captures stay local. The receipt reports server dispatch, first Jev,
+writer-ready and local writer transport. Browser Send and saved render need
+their own signed-in capture.
+
+First Jev stayed near **235 ms**. The disjoint App storage median rose
+from **3.905 to 4.439 s** and acquisition from **1.644 to 1.963 s**. Median
+Jev transport through SDK result fell from **2.625 to 2.352 s**. Separate
+per-case medians do not add to the median turn. The narrower provider-entry
+prototype above was left out of this integrated run.
+
+| Case | Evidence before → candidate | Writer-ready s | Jev calls | Source grant groups | Graph source batches | App commit tags |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q04, candidate median | 4/4 → 4/4 | 11.562 → 9.795 | 4 → 4 | 4 → 4 | 1 → 1 | 80 → 83 |
+| Q09, candidate slowest | 8/8 → 8/8 | 15.535 → 23.072 | 8 → 12 | 8 → 13 | 2 → 2 | ≥126 → ≥126 |
+| Q12 | 3/4 → 4/4 | 6.375 → 5.448 | 4 → 4 | 3 → 3 | 0 → 0 | 72 → 72 |
+| Q13 | 2/3 → 3/3 | 8.903 → 15.334 | 5 → 9 | 4 → 8 | 1 → 1 | 89 → ≥127 |
+| Q15 | 8/9 → 9/9 | 12.378 → 12.113 | 6 → 6 | 3 → 4 | 2 → 2 | 97 → 98 |
+
+Fresh choices changed the work. Q09's first retrieval envelope digest
+matched, while the exact authorizations differed and Jev chose 23 handles
+instead of 21. The four extra ballots included several single-read choices.
+Acquisition outside App and Jev rose from **2.256 to 5.847 s**. The trace
+establishes the selection divergence before the extra work. It cannot
+attribute the slowdown to a particular code change.
+
+Q13's first two retrieval envelope digests matched. Both second ballots
+requested finish after successful reads. The candidate selected a different
+source set and recorded one direct read as `native_body_unavailable`.
+That outcome prevented the requested closure. Four more retrieval ballots
+followed. Classify the exact failed pin against retained Core completeness
+evidence before considering a typed empty observation. Keep failure visible
+when the scoped search cannot prove completeness.
+
+Target repeated decision and acquisition cycles while preserving the
+productive second hop. The provider-entry prototype removed work, and a
+separate final relevance vote ran in two of the six earlier cases just
+above 6.54 s. Even removing those two vote intervals in their entirety
+would only bring Q10 and Q13 to about 7.12 and 7.11 s on the earlier run.
+Qualify any earlier passage nomination against anchored, direct-only and
+Graph-only controls before changing when those routes search.
+[All 15 case measurements, trace coverage and cleanup](evidence/shared-recap-integrated-cohort-70eefc4da32.json)
+
 #### Reuse the scope already checked at ballot construction
 
 Q06 also exposes a second full Turn reconstruction before dispatch. The
