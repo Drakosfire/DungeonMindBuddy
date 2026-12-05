@@ -68,6 +68,13 @@ scene. For a different position, choose **Copy Plan citation** and paste the
 link beside the cue in Plan’s **Markdown** view. In Document, Cards, or Play, open the link to read the
 recorded passage. Keep the source conversation available while the Plan uses it.
 
+For a ruling that depends on two known passages, open **@ Reference** and
+choose **Sources**. Select the document, choose a section under **Read passage**,
+and select **Include passage**. Repeat for the other section, including when
+both are in the same document. Then ask for a ruling with separate citations.
+In Play you can do this while inspecting a later card. Opening a cited section
+and closing it keeps the party at its current scene.
+
 When a choice changes what happens next, select its scene in Plan and choose
 **Add a choice**. Name the outcomes, then choose an existing scene or create
 a new one. For a detour that returns to the prepared route, pick its rejoin
