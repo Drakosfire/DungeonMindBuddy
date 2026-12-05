@@ -257,8 +257,18 @@ Ordinary writer-off Build reached Q06 8/8 and Q10 6/6 with 419 exact
 reopens. The two recovered Q06 items came from 703- and 538-byte direct
 passages. Verified writer-ready took 17.338 s and 8.564 s respectively.
 Fresh Jev choices prevent attributing the timing difference to the fallback.
-The final cohort and ordinary signed-in gates remain open.
 [Adjacent publication and ordinary coverage](../Reports/REPORT-retrieval-rebuilds.md#ordinary-build-recovered-both-missing-q06-passages)
+
+The subsequent registered cohort at `efe95ccf32de` failed both acceptance
+targets. It reached 15/15 writer packets and 3,255 exact reopens, with 61/72
+required items and 9.355 s median to writer-ready. Keep #5924 in draft.
+Use the retained Q03 and Q15 reads to distinguish the upstream nomination
+and transfer exclusions. Separately trace the authenticated final writer
+ballot. It excluded a covering direct observation in Q06 and another in Q15.
+Preserve the recap cap and the exact reopen path. Rank overhead by disjoint
+wait. Retained App storage exceeds Jev transport and result handling in
+all 15 cases. The serving and signed-in gates remain open.
+[Registered coverage and latency](../Reports/REPORT-retrieval-rebuilds.md#the-registered-cap-candidate-missed-coverage-and-latency)
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)

@@ -1,0 +1,1557 @@
+{
+  "schema": "shared_recap_registered_qualification_v1",
+  "runtime_revision": "efe95ccf32deecadbb888ef173427a07eb8d96cf",
+  "scope": "15 registered cases; isolated fixture; writer intercepted at local transport; not a serving activation receipt",
+  "publication_basis": {
+    "graph_revision": "rev:ab3993ec9269a1ef6333d45a191689c3",
+    "source_epoch": 379,
+    "retained_primary_proofs": 498,
+    "adjacent_proofs": 160,
+    "adjacent_prepared_terms": 160,
+    "adjacent_affected_sources": 46,
+    "same_primary_pin_identities": true,
+    "second_plan_empty": true,
+    "same_source_revision_digests": true,
+    "same_entities_assertions_and_aliases": true,
+    "old_evidence_retained": 841,
+    "exact_new_range_reopens": 706,
+    "registered_recaps": 48,
+    "stages": [
+      {
+        "kind": "initial",
+        "input_graph_revision": "rev:47b0b4ccb43405f0c8f2c79b3e27b514",
+        "output_graph_revision": "rev:7e1301708ba52473afe5e5e62f1fb4e3",
+        "proofs": 48,
+        "sources": 48
+      },
+      {
+        "kind": "bounded",
+        "input_graph_revision": "rev:7e1301708ba52473afe5e5e62f1fb4e3",
+        "output_graph_revision": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+        "proofs": 56,
+        "sources": 9
+      },
+      {
+        "kind": "bounded",
+        "input_graph_revision": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+        "output_graph_revision": "rev:467984a36c45ef95d64b732ed70b458a",
+        "proofs": 34,
+        "sources": 34
+      },
+      {
+        "kind": "adjacent",
+        "input_graph_revision": "rev:467984a36c45ef95d64b732ed70b458a",
+        "output_graph_revision": "rev:ab3993ec9269a1ef6333d45a191689c3",
+        "proofs": 160,
+        "sources": 46
+      }
+    ]
+  },
+  "measurement_notes": [
+    "Writer-ready latency is dispatch to writer-ready with live Jev and writer intercepted; writer text token counts are estimates.",
+    "Retained ordinary baseline uses a different runtime revision and is not a controlled same-runtime comparison. Baseline matched citations and candidate exact citations are their respective reported counts.",
+    "Jev usage covers observed completed calls; failed or unmetered calls may be omitted.",
+    "App interval rows may be truncated; retained and original counts and detailed interval truncation flags are reported per case. Partial range calls are explicitly counted.",
+    "Recap transfer counts and storage acquisition counts have different scopes; do not sum them as independent traffic."
+  ],
+  "summary": {
+    "writer_ready": 15,
+    "exact_reopen_qualified_packets": 15,
+    "questions": 15,
+    "covered": 61,
+    "required": 72,
+    "fully_supported": 8,
+    "exact_citations": 3255,
+    "median_ready_ms": 9354.708481,
+    "ordinary_retained_full_cohort_median_ms": 7393.49191,
+    "jev_calls": 87,
+    "jev_metered_calls": 87,
+    "jev_input_tokens": 828918,
+    "jev_output_tokens": 185977,
+    "writer_provider_calls": 0,
+    "cost": "not reported",
+    "median_writer_text_tokens_est": 20580,
+    "fresh_questions": 15,
+    "model_ranking_precomputed": false,
+    "metering_observed": {
+      "cases": 15,
+      "completed_calls": 87,
+      "metered_calls": 87,
+      "input_tokens": 828918,
+      "output_tokens": 185977
+    },
+    "slowest_case": "Q08"
+  },
+  "baseline_aggregate": {
+    "covered": 72,
+    "required": 72,
+    "fully_supported": 15,
+    "cases": 15,
+    "writer_ready_median_ms": 7393.49191
+  },
+  "cleanup": {
+    "test_conversations": 15,
+    "deleted": 15,
+    "absence_404": 15,
+    "app_fixture_cleanup_complete": true,
+    "core_fixture_cleanup_complete": true,
+    "fixture_release_marker_present": true
+  },
+  "cases": {
+    "Q01": {
+      "qualified": true,
+      "required": 1,
+      "covered": 1,
+      "missing_count": 0,
+      "graph_added_gold_count": 0,
+      "exact_citations": 29,
+      "citation_types": {
+        "passage": 24,
+        "native_assertions": 5
+      },
+      "selected_sections": 16,
+      "jev_calls": 4,
+      "jev_metered_calls": 4,
+      "jev_input_tokens": 32147,
+      "jev_output_tokens": 8200,
+      "writer_text_tokens_est": 7800,
+      "preview_count_total": 0,
+      "writer_ready_ms": 7996.855548,
+      "transport_ms": 8198.046727,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 41260,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 1,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 338.1555480000008,
+      "app_tags_before_ready": {
+        "connection": 99,
+        "sql_select": 754,
+        "sql_mutation": 69,
+        "commit": 73,
+        "turn_decode_validation": 31,
+        "execution_validation": 35
+      },
+      "app_rows_retained": 60,
+      "app_rows_original": 60,
+      "host_partition": {
+        "ready_capture_ms": 7996.86,
+        "host_ready_ms": 7995.9,
+        "origin_shift_ms": 0.96,
+        "jev_attempts": 4,
+        "detailed_intervals_truncated": false,
+        "app_retained": 60,
+        "app_original": 60,
+        "last_jev_sdk_result_to_ready_ms": 1782.8,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 337.2,
+          "jev_dispatch_to_headers": 1976.1,
+          "jev_headers_to_sdk_result": 240.1,
+          "app_storage_outside_above": 3234.39,
+          "acquisition_outside_above": 843.58,
+          "controller_prep_outside_above": 730.26,
+          "writer_prep_outside_above": 0.52,
+          "unassigned": 633.75
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 54697,
+        "full_body_requests": 23,
+        "range_bytes": 36760,
+        "range_calls": 7,
+        "range_partial": 1,
+        "range_records": 39
+      },
+      "storage-reopen": {
+        "range_bytes": 27195,
+        "range_calls": 25,
+        "range_partial": 0,
+        "range_records": 28
+      },
+      "recap_transfer": {
+        "ranges": 39,
+        "bytes": 36760,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 1,
+        "required": 1,
+        "matched_citations": 18,
+        "writer_ready_ms": 5716.26008
+      }
+    },
+    "Q02": {
+      "qualified": true,
+      "required": 2,
+      "covered": 2,
+      "missing_count": 0,
+      "graph_added_gold_count": 0,
+      "exact_citations": 290,
+      "citation_types": {
+        "passage": 2,
+        "native_assertions": 288
+      },
+      "selected_sections": 25,
+      "jev_calls": 5,
+      "jev_metered_calls": 5,
+      "jev_input_tokens": 51540,
+      "jev_output_tokens": 11022,
+      "writer_text_tokens_est": 26823,
+      "preview_count_total": 0,
+      "writer_ready_ms": 11350.814731,
+      "transport_ms": 11637.961336,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 139981,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 228.51473100000004,
+      "app_tags_before_ready": {
+        "connection": 129,
+        "sql_select": 972,
+        "sql_mutation": 86,
+        "commit": 92,
+        "turn_decode_validation": 39,
+        "execution_validation": 45
+      },
+      "app_rows_retained": 73,
+      "app_rows_original": 73,
+      "host_partition": {
+        "ready_capture_ms": 11350.81,
+        "host_ready_ms": 11350.1,
+        "origin_shift_ms": 0.71,
+        "jev_attempts": 5,
+        "detailed_intervals_truncated": false,
+        "app_retained": 73,
+        "app_original": 73,
+        "last_jev_sdk_result_to_ready_ms": 1440.9,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 227.8,
+          "jev_dispatch_to_headers": 2210.4,
+          "jev_headers_to_sdk_result": 434.8,
+          "app_storage_outside_above": 5391.28,
+          "acquisition_outside_above": 1971.67,
+          "controller_prep_outside_above": 516.78,
+          "writer_prep_outside_above": 6.79,
+          "unassigned": 590.59
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 93821,
+        "full_body_requests": 28,
+        "range_bytes": 149280,
+        "range_calls": 11,
+        "range_partial": 2,
+        "range_records": 211
+      },
+      "storage-reopen": {
+        "range_bytes": 109952,
+        "range_calls": 3,
+        "range_partial": 0,
+        "range_records": 171
+      },
+      "recap_transfer": {
+        "ranges": 211,
+        "bytes": 149280,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 2,
+        "required": 2,
+        "matched_citations": 135,
+        "writer_ready_ms": 6937.613119
+      }
+    },
+    "Q03": {
+      "qualified": true,
+      "required": 5,
+      "covered": 2,
+      "missing_count": 3,
+      "graph_added_gold_count": 0,
+      "exact_citations": 296,
+      "citation_types": {
+        "passage": 26,
+        "native_assertions": 270
+      },
+      "selected_sections": 14,
+      "jev_calls": 4,
+      "jev_metered_calls": 4,
+      "jev_input_tokens": 34012,
+      "jev_output_tokens": 8643,
+      "writer_text_tokens_est": 26144,
+      "preview_count_total": 0,
+      "writer_ready_ms": 8445.55616,
+      "transport_ms": 9029.614888,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 134904,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 239.75616000000045,
+      "app_tags_before_ready": {
+        "connection": 105,
+        "sql_select": 802,
+        "sql_mutation": 73,
+        "commit": 77,
+        "turn_decode_validation": 32,
+        "execution_validation": 39
+      },
+      "app_rows_retained": 64,
+      "app_rows_original": 64,
+      "host_partition": {
+        "ready_capture_ms": 8445.56,
+        "host_ready_ms": 8444.9,
+        "origin_shift_ms": 0.66,
+        "jev_attempts": 4,
+        "detailed_intervals_truncated": false,
+        "app_retained": 64,
+        "app_original": 64,
+        "last_jev_sdk_result_to_ready_ms": 2578.2,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 239.1,
+          "jev_dispatch_to_headers": 1638.5,
+          "jev_headers_to_sdk_result": 285.5,
+          "app_storage_outside_above": 3132.11,
+          "acquisition_outside_above": 2255.85,
+          "controller_prep_outside_above": 541.64,
+          "writer_prep_outside_above": 1.79,
+          "unassigned": 350.4
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 54697,
+        "full_body_requests": 23,
+        "range_bytes": 142014,
+        "range_calls": 7,
+        "range_partial": 2,
+        "range_records": 205
+      },
+      "storage-reopen": {
+        "range_bytes": 130814,
+        "range_calls": 27,
+        "range_partial": 0,
+        "range_records": 192
+      },
+      "recap_transfer": {
+        "ranges": 205,
+        "bytes": 142014,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 5,
+        "required": 5,
+        "matched_citations": 6,
+        "writer_ready_ms": 5709.612362
+      }
+    },
+    "Q04": {
+      "qualified": true,
+      "required": 4,
+      "covered": 4,
+      "missing_count": 0,
+      "graph_added_gold_count": 2,
+      "exact_citations": 472,
+      "citation_types": {
+        "passage": 28,
+        "native_assertions": 444
+      },
+      "selected_sections": 14,
+      "jev_calls": 4,
+      "jev_metered_calls": 4,
+      "jev_input_tokens": 33221,
+      "jev_output_tokens": 8291,
+      "writer_text_tokens_est": 36041,
+      "preview_count_total": 0,
+      "writer_ready_ms": 9255.630011,
+      "transport_ms": 9901.662292,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 188420,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 243.33001099999927,
+      "app_tags_before_ready": {
+        "connection": 105,
+        "sql_select": 802,
+        "sql_mutation": 73,
+        "commit": 77,
+        "turn_decode_validation": 32,
+        "execution_validation": 39
+      },
+      "app_rows_retained": 64,
+      "app_rows_original": 64,
+      "host_partition": {
+        "ready_capture_ms": 9255.63,
+        "host_ready_ms": 9255.0,
+        "origin_shift_ms": 0.63,
+        "jev_attempts": 4,
+        "detailed_intervals_truncated": false,
+        "app_retained": 64,
+        "app_original": 64,
+        "last_jev_sdk_result_to_ready_ms": 2893.4,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 242.7,
+          "jev_dispatch_to_headers": 1565.8,
+          "jev_headers_to_sdk_result": 611.7,
+          "app_storage_outside_above": 3417.13,
+          "acquisition_outside_above": 2139.22,
+          "controller_prep_outside_above": 533.53,
+          "writer_prep_outside_above": 2.78,
+          "unassigned": 742.14
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 54697,
+        "full_body_requests": 23,
+        "range_bytes": 159733,
+        "range_calls": 7,
+        "range_partial": 1,
+        "range_records": 245
+      },
+      "storage-reopen": {
+        "range_bytes": 147247,
+        "range_calls": 29,
+        "range_partial": 0,
+        "range_records": 233
+      },
+      "recap_transfer": {
+        "ranges": 245,
+        "bytes": 159733,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 4,
+        "required": 4,
+        "matched_citations": 612,
+        "writer_ready_ms": 7098.784431
+      }
+    },
+    "Q05": {
+      "qualified": true,
+      "required": 4,
+      "covered": 4,
+      "missing_count": 0,
+      "graph_added_gold_count": 0,
+      "exact_citations": 436,
+      "citation_types": {
+        "passage": 43,
+        "native_assertions": 393
+      },
+      "selected_sections": 20,
+      "jev_calls": 4,
+      "jev_metered_calls": 4,
+      "jev_input_tokens": 33699,
+      "jev_output_tokens": 8579,
+      "writer_text_tokens_est": 38611,
+      "preview_count_total": 0,
+      "writer_ready_ms": 9234.198288,
+      "transport_ms": 9545.038974,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 197688,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 1,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 237.9982879999996,
+      "app_tags_before_ready": {
+        "connection": 99,
+        "sql_select": 754,
+        "sql_mutation": 69,
+        "commit": 73,
+        "turn_decode_validation": 31,
+        "execution_validation": 35
+      },
+      "app_rows_retained": 60,
+      "app_rows_original": 60,
+      "host_partition": {
+        "ready_capture_ms": 9234.2,
+        "host_ready_ms": 9233.5,
+        "origin_shift_ms": 0.7,
+        "jev_attempts": 4,
+        "detailed_intervals_truncated": false,
+        "app_retained": 60,
+        "app_original": 60,
+        "last_jev_sdk_result_to_ready_ms": 3771.1,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 237.3,
+          "jev_dispatch_to_headers": 1546.0,
+          "jev_headers_to_sdk_result": 301.0,
+          "app_storage_outside_above": 3869.27,
+          "acquisition_outside_above": 2345.28,
+          "controller_prep_outside_above": 540.17,
+          "writer_prep_outside_above": 2.72,
+          "unassigned": 391.75
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 76969,
+        "full_body_requests": 24,
+        "range_bytes": 162449,
+        "range_calls": 15,
+        "range_partial": 1,
+        "range_records": 228
+      },
+      "storage-reopen": {
+        "full_body_bytes": 22272,
+        "full_body_requests": 1,
+        "range_bytes": 159118,
+        "range_calls": 43,
+        "range_partial": 0,
+        "range_records": 222
+      },
+      "recap_transfer": {
+        "ranges": 227,
+        "bytes": 162335,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 4,
+        "required": 4,
+        "matched_citations": 536,
+        "writer_ready_ms": 7317.757305
+      }
+    },
+    "Q06": {
+      "qualified": true,
+      "required": 8,
+      "covered": 7,
+      "missing_count": 1,
+      "graph_added_gold_count": 1,
+      "exact_citations": 415,
+      "citation_types": {
+        "passage": 13,
+        "native_assertions": 402
+      },
+      "selected_sections": 19,
+      "jev_calls": 7,
+      "jev_metered_calls": 7,
+      "jev_input_tokens": 81246,
+      "jev_output_tokens": 15188,
+      "writer_text_tokens_est": 39828,
+      "preview_count_total": 0,
+      "writer_ready_ms": 17347.314099,
+      "transport_ms": 17643.499722,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 205187,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 3,
+        "native_body_read_authorized_v1": 2
+      },
+      "dispatch_to_first_jev_ms": 226.11409899999927,
+      "app_tags_before_ready": {
+        "connection": 159,
+        "sql_select": 1241,
+        "sql_mutation": 110,
+        "commit": 117,
+        "turn_decode_validation": 47,
+        "execution_validation": 59
+      },
+      "app_rows_retained": 92,
+      "app_rows_original": 92,
+      "host_partition": {
+        "ready_capture_ms": 17347.31,
+        "host_ready_ms": 17346.5,
+        "origin_shift_ms": 0.81,
+        "jev_attempts": 7,
+        "detailed_intervals_truncated": false,
+        "app_retained": 92,
+        "app_original": 92,
+        "last_jev_sdk_result_to_ready_ms": 1244.6,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 225.3,
+          "jev_dispatch_to_headers": 3429.3,
+          "jev_headers_to_sdk_result": 1543.7,
+          "app_storage_outside_above": 6615.71,
+          "acquisition_outside_above": 3389.58,
+          "controller_prep_outside_above": 932.55,
+          "writer_prep_outside_above": 9.69,
+          "unassigned": 1200.67
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 116163,
+        "full_body_requests": 29,
+        "range_bytes": 167475,
+        "range_calls": 11,
+        "range_partial": 1,
+        "range_records": 240
+      },
+      "storage-reopen": {
+        "range_bytes": 135136,
+        "range_calls": 14,
+        "range_partial": 0,
+        "range_records": 209
+      },
+      "recap_transfer": {
+        "ranges": 222,
+        "bytes": 164456,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 8,
+        "required": 8,
+        "matched_citations": 648,
+        "writer_ready_ms": 9564.502093
+      }
+    },
+    "Q07": {
+      "qualified": true,
+      "required": 4,
+      "covered": 4,
+      "missing_count": 0,
+      "graph_added_gold_count": 0,
+      "exact_citations": 31,
+      "citation_types": {
+        "passage": 31
+      },
+      "selected_sections": 26,
+      "jev_calls": 4,
+      "jev_metered_calls": 4,
+      "jev_input_tokens": 32374,
+      "jev_output_tokens": 8290,
+      "writer_text_tokens_est": 16521,
+      "preview_count_total": 0,
+      "writer_ready_ms": 6398.674558,
+      "transport_ms": 6958.851555,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 83181,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 1,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 243.3745579999997,
+      "app_tags_before_ready": {
+        "connection": 105,
+        "sql_select": 776,
+        "sql_mutation": 69,
+        "commit": 75,
+        "turn_decode_validation": 33,
+        "execution_validation": 33
+      },
+      "app_rows_retained": 58,
+      "app_rows_original": 58,
+      "host_partition": {
+        "ready_capture_ms": 6398.67,
+        "host_ready_ms": 6398.0,
+        "origin_shift_ms": 0.67,
+        "jev_attempts": 4,
+        "detailed_intervals_truncated": false,
+        "app_retained": 58,
+        "app_original": 58,
+        "last_jev_sdk_result_to_ready_ms": 1990.0,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 242.7,
+          "jev_dispatch_to_headers": 1516.3,
+          "jev_headers_to_sdk_result": 243.2,
+          "app_storage_outside_above": 2916.72,
+          "acquisition_outside_above": 736.29,
+          "controller_prep_outside_above": 479.97,
+          "writer_prep_outside_above": 0.69,
+          "unassigned": 262.12
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 87956,
+        "full_body_requests": 25,
+        "range_bytes": 30985,
+        "range_calls": 2,
+        "range_partial": 0,
+        "range_records": 33
+      },
+      "storage-reopen": {
+        "full_body_bytes": 122347,
+        "full_body_requests": 6,
+        "range_bytes": 25354,
+        "range_calls": 25,
+        "range_records": 25
+      },
+      "recap_transfer": {
+        "ranges": 33,
+        "bytes": 30985,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 4,
+        "required": 4,
+        "matched_citations": 10,
+        "writer_ready_ms": 8006.625571
+      }
+    },
+    "Q08": {
+      "qualified": true,
+      "required": 5,
+      "covered": 5,
+      "missing_count": 0,
+      "graph_added_gold_count": 1,
+      "exact_citations": 436,
+      "citation_types": {
+        "passage": 14,
+        "native_assertions": 422
+      },
+      "selected_sections": 21,
+      "jev_calls": 9,
+      "jev_metered_calls": 9,
+      "jev_input_tokens": 112140,
+      "jev_output_tokens": 24126,
+      "writer_text_tokens_est": 40766,
+      "preview_count_total": 0,
+      "writer_ready_ms": 20203.409132,
+      "transport_ms": 20884.797036,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 211141,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 3,
+        "native_body_read_authorized_v1": 3
+      },
+      "dispatch_to_first_jev_ms": 233.00913199999997,
+      "app_tags_before_ready": {
+        "connection": 172,
+        "sql_select": 1381,
+        "sql_mutation": 121,
+        "commit": 128,
+        "turn_decode_validation": 53,
+        "execution_validation": 72
+      },
+      "app_rows_retained": 96,
+      "app_rows_original": 116,
+      "host_partition": {
+        "ready_capture_ms": 20203.41,
+        "host_ready_ms": 20202.7,
+        "origin_shift_ms": 0.71,
+        "jev_attempts": 9,
+        "detailed_intervals_truncated": false,
+        "app_retained": 96,
+        "app_original": 116,
+        "last_jev_sdk_result_to_ready_ms": 1273.6,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 232.3,
+          "jev_dispatch_to_headers": 3910.0,
+          "jev_headers_to_sdk_result": 1392.5,
+          "app_storage_outside_above": 6828.08,
+          "acquisition_outside_above": 2846.95,
+          "controller_prep_outside_above": 1912.48,
+          "writer_prep_outside_above": 22.84,
+          "unassigned": 3057.55
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 88764,
+        "full_body_requests": 26,
+        "range_bytes": 189906,
+        "range_calls": 13,
+        "range_partial": 3,
+        "range_records": 260
+      },
+      "storage-reopen": {
+        "full_body_bytes": 22272,
+        "full_body_requests": 1,
+        "range_bytes": 153335,
+        "range_calls": 16,
+        "range_partial": 0,
+        "range_records": 222
+      },
+      "recap_transfer": {
+        "ranges": 259,
+        "bytes": 189844,
+        "duplicate_exact_ranges": 28,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 5,
+        "required": 5,
+        "matched_citations": 609,
+        "writer_ready_ms": 10886.120688
+      }
+    },
+    "Q09": {
+      "qualified": true,
+      "required": 8,
+      "covered": 8,
+      "missing_count": 0,
+      "graph_added_gold_count": 0,
+      "exact_citations": 65,
+      "citation_types": {
+        "passage": 38,
+        "native_assertions": 27
+      },
+      "selected_sections": 21,
+      "jev_calls": 7,
+      "jev_metered_calls": 7,
+      "jev_input_tokens": 85552,
+      "jev_output_tokens": 20138,
+      "writer_text_tokens_est": 15938,
+      "preview_count_total": 0,
+      "writer_ready_ms": 13361.534987,
+      "transport_ms": 13570.72493,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 81379,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 4,
+        "native_body_read_authorized_v1": 2
+      },
+      "dispatch_to_first_jev_ms": 238.8349869999998,
+      "app_tags_before_ready": {
+        "connection": 157,
+        "sql_select": 1251,
+        "sql_mutation": 112,
+        "commit": 118,
+        "turn_decode_validation": 46,
+        "execution_validation": 62
+      },
+      "app_rows_retained": 94,
+      "app_rows_original": 94,
+      "host_partition": {
+        "ready_capture_ms": 13361.53,
+        "host_ready_ms": 13360.8,
+        "origin_shift_ms": 0.73,
+        "jev_attempts": 7,
+        "detailed_intervals_truncated": false,
+        "app_retained": 94,
+        "app_original": 94,
+        "last_jev_sdk_result_to_ready_ms": 1019.9,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 238.1,
+          "jev_dispatch_to_headers": 3141.8,
+          "jev_headers_to_sdk_result": 602.9,
+          "app_storage_outside_above": 4782.68,
+          "acquisition_outside_above": 2339.09,
+          "controller_prep_outside_above": 1445.07,
+          "writer_prep_outside_above": 0.77,
+          "unassigned": 810.39
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 54697,
+        "full_body_requests": 23,
+        "range_bytes": 56468,
+        "range_calls": 8,
+        "range_partial": 1,
+        "range_records": 55
+      },
+      "storage-reopen": {
+        "range_bytes": 53704,
+        "range_calls": 39,
+        "range_partial": 0,
+        "range_records": 54
+      },
+      "recap_transfer": {
+        "ranges": 54,
+        "bytes": 56406,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 8,
+        "required": 8,
+        "matched_citations": 53,
+        "writer_ready_ms": 7983.80764
+      }
+    },
+    "Q10": {
+      "qualified": true,
+      "required": 6,
+      "covered": 6,
+      "missing_count": 0,
+      "graph_added_gold_count": 0,
+      "exact_citations": 6,
+      "citation_types": {
+        "passage": 6
+      },
+      "selected_sections": 20,
+      "jev_calls": 5,
+      "jev_metered_calls": 5,
+      "jev_input_tokens": 49937,
+      "jev_output_tokens": 10598,
+      "writer_text_tokens_est": 3194,
+      "preview_count_total": 0,
+      "writer_ready_ms": 8567.912671,
+      "transport_ms": 8777.839311,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 20090,
+      "source_grant_groups": {
+        "native_direct_source_authorized_v1": 2,
+        "native_body_search_authorized_v1": 1,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 230.01267100000004,
+      "app_tags_before_ready": {
+        "connection": 117,
+        "sql_select": 886,
+        "sql_mutation": 80,
+        "commit": 85,
+        "turn_decode_validation": 35,
+        "execution_validation": 40
+      },
+      "app_rows_retained": 68,
+      "app_rows_original": 68,
+      "host_partition": {
+        "ready_capture_ms": 8567.91,
+        "host_ready_ms": 8567.0,
+        "origin_shift_ms": 0.91,
+        "jev_attempts": 5,
+        "detailed_intervals_truncated": false,
+        "app_retained": 68,
+        "app_original": 68,
+        "last_jev_sdk_result_to_ready_ms": 562.3,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 229.1,
+          "jev_dispatch_to_headers": 2279.2,
+          "jev_headers_to_sdk_result": 357.3,
+          "app_storage_outside_above": 3425.4,
+          "acquisition_outside_above": 1323.9,
+          "controller_prep_outside_above": 484.6,
+          "writer_prep_outside_above": 1.42,
+          "unassigned": 466.08
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 66492,
+        "full_body_requests": 25,
+        "range_bytes": 40267,
+        "range_calls": 10,
+        "range_partial": 0,
+        "range_records": 41
+      },
+      "storage-reopen": {
+        "range_bytes": 4896,
+        "range_calls": 6,
+        "range_records": 6
+      },
+      "recap_transfer": {
+        "ranges": 41,
+        "bytes": 40267,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 6,
+        "required": 6,
+        "matched_citations": 5,
+        "writer_ready_ms": 6354.594796
+      }
+    },
+    "Q12": {
+      "qualified": true,
+      "required": 4,
+      "covered": 3,
+      "missing_count": 1,
+      "graph_added_gold_count": 0,
+      "exact_citations": 10,
+      "citation_types": {
+        "passage": 10
+      },
+      "selected_sections": 7,
+      "jev_calls": 6,
+      "jev_metered_calls": 6,
+      "jev_input_tokens": 64704,
+      "jev_output_tokens": 16487,
+      "writer_text_tokens_est": 7771,
+      "preview_count_total": 0,
+      "writer_ready_ms": 8496.503641,
+      "transport_ms": 8675.302276,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 41257,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 1,
+        "native_body_read_authorized_v1": 2
+      },
+      "dispatch_to_first_jev_ms": 236.50364100000007,
+      "app_tags_before_ready": {
+        "connection": 123,
+        "sql_select": 961,
+        "sql_mutation": 87,
+        "commit": 93,
+        "turn_decode_validation": 38,
+        "execution_validation": 42
+      },
+      "app_rows_retained": 72,
+      "app_rows_original": 72,
+      "host_partition": {
+        "ready_capture_ms": 8496.5,
+        "host_ready_ms": 8495.8,
+        "origin_shift_ms": 0.7,
+        "jev_attempts": 6,
+        "detailed_intervals_truncated": false,
+        "app_retained": 72,
+        "app_original": 72,
+        "last_jev_sdk_result_to_ready_ms": 464.5,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 235.8,
+          "jev_dispatch_to_headers": 2332.0,
+          "jev_headers_to_sdk_result": 432.6,
+          "app_storage_outside_above": 2936.69,
+          "acquisition_outside_above": 841.64,
+          "controller_prep_outside_above": 1408.73,
+          "writer_prep_outside_above": 0.37,
+          "unassigned": 307.97
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 87956,
+        "full_body_requests": 25,
+        "range_bytes": 31862,
+        "range_calls": 2,
+        "range_partial": 1,
+        "range_records": 31
+      },
+      "storage-reopen": {
+        "full_body_bytes": 55531,
+        "full_body_requests": 3,
+        "range_bytes": 5022,
+        "range_calls": 7,
+        "range_records": 7
+      },
+      "recap_transfer": {
+        "ranges": 31,
+        "bytes": 31862,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 4,
+        "required": 4,
+        "matched_citations": 2,
+        "writer_ready_ms": 7393.49191
+      }
+    },
+    "Q13": {
+      "qualified": true,
+      "required": 3,
+      "covered": 2,
+      "missing_count": 1,
+      "graph_added_gold_count": 0,
+      "exact_citations": 20,
+      "citation_types": {
+        "passage": 7,
+        "native_assertions": 13
+      },
+      "selected_sections": 18,
+      "jev_calls": 5,
+      "jev_metered_calls": 5,
+      "jev_input_tokens": 46856,
+      "jev_output_tokens": 10191,
+      "writer_text_tokens_est": 5453,
+      "preview_count_total": 0,
+      "writer_ready_ms": 9354.708481,
+      "transport_ms": 9572.669007,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 32716,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 1
+      },
+      "dispatch_to_first_jev_ms": 268.10848100000004,
+      "app_tags_before_ready": {
+        "connection": 123,
+        "sql_select": 936,
+        "sql_mutation": 84,
+        "commit": 89,
+        "turn_decode_validation": 37,
+        "execution_validation": 44
+      },
+      "app_rows_retained": 72,
+      "app_rows_original": 72,
+      "host_partition": {
+        "ready_capture_ms": 9354.71,
+        "host_ready_ms": 9353.9,
+        "origin_shift_ms": 0.81,
+        "jev_attempts": 5,
+        "detailed_intervals_truncated": false,
+        "app_retained": 72,
+        "app_original": 72,
+        "last_jev_sdk_result_to_ready_ms": 1046.2,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 267.3,
+          "jev_dispatch_to_headers": 2105.1,
+          "jev_headers_to_sdk_result": 364.6,
+          "app_storage_outside_above": 3861.0,
+          "acquisition_outside_above": 1407.15,
+          "controller_prep_outside_above": 451.09,
+          "writer_prep_outside_above": 2.0,
+          "unassigned": 895.66
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 88764,
+        "full_body_requests": 26,
+        "range_bytes": 45481,
+        "range_calls": 13,
+        "range_partial": 1,
+        "range_records": 50
+      },
+      "storage-reopen": {
+        "range_bytes": 8196,
+        "range_calls": 8,
+        "range_partial": 0,
+        "range_records": 15
+      },
+      "recap_transfer": {
+        "ranges": 50,
+        "bytes": 45481,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 3,
+        "required": 3,
+        "matched_citations": 30,
+        "writer_ready_ms": 9954.346497
+      }
+    },
+    "Q14": {
+      "qualified": true,
+      "required": 4,
+      "covered": 3,
+      "missing_count": 1,
+      "graph_added_gold_count": 0,
+      "exact_citations": 247,
+      "citation_types": {
+        "passage": 1,
+        "native_assertions": 246
+      },
+      "selected_sections": 6,
+      "jev_calls": 8,
+      "jev_metered_calls": 8,
+      "jev_input_tokens": 56433,
+      "jev_output_tokens": 12764,
+      "writer_text_tokens_est": 20580,
+      "preview_count_total": 0,
+      "writer_ready_ms": 15338.644614,
+      "transport_ms": 15593.954589,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 110949,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 2
+      },
+      "dispatch_to_first_jev_ms": 227.94461400000074,
+      "app_tags_before_ready": {
+        "connection": 163,
+        "sql_select": 1303,
+        "sql_mutation": 117,
+        "commit": 123,
+        "turn_decode_validation": 49,
+        "execution_validation": 62
+      },
+      "app_rows_retained": 96,
+      "app_rows_original": 97,
+      "host_partition": {
+        "ready_capture_ms": 15338.64,
+        "host_ready_ms": 15338.0,
+        "origin_shift_ms": 0.64,
+        "jev_attempts": 8,
+        "detailed_intervals_truncated": false,
+        "app_retained": 96,
+        "app_original": 97,
+        "last_jev_sdk_result_to_ready_ms": 1191.3,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 227.3,
+          "jev_dispatch_to_headers": 3199.5,
+          "jev_headers_to_sdk_result": 1313.0,
+          "app_storage_outside_above": 5472.81,
+          "acquisition_outside_above": 2912.91,
+          "controller_prep_outside_above": 1188.21,
+          "writer_prep_outside_above": 5.39,
+          "unassigned": 1018.87
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 98943,
+        "full_body_requests": 26,
+        "range_bytes": 106033,
+        "range_calls": 4,
+        "range_partial": 3,
+        "range_records": 143
+      },
+      "storage-reopen": {
+        "range_bytes": 74840,
+        "range_calls": 3,
+        "range_partial": 0,
+        "range_records": 110
+      },
+      "recap_transfer": {
+        "ranges": 133,
+        "bytes": 104476,
+        "duplicate_exact_ranges": 6,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 4,
+        "required": 4,
+        "matched_citations": 3,
+        "writer_ready_ms": 6329.806814
+      }
+    },
+    "Q15": {
+      "qualified": true,
+      "required": 9,
+      "covered": 6,
+      "missing_count": 3,
+      "graph_added_gold_count": 6,
+      "exact_citations": 471,
+      "citation_types": {
+        "passage": 3,
+        "native_assertions": 468
+      },
+      "selected_sections": 6,
+      "jev_calls": 8,
+      "jev_metered_calls": 8,
+      "jev_input_tokens": 53477,
+      "jev_output_tokens": 11674,
+      "writer_text_tokens_est": 34859,
+      "preview_count_total": 0,
+      "writer_ready_ms": 17455.893381,
+      "transport_ms": 18227.691427,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 185516,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 2
+      },
+      "dispatch_to_first_jev_ms": 238.79338100000095,
+      "app_tags_before_ready": {
+        "connection": 169,
+        "sql_select": 1353,
+        "sql_mutation": 121,
+        "commit": 127,
+        "turn_decode_validation": 51,
+        "execution_validation": 66
+      },
+      "app_rows_retained": 96,
+      "app_rows_original": 101,
+      "host_partition": {
+        "ready_capture_ms": 17455.89,
+        "host_ready_ms": 17455.2,
+        "origin_shift_ms": 0.69,
+        "jev_attempts": 8,
+        "detailed_intervals_truncated": false,
+        "app_retained": 96,
+        "app_original": 101,
+        "last_jev_sdk_result_to_ready_ms": 1340.6,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 238.1,
+          "jev_dispatch_to_headers": 3087.7,
+          "jev_headers_to_sdk_result": 959.4,
+          "app_storage_outside_above": 9117.96,
+          "acquisition_outside_above": 2154.69,
+          "controller_prep_outside_above": 1265.06,
+          "writer_prep_outside_above": 8.8,
+          "unassigned": 623.49
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 111036,
+        "full_body_requests": 27,
+        "range_bytes": 161167,
+        "range_calls": 4,
+        "range_partial": 3,
+        "range_records": 237
+      },
+      "storage-reopen": {
+        "full_body_bytes": 22272,
+        "full_body_requests": 1,
+        "range_bytes": 125780,
+        "range_calls": 4,
+        "range_partial": 0,
+        "range_records": 201
+      },
+      "recap_transfer": {
+        "ranges": 228,
+        "bytes": 159643,
+        "duplicate_exact_ranges": 4,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 9,
+        "required": 9,
+        "matched_citations": 78,
+        "writer_ready_ms": 8735.912425
+      }
+    },
+    "Q16": {
+      "qualified": true,
+      "required": 5,
+      "covered": 4,
+      "missing_count": 1,
+      "graph_added_gold_count": 0,
+      "exact_citations": 31,
+      "citation_types": {
+        "passage": 18,
+        "native_assertions": 13
+      },
+      "selected_sections": 16,
+      "jev_calls": 7,
+      "jev_metered_calls": 7,
+      "jev_input_tokens": 61580,
+      "jev_output_tokens": 11786,
+      "writer_text_tokens_est": 17953,
+      "preview_count_total": 0,
+      "writer_ready_ms": 12164.978075,
+      "transport_ms": 12375.787492,
+      "jev_usage_scope": "observed completed calls; failed or unmetered calls may be omitted",
+      "returned_jev_models": [
+        "jev-1.14.0"
+      ],
+      "writer_packet_bytes": 90770,
+      "source_grant_groups": {
+        "native_body_search_authorized_v1": 1,
+        "native_direct_source_authorized_v1": 2,
+        "native_body_read_authorized_v1": 2
+      },
+      "dispatch_to_first_jev_ms": 250.07807500000126,
+      "app_tags_before_ready": {
+        "connection": 153,
+        "sql_select": 1193,
+        "sql_mutation": 106,
+        "commit": 113,
+        "turn_decode_validation": 46,
+        "execution_validation": 55
+      },
+      "app_rows_retained": 88,
+      "app_rows_original": 88,
+      "host_partition": {
+        "ready_capture_ms": 12164.98,
+        "host_ready_ms": 12163.9,
+        "origin_shift_ms": 1.08,
+        "jev_attempts": 7,
+        "detailed_intervals_truncated": false,
+        "app_retained": 88,
+        "app_original": 88,
+        "last_jev_sdk_result_to_ready_ms": 571.9,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 249.0,
+          "jev_dispatch_to_headers": 3055.3,
+          "jev_headers_to_sdk_result": 597.8,
+          "app_storage_outside_above": 5445.53,
+          "acquisition_outside_above": 1678.12,
+          "controller_prep_outside_above": 600.98,
+          "writer_prep_outside_above": 4.63,
+          "unassigned": 532.53
+        }
+      },
+      "storage-acquisition": {
+        "full_body_bytes": 87956,
+        "full_body_requests": 25,
+        "range_bytes": 35893,
+        "range_calls": 7,
+        "range_partial": 0,
+        "range_records": 39
+      },
+      "storage-reopen": {
+        "full_body_bytes": 22272,
+        "full_body_requests": 1,
+        "range_bytes": 16880,
+        "range_calls": 18,
+        "range_partial": 0,
+        "range_records": 19
+      },
+      "recap_transfer": {
+        "ranges": 39,
+        "bytes": 35893,
+        "duplicate_exact_ranges": 0,
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "unknown_substantive_extents": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      },
+      "baseline": {
+        "covered": 5,
+        "required": 5,
+        "matched_citations": 101,
+        "writer_ready_ms": 9461.480208
+      }
+    }
+  },
+  "coverage_failure_boundaries": {
+    "cases": {
+      "Q03": {
+        "primary_publication_without_sufficient_catalog_or_observation": 3
+      },
+      "Q06": {
+        "successful_exact_observation_not_in_final_packet": 1
+      },
+      "Q12": {
+        "primary_publication_without_sufficient_catalog_or_observation": 1
+      },
+      "Q13": {
+        "primary_publication_without_sufficient_catalog_or_observation": 1
+      },
+      "Q14": {
+        "primary_publication_without_sufficient_catalog_or_observation": 1
+      },
+      "Q15": {
+        "primary_publication_without_sufficient_catalog_or_observation": 2,
+        "successful_exact_observation_not_in_final_packet": 1
+      },
+      "Q16": {
+        "primary_publication_without_sufficient_catalog_or_observation": 1
+      }
+    },
+    "total": {
+      "primary_publication_without_sufficient_catalog_or_observation": 9,
+      "successful_exact_observation_not_in_final_packet": 2
+    },
+    "observed_but_omitted_kinds": {
+      "Q06": [
+        [
+          "native_direct_source_observed_v1"
+        ]
+      ],
+      "Q15": [
+        [
+          "native_direct_source_observed_v1"
+        ]
+      ]
+    },
+    "observed_missing_direct_unit_judgment_omitted_width": {
+      "Q06": [
+        [
+          [
+            "irrelevant",
+            true,
+            703
+          ]
+        ]
+      ],
+      "Q15": [
+        [
+          [
+            "irrelevant",
+            true,
+            779
+          ]
+        ]
+      ]
+    }
+  },
+  "disjoint_host_summary": {
+    "cases_where_app_storage_exceeds_jev_transport_and_result": 15,
+    "median_first_jev_dispatch_ms": 238.79338100000095,
+    "median_app_storage_outside_jev_ms": 3869.27,
+    "median_jev_transport_and_sdk_result_ms": 2645.2,
+    "median_acquisition_outside_app_and_jev_ms": 2139.22
+  }
+}

@@ -2313,8 +2313,8 @@ in disjoint App storage time and 3.836 s in Jev transport and result handling.
 Q10 spent 3.087 s and 2.751 s respectively. The runs held the questions,
 source bytes, primary pins, surface and Jev model fixed. Fresh Jev choices
 and the additive publication prevent a causal latency estimate. The two-case
-median was 12.951 s. Browser Send, the registered cohort, and production
-Build, Plan, and Play remain open. Both test conversations were deleted and
+median was 12.951 s. This pair left browser Send, the registered cohort, and
+production Build, Plan, and Play to later verification. Both test conversations were deleted and
 verified absent. Both owned fixtures were removed.
 [Publication, ordinary packets and cleanup receipts](evidence/shared-recap-source-prevalence-79738a904ba.json)
 
@@ -2350,6 +2350,62 @@ with the same unbound query digest and original cutoff. Thirty-seven
 focused recap checks and 34 contextual and scope checks passed on the
 rebased executable. Ordinary delivery on that executable remains a release
 check. [Independent rebase review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7431095392)
+
+##### The registered cap candidate missed coverage and latency
+
+At reviewed executable `efe95ccf32de`, every registered ordinary Build turn
+reached a verified writer packet and reopened its offered citations. The draft
+failed acceptance with **61/72 required items** and a **9.355 s median** against
+the **6.54 s** limit. The retained ordinary Build control reached 72/72 and
+7.393 s. The runtime, Graph publication and live Jev decisions differ, so this
+comparison establishes the observed gap and leaves its causal attribution open.
+
+| Measure | Registered writer-off candidate |
+| --- | ---: |
+| Verified packets and exact reopens | 15/15 packets, 3,255 citations |
+| Required evidence | 61/72, eight fully supported cases |
+| Jev calls and tokens | 87 calls, 828,918 input and 185,977 output tokens |
+| Median dispatch to first Jev | 0.239 s |
+| Median dispatch to verified writer-ready | 9.355 s |
+| Slowest verified writer-ready | Q08, 20.203 s |
+| Automatic recap transfer | 2,017 ranges, 1,509,435 bytes |
+
+The recap ledger found zero whole-body requests, zero individual or union
+violations of the substantive limit, and zero sources whose physical
+transfers reached the body size. It found 38 repeated exact ranges.
+The local writer transport intercepted every request. This leaves browser
+Send and delivery unmeasured. Both isolated fixtures were removed. The 15
+test conversations were deleted and verified absent.
+
+Matching the 11 missing items against exact source revision and digest located
+two distinct boundaries. Nine could be covered by the verified primary
+publication alongside the packet and already observed ranges. They lacked
+enough coverage in the recorded catalog or any successful source or Graph
+observation. The packet places that gap upstream of the writer. Scope, term
+nomination, shortlist contention and transfer reservations still need to be
+distinguished. Q03 accounts for three of those items and Q15 for two. Trace
+those routes on the retained metadata before changing the publisher or cap.
+
+The other two items had complete direct observations. The final relevance
+ballot labeled the only covering direct units `irrelevant` and omitted them.
+Q06 lost its 703-byte unit after acquiring it. The new 538-byte proof was
+still offered and reopened. Q15 lost a 779-byte unit at the same selection
+boundary. Reconstruct the ordinary final ballot and check the authenticated
+packet against the recorded acquisitions before changing the relevance rule.
+[Final Build selection owner](../../apps/live_control_server/services/build_jev_writer_selection.py)
+· [Selection closure](../../src/application_state/agent_conversation/writer_evidence_selection.py)
+
+In every case the retained, disjoint App storage bucket exceeded Jev
+transport and result handling. Across cases the respective medians were
+3.869 and 2.645 s. Acquisition outside both had a 2.139 s median. These
+are separate distributions. For Q08, nine Jev calls and seven source grant
+groups produced a 211,141-byte packet. Its 20.203 s writer-ready included
+6.828 s of additional App time, 5.303 s of Jev transport and result handling,
+and 2.847 s of acquisition outside both. The App trace retained 96 of 116
+operation rows. Prioritize App work with fixed evidence and provider
+responses, and keep the trace truncation visible in any savings claim.
+Serving activation and ordinary signed-in verification remain open.
+[Registered per-case receipt](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 #### Reuse the scope already checked at ballot construction
 
