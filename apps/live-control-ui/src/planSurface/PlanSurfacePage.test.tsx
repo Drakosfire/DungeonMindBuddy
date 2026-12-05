@@ -3250,6 +3250,8 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   }
   if (action === "source") {
     expect(await screen.findByRole("button", {name: "Find source passages"})).toBeInTheDocument();
+    expect([scenePrep.getByRole("button", {name: "Ask Buddy for sources"}), screen.getByLabelText("Message DungeonBuddy")])
+      .toContain(document.activeElement);
     expect(post).not.toHaveBeenCalled();
   }
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(mountedEditor);
