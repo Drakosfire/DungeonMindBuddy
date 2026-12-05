@@ -3,7 +3,6 @@ import {
 } from "../surfaceInteraction/publication";
 import { sameSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import type {
-  SurfaceInteractionEditCommandContribution,
   SurfaceInteractionIdentity,
   SurfaceInteractionPublication,
   SurfaceInteractionToolContribution,
@@ -25,7 +24,6 @@ export interface SurfaceInteractionLeaseSnapshot {
 export interface LeaseCallbackGate {
   isAuthorized: (
     token: symbol,
-    kind: "tool" | "edit",
     contributionId: string,
     originalInvoke: () => void | Promise<void>,
   ) => boolean;
@@ -95,7 +93,6 @@ export function wrapPublicationCallbacks(
   return {
     ...publication,
     tools: publication.tools.map((tool) => wrapToolContribution(tool, token, gate)),
-    editCommands: publication.editCommands.map((command) => wrapEditCommand(command, token, gate)),
   };
 }
 
@@ -111,24 +108,9 @@ function wrapToolContribution(
     activation: {
       kind: "command",
       invoke: () => {
-        if (!gate.isAuthorized(token, "tool", tool.id, originalInvoke)) return undefined;
+        if (!gate.isAuthorized(token, tool.id, originalInvoke)) return undefined;
         return originalInvoke();
       },
-    },
-  };
-}
-
-function wrapEditCommand(
-  command: SurfaceInteractionEditCommandContribution,
-  token: symbol,
-  gate: LeaseCallbackGate,
-): SurfaceInteractionEditCommandContribution {
-  const originalInvoke = command.invoke;
-  return {
-    ...command,
-    invoke: () => {
-      if (!gate.isAuthorized(token, "edit", command.id, originalInvoke)) return undefined;
-      return originalInvoke();
     },
   };
 }
@@ -137,20 +119,15 @@ export function createLeaseCallbackGate(
   getSnapshot: () => SurfaceInteractionLeaseSnapshot | null,
 ): LeaseCallbackGate {
   return {
-    isAuthorized(token, kind, contributionId, originalInvoke) {
+    isAuthorized(token, contributionId, originalInvoke) {
       const snapshot = getSnapshot();
       if (!snapshot || snapshot.token !== token) return false;
       if (!snapshot.effectivePublication) return false;
       if (!snapshot.rawEffectivePublication) return false;
-      if (kind === "tool") {
-        const contribution = snapshot.rawEffectivePublication.tools.find((entry) => entry.id === contributionId);
-        if (!contribution || contribution.availability.status !== "enabled") return false;
-        if (contribution.activation.kind !== "command") return false;
-        return contribution.activation.invoke === originalInvoke;
-      }
-      const contribution = snapshot.rawEffectivePublication.editCommands.find((entry) => entry.id === contributionId);
+      const contribution = snapshot.rawEffectivePublication.tools.find((entry) => entry.id === contributionId);
       if (!contribution || contribution.availability.status !== "enabled") return false;
-      return contribution.invoke === originalInvoke;
+      if (contribution.activation.kind !== "command") return false;
+      return contribution.activation.invoke === originalInvoke;
     },
   };
 }
@@ -242,14 +219,4 @@ export function resolveGuardedToolInvoke(
   if (!tool || tool.availability.status !== "enabled") return null;
   if (tool.activation.kind !== "command") return null;
   return tool.activation.invoke;
-}
-
-export function resolveGuardedEditInvoke(
-  publication: SurfaceInteractionPublication | null,
-  editId: string,
-): (() => void | Promise<void>) | null {
-  if (!publication) return null;
-  const command = publication.editCommands.find((entry) => entry.id === editId);
-  if (!command || command.availability.status !== "enabled") return null;
-  return command.invoke;
 }

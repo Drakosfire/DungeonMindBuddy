@@ -755,7 +755,7 @@ describe("World-scoped mounted Workbench", () => {
     vi.spyOn(interaction, "useOptionalAgentInteraction").mockReturnValue({
       surfaceInteractionPublication: {
         surfaceId: "plan", label: "Plan", identity: { surfaceId: "plan", instanceKey: campaignId },
-        canvas: null, tools: [], editCommands: [], projections: [], projectionBindings: [],
+        canvas: null, tools: [], projections: [], projectionBindings: [],
         agentContext: { campaignId, documentId: "legacy-plan", sessionNumber: null, label: "Plan", ambientSummary: null, pointers: [] },
       },
     } as NonNullable<ReturnType<typeof interaction.useOptionalAgentInteraction>>);
@@ -823,7 +823,7 @@ describe("StatblockWorkbenchModule", () => {
     vi.spyOn(interaction, "useOptionalAgentInteraction").mockReturnValue({
       surfaceInteractionPublication: {
         surfaceId: "plan", label: "Plan", identity: { surfaceId: "plan", instanceKey: "legacy-c2" },
-        canvas: null, tools: [], editCommands: [], projections: [], projectionBindings: [],
+        canvas: null, tools: [], projections: [], projectionBindings: [],
         agentContext: { campaignId: "longmont-c2", documentId: "legacy-plan", sessionNumber: null, label: "Plan", ambientSummary: null, pointers: [] },
       },
     } as NonNullable<ReturnType<typeof interaction.useOptionalAgentInteraction>>);

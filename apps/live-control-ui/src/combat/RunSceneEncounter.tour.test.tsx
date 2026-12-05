@@ -93,7 +93,7 @@ const run={schema_version:'dmb_world_play_run_record_v2',world_id:'elderwyld',ru
 const context:RunEncounterContext={worldId:'elderwyld',runId:'run',sceneId:'scene:gate',sceneTitle:'Gate',tourRun:runPins(run)};
 function applied(encounter=record()):api.EncounterApplied{return {state:'applied',encounter,receipt:{encounter_id:encounter.encounter_id,intent:{world_id:'elderwyld',run_id:'run',scene_id:'scene:gate',request:{} as api.MaterializeRequest}}};}
 function Publisher({current}:{current:RunEncounterContext}){
- const publication=useMemo(()=>({surfaceId:'play',label:'Play',identity:buildSurfaceInteractionIdentity({surfaceId:'play',instanceParts:['run']}),canvas:null,agentContext:null,tools:[COMBAT_TOOL],editCommands:[],projections:[COMBAT_PROJECTION],projectionBindings:[]}),[]);
+ const publication=useMemo(()=>({surfaceId:'play',label:'Play',identity:buildSurfaceInteractionIdentity({surfaceId:'play',instanceParts:['run']}),canvas:null,agentContext:null,tools:[COMBAT_TOOL],projections:[COMBAT_PROJECTION],projectionBindings:[]}),[]);
  usePublishSurfaceInteraction(publication);useCombatProjection('play',true,current);
  const {activateProjectionTool}=useAgentInteraction();return <button onClick={()=>void activateProjectionTool('combat')}>Open encounter</button>;
 }

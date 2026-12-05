@@ -52,7 +52,6 @@ it('keeps null-campaign World pages and tools available without eagerly loading 
     expect(api.getNativeGraphCatalog).not.toHaveBeenCalled();
     expect(api.postWorldGraphProjection).not.toHaveBeenCalled();
     expect(api.postManagedWorldGraphProjection).not.toHaveBeenCalled();
-    expect(publication?.editCommands).toEqual([]);
 });
 it('inserts an existing reference, roundtrips Markdown and opens the same native entity through the actual NodeView', async () => {
     const view = render(<Harness />);
@@ -161,7 +160,6 @@ it('creates and undoes a row from the document layout control without a managed 
     fireEvent.click(screen.getByText('Page layout', { selector: 'summary' }));
     const button = screen.getByRole('button', { name: 'Two-column row' });
     expect(button).toBeEnabled();
-    expect(publication!.editCommands.some(command => command.id.startsWith('build-layout-'))).toBe(false);
     fireEvent.click(button);
     expect(current.editor!.state.doc.firstChild?.type.name).toBe('pageRow');
     expect(button).toBeDisabled();

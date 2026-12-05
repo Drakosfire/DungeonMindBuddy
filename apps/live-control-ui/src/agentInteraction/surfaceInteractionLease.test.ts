@@ -24,7 +24,6 @@ function makePublication(overrides: Partial<SurfaceInteractionPublication> = {})
     canvas: null,
     agentContext: null,
     tools: [],
-    editCommands: [],
     projections: [],
     projectionBindings: [],
     ...overrides,

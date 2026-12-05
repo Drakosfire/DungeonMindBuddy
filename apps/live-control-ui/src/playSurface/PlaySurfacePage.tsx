@@ -320,7 +320,6 @@ function PlaySurfacePublisher({
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
     tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [COMBAT_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : [])],
-    editCommands: [],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(preparedTables ? [TABLE_PROJECTION] : [])],
     projectionBindings: preparedTables ? [{id:TABLE_BINDING_ID,value:preparedTables}] : [],
   }), [authority, agentContextContribution, sessionCopy, activeForkId, preparedTables]);

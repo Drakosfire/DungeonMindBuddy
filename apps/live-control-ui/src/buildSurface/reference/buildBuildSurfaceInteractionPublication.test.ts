@@ -6,11 +6,9 @@ it('retains canvas identity and independent tools when native World identity is 
     expect(p.canvas?.workObject).toEqual({ kind: 'document', id: 'doc' });
     expect(p.tools.find(t => t.id === BUILD_FIND_EXISTING_TOOL_ID)?.availability.status).toBe('disabled');
     expect(p.tools).toHaveLength(3);
-    expect(p.editCommands).toEqual([]);
 });
-it('publishes no document command before document admission', () => {
+it('publishes only document-independent tools before document admission', () => {
     const p = buildBuildSurfaceInteractionPublication({ documentId: 'doc', acceptedDocument: null, referenceContext: null });
     expect(p.canvas).toBeNull();
-    expect(p.editCommands).toEqual([]);
     expect(p.tools).toHaveLength(2);
 });

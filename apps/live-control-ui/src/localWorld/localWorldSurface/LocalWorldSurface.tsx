@@ -181,7 +181,6 @@ function makePublication(input: {
       pointers: [],
     },
     tools: [],
-    editCommands: [],
     projections: [],
     projectionBindings: [],
   };

@@ -12,7 +12,7 @@ vi.mock('../surface/modules/CombatRosterModule',()=>({CombatRosterModule:()=> <s
 let staleOpen!:(id:string)=>boolean;
 function Publisher({id='A',surface='plan',enabled=true,registered=true,dirty=false,scene=true}:{id?:string;surface?:string;enabled?:boolean;registered?:boolean;dirty?:boolean;scene?:boolean}){
  const publication=useMemo(()=>({surfaceId:surface,label:surface,identity:buildSurfaceInteractionIdentity({surfaceId:surface,instanceParts:[id]}),canvas:null,agentContext:null,
-  tools:enabled?[COMBAT_TOOL]:[],editCommands:[],projections:enabled?[COMBAT_PROJECTION]:[],projectionBindings:[]}),[id,surface,enabled]);
+  tools:enabled?[COMBAT_TOOL]:[],projections:enabled?[COMBAT_PROJECTION]:[],projectionBindings:[]}),[id,surface,enabled]);
  usePublishSurfaceInteraction(publication);
  const context=useMemo(()=>scene?surface==='plan'?{worldId:'elderwyld',documentId:id,sceneId:'scene:gate',sceneTitle:'Gate',canCreate:!dirty,objectRevision:1,contentSha256:'a'.repeat(64)}:{worldId:'elderwyld',runId:id,sceneId:'scene:gate',sceneTitle:'Gate'}:null,[surface,id,dirty,scene]);
  useCombatProjection(surface,enabled&&registered,context);
