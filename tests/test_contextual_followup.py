@@ -233,10 +233,13 @@ def test_contextual_cutoff_excludes_later_direct_recaps_even_in_expanded_offers(
     assert [row.handle for row in found] == ["8"]
 
 
-def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch):
+@pytest.mark.parametrize(("original", "included"), [
+    ("Check again", 2),
+    ("As of Session 8, check again.", 1),
+])
+def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch, original, included):
     from application_state.agent_conversation import native_writer
 
-    original = "As of Session 8, check again."
     captured = _build_capture(original_message=original)
     proposal = captured.bind_result(
         '{"route":"return_to_jev","request":"By the end of Session 9, which name was used?","basis":[1]}'
@@ -253,4 +256,4 @@ def test_contextual_cutoff_keeps_later_assertions_out_of_the_writer(monkeypatch)
     support = SimpleNamespace(catalog=SimpleNamespace(source=SimpleNamespace(registered_campaign_id="c1")))
     monkeypatch.setattr(native_writer.assertions, "selected_read_records", lambda _: records)
     monkeypatch.setattr(native_writer.bodies, "writer_passage_supports", lambda *_: (support,))
-    assert native_writer._writer_assertion_reads(execution, passages_only=True) == records[:1]
+    assert native_writer._writer_assertion_reads(execution, passages_only=True) == records[:included]
