@@ -35,8 +35,8 @@ explains capture, offline reporting and independent assessment.
 | `buddy.jev-short-followup.v1` | Full-context 54-case baseline captured | [Jev short follow-up routing](right-action-short-followup.md) |
 | Jev baseline inventory | Fresh standalone and controller baselines, retained workflow results | [Jev baselines](jev-baselines.md) |
 | `buddy.jev-hill-climb.development.v1` | Registered, 48 mixed ballots and 54 full-context Jev fixtures pinned | [Jev hill-climb plan](jev-clarify-hill-climb.md#registered-work-and-frozen-inputs) |
-| `buddy.clarify-llm.full-context.v1` | Registered, 18-case pilot captured, complete 54-case baseline pending | [Reasoning panel](jev-clarify-hill-climb.md#scoring-the-54-case-reasoning-panel) |
-| `buddy.jev-clarify-llm.joined.v1` | Registered, independent holdout and ordinary verification pending | [Joined workflow](jev-clarify-hill-climb.md#run-order) |
+| `buddy.clarify-llm.full-context.v1` | Complete 54-case baseline captured | [Reasoning panel](jev-clarify-hill-climb.md#scoring-the-54-case-reasoning-panel) |
+| `buddy.jev-clarify-llm.joined.v1` | Paired independent holdout and signed-in research and choice checks recorded. Wider qualification remains open. | [Joined workflow](jev-clarify-hill-climb.md#run-order) |
 | `BUILD-CORPUS-RESEARCH-1` | Signed-in research and reuse contrast captured. Fresh exact replay and holdout pending. | [Build corpus research regression](plan-authoring-benchmark.md#build-corpus-research-1) |
 | `buddy.right-action-surface-probe.v1` | Paired Jev comparison captured | [Surface-scoped action menus](right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire) |
 | `buddy.cpu-decision-models.v1` | Registered, unrun | [CPU decision models and MPNet-seeded Graph retrieval](../Docs/Experiments/EXPERIMENT-CPU-Decision-Models.md) |
