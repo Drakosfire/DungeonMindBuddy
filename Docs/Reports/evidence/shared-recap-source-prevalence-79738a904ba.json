@@ -1331,5 +1331,121 @@
       }
     },
     "limits": "The held direct term scan reconstructed publisher pins and both incumbents from exact source bytes. The ordinary direct Core requests and results were not retained. The short punctuation interval is a local geometry check; it has no published proof. The object projection does not qualify a provider choice or writer packet."
+  },
+  "held_pending_direct_earlier_context": {
+    "Q06": {
+      "pending": {
+        "exact_same_ballot_incumbent": 20,
+        "held_incumbent_reproduced": 20
+      },
+      "baseline_items": 6,
+      "required": 8,
+      "candidate_policies": {
+        "any_unreused": {
+          "different_direct_reads": 14,
+          "additional_bytes": 12600,
+          "projected_items": 7
+        },
+        "mostly_uncovered": {
+          "different_direct_reads": 10,
+          "additional_bytes": 7466,
+          "projected_items": 7
+        },
+        "overlapping_and_mostly_uncovered": {
+          "different_direct_reads": 8,
+          "additional_bytes": 6694,
+          "projected_items": 7
+        },
+        "mostly_missing_prefix": {
+          "different_direct_reads": 3,
+          "additional_bytes": 2581,
+          "projected_items": 7
+        }
+      }
+    },
+    "Q10": {
+      "pending": {
+        "exact_same_ballot_incumbent": 8,
+        "held_incumbent_reproduced": 8
+      },
+      "baseline_items": 6,
+      "required": 6,
+      "candidate_policies": {
+        "any_unreused": {
+          "different_direct_reads": 8,
+          "additional_bytes": 7621,
+          "projected_items": 6
+        },
+        "mostly_uncovered": {
+          "different_direct_reads": 8,
+          "additional_bytes": 7621,
+          "projected_items": 6
+        }
+      }
+    },
+    "qualification": {
+      "method": "Digest-verified exact body bytes, frozen published pin sets, and the lower and upper bounds of the captured physical ledger. Hold existing source packets and score newly eligible prefixes locally.",
+      "bounded_rule": "Keep earlier adjacent and novel-term logic. A new same-source proof can fill mostly unreserved earlier context when the cached incumbent has a separate exact pending body handle.",
+      "ordinary_build_fixture": "Two simulated-provider HTTP checks passed. The changed path reopened all three saved citations. Both already captured lexical passages settled without retransfer.",
+      "focused_in_memory_cases_passed": 21,
+      "limitations": "The original direct Core term request and response are not retained. The held packet assumes previously selected evidence remains included and does not qualify ordinary provider selection, end-to-end latency or all-surface serving readiness."
+    }
+  },
+  "held_q06_unpublished_lead_in": {
+    "width": 538,
+    "matches": 1,
+    "new_terms": 0,
+    "unique_bytes_added": 487,
+    "overlapping_graph": 2,
+    "intersected_acquired_blocks": 1,
+    "new_prefix_bytes": 487,
+    "new_suffix_bytes": 0,
+    "touching_graph": 0,
+    "nearest_graph_gap": 0,
+    "fits_prior_cap": true,
+    "fits_after_all_transfers": true,
+    "end_within_next_covered_block": true,
+    "publisher_sections_crossed": 2,
+    "planned_and_played_mixed": false
+  },
+  "held_graph_fallback_on_main_physical_limit": {
+    "selected_assertions": 482,
+    "sources_seeded": 32,
+    "preserved_ordered_assertions": 476,
+    "preserved_unavailable": 6,
+    "main": "9e6349944f8",
+    "read_only_fixture": "benchmark_shared_core retained Graph epoch 194",
+    "samples": {
+      "before": [
+        {
+          "ms": 145.958,
+          "connection_execute_calls": 193,
+          "recap_transfer_refusals": 5,
+          "fallback_metadata_catalog_calls": 6
+        },
+        {
+          "ms": 148.984,
+          "connection_execute_calls": 193,
+          "recap_transfer_refusals": 5,
+          "fallback_metadata_catalog_calls": 6
+        }
+      ],
+      "after": [
+        {
+          "ms": 114.259,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 5
+        },
+        {
+          "ms": 113.321,
+          "connection_execute_calls": 169,
+          "recap_transfer_refusals": 5
+        }
+      ]
+    },
+    "medians_ms": {
+      "before": 147.471,
+      "after": 113.78999999999999
+    }
   }
 }

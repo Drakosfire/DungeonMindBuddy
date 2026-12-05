@@ -715,6 +715,16 @@ class NativeRecapTransferBudget:
         with self._lock:
             return _adjoins_covered_range(pin.start_byte, pin.end_byte, self._covered.get(key, ()))
 
+    def mostly_uncovered_prefix(self, pin):
+        """Prefer a missing lead-in when at least half of the read precedes coverage."""
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            for start, end in self._covered.get(key, ()):
+                if end > pin.start_byte:
+                    return (start < pin.end_byte
+                            and 2 * (start - pin.start_byte) >= pin.end_byte - pin.start_byte)
+        return False
+
     def reserve(self, artifact, revision, proof, body_size):
         if not is_recap_artifact(artifact):
             return True
@@ -1022,9 +1032,11 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                 eligible.append(key)
             elif allows_pin is None or allows_pin(pin):
                 eligible.append(key)
-        winner = max(eligible, key=lambda key: (
-            len(matched_terms[key]), pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
-        ), default=None)
+        def rank(key):
+            pin = pins[key]
+            return len(matched_terms[key]), pin.end_byte - pin.start_byte, -pin.start_byte
+
+        winner = max(eligible, key=rank, default=None)
         if winner is None:
             return None
         cached_winner = winner if winner in reusable else None
@@ -1044,6 +1056,12 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                                              pin.start_byte - pin.end_byte, -pin.start_byte, key))
                 if alternatives:
                     winner = max(alternatives)[-1]
+                else:
+                    # Complete earlier context while the exact incumbent still
+                    # has its own selected body handle. Avoid mostly repeated reads.
+                    winner = max((key for key in eligible if key not in reusable
+                                  and reserve_transfer.mostly_uncovered_prefix(pins[key])),
+                                 key=rank, default=cached_winner)
 
         passage = None
         if winner not in reusable:

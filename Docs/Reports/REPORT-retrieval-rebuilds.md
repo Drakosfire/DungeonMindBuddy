@@ -2213,6 +2213,27 @@ even after every recorded transfer. It matches one question term. That
 interval establishes suitable geometry. Publication, exact reopening as its
 own proof, and selection still need qualification.
 
+The direct reader can now use an eligible published range whose first half
+adds earlier context and whose tail overlaps the attempt's reserved coverage.
+It does this only when the same ballot separately selected the exact cached
+winner, after trying the existing adjacent passage with a new term. The
+held replay reproduced all 20 Q06 and eight Q10 incumbent choices at both
+transfer bounds. The earlier-context rule changed three Q06 choices and
+added 2,581 bytes with a projected seven of eight. Choosing any new range
+would add 12,600 bytes for the same projected coverage. Q10's eight choices
+and all six items were preserved. The ordinary Build fixture settled the
+original body handles without rereading them and reopened all three saved
+citations, including the new direct passage. Live writer-ready coverage and
+latency remain open. [Pending-body comparison](evidence/shared-recap-source-prevalence-79738a904ba.json)
+
+For the second missing item, a 538-byte punctuation-bounded range extends
+the 208-byte interval through the next reserved support. It would add 487
+unique bytes and stay within both limits even after all observed transfers.
+It crosses two publisher sections with the same played or planned
+classification. The publisher has no such exact span among the current
+proofs. Qualify repeatable publication and nomination before depending on
+that geometry.
+
 Both items also had exact Graph evidence in earlier captures. All seven
 historical assertion owners were discovered in the current query and
 offered through the same object. The object was third in the catalog, its
