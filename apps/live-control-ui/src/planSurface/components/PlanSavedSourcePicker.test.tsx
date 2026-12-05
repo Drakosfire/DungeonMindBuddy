@@ -44,3 +44,37 @@ it('attaches only the previewed section of an exact World revision', async () =>
   read.mockResolvedValueOnce({...snapshot, committed_content_sha256: 'a'.repeat(64)} as Awaited<ReturnType<typeof getCommittedPageSnapshot>>);
   await expect(readSavedTextCitation(world, refId)).rejects.toThrow('source changed');
 });
+
+it('distinguishes repeated Actions headings while retaining their exact saved passage IDs', async () => {
+  const id = '00000000-0000-0000-0000-000000000124';
+  const world = 'world-1';
+  const markdown = '# Bed Dragon Wyrmling\n\n## Actions\nApe tactics.\n\n# Ahmed Noke\n\n## Actions\nMounted return.\n\n# Actions (after Bed Dragon Wyrmling)\nLiteral titled section.';
+  const digest = createHash('sha256').update(markdown).digest('hex');
+  const record = {document_id: id, title: 'Publisher source', world_id: world, kind: 'worldbuilding_source',
+    status: 'active', content_status: 'committed'} as const;
+  vi.mocked(listWorkspacePageInventory).mockResolvedValue({records: [record]} as Awaited<ReturnType<typeof listWorkspacePageInventory>>);
+  vi.mocked(getCommittedPageSnapshot).mockResolvedValue({
+    record, committed_markdown: markdown, committed_content_sha256: digest,
+  } as Awaited<ReturnType<typeof getCommittedPageSnapshot>>);
+  const attach = vi.fn(() => true);
+  render(<PlanSavedSourcePicker worldId={world} target={{identity: 'tower', label: 'Tower', attach}} />);
+  fireEvent.click(screen.getByText('Browse saved sources'));
+  fireEvent.click(screen.getByRole('button', {name: 'Load World sources'}));
+  fireEvent.change(await screen.findByLabelText('Source document'), {target: {value: id}});
+  const select = await screen.findByLabelText('Source section');
+  expect(screen.getByRole('option', {name: 'Actions (after Bed Dragon Wyrmling) · 2'})).toHaveValue('1');
+  expect(screen.getByRole('option', {name: 'Actions (after Bed Dragon Wyrmling)'})).toHaveValue('4');
+  expect(screen.getByRole('option', {name: 'Actions (after Ahmed Noke)'})).toHaveValue('3');
+  for (const [position, label, expected] of [
+    ['1', 'Actions (after Bed Dragon Wyrmling) · 2', 'Ape tactics.'],
+    ['3', 'Actions (after Ahmed Noke)', 'Mounted return.'],
+  ]) {
+    fireEvent.change(select, {target: {value: position}});
+    expect(screen.getByRole('blockquote')).toHaveTextContent(expected);
+    fireEvent.click(screen.getByRole('button', {name: 'Add passage to Tower'}));
+    await screen.findByText('Passage added to the scene.');
+    const refId = `section_${id}_${digest}_${position}`;
+    expect(attach).toHaveBeenLastCalledWith(refId, `Publisher source · ${label}`);
+    await expect(readSavedTextCitation(world, refId)).resolves.toEqual({title: 'Actions', content: `## Actions\n${expected}`});
+  }
+});
