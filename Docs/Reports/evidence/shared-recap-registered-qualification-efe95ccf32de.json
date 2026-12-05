@@ -3012,7 +3012,73 @@
         "q14_merged_bytes": 1623,
         "q14_merged_literal_matches": 2,
         "q14_merged_covers_missing_item": true,
-        "geometry_only": true
+        "geometry_only": true,
+        "section_tail_insertion_sensitivity": {
+          "scope": "one hypothetical unsigned proof; held metadata and current Q14 cutoff/balance; no provider or database",
+          "verified_existing_pins": 498,
+          "baseline_requested": 217,
+          "baseline_scanned": 215,
+          "historical_baseline_reproduced_exact_catalog": false,
+          "retained_historical_order_matches_catalog": true,
+          "current_replay_exact_historical_catalog_not_required": true,
+          "current_baseline_matches_historical": false,
+          "prior_transfers": 0,
+          "balance_enabled": true,
+          "candidate_width": 1623,
+          "candidate_terms": 2,
+          "source_slots": 12,
+          "outcomes": [
+            {
+              "core": true,
+              "shortlist": true,
+              "attempted": true,
+              "opened": true,
+              "slots": 7
+            },
+            {
+              "core": true,
+              "shortlist": false,
+              "attempted": false,
+              "opened": false,
+              "slots": 3
+            },
+            {
+              "core": false,
+              "shortlist": false,
+              "attempted": false,
+              "opened": false,
+              "slots": 2
+            }
+          ],
+          "ranks": [
+            13,
+            19,
+            21,
+            25,
+            28,
+            31,
+            34,
+            36
+          ],
+          "not_shortlisted_ranks": [
+            34,
+            36
+          ],
+          "requested_position_range": [
+            10,
+            174
+          ]
+        },
+        "existing_publisher_allocated_identity_projection": {
+          "scope": "Single recap-passage-v1 additive proof with existing bounded publisher command item and Core allocator. Archive admission ID selected using exact artifact/revision/body digest. No publication or provider.",
+          "source_position_1_based": 8,
+          "source_possible_insertion_slots": 12,
+          "core_admitted": true,
+          "requested_index_1_based": 130,
+          "literal_rank": 34,
+          "app_shortlisted": false,
+          "app_opened": false
+        }
       }
     },
     "native_sdk_entry_cost": {

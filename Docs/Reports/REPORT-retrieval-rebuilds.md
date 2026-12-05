@@ -2979,9 +2979,27 @@ authored section, combine its last two contiguous primary groups when
 their exact union fits the existing single-span cap. This yielded nine
 prospective proofs over 48 digest-verified recaps and 446 sections.
 Widths were 1,161–1,736 bytes, with no heading, frontmatter or planning
-crossings. Q14 was scored after generation. This remains a publication
-candidate. Exact Core term scheduling, the App shortlist, ordinary Jev
-selection, and citation reopening still need proof.
+crossings. Q14 was scored after generation.
+
+The held Q14 term schedule reproduced 217 requested proofs, 215 scanned,
+and every recorded match. Inserting the unsigned tail range at each of the
+12 positions of its source found seven positions where the current App
+owner would open it. Two fail Core's per-source scheduled-width bound and
+three miss the 32-slot shortlist. The historical saved catalogue agrees
+with its old replay receipt. The current replay changed that catalogue's
+order and pins, so this comparison holds the term schedule and scope while
+simulating current App policy.
+
+Using the existing bounded publisher item and Core's deterministic ID
+allocator puts the single tail proof in source position eight. Core admits
+it in the held schedule, where it ranks **34** and the App shortlist still
+leaves it unopened. The existing matching left passage ranks 36 in the
+recorded term output and also never opens, so there is no already-used
+slot for a simple replacement. This rules out that exact publication-only
+proposal for the held Q14 case. No proof was published. A revised proposal must show
+why the containing passage gets a slot without widening the shortlist or
+dropping existing evidence, then verify ordinary selection and reopening.
+[Schedule and identity receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
 
 ###### The SDK boundary reloads the admitted Turn on both sides of Jev
 
