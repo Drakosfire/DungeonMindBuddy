@@ -197,7 +197,7 @@ function readyDeck(run: PlayRunRecord = runRecord(), markdown: string = MARKDOWN
   return admitted;
 }
 
-function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord(), kind: "runbook" | "plan" = "runbook") {
+function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord(), kind: "runbook" | "plan" = "runbook", markdown = MARKDOWN) {
   const scenes = [
     { scene_id: "scene:tunnel", beat_id: "beat:survive" },
     { scene_id: "scene:north-gate", beat_id: "beat:survive" },
@@ -224,7 +224,7 @@ function readyWorldDeck(run: WorldPlayRunRecordV2 = worldRunRecord(), kind: "run
       object_revision: run.playable_revision,
       work_revision_id: run.playable_work_revision_id,
       revision_n: run.playable_revision,
-      markdown: MARKDOWN,
+      markdown,
       content_sha256: run.playable_content_sha256,
       has_divergent_working_copy: false,
       target_relpath: null,
@@ -415,6 +415,27 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(reference).toHaveTextContent("Lysandra Ironveil");
     expect(reference).toHaveAttribute("data-graph-node-id", "lysandra-ironveil");
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("opens the saved card reference in the run World and keeps the card current when unavailable", async () => {
+    const catalog = vi.spyOn(liveApi, "getNativeGraphCatalog").mockRejectedValueOnce(new Error("Reviewed object is unavailable."));
+    const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
+    const markdown = MARKDOWN.replace("Tunnel unique body.", "[Lysandra](#dmb-ref:graph-node:ent:lysandra)");
+    render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan", markdown)}
+      mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    const card = screen.getByTestId("play-workspace-current");
+    const reference = within(card).getByRole("button", { name: "Lysandra" });
+    fireEvent.click(reference);
+    const inspector = screen.getByRole("dialog", { name: "World Graph object" });
+    expect(await within(inspector).findByRole("alert")).toHaveTextContent("Reviewed object is unavailable.");
+    expect(catalog).toHaveBeenCalledWith({
+      managed_world_id: run.world_id, scope_mode: "world", campaign_id: null,
+    }, expect.any(AbortSignal));
+    fireEvent.click(within(inspector).getByRole("button", { name: "Close object" }));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(screen.getByTestId("play-workspace-current")).toBe(card);
+    expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+    catalog.mockRestore();
   });
 
   it("fails closed for unsafe or unknown captured body nodes and keeps legacy plain text readable", () => {
