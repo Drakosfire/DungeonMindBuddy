@@ -81,11 +81,11 @@ def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypa
     adjacent = pin('adjacent', adjacent_start, adjacent_start + 834)
     pins = {p.evidence_ref_id: p for p in (cached, peer, adjacent)}
     source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
-    for p in ((peer,) if condition == 'uncached-failed-open-exhausts-budget' else (cached, peer)):
+    uncached = condition.startswith('uncached-')
+    for p in ((peer,) if uncached and condition != 'uncached-cap' else (cached, peer)):
         assert budget.reserve(artifact, revision, p, 6500)
     if condition in ('cap', 'uncached-cap', 'uncached-failed-open-exhausts-budget'):
         assert budget.reserve(artifact, revision, pin('prior', 4500, 6350), 6500)
-    uncached = condition.startswith('uncached-')
     captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
         catalog_sha256=p.evidence_ref_id, sections=(SimpleNamespace(section_id=p.span_id),),
         body_bytes=6500, authority=object() if condition in ('stale-cache', 'uncached-stale-neighbor') else authority), '')
@@ -135,6 +135,66 @@ def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypa
         assert calls == ['terms', 'cached']
     else:
         assert calls == ['terms']
+
+
+@pytest.mark.parametrize('condition, expected_opens, expected', [
+    ('disjoint', ['disjoint'], 'disjoint'),
+    ('touching-only', ['incumbent'], 'incumbent'),
+    ('overlapping-alternative', ['incumbent'], 'incumbent'),
+    ('fewer-matches', ['incumbent'], 'incumbent'),
+    ('unavailable', ['disjoint', 'incumbent'], 'incumbent'),
+    ('unavailable-and-charged', ['disjoint'], None),
+])
+def test_direct_recap_prefers_disjoint_text_at_equal_literal_match_count(
+    monkeypatch, condition, expected_opens, expected,
+):
+    key = ('artifact', 'revision', 'digest')
+    artifact = SimpleNamespace(source_artifact_id=key[0], source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id=key[1], content_sha256=key[2])
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents[key[:2]] = (key[2], 6500, 0)
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id=key[0], source_revision_id=key[1],
+            content_sha256=key[2], start_byte=start, end_byte=end)
+
+    prior_start = 900 if condition == 'touching-only' else 800
+    assert budget.reserve(artifact, revision, pin('prior', prior_start, 1100), 6500)
+    if condition == 'overlapping-alternative':
+        assert budget.reserve(artifact, revision, pin('overlap', 1500, 1620), 6500)
+    if condition == 'unavailable-and-charged':
+        assert budget.reserve(artifact, revision, pin('spent', 2800, 5550), 6500)
+    incumbent, alternative = pin('incumbent', 100, 900), pin('disjoint', 1600, 1960)
+    pins = {p.evidence_ref_id: p for p in (incumbent, alternative)}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
+    fresh = SimpleNamespace(access=object(), source_presentation={})
+    term_calls, opened = [], []
+
+    def search(_access, refs, tokens, *, max_matches):
+        term_calls.append(tuple(refs))
+        alternative_terms = ('bell',) if condition == 'fewer-matches' else ('tower', 'bell')
+        return SimpleNamespace(matches=(
+            SimpleNamespace(pin=incumbent, matched_terms=('tower', 'river')),
+            SimpleNamespace(pin=alternative, matched_terms=alternative_terms),
+        ))
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        opened.append(ref)
+        if ref == 'disjoint' and condition == 'unavailable':
+            return SimpleNamespace(passages=(None,))
+        assert reserve_transfer(artifact, revision, pins[ref], 6500)
+        if ref == 'disjoint' and condition == 'unavailable-and-charged':
+            return SimpleNamespace(passages=(None,))
+        return SimpleNamespace(passages=(SimpleNamespace(pin=pins[ref]),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    assert core._read_recap_passage(fresh, source, 'tower river bell', reserve_transfer=budget) == expected
+    assert len(term_calls) == 1 and opened == expected_opens
 
 
 @pytest.mark.parametrize('mode', ['fallback', 'no-pending', 'parent-fits', 'geometry-mismatch'])

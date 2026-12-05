@@ -830,6 +830,11 @@ class NativeRecapTransferBudget:
         with self._lock:
             return any(lo <= pin.start_byte < pin.end_byte <= hi for lo, hi in self._covered.get(key, ()))
 
+    def overlaps_covered_pin(self, pin):
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return any(lo < pin.end_byte and pin.start_byte < hi for lo, hi in self._covered.get(key, ()))
+
     def adjoins_covered_pin(self, pin):
         """Test adjacency to the attempt's existing coverage of this exact revision."""
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
@@ -1317,22 +1322,30 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                     if next_pin is not None:
                         winner = next_pin.evidence_ref_id
                         pins[winner] = next_pin
-        elif pending_section_handles and reusable and isinstance(reserve_transfer, NativeRecapTransferBudget):
-            # The same ballot already selected these captured sections. Prefer an
-            # equally matched, shorter passage that extends one of them.
-            edges = {edge for catalog, _ in reusable.values()
-                     if native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id)
-                     in pending_section_handles
-                     for edge in (catalog.span_pin.start_byte, catalog.span_pin.end_byte)}
-            incumbent_width = rank(winner)[1]
-            alternatives = [key for key in eligible if key not in reusable
-                            and matched_terms[key] == matched_terms[winner]
-                            and rank(key)[1] < incumbent_width
-                            and (pins[key].start_byte in edges or pins[key].end_byte in edges)
-                            and reserve_transfer.adjoins_covered_pin(pins[key])]
-            if alternatives:
-                direct_fallback = winner
-                winner = min(alternatives, key=lambda key: (rank(key)[1], pins[key].start_byte))
+        elif isinstance(reserve_transfer, NativeRecapTransferBudget):
+            incumbent = winner
+            match_count, incumbent_width, _ = rank(incumbent)
+            if pending_section_handles and reusable:
+                # Prefer an equally matched, shorter extension of a captured
+                # section that the same ballot already selected.
+                edges = {edge for catalog, _ in reusable.values()
+                         if native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id)
+                         in pending_section_handles
+                         for edge in (catalog.span_pin.start_byte, catalog.span_pin.end_byte)}
+                companions = (key for key in eligible if key not in reusable
+                              and matched_terms[key] == matched_terms[incumbent]
+                              and rank(key)[1] < incumbent_width
+                              and (pins[key].start_byte in edges or pins[key].end_byte in edges)
+                              and reserve_transfer.adjoins_covered_pin(pins[key]))
+                winner = min(companions, key=lambda key: (rank(key)[1], pins[key].start_byte), default=incumbent)
+            if winner == incumbent and reserve_transfer.overlaps_covered_pin(pins[incumbent]):
+                # Keep the match count and avoid paying for overlapping text.
+                disjoint = (key for key in eligible if key not in reusable
+                            and len(matched_terms[key]) == match_count and rank(key)[1] <= incumbent_width
+                            and not reserve_transfer.overlaps_covered_pin(pins[key]))
+                winner = min(disjoint, key=lambda key: (rank(key)[1], pins[key].start_byte), default=incumbent)
+            if winner != incumbent:
+                direct_fallback = incumbent
 
         passage = None
         if winner not in reusable:
