@@ -4415,8 +4415,9 @@ export function getBuddyReadiness(surface: BuddyReadinessResponse["surface"], wo
 }
 
 /** Exact turn-bound related authoring context; never a latest-page substitute. */
-export function getAgentRelatedPage(worldId:string,turnId:string,readId:string):Promise<unknown> {
-  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(worldId)}/conversation/turns/${encodeURIComponent(turnId)}/related-pages/${encodeURIComponent(readId)}`);
+export function getAgentRelatedPage(worldId:string,turnId:string,readId:string,segmentIndex?:number):Promise<unknown> {
+  const query = segmentIndex === undefined ? "" : `?${new URLSearchParams({segment_index: String(segmentIndex)})}`;
+  return apiFetch(`/api/live/agent/worlds/${encodeURIComponent(worldId)}/conversation/turns/${encodeURIComponent(turnId)}/related-pages/${encodeURIComponent(readId)}${query}`);
 }
 
 export function getAgentConnectedPageOrigin(worldId:string,turnId:string):Promise<import('./types').AgentConnectedPageOriginV1>{
