@@ -68,26 +68,25 @@ vi.mock("../chrome/AppChrome", async () => {
     return <output data-testid="world-plan-context-identity">{contributions["plan-world-context"]?.surfaceIdentity.instanceKey ?? "none"}</output>;
   }
   return {
-    AppChrome: ({ children, editorTools }: {
-      children: ReactNode;
-      editorTools?: { tools?: { sections?: Array<{ id: string; panel?: ReactNode; actions: Array<{ id: string; label: string; onClick: () => void; disabled?: boolean }> }> } } | null;
-    }) => {
-      chromeCapture.editorTools = editorTools;
-      return (
+    AppChrome: ({ children }: { children: ReactNode }) => (
         <SurfaceContextProvider>
           <div>
             <SurfaceContextHost />
             <ContextIdentityProbe />
-            {editorTools?.tools?.sections?.map((section) => <div key={section.id}>
-              {section.panel}
-              {section.actions.map((action) => (
-                <button key={`${section.id}:${action.id}`} type="button" onClick={action.onClick} disabled={action.disabled}>{action.label}</button>
-              ))}
-            </div>)}
             {children}
           </div>
         </SurfaceContextProvider>
-      );
+    ),
+  };
+});
+
+vi.mock("../tiptap/MarkdownEditorToolbar", async (original) => {
+  const actual = await original<typeof import("../tiptap/MarkdownEditorToolbar")>();
+  return {
+    ...actual,
+    MarkdownEditorToolbar: (props: Parameters<typeof actual.MarkdownEditorToolbar>[0]) => {
+      chromeCapture.editorTools = { tools: props.model };
+      return <actual.MarkdownEditorToolbar {...props} />;
     },
   };
 });
@@ -192,7 +191,7 @@ function GraphEnabledAgentPlanPage({ owner }: { owner: string }) {
 async function openPlanConversation() {
   // The surface shell exists while its selected snapshot is still loading.
   // Wait for the actual document tools before opening the shared dock.
-  await waitFor(() => expect(chromeCapture.editorTools).not.toBeNull());
+  await screen.findByTestId("markdown-editor-toolbar");
   fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
   const region = await screen.findByRole("region", { name: "World conversation" });
   await waitFor(() => expect(within(region).getByRole("region", {name: "World conversation transcript"})).toHaveAttribute("aria-busy", "false"));
