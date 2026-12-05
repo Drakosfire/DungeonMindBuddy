@@ -637,6 +637,13 @@ The ballot owner ends at selection, a failed outcome, or a different operation.
 Lease renewal still uses the existing durable renewal. Later source, Graph,
 and writer boundaries have their own checks. [Session owner](../../src/application_state/agent_conversation/native_plan_session.py)
 
+Graph read progress comes from the committed grant and outcome on every
+surface. An open grant can appear while materialization runs, and a saved or
+interrupted attempt shows the last committed state after reload. The trace
+reader already has the attempt's execution ledger. The projection does no
+additional App reads or writes. Host timing keeps the grant, materialization,
+and settlement boundaries. [Trace projection](../../src/application_state/agent_conversation/native_replay.py)
+
 #### Reuse the prepared ballot scope at dispatch
 
 The pending Build ballot constructor validates its Turn and prepares the source pins and scope hash. Dispatch reuses that hash for the same execution prefix, receipt, provenance, question, turn identity and attempt. A changed prefix or request refuses the prepared dispatch. A lease-only revision can use the same ballot because App checks the current revision, claim expiry and access under the lock. The locked authorization still derives the scope from the durable Turn and verifies the exact parent and Jev request bytes. The existing durable authorization and SDK-entry records protect recovery after an uncertain send. [Dispatcher](../../apps/live_control_server/services/plan_jev_dispatch.py) · [App verification](../../src/application_state/agent_conversation/native_retrieval.py)

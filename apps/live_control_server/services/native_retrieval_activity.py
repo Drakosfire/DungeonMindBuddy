@@ -19,8 +19,8 @@ def _publish_source_activity(action, label):
 
 
 def observe_native_retrieval(adapter, operation, target, *, completed=False, unavailable=False, label: str | None = None):
-    source_action = _SOURCE_OPERATIONS.get(operation)
-    if source_action and not completed and not unavailable:
+    source_action = _SOURCE_OPERATIONS[operation]
+    if not completed and not unavailable:
         _publish_source_activity(source_action, label)
 
     # v2 retains the exact selected handle followed by display-only request metadata.
@@ -29,13 +29,7 @@ def observe_native_retrieval(adapter, operation, target, *, completed=False, una
         return
     trace = getattr(adapter, 'trace', None)
     measure = getattr(trace, 'measure_app_storage', nullcontext)
-    storage_operation = None
-    if source_action:
-        storage_operation = 'record_native_source_progress'
-    elif operation in ('assertion_read', 'statement_read'):
-        storage_operation = 'record_native_graph_progress'
-    wait = observe_claim_lock_waits(trace, 'source_progress_claim_wait') if source_action else nullcontext()
-    with (measure(storage_operation) if storage_operation else nullcontext()), wait:
+    with measure('record_native_source_progress'), observe_claim_lock_waits(trace, 'source_progress_claim_wait'):
         capture.observe(_progress(operation, target, label, completed=completed, unavailable=unavailable))
 
 

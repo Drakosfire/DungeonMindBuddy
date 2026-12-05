@@ -1,6 +1,7 @@
 """Compact replay metadata derived from the saved native execution ledger."""
 
 import json
+from typing import Literal
 
 from pydantic import BaseModel, Field
 
@@ -10,6 +11,41 @@ ASSERTION_READ_KINDS = frozenset({
     "native_plan_assertion_read_observed_v1",
     "native_plan_assertion_read_observed_v2",
 })
+
+
+class NativeGraphReadProgress(BaseModel):
+    sequence: int
+    record_kind: Literal['assertion', 'statement']
+    status: Literal['granted', 'complete', 'partial']
+    current: bool
+
+
+def native_graph_read_progress(execution, *, start, stop):
+    """Project display status from durable grants and outcomes in this attempt."""
+    events = execution.get('events', []) if isinstance(execution, dict) else []
+    grants = {}
+    for event in events:
+        sequence = event['sequence']
+        if sequence < start or (stop is not None and sequence >= stop):
+            continue
+        kind = event['kind']
+        current = event is events[-1]
+        if kind == 'native_plan_assertion_read_authorized_v1':
+            record_kind = 'assertion'
+        elif kind == 'native_plan_statement_read_authorized_v1':
+            record_kind = 'statement'
+        elif kind in ASSERTION_READ_KINDS or kind == 'native_plan_statement_read_observed_v1':
+            grant = grants.get(event['authorization_event_id'])
+            if grant is not None:
+                grant.status = event['status']
+                grant.current = current
+            continue
+        else:
+            continue
+        grants[event['event_id']] = NativeGraphReadProgress(
+            sequence=sequence, record_kind=record_kind, status='granted', current=current,
+        )
+    return list(grants.values())
 
 
 class NativeReplayAssertionStep(BaseModel):
