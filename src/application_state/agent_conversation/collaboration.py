@@ -1,6 +1,7 @@
 """Typed proposed work. Suggestions grant no execution or knowledge authority."""
 
-from typing import Literal
+from typing import Annotated, Literal
+from unicodedata import normalize
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
 POLICY = "typed_author_review_collaboration_v1"
@@ -24,11 +25,28 @@ class ProposedStep(Closed):
 
 class ProposedQuestion(Closed):
     text: str = Field(min_length=1)
+    options: tuple[Annotated[str, Field(min_length=1, max_length=240)], ...] | None = Field(
+        default=None, min_length=2, max_length=5, exclude_if=lambda value: value is None,
+    )
+
+    @staticmethod
+    def require_options_in_provider_schema(schema):
+        # Strict structured output requires a value for every declared field.
+        schema["properties"]["options"].pop("default", None)
+        schema["required"].append("options")
+
+    model_config = ConfigDict(json_schema_extra=require_options_in_provider_schema)
 
     @model_validator(mode="after")
     def nonblank(self):
         if not self.text.strip():
             raise ValueError("A proposed question must be readable")
+        if self.options is not None:
+            normalized = {normalize("NFC", " ".join(option.split()).casefold()) for option in self.options}
+            if "" in normalized or len(normalized) != len(self.options) or any("\x00" in option for option in self.options):
+                raise ValueError("Clarification options must be distinct and readable")
+            for option in self.options:
+                option.encode("utf-8")
         return self
 
 
@@ -40,6 +58,12 @@ class ProposedPlan(Closed):
 class ProposedQuestions(Closed):
     kind: Literal["questions"]
     questions: list[ProposedQuestion] = Field(min_length=1)
+
+    @model_validator(mode="after")
+    def one_question_with_choices(self):
+        if len(self.questions) > 1 and any(question.options for question in self.questions):
+            raise ValueError("Present choices for a single focused question")
+        return self
 
 
 Collaboration = ProposedPlan | ProposedQuestions

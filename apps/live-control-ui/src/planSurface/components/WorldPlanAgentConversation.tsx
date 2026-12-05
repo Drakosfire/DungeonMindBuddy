@@ -7946,6 +7946,10 @@ export function WorldPlanAgentConversation({
               collaboration={collaboration?.kind === 'lore_page' ? undefined : collaboration}
               source={replyText} worldId={verifiedWorldId} conversationId={history.conversation_id}
               turnId={turn.turn_id} disabled={composerBusy}
+              choiceDisabled={!isBuild || historicalAttempt || !visible || !scopeMatches
+                || history.active_conversation_id !== history.conversation_id
+                || buildMode?.savedSource?.documentId !== turn.provenance.primary_work.object_id
+                || history.turns.some(later => later.sequence > turn.sequence)}
               durable={turn.provenance.surface_id==='build'?{disabled:!isBuild||!visible||history.active_conversation_id!==history.conversation_id||buildMode?.savedSource?.documentId!==turn.provenance.primary_work.object_id,
                 onContinue:(plan,dispatch,reference)=>{
                   const step=plan.steps.find(item=>item.step_id===dispatch.step_id);
@@ -7960,6 +7964,16 @@ export function WorldPlanAgentConversation({
                       &&historySnapshotRef.current?.active_conversation_id===plan.conversation_id});
                 }}:undefined}
               onAdd={text=>{
+                if (collaboration?.kind === 'questions' && collaboration.questions.some(question => question.options?.length)) {
+                  const pointer = historySnapshotRef.current;
+                  if (!latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.scopeMatches
+                    || latestRef.current.verifiedWorldId !== verifiedWorldId
+                    || latestRef.current.buildDocumentId !== turn.provenance.primary_work.object_id
+                    || pointer?.conversation_id !== history.conversation_id
+                    || pointer?.active_conversation_id !== history.conversation_id
+                    || pointer?.pointer_revision !== history.pointer_revision
+                    || pointer.turns.some(later => later.sequence > turn.sequence)) return false;
+                }
                 retireComposerReferenceSubmission();
                 composerEditGenerationRef.current+=1;
                 const answerOnOriginalPage = isBuild && !historicalAttempt

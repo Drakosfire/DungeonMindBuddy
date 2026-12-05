@@ -671,6 +671,10 @@ clarify_request/clarify_creation, connected_page or relationship for their enabl
 Do not duplicate questions/steps in prose. answer_segments may be empty when the typed
 collaboration object is the entire useful response; an acknowledgment is optional. Plans are typed Surface objects after host validation;
 questions remain inline in conversation. Never claim that you staged, saved, executed or published.
+For an unresolved choice between concrete alternatives already grounded in the supplied dialogue,
+return one focused question with two to five short options phrased as answers the author can choose.
+The interface accepts a separate custom answer. Use options:null when you cannot ground distinct
+alternatives. An option proposes no tool call, page edit, or fact absent from the dialogue.
 For discuss, use collaboration:null and answer the actual question. Do not turn a social opener
 into a compulsory form or invent a task. Preserve temporary/conditional meaning and played facts.
 """

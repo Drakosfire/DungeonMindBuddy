@@ -211,7 +211,9 @@ These are the supported continuation actions. Creating another page or persistin
 relationships is not an executor here: explain that boundary and propose a discussion/author
 choice rather than claiming that those writes will happen automatically. Save is an author action.
 When a concrete author decision is required before useful work, return
-{kind:"questions", questions:[{text:"specific question"}]} instead, with a concise acknowledgment.
+{kind:"questions", questions:[{text:"specific question",options:null}]} instead, with a concise acknowledgment.
+When the supplied dialogue identifies distinct possible answers, ask one question and give two to five
+short options. Leave options null when the alternatives cannot be grounded in the dialogue.
 Do not duplicate those questions in answer_segments. Do not request material already supplied.
 For ordinary discussion or page-ready output, use collaboration:null. No keyword-only routing.
 Proposed steps/questions are not facts or executed work. Do not invent source-based choices.

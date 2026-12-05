@@ -66,13 +66,15 @@ def test_valid_questions_are_the_whole_response_and_empty_total_response_is_reje
     raw["answer_segments"] = []
     raw["collaboration"] = {
         "kind": "questions",
-        "questions": [{"text": "Which person should we develop?"}],
+        "questions": [{"text": "Which person should we develop?", "options": None}],
     }
     Draft202012Validator(c.output_schema(p)).validate(raw)
     result = c.normalize(json.dumps(raw), p)
     assert (
         result["answer_segments"] == []
-        and result["collaboration"] == raw["collaboration"]
+        and result["collaboration"] == {
+            "kind": "questions", "questions": [{"text": "Which person should we develop?"}],
+        }
     )
     completion = t.BuildIntentionalResponseCompletionV1(
         context_receipt_sha256="a" * 64,
@@ -93,6 +95,20 @@ def test_valid_questions_are_the_whole_response_and_empty_total_response_is_reje
     assert command.assistant_text == ""
     raw["collaboration"] = None
     with pytest.raises(ValueError):
+        c.normalize(json.dumps(raw), p)
+
+
+def test_grounded_options_are_preserved_by_clarification_writer_contract():
+    p, raw = packet("clarify_request"), neutral()
+    raw["answer_segments"] = []
+    raw["collaboration"] = {
+        "kind": "questions",
+        "questions": [{"text": "Which should I verify?", "options": ["The name", "The location"]}],
+    }
+    Draft202012Validator(c.output_schema(p)).validate(raw)
+    assert c.normalize(json.dumps(raw), p)["collaboration"] == raw["collaboration"]
+    raw["collaboration"]["questions"][0]["options"] = ["The name", " the  name "]
+    with pytest.raises(ValueError, match="distinct and readable"):
         c.normalize(json.dumps(raw), p)
 
 
