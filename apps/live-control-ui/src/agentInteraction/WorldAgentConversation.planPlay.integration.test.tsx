@@ -1648,7 +1648,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.change(input,{target:{value:'A newer independent draft'}});
       const newer=readComposerReferences(sessionStorage,WORLD,RUN,'play');
       await act(async()=>reject(new LiveApiError('Selected reference unavailable',409,{code:'authored_source_unavailable'})));
-      await screen.findByText(/The reply was interrupted. Your request was saved./);
+      await screen.findByText("Buddy couldn’t confirm the reply. A copy of your request is kept on this device.");
       expect(input).toHaveValue('A newer independent draft');
       expect(readComposerReferences(sessionStorage,WORLD,RUN,'play')).toEqual(newer);
       expect(localStorage.getItem(canonicalPendingKey(WORLD, vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0].turn_id))).toBe(pending);
@@ -5568,7 +5568,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     const input=await screen.findByLabelText('Message DungeonBuddy');fireEvent.change(input,{target:{value:'Discuss the original box.'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
     await waitFor(()=>expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
     await act(async()=>reject(new LiveApiError('Source context changed',422,{code:'build_editor_context_changed'})));
-    await screen.findByText(/The reply was interrupted. Your request was saved./);
+    await screen.findByText("Buddy couldn’t confirm the reply. A copy of your request is kept on this device.");
     expect(input).toHaveValue('');await waitFor(()=>expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));
     openConversationOptions();
     const kept=await screen.findByLabelText('Requests kept for later');fireEvent.click(within(kept).getByText(/Kept for later/));
@@ -5622,7 +5622,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(new LiveApiError('Source changed',422,{code:'build_editor_context_changed'}));
     const mounted=render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const input=await screen.findByLabelText('Message DungeonBuddy');fireEvent.change(input,{target:{value:'Historical selected object.'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
-    await screen.findByText(/The reply was interrupted. Your request was saved./);
+    await screen.findByText("Buddy couldn’t confirm the reply. A copy of your request is kept on this device.");
     const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0], key=canonicalPendingKey(WORLD,request.turn_id), bytes=localStorage.getItem(key)!;
     mounted.unmount();localStorage.removeItem(key);
     const receiptKey=`dmb:rejected-authored-build:v1:${encodeURIComponent(WORLD)}:${encodeURIComponent('source-one')}:${request.turn_id}`;
@@ -5641,7 +5641,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(new LiveApiError('Source changed',422,{code:'build_editor_context_changed'}));
     const mounted=render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const input=await screen.findByLabelText('Message DungeonBuddy');fireEvent.change(input,{target:{value:'Original selected object.'}});fireEvent.click(screen.getByRole('button',{name:'Send message'}));
-    await screen.findByText(/The reply was interrupted. Your request was saved./);
+    await screen.findByText("Buddy couldn’t confirm the reply. A copy of your request is kept on this device.");
     const request=vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0], key=canonicalPendingKey(WORLD,request.turn_id), bytes=localStorage.getItem(key);
     expect(bytes).not.toBeNull();expect(localStorage.getItem(corruptKey)).toBe(corrupt);
     mounted.unmount();render(<Harness initial="build" buildBridge={retryBridge()}/>);fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
