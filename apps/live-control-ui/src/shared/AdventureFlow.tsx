@@ -115,7 +115,13 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
       setOpen(true);
     }}>Flow outline</button>
     {open && <dialog className="adventure-flow" ref={dialog} aria-labelledby={titleId}
-      onCancel={event => { event.preventDefault(); close(); }}>
+      onKeyDown={event => {
+        if (event.key === "Escape") {
+          event.preventDefault();
+          event.stopPropagation();
+          close();
+        }
+      }} onCancel={event => { event.preventDefault(); close(); }}>
       <header className="adventure-flow__header">
         <h2 id={titleId}>Adventure flow</h2>
         <div className="adventure-flow__controls">

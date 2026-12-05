@@ -53,13 +53,14 @@ export type ContentsEntry = {
 };
 
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
-  onInsertOnPath, flowMemoryKey, onExpandedChange, toggleRef: externalToggleRef,
+  onInsertOnPath, onOpenFlowScene, flowMemoryKey, onExpandedChange, toggleRef: externalToggleRef,
   toggleTestId, bodyId, bodyTestId, compact, dismissFocusRef, fallbackDismissFocusRef }: {
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   visible: boolean;
   flowMemoryKey?: string;
+  onOpenFlowScene?: (id: string) => void;
   onInsertOnPath?: (path: NonNullable<ContentsEntry["paths"]>[number]) => void;
   expanded?: boolean;
   onExpandedChange?: (expanded: boolean) => void;
@@ -124,7 +125,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
     <ContentsToggle buttonRef={toggleRef} expanded={expanded}
       controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />
     {expanded && visible && flowMemoryKey && <AdventureFlow entries={entries} selectedId={selectedId}
-      memoryKey={flowMemoryKey} onSelect={id => select(() => onSelect(id))} onInsert={onInsertOnPath} />}
+      memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
     <div id={contentsId} data-testid={bodyTestId} hidden={!expanded} className="surface-contents__contents">
       {entries.length === 0 ? <p>No scenes</p> : null}
       <ul ref={listRef} className="surface-contents__list">

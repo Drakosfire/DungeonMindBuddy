@@ -34,7 +34,10 @@ it("uses authored labels and opens a lookahead card without selecting it while b
   Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true,
     value(this: HTMLDialogElement) { this.removeAttribute("open"); } });
   const openCard = vi.fn();
-  render(<AdventureFlow entries={entries} selectedId="opening" onSelect={openCard} memoryKey="flow-test" />);
+  const railKeyDown = vi.fn();
+  render(<nav onKeyDown={railKeyDown}>
+    <AdventureFlow entries={entries} selectedId="opening" onSelect={openCard} memoryKey="flow-test" />
+  </nav>);
   fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
   const modal = screen.getByRole("dialog", { name: "Adventure flow" });
   const map = within(modal).getByLabelText("Scene map");
@@ -49,5 +52,13 @@ it("uses authored labels and opens a lookahead card without selecting it while b
   expect(openCard).toHaveBeenCalledWith("raid");
   expect(screen.queryByRole("dialog")).toBeNull();
   fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
-  expect(screen.getByLabelText("Scene map").scrollLeft).toBe(offset);
+  const reopened = screen.getByLabelText("Scene map");
+  expect(reopened.scrollLeft).toBe(offset);
+  fireEvent.change(screen.getByRole("slider", { name: /Zoom/ }), { target: { value: "75" } });
+  fireEvent.keyDown(reopened, { key: "Escape" });
+  expect(railKeyDown).not.toHaveBeenCalled();
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(screen.getByRole("button", { name: "Flow outline" })).toHaveFocus();
+  fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+  expect(screen.getByRole("slider", { name: /Zoom/ })).toHaveValue("75");
 });

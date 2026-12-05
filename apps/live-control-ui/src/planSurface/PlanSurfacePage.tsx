@@ -2641,6 +2641,12 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
+            onOpenFlowScene={sceneId => {
+              if (!isCurrentEditTarget(true)) return;
+              setSourceEditing(false);
+              selectPlanView("cards");
+              navigatePlanScene(sceneId);
+            }}
             onInsertOnPath={!cardsViewActive && !sourceEditing && editor && !structureProtectionRef.current
               ? (optionId, targetId, title) => {
                 const active = editorRef.current;
