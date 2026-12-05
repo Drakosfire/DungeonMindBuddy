@@ -56,12 +56,23 @@ class PlanSessionCommand(str, Enum):
     AUTHORED_OBSERVATION = 'observe_native_authored_reference'
     AUTHORED_SOURCE = 'observe_native_authored_source'
     RELATED_PAGE = 'record_build_related_pages'
+    BUILD_BALLOT = 'authorize_pending_native_retrieval'
+    BUILD_ENTRY = 'enter_pending_app_page_sdk'
+    BUILD_OUTCOME = 'record_pending_app_controller_outcome'
+    BUILD_SELECTION = 'record_pending_native_selection'
+    BUILD_DRAFT = 'record_build_draft_context'
 
 
 _OPENING_COMMANDS = frozenset({
     PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME,
     PlanSessionCommand.REQUEST_SEARCH_GRANT, PlanSessionCommand.BODY_SEARCH_OBSERVATION,
     PlanSessionCommand.SCOPE_OBSERVATION, PlanSessionCommand.OPENING_SELECTION,
+})
+
+BUILD_BALLOT_COMMANDS = frozenset({
+    PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_ENTRY,
+    PlanSessionCommand.BUILD_OUTCOME, PlanSessionCommand.BUILD_SELECTION,
+    PlanSessionCommand.BUILD_DRAFT,
 })
 
 
@@ -119,12 +130,29 @@ class _SessionAdmission(AgentConversationService):
     def _lock_execution_append_turn(self, conn, world_id, turn_id):
         if self._owner._pending is not None:
             raise ApplicationStateConflictError('Session command cannot reenter before publication')
+        if self._owner._build_admission is not None:
+            # The authorization's existing locked load admits the Build prefix.
+            return super()._lock_execution_append_turn(conn, world_id, turn_id)
         with self._owner._measure("plan_append_storage_guard"):
             self._owner._guard_locked(conn)
         turn = self._owner._committed
         if (world_id, turn_id) != (turn.world_id, turn.turn_id):
             raise ApplicationStateIntegrityError('Session append crossed its claimed Turn')
         return turn
+
+    def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False):
+        owner = self._owner
+        if (not owner.build_ballot or guarded_image is not None or retain_checkpoint
+                or (owner._build_admission is None and turn is not owner._committed)):
+            raise ApplicationStateIntegrityError('Build ballot append differs from its guarded Turn')
+        execution = self._validate_pending_retrieval_suffix(conn, turn, events)
+        updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
+            conn, turn, execution, start_checkpoint=True, guarded_image=owner._build_checkpoint,
+        )
+        if updated is None or checkpoint is None:
+            raise ApplicationStateConflictError('Build ballot lost its claim fence')
+        owner._pending = updated, checkpoint
+        return updated, True
 
     def _materialize_execution_source(self, materialize, conn, turn):
         from .native_reads import _NativeReadOperation
@@ -193,7 +221,7 @@ class _SessionAdmission(AgentConversationService):
         _join_turn_fields(candidate.graph_context_receipt, execution,
                           candidate.completion, candidate.assistant_text)
         _join_turn_lifecycle(candidate)
-        owner._pending = candidate, image.storage
+        owner._pending = candidate, image if owner.build_ballot else image.storage
         return candidate
 
 
@@ -224,9 +252,10 @@ class PlanProviderCheckpoint:
 class NativePlanSession:
     """One nonescaping materialization, serialized with the runtime claim fence."""
 
-    def __init__(self, expected, *, measure=None, opening=False, authorize_transaction=None,
+    def __init__(self, expected, *, measure=None, opening=False, build_ballot=False, authorize_transaction=None,
                  validate_transaction=None):
         self.opening = opening
+        self.build_ballot = build_ballot
         self._authorize_transaction = authorize_transaction
         self._validate_transaction = validate_transaction
         accepts = eligible_opening if opening else eligible
@@ -234,8 +263,13 @@ class NativePlanSession:
         self._lock = RLock()
         self._record_prefix = _OwnedRecordPrefix()
         self._committed = self._image = self._pending = None
+        self._build_admission = expected if build_ballot else None
+        self._build_checkpoint = self._build_view = None
         self._sealed = False
         self._busy = False
+        self._admission = _SessionAdmission(self)
+        if build_ballot:
+            return
         with self._transaction(_ready_dsn()) as conn:
             image = repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id)
             current = repo.lock_turn(conn, expected.world_id, expected.turn_id)
@@ -248,7 +282,6 @@ class NativePlanSession:
                 raise ApplicationStateConflictError('Readonly session requires its current classified Plan claim')
             self._checkpoint_base_count = repo._activate_plan_checkpoint(conn, current)
         self._committed, self._image = current, image
-        self._admission = _SessionAdmission(self)
 
     def _transaction(self, dsn):
         if self._authorize_transaction is None and self._validate_transaction is None:
@@ -257,7 +290,7 @@ class NativePlanSession:
             validate_transaction=self._validate_transaction)._transaction(dsn)
 
     def _require_live(self):
-        if self._sealed or self._committed is None:
+        if self._sealed or (self._committed is None and self._build_admission is None):
             raise ApplicationStateConflictError('Plan session is sealed')
 
     def _enter(self):
@@ -269,7 +302,7 @@ class NativePlanSession:
     def _guard_locked(self, conn):
         self._require_live()
         turn = self._committed
-        checkpoint = repo.RetrievalCheckpointImage(self._image, self._checkpoint_base_count)
+        checkpoint = self._build_checkpoint or repo.RetrievalCheckpointImage(self._image, self._checkpoint_base_count)
         repo.guard_retrieval_checkpoint(conn, turn, checkpoint)
         return checkpoint.storage
 
@@ -277,6 +310,7 @@ class NativePlanSession:
         self._sealed = True
         self._record_prefix.clear()
         self._committed = self._image = self._pending = None
+        self._build_admission = self._build_checkpoint = self._build_view = None
 
     def abort(self):
         """Discard a generation when its runtime owner refuses before dispatch."""
@@ -363,6 +397,15 @@ class NativePlanSession:
                 self._enter()
                 if type(command) is not PlanSessionCommand:
                     raise ApplicationStateIntegrityError('Session requires a closed native command')
+                if self.build_ballot != (command in BUILD_BALLOT_COMMANDS):
+                    raise ApplicationStateIntegrityError('Session command crossed its action family')
+                if self.build_ballot and command is not PlanSessionCommand.BUILD_DRAFT:
+                    from .build_app_access import PendingBuildWorldAccess
+
+                    if type(fields.get('authorize_current_access')) is not PendingBuildWorldAccess:
+                        raise ApplicationStateIntegrityError('Build ballot requires its closed App access owner')
+                if self._build_admission is not None and command is not PlanSessionCommand.BUILD_BALLOT:
+                    raise ApplicationStateConflictError('Build ballot requires its committed authorization')
                 if self.opening:
                     if command not in _OPENING_COMMANDS:
                         raise ApplicationStateConflictError("Plan opening cannot execute this command")
@@ -373,7 +416,7 @@ class NativePlanSession:
                             NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1,
                         ):
                             raise ApplicationStateConflictError("Plan opening requires its scope or opening decision")
-                turn = self._committed
+                turn = self._build_admission if self._build_admission is not None else self._committed
                 if (expected_revision, expected_attempt) != (turn.revision, turn.attempt):
                     raise ApplicationStateConflictError('Session command crossed its claim fence')
                 owned = {name: (value if callable(value) else deepcopy(value)) for name, value in fields.items()}
@@ -400,6 +443,8 @@ class NativePlanSession:
                     expected_attempt=expected_attempt, **owned)
                 if type(fresh) is not bool:
                     raise ApplicationStateIntegrityError('Session admission returned an invalid disposition')
+                if self.build_ballot:
+                    return self._publish_build_ballot(updated, fresh)
                 if command is PlanSessionCommand.WRITER:
                     if not fresh or self._pending is None or self._pending[0] is not updated:
                         raise ApplicationStateIntegrityError('Plan writer requires its fresh settled execution')
@@ -442,6 +487,27 @@ class NativePlanSession:
             finally:
                 self._busy = False
 
+    def _publish_build_ballot(self, updated, fresh):
+        # Service return acknowledges the commit. Keep storage and orchestration
+        # views separate. Only the initial publication copies the full Turn.
+        if not fresh or self._pending is None or self._pending[0] is not updated:
+            raise ApplicationStateConflictError('Build ballot requires a fresh committed successor')
+        if self._build_view is None:
+            with self._measure('build_ballot_admission_view_copy'):
+                self._build_view = deepcopy(updated)
+        else:
+            prior_count = len(self._committed.graph_context_execution.events)
+            suffix = deepcopy(updated.graph_context_execution.events[prior_count:])
+            view = self._build_view.graph_context_execution
+            self._build_view = self._build_view.model_copy(update={
+                'revision': updated.revision, 'updated_at': updated.updated_at,
+                'graph_context_execution': view.model_copy(update={'events': [*view.events, *suffix]}),
+            })
+        self._committed, self._build_checkpoint = self._pending
+        self._image = self._build_checkpoint.storage
+        self._pending = self._build_admission = None
+        return self._build_view, fresh
+
     def finish(self):
         """Rehydrate the genuine complete Turn before the writer frontier."""
         with self._lock:
@@ -483,7 +549,17 @@ class NativePlanSession:
                             or not started + timedelta(seconds=lease_seconds)
                                 <= renewed.claim_expires_at <= finished + timedelta(seconds=lease_seconds)):
                         raise ApplicationStateIntegrityError('Session renewal changed its locked storage image')
+                    if self.build_ballot:
+                        base_count = self._build_checkpoint.base_count
+                        marker = repo._verify_plan_checkpoint(conn, renewed, base_count)
                 self._committed, self._image = renewed, image
+                if self.build_ballot:
+                    self._build_checkpoint = repo.RetrievalCheckpointImage(image, base_count, marker)
+                    self._build_view = self._build_view.model_copy(update={
+                        'revision': renewed.revision, 'updated_at': renewed.updated_at,
+                        'claim_expires_at': renewed.claim_expires_at,
+                    })
+                    return self._build_view
                 return deepcopy(renewed)
             except BaseException:
                 self._seal()

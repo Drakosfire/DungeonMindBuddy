@@ -1885,12 +1885,38 @@ class _ClaimFence:
         """One moving claim owner for controller and source-navigation writes."""
         return self._commit(method_name, **fields)
 
+    def _begin_build_ballot(self, current, authorize_current_access):
+        from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+        from application_state.agent_conversation.native_execution import (
+            SurfaceNativeExecutionV1, uses_build_source_observation,
+        )
+        from application_state.agent_conversation.native_plan_session import NativePlanSession
+
+        if (type(self.service) is AgentConversationService
+                and type(authorize_current_access) is PendingBuildWorldAccess
+                and type(current.graph_context_execution) is SurfaceNativeExecutionV1
+                and uses_build_source_observation(current.graph_context_execution)):
+            self.renewer._session = NativePlanSession(current, build_ballot=True,
+                measure=self.trace.measure_host_work if self.trace is not None else None,
+                authorize_transaction=self.service._authorize_transaction,
+                validate_transaction=self.service._validate_transaction)
+
     def _commit(self, method_name, *, source_events_only=False, outcome_only=False, **fields):
+        from application_state.agent_conversation.native_plan_session import BUILD_BALLOT_COMMANDS, PlanSessionCommand
+
         measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
         with observed_claim_lock(self.renewer._lock), measure_storage(method_name):
             if self.renewer._error is not None:
                 raise ApplicationStateError('APP-STATE claim owner has stopped after a failed operation') from self.renewer._error
             current = self.renewer._claim
+            session = self.renewer._session
+            if session is not None and session.build_ballot and method_name not in BUILD_BALLOT_COMMANDS:
+                session.abort()
+                self.renewer._session = None
+            if method_name == PlanSessionCommand.BUILD_BALLOT and self.renewer._session is None:
+                if self._checkpoint_handoff is not None:
+                    self._checkpoint_handoff.committed = None
+                self._begin_build_ballot(current, fields.get('authorize_current_access'))
             session_owned = self.renewer._session is not None
             detailed_writer = (method_name == "authorize_native_writer"
                                and self.trace is not None and host_work_observer.get() is not None)
@@ -1903,7 +1929,6 @@ class _ClaimFence:
                     )
                 if self.renewer._session is not None:
                     if method_name == 'authorize_native_writer':
-                        from application_state.agent_conversation.native_plan_session import PlanSessionCommand
                         with measure("native_writer_authorization_persistence"):
                             result = self.renewer._session.execute(
                                 PlanSessionCommand.WRITER, expected_revision=current.revision,
@@ -1918,14 +1943,12 @@ class _ClaimFence:
                         self.renewer._claim = claim
                         return True
                     elif source_events_only:
-                        from application_state.agent_conversation.native_plan_session import PlanSessionCommand
                         claim, events = self.renewer._session.execute_source_events(
                             PlanSessionCommand(method_name), expected_revision=current.revision,
                             expected_attempt=current.attempt, **fields)
                         self.renewer._claim = claim
                         return events
                     else:
-                        from application_state.agent_conversation.native_plan_session import PlanSessionCommand
                         updated, fresh = self.renewer._session.execute(PlanSessionCommand(method_name),
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
                         if (method_name == "record_plan_requested_work_selection"
@@ -1934,6 +1957,13 @@ class _ClaimFence:
                             # prefix before giving authoring or clarification back
                             # to the ordinary Turn owner.
                             updated = self.renewer._session.finish()
+                            self.renewer._session = None
+                        elif self.renewer._session.build_ballot and (
+                            method_name == PlanSessionCommand.BUILD_SELECTION
+                            or (method_name == PlanSessionCommand.BUILD_OUTCOME
+                                and fields['outcome'].outcome != 'response_received')
+                        ):
+                            self.renewer._session.abort()
                             self.renewer._session = None
                         self.renewer._turn = updated
                         return updated, fresh
@@ -2002,7 +2032,7 @@ class _ClaimFence:
         with self.renewer._lock:
             if self.renewer._error is not None:
                 raise ApplicationStateError('APP-STATE claim owner has stopped') from self.renewer._error
-            if self.renewer._session is None:
+            if self.renewer._session is None or self.renewer._session.build_ballot:
                 return operation()
             try:
                 return self.renewer._session.rules_checkpoint(operation, record)
@@ -2018,8 +2048,11 @@ class _ClaimFence:
         turn, error = self.renewer.stop_and_join()
         if self.renewer._session is not None:
             try:
-                turn = self.renewer._session.finish()
-                self.renewer._turn = turn
+                if self.renewer._session.build_ballot:
+                    self.renewer._session.abort()
+                else:
+                    turn = self.renewer._session.finish()
+                    self.renewer._turn = turn
             finally:
                 self.renewer._session = None
         return turn, error
