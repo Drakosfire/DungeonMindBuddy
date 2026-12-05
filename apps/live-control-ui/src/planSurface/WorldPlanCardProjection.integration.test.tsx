@@ -438,7 +438,7 @@ it("uses surface-owned card arrows and scrolls the selected scene into Document"
   await openCards(); const arrows = screen.getByRole("navigation", { name: "Card navigation" });
   expect(within(arrows).getByRole("button", { name: "Previous scene" })).toBeDisabled();
   fireEvent.click(within(arrows).getByRole("button", { name: "Next scene" }));
-  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
   documentView(); expect(scrolled.at(-1)).toHaveAttribute("data-dmb-playable-id", "scene:regent");
   expect(apis.commit).not.toHaveBeenCalled();
 });
@@ -542,15 +542,18 @@ it("navigates the thumbnail deck across Beats and retains scene and deck scroll 
   expect(apis.prepare).not.toHaveBeenCalled(); expect(apis.commit).not.toHaveBeenCalled();
 });
 
-it("opens the prepared destination of an authored path without writing the Plan", async () => {
-  const source = navigationMarkdown.replace("id=option:boat -->", "id=option:boat activates=scene:regent -->");
+it.each([
+  ["scene:regent", "Take the boat → Glass Regent", "Glass Regent", "Harbor Census"],
+  ["beat:harbor", "Take the boat → Harbor arrival (opens Harbor Census)", "Harbor Census", "Harbor Census"],
+])("previews the authored destination %s without writing the Plan", async (target, label, destination, origin) => {
+  const source = navigationMarkdown.replace("id=option:boat -->", `id=option:boat activates=${target} -->`);
   const { apis } = await mountOwner(source);
   await openCards();
   const deck = screen.getByRole("navigation", { name: "Contents" });
-  const paths = within(deck).getByRole("list", { name: "Paths from Harbor Census" });
+  const paths = within(deck).getByRole("list", { name: `Paths from ${origin}` });
   expect(within(paths).getAllByRole("button")).toHaveLength(1);
-  fireEvent.click(within(paths).getByRole("button", { name: "Take the boat → Glass Regent" }));
-  expect(within(deck).getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
+  fireEvent.click(within(paths).getByRole("button", { name: label }));
+  expect(within(deck).getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
   expect(apis.prepare).not.toHaveBeenCalled();
   expect(apis.commit).not.toHaveBeenCalled();
 });
@@ -599,11 +602,11 @@ it("opens Cards directly at a scene with no outline destination and retains its 
   expect(editor.state.selection.toJSON()).toEqual(initialCaret);
   fireEvent.click(screen.getByRole("button", { name: "Show scene: Glass Regent" }));
   const caret = editor.state.selection.toJSON();
-  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
   const views = screen.getByRole("group", { name: "Plan view" });
   fireEvent.click(within(views).getByRole("button", { name: "Document", exact: true }));
   fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
-  expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
+  expect(screen.getByRole("button", { name: `Show scene: ${destination}` })).toHaveAttribute("aria-current", "true");
   expect(screen.queryByRole("heading", { name: "Plan cards", exact: true })).toBeNull();
   expect(dom.editor).toBe(editor);
   expect(editor.getJSON()).toEqual(draft);
