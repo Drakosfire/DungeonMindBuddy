@@ -1,8 +1,9 @@
 # Jev and clarify_llm hill-climb plan
 
-**Status.** The 54-case decision and reasoning baselines are recorded. The
-independently labeled holdouts are frozen and undispatched. Tuning and joined
-workflow verification are pending.
+**Status.** The 54-case decision and reasoning baselines, mixed regression
+tuning, and opened holdouts are recorded. The joined Build replay measured
+routing and meaning. Signed-in source verification passed. Improved opening
+routing and fresh qualification remain open.
 
 ## Goal — Improve Buddy’s contextual routing without losing action precision
 
@@ -223,3 +224,103 @@ Related references include the [current Jev baselines](jev-baselines.md), the
 [54-case full-context protocol](right-action-short-followup.md), the
 [recorded corpus recheck](plan-authoring-benchmark.md#build-corpus-research-1),
 and the [high-priority clarification backlog](../Backlog.md#idea-high-priority--structured-clarification-choices).
+
+## Frozen unseen panels
+
+The frozen fifth candidates ran once on the independently labeled unseen panels.
+The longest dialogue contained ten messages. Jev received every prior exchange
+and the final message. Luna received the full indexed dialogue. Evaluation
+labels and notes stayed local. Each case produced one terminal result.
+
+| Jev expected route | Resolve from conversation | Ask user | Acknowledge |
+| --- | ---: | ---: | ---: |
+| Resolve from conversation | 33 | 5 | 2 |
+| Ask user | 0 | 39 | 1 |
+| Acknowledge | 12 | 3 | 25 |
+
+Jev matched **97/120** expected routes. Eight unnecessary questions and twelve
+forwards after a completed exchange account for most misses. The provider
+returned `jev-1.14.0` through the pinned TypeSafe gateway path on all 120.
+Median client elapsed time was 197 ms. The SDK reported 75,106 input tokens,
+zero cached input tokens, and 5,951 output tokens. Cost was unavailable.
+
+| Luna expected route | Reply to user | Ask user | Return to Jev |
+| --- | ---: | ---: | ---: |
+| Reply to user | 15 | 0 | 3 |
+| Ask user | 0 | 18 | 0 |
+| Return to Jev | 1 | 0 | 17 |
+
+Luna matched **50/54** expected routes and passed the structural result
+contract on all 54. Gateway receipts confirmed the pinned OpenAI provider
+for `openai/gpt-6-luna`. Median inference was 1,634 ms. Receipts reported
+38,133 uncached input tokens, zero cached input tokens, 3,434 output tokens,
+and $0.0087773 total cost.
+
+A local review checked each output against the dialogue and the independent
+expectations. **42/54** passed both route and meaning. The pass counts were
+14/18 direct replies, 12/18 choice questions, and 16/18 handoffs. Four misses
+changed the required route. Eight chose the right route but missed the
+meaning or dropped a material constraint. In six choice questions, the title
+or question identified the right alternatives, but the individual requests
+omitted details needed if the GM clicked one. Examples included the year,
+which agenda item must remain, the materials to correct, or the audience for
+a rewrite. One reply interpreted a quoted stage response as an instruction
+to pause. One handoff treated a printer's date as evidence of posting order.
+Case-level evaluator notes remain local.
+
+The two panels shared 40 dialogues. Jev forwarded 12 of them. Luna matched the
+expected route and meaning on nine of those, including five direct replies
+and four handoffs. The other three proposed more work where the expected outcome was
+a direct reply. This comparison pairs independent outputs. The joined
+workflow still needs to execute the grounded request, reopen the citation,
+and verify the final turn in signed-in Buddy. Any tuning informed by these
+panels requires fresh unseen qualification.
+
+
+## Joined Build decision replay
+
+On deployed revision `cdbd4d9fc5f62e45618599f7e2a2c94b9e2be32f`, two
+independent reviewers agreed on the expected outcome for all 36 fresh
+dialogues before dispatch. The set used twelve groups of three conversations
+with the same final wording. Prior dialogue contained two to five complete
+pairs. Only input dialogue and production decision context reached providers.
+The replay ran the production opening ballot, contextual reasoner when
+admitted, and source-scope ballot when needed. It executed no searches,
+Writer calls, edits, or choice clicks.
+
+Independent semantic review confirmed **19/36** complete decision outcomes.
+Ten had plausible downstream behavior that this replay could not prove,
+five chose the wrong route, and two were ambiguous. One of twelve expected
+structured choices reached the reasoner’s structured-choice output. Eight
+used generic clarification. Two ambiguity cases entered drafting before the
+GM chose, and two cases incorrectly selected current-page writing across the
+panel. One named journal lookup stalled at clarification. Nine of ten
+accepted search handoffs preserved the full request. The tenth may have
+requested an extra excerpt for a heading-only lookup.
+
+Jev returned 36 opening decisions and 16 scope decisions. Its median provider
+latencies were 292 ms and 184 ms, respectively. Luna returned 21 reasoning
+results at a median of 1,641 ms with 10,656 input tokens, zero cached input,
+and 2,526 output tokens. The SDK reported no cost for this replay.
+
+Two follow-up opening prompts ran against these now-opened cases and six
+explicit-action controls. Read-only discussion, which currently admits
+reasoning, rose from 21 to 22 of 36 in the stronger variant. Both variants
+preserved all six controls. The next candidate needs a broader reasoning
+admission path with explicit-action controls and a fresh held-out check.
+[Hosted candidate deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47479188543)
+
+
+A separate opening experiment compared an explicit contextual route and an
+independent binary decision on the opened cases. The explicit route sent
+20 of 36 cases directly to reasoning. Another eight selected the existing
+discussion path, for 28 cases eligible for reasoning against 22 in the
+paired control. All six explicit controls kept their expected opening route.
+One tied result counted as a miss. The independent decision would have sent
+all five history-dependent explicit-action controls to reasoning, so an
+unconditional override is unsuitable. This is a development result.
+
+The signed-in Exchange regression passed on `5d9a37b6783ea2eb7de612a11bf95caa47f3e980`.
+After “Check again,” Buddy identified **Tower Salvage Exchange** and cited the
+Session 30 warehouse passage. The citation opened that exact passage inline.
+[Hosted release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47480289237)

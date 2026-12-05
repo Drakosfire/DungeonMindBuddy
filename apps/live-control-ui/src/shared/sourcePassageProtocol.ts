@@ -115,6 +115,29 @@ export function isCollaboration(value:unknown,connected=false,relationship=false
   if(relationship&&value.kind==='relationship')return exact(value,['kind','read_id','quote','source','target','predicate','label','context'])&&uuid(value.read_id)&&[value.quote,value.predicate,value.label,value.context].every(text)&&[value.source,value.target].every(e=>exact(e,['label','kind'])&&text(e.label)&&text(e.kind));
   if(connected&&value.kind==='connected_page')return exact(value,['kind','title','read_id','quote','person_label','relationships','instructions'])&&boundedText(value.title,200)&&value.title===value.title.trim()&&!/[\n\r]/.test(value.title)&&uuid(value.read_id)&&boundedText(value.quote,4000)&&typeof value.instructions==='string'&&value.instructions.length<=8000&&(value.person_label===null||boundedText(value.person_label,200)&&value.person_label===value.person_label.trim()&&!/[\n\r]/.test(value.person_label))&&Array.isArray(value.relationships)&&value.relationships.length<=2&&value.relationships.every(x=>['owns','operates'].includes(String(x)))&&new Set(value.relationships).size===value.relationships.length&&Boolean(value.person_label)===Boolean(value.relationships.length);
   if(value.kind==='plan')return exact(value,objective?['kind','objective','steps']:['kind','steps'])&&(!objective||typeof value.objective==='string'&&!!value.objective.trim())&&Array.isArray(value.steps)&&value.steps.length>0&&value.steps.every(s=>exact(s,selection?['text','kind','selected']:['text','kind'])&&(!selection||typeof s.selected==='boolean')&&text(s.text)&&['discuss','prepare_insertion'].includes(String(s.kind)));
-  if(value.kind==='questions')return exact(value,['kind','questions'])&&Array.isArray(value.questions)&&value.questions.length>0&&value.questions.every(q=>exact(q,['text'])&&text(q.text));
+  if(value.kind==='questions') {
+    if(!exact(value,['kind','questions']) || !Array.isArray(value.questions) || !value.questions.length) return false;
+    const questions = value.questions;
+    return questions.every(q => {
+      if(exact(q,['text'])) return text(q.text);
+      if(!exact(q,['text','options']) || !text(q.text)) return false;
+      if(q.options===null) return true;
+      if(questions.length!==1 || !Array.isArray(q.options) || q.options.length<2 || q.options.length>5
+        || !q.options.every(option => typeof option === 'string' && text(option)
+          && [...option].length <= 240 && !/[\0\uD800-\uDFFF]/u.test(option))) return false;
+      return new Set(q.options.map(option=>option.trim().replace(/\s+/g,' ').toLowerCase().normalize('NFC'))).size===q.options.length;
+    });
+  }
   return false;
+}
+
+
+export function isContextualChoiceRequests(value:unknown, collaboration:unknown):value is string[] {
+  if (!isCollaboration(collaboration) || typeof collaboration !== 'object' || collaboration === null
+    || !('kind' in collaboration) || collaboration.kind !== 'questions'
+    || !('questions' in collaboration) || !Array.isArray(collaboration.questions)
+    || collaboration.questions.length !== 1) return false;
+  const options = collaboration.questions[0].options;
+  return Array.isArray(options) && Array.isArray(value) && value.length === options.length
+    && value.every(request => typeof request === 'string' && request.trim() && [...request].length <= 2000);
 }

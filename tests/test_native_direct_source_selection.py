@@ -429,7 +429,7 @@ def test_direct_published_recap_reuses_captured_bytes_only_at_matching_epoch(lan
         assert len(requested) == 1
 
 
-@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only'])
+@pytest.mark.parametrize('route', ['named-legacy', 'broad-published', 'broad-extension', 'event-enabled', 'event-only', 'contextual-published'])
 def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch, route):
     from dataclasses import replace
     from datetime import timedelta
@@ -517,10 +517,15 @@ def test_recap_capture_keeps_unrelated_body_and_marks_partial(lane, monkeypatch,
     question = ('Where did the caravan disappear?' if route == 'event-only'
                 else 'What happened to the bridge?' if published
                 else 'What happened to the bridge in Session 9 recap?')
-    capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
-        user_text=question)
+    if route == 'contextual-published':
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text='Éphanna repaired',
+            source_scope_text='Verify the exact wording about what Éphanna repaired in the played records. Return one passage.')
+    else:
+        capture = core.capture_native_sources(managed_world_id='managed', principal=GM, prepared=context,
+            user_text=question)
     assert requested and capture.published_recaps_incomplete
-    expected = fragments[:1] if route == 'event-only' else fragments
+    expected = fragments[:1] if route in {'event-only', 'contextual-published'} else fragments
     assert {excerpt.text for _, excerpt in capture.published_recaps} == set(expected)
     assert all(catalog.span_pin.start_byte > 0 for catalog, _ in capture.published_recaps)
     assert (unrelated.source_artifact_id, unrelated.source_revision_id) in capture.bodies

@@ -46,6 +46,14 @@ by itself establish that the described event already occurred, even if its wordi
 Treat conditional branches as possibilities unless the source separately records their outcome.
 Report supported completed events as completed; keep ambiguous status qualified rather than inventing an outcome.""")
 
+BUILD_CLARIFICATION_CHOICES = ResponsePromptComponent(
+    "build_clarification_choices", "1",
+    "When the dialogue establishes distinct possible answers, return one question in the "
+    "questions object with two to five short answer options. Phrase each as an answer "
+    "the author can select. Leave options null when the alternatives are unknown. "
+    "Do not invent a source, a fact, or an option beyond the author's request.",
+)
+
 CITATIONS = ResponsePromptComponent("citations", "1", """Each factual segment must select the offered evidence handles that support every
 material clause in that segment. A true claim found elsewhere in the context does
 not make an unrelated selected handle support it. Split segments or select all
@@ -140,11 +148,15 @@ VARIANT_BASE = ResponsePromptComponent(
 )
 
 
-def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None, single_variant_base=False, build_source_status=False):
+def compose_response_prompt(*, task='answer', rules_instructions=None, related_page_instructions=None,
+                            single_variant_base=False, build_source_status=False,
+                            build_clarification_choices=False):
     """One assembly for an ordinary response; no retrieval/edit/image capability."""
     components = (VOICE, EVIDENCE, CITATIONS, OUTPUT)
     if task not in TASKS:
         raise ValueError('Unknown conversation response task')
+    if build_clarification_choices and task != "clarify":
+        raise ValueError("Build choices require the clarification task")
     if task.startswith('contextual_'):
         if rules_instructions is not None or related_page_instructions is not None or single_variant_base or build_source_status:
             raise ValueError('Question-only response cannot acquire evidence-answer guidance')
@@ -155,6 +167,8 @@ def compose_response_prompt(*, task='answer', rules_instructions=None, related_p
             "Do not claim an edit, Save, publication or factual source review."), TASKS[task]))
     if TASKS[task] is not None:
         components += (TASKS[task],)
+    if build_clarification_choices:
+        components += (BUILD_CLARIFICATION_CHOICES,)
     if build_source_status:
         if task not in ('answer', 'build_discussion', 'scoped_discussion'):
             raise ValueError('Build source status requires an evidence discussion')

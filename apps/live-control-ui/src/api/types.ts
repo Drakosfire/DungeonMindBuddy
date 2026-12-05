@@ -853,6 +853,7 @@ export type ReviewedStepReference = {conversation_id:string;source_turn_id:strin
 
 /** Build retains a verified saved basis and separately captured authored working context. */
 export interface WorldBuildAgentTurnRequestV1 {
+  clarification_choice?: {turn_id: string; pointer_revision: number; option_index: number};
   build_authored_references?: AuthoredReferenceInput;
   build_image_move_capture?: import("./buildImageMoveReviewApi").BuildImageMoveCapture;
   retry_of?: {turn_id:string;revision:number;retained_snapshot_sha256?:string;question_only?:true;answer_in_conversation?:true};
@@ -1299,6 +1300,7 @@ export interface ConversationLorePageDraft {
   open_questions?: string[];
 }
 export interface SurfaceNativeCompletionV1 {
+  contextual_choice_requests?: string[];
   schema:'dmb_surface_native_completion_v1';surface_id:'build'|'plan'|'play';context_receipt_sha256:string;
   producing_provider_attempt_id:string;answer_basis:'mixed_evidence';
   answer_context_status:SurfaceEvidenceCompletionV1['answer_context_status']|'discussion';
@@ -1386,9 +1388,10 @@ export interface WorldBuildRelatedPageCompletionV1 extends Omit<WorldBuildDraftC
   answer_segments:(WorldBuildDraftContextCompletionV1['answer_segments'][number]
     | {kind:'related_page_claim'; text:string; read_id:string; page:{world_id:string;document_id:string;registry_revision:number;title:string;visibility:'internal'|'player_safe';content_sha256:string}})[];
 }
-export type ConversationCollaborationV1 = {kind:"plan";steps:{text:string;kind:"discuss"|"prepare_insertion"}[]} | {kind:"questions";questions:{text:string}[]};
-export type ConversationCollaborationV2 = {kind:'plan';objective:string;steps:{text:string;kind:'discuss'|'prepare_insertion'}[]} | {kind:'questions';questions:{text:string}[]};
-export type ConversationCollaborationV3 = {kind:'plan';objective:string;steps:{text:string;kind:'discuss'|'prepare_insertion';selected:boolean}[]} | {kind:'questions';questions:{text:string}[]};
+export type ConversationQuestions = {kind:'questions';questions:{text:string;options?:string[]|null}[]};
+export type ConversationCollaborationV1 = {kind:"plan";steps:{text:string;kind:"discuss"|"prepare_insertion"}[]} | ConversationQuestions;
+export type ConversationCollaborationV2 = {kind:'plan';objective:string;steps:{text:string;kind:'discuss'|'prepare_insertion'}[]} | ConversationQuestions;
+export type ConversationCollaborationV3 = {kind:'plan';objective:string;steps:{text:string;kind:'discuss'|'prepare_insertion';selected:boolean}[]} | ConversationQuestions;
 export type ConversationCollaboration = ConversationCollaborationV1 | ConversationCollaborationV2 | ConversationCollaborationV3;
 export interface WorldBuildCollaborationCompletionV1 extends Omit<WorldBuildRelatedPageCompletionV1,"schema"> {
   schema:"dmb_build_collaboration_completion_v1";

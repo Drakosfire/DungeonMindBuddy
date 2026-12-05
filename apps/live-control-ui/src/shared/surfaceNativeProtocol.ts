@@ -1,3 +1,4 @@
+import {isContextualChoiceRequests} from './sourcePassageProtocol';
 import {isBuildProseBoundaryTarget} from '../api/buildDocumentProposalApi';
 import {MEDIA_ASSET_ID} from '../media/mediaReferences';
 import type {BuildSourceObservationV1,BuildPendingContextReceiptV1,SurfaceNativeContextReceiptV1,SurfaceNativeCompletionV1,SurfaceNativeWorkContextV1,PlanSourceContextReceiptV1,NativePlanRequestAdmissionV1} from '../api/types';
@@ -95,9 +96,12 @@ function isLorePageDraft(value: unknown): boolean {
 export function isSurfaceNativeCompletion(
   v:unknown,r:SurfaceNativeContextReceiptV1|BuildPendingContextReceiptV1,membership?:unknown,
 ):v is SurfaceNativeCompletionV1 {
-  if(!exact(v,['schema','surface_id','context_receipt_sha256','producing_provider_attempt_id','answer_basis','answer_context_status','answer_segments','collaboration','saved_source_citations','native_body_citations','native_clause_citations','native_assertion_citations'])
+  if(!exact(v,['schema','surface_id','context_receipt_sha256','producing_provider_attempt_id','answer_basis','answer_context_status','answer_segments','collaboration','saved_source_citations','native_body_citations','native_clause_citations','native_assertion_citations',
+    ...(v && typeof v === 'object' && Object.hasOwn(v,'contextual_choice_requests') ? ['contextual_choice_requests'] : [])])
     ||v.schema!=='dmb_surface_native_completion_v1'||v.surface_id!==r.work_context.surface_id||v.context_receipt_sha256!==r.context_receipt_sha256||!uuid(v.producing_provider_attempt_id)||v.answer_basis!=='mixed_evidence'
     ||!Array.isArray(v.answer_segments)||v.answer_segments.length>128||!(isCollaboration(v.collaboration,true,true,true,true) || v.surface_id === 'build' && isLorePageDraft(v.collaboration))||v.collaboration!==null&&v.surface_id!=='build'&&!(v.surface_id==='plan'&&typeof v.collaboration==='object'&&v.collaboration!==null&&'kind' in v.collaboration&&v.collaboration.kind==='connected_page')||!v.answer_segments.length&&v.collaboration===null)return false;
+  if (Object.hasOwn(v,'contextual_choice_requests')
+    && (v.surface_id !== 'build' || !isContextualChoiceRequests(v.contextual_choice_requests,v.collaboration))) return false;
   const authority='source_authority' in r?r.source_authority:null;
   const observed='source_observation' in r?r.source_observation
     :authority&&'schema' in authority&&authority.schema==='dmb_build_source_observation_v1'?authority:null;

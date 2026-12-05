@@ -175,14 +175,17 @@ class BuildJevHarness:
             if adapter.turn is None and not self.calls:
                 logging.getLogger(__name__).exception("Build preparation failed before durable admission or provider dispatch")
             from .build_failure_diagnostic import failure_code
-            target_unavailable = failure_code(exc) == "build_compose_target_unavailable"
+            recorded_failure = (exc.code if isinstance(exc, AgentTurnServiceError)
+                                and exc.code == "build_contextual_query_uncertain" else failure_code(exc))
+            target_unavailable = recorded_failure == "build_compose_target_unavailable"
+            preserve_failure = recorded_failure in {"build_compose_target_unavailable", "build_contextual_query_uncertain"}
             trace.complete_phase(span, status="error")
             try:
                 if adapter.turn is not None and not isinstance(adapter.turn, MixedCompletedTurnV1) and adapter.turn.status == "running":
                     _interrupt_policy_delivery(adapter.service, adapter.turn,
                         trace=trace,
                         output_limit_exceeded=self.output_limit_exceeded,
-                        failure_code_override="build_compose_target_unavailable" if target_unavailable else None)
+                        failure_code_override=recorded_failure if preserve_failure else None)
             finally:
                 trace.finalize_and_log(
                     status="error",
@@ -256,6 +259,8 @@ class BuildJevHarness:
             )
             if driver._selection_intent is not None:
                 asyncio.run(self._decide(adapter, driver))
+            if adapter.turn is not None and adapter.turn.status == "completed":
+                return adapter.turn
             if getattr(driver.selection, "requested_work", None) == "place_generated_image":
                 from application_state.errors import ApplicationStateError
                 from . import hosted_auth
@@ -812,6 +817,20 @@ class BuildJevHarness:
                     raise ValueError("Build source handling requires its saved intent")
                 request = adapter._prepared_build_decision.body.decode()
                 split_proof = {"intent": intent.requested_work, "opening_request": request, "scope": "anchored"}
+                from .build_contextual_reasoning import resolve_admitted_build_search
+                reasoning_started = time.perf_counter()
+                observation = await resolve_admitted_build_search(adapter, transport=self.writer_transport)
+                if observation is not None:
+                    from application_state.agent_conversation.build_contextual_execution import conversation_completion
+                    from .agent_turn_service import _require_fresh_execution_append
+
+                    self._record_observation(observation.model_dump(mode="json"),
+                                             (time.perf_counter() - reasoning_started) * 1000, "contextual_reasoning")
+                    if conversation_completion(adapter._broker_receipt(), adapter._broker_execution()) is not None:
+                        adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
+                            "complete_build_contextual_reasoning", authorize_current_access=adapter.pending_build_access,
+                        ))
+                        return
                 if intent.requested_work not in {"clarify_request", "clarify_creation"}:
                     followup = PendingBuildSourceScopeDriver(adapter, request, result.model_dump(mode="json"),
                         image_move=getattr(driver, "image_move", None))

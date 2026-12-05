@@ -66,13 +66,15 @@ def test_valid_questions_are_the_whole_response_and_empty_total_response_is_reje
     raw["answer_segments"] = []
     raw["collaboration"] = {
         "kind": "questions",
-        "questions": [{"text": "Which person should we develop?"}],
+        "questions": [{"text": "Which person should we develop?", "options": None}],
     }
     Draft202012Validator(c.output_schema(p)).validate(raw)
     result = c.normalize(json.dumps(raw), p)
     assert (
         result["answer_segments"] == []
-        and result["collaboration"] == raw["collaboration"]
+        and result["collaboration"] == {
+            "kind": "questions", "questions": [{"text": "Which person should we develop?"}],
+        }
     )
     completion = t.BuildIntentionalResponseCompletionV1(
         context_receipt_sha256="a" * 64,
@@ -93,6 +95,20 @@ def test_valid_questions_are_the_whole_response_and_empty_total_response_is_reje
     assert command.assistant_text == ""
     raw["collaboration"] = None
     with pytest.raises(ValueError):
+        c.normalize(json.dumps(raw), p)
+
+
+def test_grounded_options_are_preserved_by_clarification_writer_contract():
+    p, raw = packet("clarify_request"), neutral()
+    raw["answer_segments"] = []
+    raw["collaboration"] = {
+        "kind": "questions",
+        "questions": [{"text": "Which should I verify?", "options": ["The name", "The location"]}],
+    }
+    Draft202012Validator(c.output_schema(p)).validate(raw)
+    assert c.normalize(json.dumps(raw), p)["collaboration"] == raw["collaboration"]
+    raw["collaboration"]["questions"][0]["options"] = ["The name", " the  name "]
+    with pytest.raises(ValueError, match="distinct and readable"):
         c.normalize(json.dumps(raw), p)
 
 
@@ -835,3 +851,39 @@ def test_fresh_build_source_ballot_distinguishes_corpus_research_from_anchored_c
     assert "no new search" in guidance
     assert previous["questions"]["source_need"] == c.source_need_question()
     assert c.known_semantics(old_menu, c.SCOPED_BUILD_RESOLVER_DIGEST)
+
+
+@pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer"])
+def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change):
+    from types import SimpleNamespace as Record
+    from uuid import uuid4
+    from application_state.agent_conversation import build_clarification_choice as choices
+    from application_state.agent_conversation.types import BuildClarificationChoiceV1
+
+    saved = Record(turn_id=uuid4(), user_text="Develop the site.")
+    choice = BuildClarificationChoiceV1(turn_id=saved.turn_id, pointer_revision=3, option_index=1)
+    submission = Record(
+        world_id="world", conversation_id=uuid4(),
+        provenance=Record(primary_work=Record(object_id="current-page")),
+        user_text=("Continue my original Build request using my answers below.\n\nOriginal request:\n"
+                   "Develop the site.\n\nMy answer to your clarifying question:\n\n"
+                   "Question: Which direction?\nMy answer: Outline its history"),
+    )
+    latest = Record(turn_id=uuid4()) if change == "later_turn" else saved
+    if change == "mixed":
+        latest = Record(envelope=saved)
+    monkeypatch.setattr(choices.repository, "list_turn_page", lambda *args, **kwargs: ([latest], False))
+    reply = {"kind": "questions", "source": {"surface_id": "build", "document_id": "current-page"},
+             "questions": [{"text": "Which direction?", "options": ["Name the site", "Outline its history"]}]}
+    monkeypatch.setattr(choices, "_reply_object", lambda *args: reply)
+    if change == "other_page":
+        reply["source"]["document_id"] = "unrelated-page"
+    if change == "altered_answer":
+        submission.user_text += " and update every related page"
+    pointer = Record(revision=4 if change == "stale_pointer" else 3)
+    intent = Record(clarification_choice=choice)
+    if change in (None, "mixed"):
+        choices.validate_choice(None, submission, pointer, intent)
+    else:
+        with pytest.raises(choices.BuildClarificationChoiceUnavailable):
+            choices.validate_choice(None, submission, pointer, intent)

@@ -3703,6 +3703,143 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
   });
 
+  it.each(['active', 'superseded', 'rejected', 'contextual'] as const)('grounds a saved clarification choice in its original Build turn (%s)', async state => {
+    const superseded = state === 'superseded';
+    const rejected = state === 'rejected';
+    const rejection = new LiveApiError('This question is no longer the latest reply.', 409, {code:'build_choice_unavailable'});
+    const continuations = state === 'contextual' ? ['Verify the name in the played recap and prepare a proposed rename for review.', 'Check the draft.'] : undefined;
+    const context = await buildGraphContext();
+    const authority = context.receipt.graph_authority;
+    const reference = (kind: string, object_id: string, revision: string) => ({
+      resolution: 'resolved' as const, kind, object_id, revision, content_sha256: null,
+      object_revision: null, work_revision_id: null, revision_n: null,
+    });
+    const base = turn('plan', 1, 'I can check either record.');
+    const row = {
+      ...base,
+      user_text: 'Check what the Exchange called itself.',
+      provenance: {...base.provenance, surface_id:'build', surface_instance_id:'build-instance',
+        primary_work: {...reference('build','source-one','2'),content_sha256:SHA},
+        supporting_work: [reference('dmb_build_source_visibility_v1','internal','1'),
+          reference('dmb_build_graph_binding_v1',authority.native_world_id,String(authority.binding_version)),
+          reference('world_graph_revision',authority.native_world_id,authority.graph_revision)]},
+      knowledge_context: {...context, execution:null, delivery_replay:true,
+        source_open_targets:[], evidence_anchor_statuses:[], related_recap_context_statuses:[],
+        completion: {schema:'dmb_build_intentional_response_completion_v1' as const,
+          context_receipt_sha256:context.receipt.context_receipt_sha256, answer_basis:'conversation' as const,
+          answer_context_status:'discussion' as const,
+          answer_segments:[{kind:'connective' as const,text:base.assistant_text}], citation_map:null, source_citations:[],
+          collaboration:{kind:'questions' as const,questions:[{
+            text:'Which record should I use?',options:['The played recap ','The draft'],
+          }]}}},
+    };
+    vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+      ...history(), schema:'dmb_agent_conversation_history_v3',
+      turns:[row,...(superseded ? [turn('plan',2,'The thread has moved on.')] : [])]
+        .map((item,index)=>({...item,idempotency_key:`11111111-1111-4111-8111-00000000000${index+1}`})),
+    });
+    const readMessages = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    vi.mocked(readActiveConversationMessages).mockImplementationOnce(async (...args) => {
+      const page = await readMessages(...args);
+      return {...page,messages:page.messages.map(message => message.turn_id !== row.turn_id ? message : {
+        ...message, reply_object:{...row.knowledge_context.completion.collaboration, ...(continuations ? {continuations} : {}),
+          source:{world_id:WORLD,conversation_id:page.conversation_id!,turn_id:row.turn_id,
+            document_id:'source-one',surface_id:'build' as const}},
+      })};
+    });
+    const bridge = retryBridge();
+    const captured = insertionCapture();
+    vi.mocked(bridge.capture).mockResolvedValue({
+      ...captured, basis: {...captured.basis, selection: {end: 4, text: "site"}},
+    });
+    render(<Harness initial="build" buildBridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
+    const option = await screen.findByRole('button',{name:'The played recap'});
+    const composer = screen.getByLabelText('Message DungeonBuddy');
+    if (continuations) {
+      expect(screen.getByText(continuations[0], {exact:true})).toBeVisible();
+      expect(option).toHaveAccessibleDescription(continuations[0]);
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    }
+    if (superseded) {
+      expect(option).toBeDisabled();
+      expect(postWorldBuildAgentTurn).not.toHaveBeenCalled();
+    } else {
+      if (rejected) vi.mocked(postWorldBuildAgentTurn).mockRejectedValueOnce(rejection);
+      expect(option).toBeEnabled();
+      fireEvent.click(option);
+      fireEvent.click(option);
+      await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+      expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+        build_write_capability: expect.objectContaining({basis: expect.any(Object)}),
+        clarification_choice: {turn_id: row.turn_id, pointer_revision: 1, option_index: 0},
+        message: 'Continue my original Build request using my answers below.\n\nOriginal request:\n'
+          + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
+          + 'Question: Which record should I use?\nMy answer: The played recap '
+          + (continuations ? `\n\nContinue with:\n${continuations[0]}` : ''),
+      });
+      if (rejected) {
+        await screen.findByText(rejection.message);
+        const request = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+        expect(localStorage.getItem(canonicalPendingKey(WORLD, request.turn_id))).toBeNull();
+        fireEvent.change(composer, {target: {value: 'A new independent question'}});
+        expect(screen.getByRole('button', {name:'Send message'})).toBeEnabled();
+      }
+    }
+    if (!rejected) expect(composer).toHaveValue('');
+    expect(bridge.insert).not.toHaveBeenCalled();
+  });
+
+  it.each([true, false])('recovers a rejected ordinary contextual query (response received %s)', async confirmed => {
+    const prompt = 'Which source should Buddy check, and what should it verify? No sources were searched.';
+    const original = vi.mocked(readActiveConversationMessages).getMockImplementation()!;
+    const bridge = retryBridge();
+    vi.mocked(postWorldBuildAgentTurn).mockImplementationOnce(async request => {
+      const rejectedTurn = turn('plan', 1, '');
+      const interrupted = history([{
+        ...rejectedTurn, turn_id: request.turn_id, lifecycle_status: 'interrupted',
+        user_text: request.message, assistant_text: null,
+        provenance:{...rejectedTurn.provenance, surface_id:'build',
+          primary_work:{...rejectedTurn.provenance.primary_work, kind:'build', object_id:'source-one',
+            revision:String(request.primary_work.expected_revision),content_sha256:request.primary_work.expected_content_sha256}},
+      }]);
+      const saved = interrupted.turns[0];
+      vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
+        ...interrupted, schema:'dmb_agent_conversation_history_v3', turns:[{
+          ...saved, turn_id:request.turn_id, idempotency_key:'11111111-1111-4111-8111-000000000001',
+          retry_context:{...saved.retry_context!, turn_id:request.turn_id, root_id:request.turn_id,
+            author_interaction:'clarify_query'},
+        }],
+      });
+      vi.mocked(readActiveConversationMessages).mockImplementation(async (...args) => {
+        const page = await original(...args);
+        return {...page, messages:page.messages.map(row => row.turn_id === request.turn_id
+          ? {...row, author_interaction:'clarify_query' as const} : row)};
+      });
+      if (confirmed) throw new LiveApiError(prompt, 409, {code:'build_contextual_query_uncertain'});
+      throw new TypeError('The terminal response was lost');
+    });
+    onTestFinished(() => vi.mocked(readActiveConversationMessages).mockImplementation(original));
+    const view = render(<Harness initial="build" buildBridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
+    const composer = await screen.findByRole('textbox', {name:'Message DungeonBuddy'});
+    fireEvent.change(composer, {target:{value:'Check again'}});
+    fireEvent.click(screen.getByRole('button', {name:'Send message'}));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    const sent = vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0];
+    expect(sent.clarification_choice).toBeUndefined();
+    await waitFor(() => expect(screen.getAllByText(prompt).length).toBeGreaterThan(0));
+    await waitFor(() => expect(localStorage.getItem(canonicalPendingKey(WORLD,sent.turn_id))).toBeNull());
+    view.unmount();
+    render(<Harness initial="build" buildBridge={bridge} />);
+    fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
+    await waitFor(() => expect(screen.getByText(prompt)).toBeVisible());
+    expect(screen.queryByRole('button', {name:'Retry', exact:true})).toBeNull();
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${sent.turn_id}`)).toBeNull();
+    fireEvent.change(screen.getByRole('textbox', {name:'Message DungeonBuddy'}), {target:{value:'Check Session 6 only.'}});
+    expect(screen.getByRole('button', {name:'Send message'})).toBeEnabled();
+  });
+
   it('opens a named related saved-page citation inline without technical details through the mounted Build conversation',async()=>{
     const context=await buildGraphContext(),base=turn('plan',1,'The saved Households table names Copper House.');
     const readId='11111111-1111-4111-8111-111111111111',body='A saved households table.';

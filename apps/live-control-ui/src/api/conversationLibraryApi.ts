@@ -3,7 +3,8 @@ export type SavedStatblockPdfSources = {
   support: { assertion_id: string; evidence_ref_id: string }[];
 };
 import {readSavedCitationPreview,type SavedCitationPreview} from './savedCitationPreview';
-import type {AuthoredReferenceInput} from './types';
+import type {AuthoredReferenceInput,ConversationQuestions} from './types';
+import {isCollaboration, isContextualChoiceRequests} from '../shared/sourcePassageProtocol';
 import {isAuthoredReferences} from '../agentInteraction/authoredGraphReferences';
 import type {ObserveHistoryStep} from '../agentInteraction/browserReplyTiming';
 import {decodeRetryContext,type TurnRetryContext} from './conversationRetryApi';
@@ -12,7 +13,7 @@ export interface ConversationSummary{conversation_id:string;world_id:string;titl
 export type ConversationLibraryFilter='all'|'recent'|'archived'|'explicitly_archived'|'trashed';
 export interface LibraryPage{schema:'dmb_conversation_library_v1';world_id:string;status:ConversationLibraryFilter;items:ConversationSummary[];next_before:string|null}
 export interface LibraryObjectSource{world_id:string;conversation_id:string;turn_id:string;document_id:string;surface_id:'build'|'plan'}
-export type LibraryReplyObject=({kind:'questions';questions:{text:string}[]}|{kind:'page_object';object_kind:'plan'|'connected_page'|'relationship'}
+export type LibraryReplyObject=((ConversationQuestions & {continuations?:string[]})|{kind:'page_object';object_kind:'plan'|'connected_page'|'relationship'}
  |{kind:'build_graph_reference'|'build_image_move';placement_sha256:string})&{source:LibraryObjectSource};
 export interface LibraryTurn{authored_references?:AuthoredReferenceInput;turn_id:string;sequence:number;status:string;user_text:string;assistant_text:string|null;reply_object:LibraryReplyObject|null;retry_context:TurnRetryContext|null}
 export interface LibraryTurns{schema:'dmb_conversation_library_turns_v3';world_id:string;conversation_id:string;turns:LibraryTurn[];next_before_sequence:number|null}
@@ -125,8 +126,11 @@ function validateReplyObject(value:unknown,world:string,conversation:string,turn
  if(!exactObject(source,['world_id','conversation_id','turn_id','document_id','surface_id'])
   ||source.world_id!==world||source.conversation_id!==conversation||source.turn_id!==turn.turn_id
   ||!['build','plan'].includes(String(source.surface_id))||source.surface_id==='plan'&&!(obj.kind==='page_object'&&obj.object_kind==='connected_page')||typeof source.document_id!=='string'||!source.document_id.trim())throw new Error('Transcript object differs from its source page.');
- if(obj.kind==='questions'&&exactObject(obj,['kind','questions','source'])&&Array.isArray(obj.questions)&&obj.questions.length
-  &&obj.questions.every(q=>exactObject(q,['text'])&&typeof q.text==='string'&&q.text.trim()))return;
+ if(obj.kind==='questions'&&exactObject(obj,['kind','questions','source',...(Object.hasOwn(obj,'continuations')?['continuations']:[])])) {
+  const questions={kind:obj.kind,questions:obj.questions};
+  if(isCollaboration(questions)
+    &&(!Object.hasOwn(obj,'continuations')||isContextualChoiceRequests(obj.continuations,questions)))return;
+ }
  if(obj.kind==='page_object'&&exactObject(obj,['kind','object_kind','source'])&&['plan','connected_page','relationship'].includes(String(obj.object_kind)))return;
  if((obj.kind==='build_graph_reference'||obj.kind==='build_image_move')&&source.surface_id==='build'&&exactObject(obj,['kind','placement_sha256','source'])
   &&typeof obj.placement_sha256==='string'&&/^[a-f0-9]{64}$/.test(obj.placement_sha256))return;
@@ -202,7 +206,7 @@ function validateActiveMessages(v: any, world: string, before: number | undefine
 if (!exactObject(t, ['turn_id', 'sequence', 'status', 'user_text', 'assistant_text', 'revision', 'idempotency_key', 'provenance', 'citation_preview', 'authored_references', 'reply_object', ...(Object.hasOwn(t ?? {}, 'saved_statblocks') ? ['saved_statblocks'] : []), ...(Object.hasOwn(t ?? {}, 'conversation_draft_available') ? ['conversation_draft_available'] : []), ...(Object.hasOwn(t ?? {}, 'variant_draft_reviewed') ? ['variant_draft_reviewed'] : []), ...(Object.hasOwn(t ?? {}, 'variant_approval_requested') ? ['variant_approval_requested'] : []), ...(Object.hasOwn(t ?? {}, 'author_interaction') ? ['author_interaction'] : []), ...(Object.hasOwn(t ?? {}, 'retry_lineage') ? ['retry_lineage'] : [])])
       || !uuid(t.turn_id) || !uuid(t.idempotency_key) || !Number.isSafeInteger(t.revision) || t.revision < 1 || !Number.isSafeInteger(t.sequence) || t.sequence <= last
       || before !== undefined && t.sequence >= before || !['accepted', 'running', 'completed', 'failed', 'interrupted'].includes(t.status)
-      || ('author_interaction' in t && (t.author_interaction !== 'select_passage' || t.status !== 'interrupted'
+      || ('author_interaction' in t && (!['select_passage','clarify_query'].includes(t.author_interaction) || t.status !== 'interrupted'
         || t.provenance?.surface_id !== 'build' || t.provenance?.primary_work?.kind !== 'build'))
       || typeof t.user_text !== 'string' || !(t.assistant_text === null || typeof t.assistant_text === 'string') || t.provenance?.world_id !== world) throw new Error('Active message metadata is invalid.');
     if ('retry_lineage' in t) {

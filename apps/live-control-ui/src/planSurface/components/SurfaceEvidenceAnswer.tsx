@@ -9,8 +9,8 @@ import {isRetrievalBoilerplate,noSupportedAnswer,WorldPlanAgentAnswer} from "./W
 
 type Composition = {text:string;ranges:{domain:string;base_segment_index:number|null;text_start:number;text_end:number}[]};
 /** Same visible authority and exact passage selector in Plan, Play and Rules compositions. */
-export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,buildSourceBasis,nativeScope,citationsOnly=false}:{
-  citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
+export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,buildSourceBasis,nativeScope,citationsOnly=false,hasClarification=false}:{
+  hasClarification?:boolean;citationsOnly?:boolean;nativeScope?:import("../../api/nativeGraphInspection").InspectionPin;completion:SurfaceEvidenceCompletion|SurfaceNativeCompletionV1;composition?:Composition;worldId?:string|null;turnId?:string;buildSourceBasis?:import('../../api/types').WorldBuildGraphReceiptV1['source_basis'];
 }) {
   const [citationsOpen, setCitationsOpen] = useState(false);
   // Number visible citations across this answer, independent of transport indexes.
@@ -73,5 +73,5 @@ export function SurfaceEvidenceAnswer({completion,composition,worldId,turnId,bui
       ? renderSegment(completion.answer_segments[r.base_segment_index]!,r.base_segment_index,i)
       : <section key={i} aria-label="Rules statement"><WorldPlanAgentAnswer answer={chars.slice(r.text_start,r.text_end).join('')}/></section>)
     : completion.answer_segments.every(s=>s.kind==='limitation' && isRetrievalBoilerplate(s.text))
-      ? <p>{noSupportedAnswer}</p> : completion.answer_segments.map((s,i)=>renderSegment(s,i,i))}</div>;
+      ? hasClarification ? null : <p>{noSupportedAnswer}</p> : completion.answer_segments.map((s,i)=>renderSegment(s,i,i))}</div>;
 }

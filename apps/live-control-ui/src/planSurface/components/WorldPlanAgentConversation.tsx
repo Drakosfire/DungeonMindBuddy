@@ -847,9 +847,12 @@ function readPendingNewConversations(worldId: string): StoredPendingNewConversat
     .map(({ storageKey, raw }) => parsePendingNewConversation(storageKey, raw, worldId));
 }
 
+type HistoryPointer = Pick<WorldAgentConversationHistoryResponse,
+  "world_id" | "pointer_revision" | "active_conversation_id" | "conversation_id">;
+
 function sameHistoryPointer(
-  left: WorldAgentConversationHistoryResponse | null,
-  right: WorldAgentConversationHistoryResponse,
+  left: HistoryPointer | null,
+  right: HistoryPointer,
 ): boolean {
   return Boolean(left
     && left.world_id === right.world_id
@@ -3905,7 +3908,9 @@ export function WorldPlanAgentConversation({
         const readOnlyConfirmed = pendingPlayTurn && await confirmedReadOnlyTurn(page, pendingPlayTurn);
         if (!active || generation !== historyGenerationRef.current) return;
         if (pendingPlayTurn && readOnlyConfirmed) {
-          const cleared=await clearSavedPlayTurn(pendingPlayTurn,true,readOnlyConfirmed.lifecycle_status !== 'completed');
+          const clarifyQuery = needsContextualQueryClarification(readOnlyConfirmed);
+          const cleared = await clearSavedPlayTurn(pendingPlayTurn, true,
+            readOnlyConfirmed.lifecycle_status !== 'completed' && !clarifyQuery, clarifyQuery);
           if(!active||generation!==historyGenerationRef.current||latestRef.current.verifiedWorldId!==verifiedWorldId)return;
           if(cleared){
             if (buildReplyAwaitingHistory.current === pendingPlayTurn.request.turn_id) buildReplyAwaitingHistory.current = null;
@@ -3916,7 +3921,14 @@ export function WorldPlanAgentConversation({
         }
         const settled = new Set<(typeof worldReadOnlyRecoveries)[number]>();
         for (const item of worldReadOnlyRecoveries) {
-          if (await confirmedReadOnlyTurn(page, item.stored)) settled.add(item);
+          const terminal = await confirmedReadOnlyTurn(page, item.stored);
+          if (!active || generation !== historyGenerationRef.current) return;
+          if (!terminal) continue;
+          if (needsContextualQueryClarification(terminal)) {
+            const cleared = await clearSavedPlayTurn(item.stored, true, false, true);
+            if (!cleared) continue;
+          }
+          settled.add(item);
         }
         if (!active || generation !== historyGenerationRef.current) return;
         if (settled.size) {
@@ -4920,7 +4932,7 @@ export function WorldPlanAgentConversation({
     }
   }
 
-  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): boolean {
+  function clearSavedPlayTurnUnlocked(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): boolean {
     try {
       const current = window.localStorage.getItem(stored.storageKey);
       const terminal = confirmedTerminal || sharedConversation?.history?.turns.some((turn) => turn.turn_id === stored.request.turn_id
@@ -4943,8 +4955,8 @@ export function WorldPlanAgentConversation({
         refreshKeptTurns(stored.request.owner_scope.world_id);
       }
       if (stored.storageKey === keptTurnKey(stored)) {
-        if (current !== stored.serialized) throw new Error("The retained request changed. Its recovery copy needs inspection.");
-        // A kept envelope is immutable. Ending its local review never removes it.
+        if (current !== stored.serialized && !(current === null && confirmedTerminal && retireClarificationCopy))
+          throw new Error("The retained request changed. Its recovery copy needs inspection.");
       } else {
         const world = stored.request.owner_scope.world_id;
         if (stored.storageKey !== legacyPendingKey(world) && stored.storageKey !== canonicalPendingKey(world, stored.request.turn_id))
@@ -4983,12 +4995,27 @@ export function WorldPlanAgentConversation({
   }
 
 
-  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false): Promise<boolean> {
+  function needsContextualQueryClarification(turn: WorldAgentConversationHistoryTurn) {
+    return turn.retry_context?.author_interaction === 'clarify_query'
+      || messagePageRef.current?.messages.some(message =>
+        message.turn_id === turn.turn_id && message.author_interaction === 'clarify_query');
+  }
+
+  async function clearSavedPlayTurn(stored: StoredPendingPlayTurn, confirmedTerminal = false, retainTerminalFailure = false, retireClarificationCopy = false): Promise<boolean> {
     try {
       return await withPendingTurnSlot(stored.request.owner_scope.world_id, () => {
         if(!latestRef.current.mounted||latestRef.current.verifiedWorldId!==stored.request.owner_scope.world_id)
           throw new Error('The World changed. The saved request was retained.');
-        return clearSavedPlayTurnUnlocked(stored,confirmedTerminal,retainTerminalFailure);
+        const cleared = clearSavedPlayTurnUnlocked(stored, confirmedTerminal, retainTerminalFailure, retireClarificationCopy);
+        if (cleared && retireClarificationCopy) {
+          // A disconnect can park the local envelope before its saved clarification arrives.
+          const key = keptTurnKey(stored);
+          if (localStorage.getItem(key) === stored.serialized) {
+            localStorage.removeItem(key);
+            refreshKeptTurns(stored.request.owner_scope.world_id);
+          }
+        }
+        return cleared;
       });
     } catch(reason) {
       if(latestRef.current.mounted&&latestRef.current.verifiedWorldId===stored.request.owner_scope.world_id)
@@ -5356,12 +5383,24 @@ export function WorldPlanAgentConversation({
       const buildTargetUnavailable = request.surface.surface_id === "build"
         && reason instanceof LiveApiError
         && (reason.code === "build_compose_target_unavailable" || reason.code === "build_contextual_placement_unresolved");
+      const contextualQueryUnclear = request.surface.surface_id === "build"
+        && reason instanceof LiveApiError && reason.code === "build_contextual_query_uncertain";
       if (terminalMatches && sharedConversation) {
-        if (buildTargetUnavailable) setError(reason.message);
-        const cleared=await clearSavedPlayTurn(stored,true,terminalMatches.lifecycle_status !== 'completed');
+        if (buildTargetUnavailable || contextualQueryUnclear) setError(reason.message);
+        const clarifyQuery = contextualQueryUnclear || needsContextualQueryClarification(terminalMatches);
+        const cleared = await clearSavedPlayTurn(stored, true,
+          terminalMatches.lifecycle_status !== 'completed' && !clarifyQuery, clarifyQuery);
         if(!requestOwner.owns(token)||!latestRef.current.mounted)return;
         if(cleared)sharedConversation.setPendingTurn((current) => current?.turnId === request.turn_id ? null : current);
 
+        return;
+      }
+      if (reason instanceof LiveApiError && (reason.code === "build_choice_unavailable" || contextualQueryUnclear)) {
+        const cleared = await clearSavedPlayTurn(stored, true);
+        if (!requestOwner.owns(token) || !latestRef.current.mounted) return;
+        if (cleared) sharedConversation?.setPendingTurn(current => current?.turnId === request.turn_id ? null : current);
+        setError(reason.message);
+        sharedConversation?.setHistoryRefreshNonce(current => current + 1);
         return;
       }
       const attemptRejectedBeforeDispatch = reason instanceof LiveApiError
@@ -5486,7 +5525,8 @@ export function WorldPlanAgentConversation({
   }
 
   async function submitPlay(event?: Pick<FormEvent<HTMLFormElement>, "preventDefault">, discussionOnly = false, questionOverride?: string, explicitRequest?: SurfaceConversationRequest,
-    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext) {
+    freshBuildRetry?:{context:TurnRetryContext;references:WorldBuildAgentTurnRequestV1['build_authored_references']}, retryQuestion?: TurnRetryContext,
+    clarificationChoice?: WorldBuildAgentTurnRequestV1["clarification_choice"]) {
     event?.preventDefault();
     const sendStartedAt = event ? performance.now() : undefined;
     const tourDispatch=guidance?.captureScope()??null;
@@ -5494,7 +5534,7 @@ export function WorldPlanAgentConversation({
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const admittedRun = playMode?.admittedRun;
     const source = buildMode?.savedSource;
-    const message = (questionOverride ?? composerMessage).trim();
+    const message = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     if (!isBuild && playMode && playEditMode && questionOverride === undefined) {
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
@@ -5536,13 +5576,14 @@ export function WorldPlanAgentConversation({
         throw new Error('The original authoring request is no longer active or World context is unavailable. Nothing was sent.');
       if (discussionOnly && !visibleBuildPlacementFailure) return;
       if(explicitRequest?.reviewedStep&&!useWorldGraphForAsk)throw new Error('Enable World context, then resume this step from its saved plan. Nothing was sent.');
-      if(!retryQuestion&&!explicitRequest&&!freshBuildRetry&&!composerReferencesReady){setError('The local reference selection needs recovery; no request was sent.');return;}
-      const referenceInput=retryQuestion?undefined:freshBuildRetry?freshBuildRetry.references:explicitRequest?explicitRequest.authoredReferences
+      if(!clarificationChoice&&!retryQuestion&&!explicitRequest&&!freshBuildRetry&&!composerReferencesReady){setError('The local reference selection needs recovery; no request was sent.');return;}
+      const referenceInput=retryQuestion||clarificationChoice?undefined:freshBuildRetry?freshBuildRetry.references:explicitRequest?explicitRequest.authoredReferences
         :composerReferences.length?authoredReferences(composerReferences):undefined;
       if(referenceInput&&!useWorldGraphForAsk){setError('Enable World context to read the selected references. Nothing was sent.');return;}
       const referenceDraftAtSubmit=composerReferenceState.draft;
       const request: WorldBuildAgentTurnRequestV1 = {
         ...(referenceInput?{build_authored_references:referenceInput}:{}),
+        ...(clarificationChoice ? {clarification_choice: clarificationChoice} : {}),
         ...(explicitRequest?.reviewedStep?{reviewed_step:explicitRequest.reviewedStep}:{}),
         ...(retryQuestion ? {retry_of:{turn_id:retryQuestion.turn_id,revision:retryQuestion.revision,question_only:true,answer_in_conversation:true}} : {}),
         ...(freshBuildRetry?{retry_of:{turn_id:freshBuildRetry.context.turn_id,revision:freshBuildRetry.context.revision}}:{}),
@@ -5573,7 +5614,7 @@ export function WorldPlanAgentConversation({
           const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
             freshBuildRetry?.context.author_interaction==='select_passage',!!freshBuildRetry?.context.reference_image_id,
             freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && !freshBuildRetry,
-            !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty);
+            !clarificationChoice && !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty);
           if(prepared.placementError){
             if(latestRef.current.mounted&&latestRef.current.buildPlacementFenceKey===placementFence
               &&latestRef.current.buildPlacementEpoch===epoch&&latestRef.current.buildPlacementBridge===bridge
@@ -7671,6 +7712,64 @@ export function WorldPlanAgentConversation({
       ?messagePage.messages.find(row=>row.turn_id===turn.turn_id):undefined;
     const completion = graphContextForTurn(turn)?.completion;
     const descriptor = savedMessage?.reply_object;
+    const collaboration = completion && 'collaboration' in completion ? completion.collaboration : undefined;
+    const questions = collaboration?.kind === 'questions' ? collaboration
+      : descriptor?.kind === 'questions' && descriptor.source.document_id === turn.provenance.primary_work.object_id
+        ? descriptor : null;
+    const contextualChoiceRequests = completion?.schema === 'dmb_surface_native_completion_v1'
+      ? completion.contextual_choice_requests ?? (descriptor?.kind === 'questions' ? descriptor.continuations : undefined)
+      : descriptor?.kind === 'questions' ? descriptor.continuations : undefined;
+    const choiceWorkbook = questions?.questions.length === 1 && questions.questions[0].options?.length
+      && verifiedWorldId && history?.conversation_id ? (
+        <ConversationWorkbook
+          key={`choices:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
+          source={turn.assistant_text ?? ''} worldId={verifiedWorldId} conversationId={history.conversation_id}
+          turnId={turn.turn_id} collaboration={{kind:'questions',questions:questions.questions}}
+          disabled={composerBusy}
+          choiceDisabled={!isBuild || historicalAttempt || !visible
+            || buildMode?.savedSource?.worldId !== verifiedWorldId
+            || turn.provenance.world_id !== verifiedWorldId
+            || turn.provenance.surface_id !== 'build'
+            || history.active_conversation_id !== history.conversation_id
+            || buildMode?.savedSource?.documentId !== turn.provenance.primary_work.object_id
+            || displayHistory?.turns.some(later => later.sequence > turn.sequence)}
+          choiceRequests={contextualChoiceRequests}
+          choiceUnavailable={!useWorldGraphForAsk || !buildMode?.composeBridge
+            ? "Open an editable Build page with World context to continue with a choice."
+            : undefined}
+          onChoose={index => {
+            const option = questions.questions[0].options?.[index];
+            if (!option || !useWorldGraphForAsk || !buildMode?.composeBridge) {
+              setError("Open an editable Build page with World context to continue this request.");
+              return;
+            }
+            const message = `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\nMy answer to your clarifying question:\n\nQuestion: ${questions.questions[0].text}\nMy answer: ${option}`;
+            const continuation = contextualChoiceRequests?.[index];
+            const request = continuation ? `${message}\n\nContinue with:\n${continuation}` : message;
+            void submitPlay(undefined, false, request, undefined, undefined, undefined, {
+              turn_id: turn.turn_id, pointer_revision: history.pointer_revision, option_index: index,
+            }).catch(reason => setError(reason instanceof Error ? reason.message : String(reason)));
+          }}
+          onAdd={text => {
+            const pointer = historySnapshotRef.current;
+            const messages = messagePageRef.current;
+            if (!latestRef.current.mounted || !surfaceVisibleRef.current || !latestRef.current.buildSurface
+              || latestRef.current.verifiedWorldId !== verifiedWorldId
+              || latestRef.current.buildDocumentId !== turn.provenance.primary_work.object_id
+              || pointer?.world_id !== verifiedWorldId
+              || pointer.conversation_id !== history.conversation_id
+              || pointer.active_conversation_id !== history.conversation_id
+              || pointer?.pointer_revision !== history.pointer_revision
+              || pointer.turns.some(later => later.sequence > turn.sequence)
+              || (messages && sameHistoryPointer(messages, pointer)
+                && messages.messages.some(later => later.sequence > turn.sequence))) return false;
+            retireComposerReferenceSubmission();
+            composerEditGenerationRef.current += 1;
+            const message = `Continue my original Build request using my answers below.\n\nOriginal request:\n${turn.user_text}\n\n${text}`;
+            setComposerMessage(current => current.trim() ? `${current}\n\n${message}` : message);
+            return true;
+          }} />
+      ) : null;
     const referenceDigest = completion?.schema === 'dmb_build_graph_reference_completion_v1'
       ? completion.action_id === turn.turn_id ? completion.placement_sha256 : null
       : !completion && descriptor?.kind === 'build_graph_reference'
@@ -7722,6 +7821,8 @@ export function WorldPlanAgentConversation({
     </div>);
     const turnReferences=turn.authored_references??(turn.retry_context?.schema==='dmb_turn_retry_context_row_v2'?turn.retry_context.authored_references:null)??savedMessage?.authored_references;
     const selectPassage = isBuild && (turn.retry_context?.author_interaction ?? savedMessage?.author_interaction)==='select_passage';
+    const clarifyContextualQuery = (turn.retry_context?.author_interaction ?? savedMessage?.author_interaction)==='clarify_query';
+    const contextualQueryPrompt = <p>Which source should Buddy check, and what should it verify? No sources were searched.</p>;
     const onOriginalPage = buildMode?.savedSource?.documentId===turn.provenance.primary_work.object_id && !!buildMode?.composeBridge;
     const passagePrompt = (onContinue:()=>Promise<void>) => <div className="world-plan-agent-conversation__turn-status">
       <p>{onOriginalPage ? 'Select the passage on this page that you want Buddy to revise.' : 'Open the original page to select the passage you want Buddy to revise.'}</p>
@@ -7767,12 +7868,13 @@ export function WorldPlanAgentConversation({
             }
           }}>
           <div className="world-plan-agent-conversation__reply-heading"><span className="world-plan-agent-conversation__speaker">Buddy</span></div>
-          {showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
+          {clarifyContextualQuery ? contextualQueryPrompt : choiceWorkbook && contextualChoiceRequests ? null : showReplyPreview ? streamedReplyText : reviewedDraftReply ?? (pageSuggestion ? pageSuggestion.element : turn.assistant_text ? savedMessage?.citation_preview?.status === 'ready' ? <SavedCitationAnswer key={`${scopeKey}:${turn.turn_id}`} preview={savedMessage.citation_preview} answer={turn.assistant_text} worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : <WorldPlanAgentAnswer conversationReply answer={turn.assistant_text}/> : selectPassage || choiceWorkbook ? null : <p>{turn.lifecycle_status === 'completed' ? 'Open Details to inspect this reply.'
             : turn.lifecycle_status === 'accepted' || turn.lifecycle_status === 'running' ? 'Reply in progress.' : 'This reply did not finish.'}</p>)}
           {savedStatblockLinks}
           {draftEditor}
           {variantApproval}
-          {!historicalAttempt && (isBuild || !isReadOnly) && !turn.assistant_text
+          {choiceWorkbook}
+          {!historicalAttempt && !clarifyContextualQuery && (isBuild || !isReadOnly) && !turn.assistant_text
             && ['failed','interrupted'].includes(turn.lifecycle_status)
             && (isBuild ? turn.provenance.surface_id === 'build'
               : turn.provenance.surface_id === 'plan' && turn.provenance.primary_work.object_id === documentId)
@@ -7799,7 +7901,6 @@ export function WorldPlanAgentConversation({
       || completed?.schema === 'dmb_build_image_move_completion_v1'
       || completed?.schema === 'dmb_build_generated_image_completion_v1'
       || completed?.schema === 'dmb_plan_graph_need_clarification_v1' ? null : completed;
-    const collaboration=completed&&'collaboration' in completed?completed.collaboration:undefined;
     const loreTitle = collaboration?.kind === 'lore_page' ? collaboration.destination.title : null;
     const loreDraftSuperseded = loreTitle !== null && history?.turns.some((later) => {
       if (later.sequence <= turn.sequence) return false;
@@ -7823,7 +7924,7 @@ export function WorldPlanAgentConversation({
       ? <SourceCitedAnswer answer={turn.assistant_text} completion={citedCompletion} worldId={verifiedWorldId} turnId={turn.turn_id}
           saved={buildCitedContext ? {targets:buildCitedContext.saved_source_sections??[],basis:buildCitedContext.receipt.source_basis,sourceName:buildCitedContext.saved_source_name??null} : undefined}/> : null;
     const hasSurfaceEvidence = !pageProposalAcknowledgment&&(graphContextForTurn(turn)?.completion?.schema === 'dmb_surface_native_completion_v1' || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v1" || graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v2" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v3" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v4" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v5" || (graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v6"||graphContextForTurn(turn)?.completion?.schema === "dmb_surface_evidence_completion_v7")))));
-    const renderSurfaceEvidence = (citationsOnly = false) => <SurfaceEvidenceAnswer citationsOnly={citationsOnly} completion={graphContextForTurn(turn)!.completion as import("../../api/types").SurfaceEvidenceCompletion|import("../../api/types").SurfaceNativeCompletionV1} buildSourceBasis={buildSource??undefined} nativeScope={(() => {
+    const renderSurfaceEvidence = (citationsOnly = false) => <SurfaceEvidenceAnswer citationsOnly={citationsOnly} hasClarification={!!choiceWorkbook} completion={graphContextForTurn(turn)!.completion as import("../../api/types").SurfaceEvidenceCompletion|import("../../api/types").SurfaceNativeCompletionV1} buildSourceBasis={buildSource??undefined} nativeScope={(() => {
                   const receipt = graphContextForTurn(turn)?.receipt;
                   if (!receipt || !("native_query" in receipt) || !("authority" in receipt.native_query) || !receipt.native_query.authority) return undefined;
                   const {managed_world_id, native_world_id, binding_version, revision_id, scope_mode, campaign_id} = receipt.native_query.authority;
@@ -7875,7 +7976,7 @@ export function WorldPlanAgentConversation({
               </header>}
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
-            {reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
+            {choiceWorkbook && contextualChoiceRequests ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence
               ? renderSurfaceEvidence()
               : citedAnswer ?? <WorldPlanAgentAnswer
@@ -7941,7 +8042,8 @@ export function WorldPlanAgentConversation({
               />}
             {draftEditor}
             {variantApproval}
-            {verifiedWorldId && history?.conversation_id && !pageWorkPlan && <ConversationWorkbook
+            {choiceWorkbook}
+            {verifiedWorldId && history?.conversation_id && !pageWorkPlan && !choiceWorkbook && <ConversationWorkbook
               key={`workbook:${verifiedWorldId}:${history.conversation_id}:${turn.turn_id}`}
               collaboration={collaboration?.kind === 'lore_page' ? undefined : collaboration}
               source={replyText} worldId={verifiedWorldId} conversationId={history.conversation_id}
@@ -7975,7 +8077,8 @@ export function WorldPlanAgentConversation({
           </div>
         ) : failed || interrupted ? (
           <div className="world-plan-agent-conversation__turn-status" ref={node => observeSavedReply(node, turn)}>
-          {!historicalAttempt && isBuild && turn.provenance.surface_id==='build'
+          {clarifyContextualQuery ? contextualQueryPrompt
+            : !historicalAttempt && isBuild && turn.provenance.surface_id==='build'
             ? retryAvailability === "unavailable" || (!turn.retry_context?.eligible && turn.retry_context?.reason !== "send_again")
               ? retryUnavailableNotice : <>
                 <ConversationRecovery question={turn.user_text} blocked={composerBusy} label={isBuild ? "Retry" : undefined} onRetry={() => retrySavedMessage(turn)}/>

@@ -53,6 +53,7 @@ class SurfaceNativeCompletionV1(Strict):
     answer_context_status: t.SurfaceEvidenceStatusV1 | Literal['discussion']
     answer_segments: list[NativeSegment] = Field(max_length=128)
     collaboration: RelationshipCollaborationV3 | ProposedLorePage | None
+    contextual_choice_requests: tuple[str, ...] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_source_citations: list[t.BuildSectionSegmentBindingV1] = Field(max_length=128)
     native_body_citations: list[t.NativeBodyExcerptCitationV1] = Field(max_length=t.MAX_CITATION_SOURCE_READ_IDS)
     native_clause_citations: list[t.NativeStatementClauseCitationV1] = Field(max_length=t.MAX_CITATION_SOURCE_READ_IDS)
@@ -61,6 +62,14 @@ class SurfaceNativeCompletionV1(Strict):
     @model_validator(mode='after')
     def supported_shape(self):
         validate_authored_shape(self.answer_segments)
+        if self.contextual_choice_requests is not None:
+            from .collaboration import ProposedQuestions
+
+            if (self.surface_id != "build" or type(self.collaboration) is not ProposedQuestions
+                    or len(self.collaboration.questions) != 1
+                    or len(self.contextual_choice_requests) != len(self.collaboration.questions[0].options or ())
+                    or any(not request.strip() or len(request) > 2000 for request in self.contextual_choice_requests)):
+                raise ValueError("Contextual choice requests require their exact Build question options")
         build=[s for s in self.answer_segments if isinstance(s,(t.DraftReferenceClaimV1,t.SavedSourceClaimV1,DraftDiscussionV1,StatblockPdfClaim))]
         related = any(isinstance(s,t.RelatedPageClaim) for s in self.answer_segments)
         if related and self.surface_id not in {'build','plan'}:

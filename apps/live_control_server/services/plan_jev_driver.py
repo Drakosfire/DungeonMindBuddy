@@ -879,7 +879,7 @@ class PlanJevDriver:
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
             NativeRetrievalSelectedV2, _current_selection_from_execution, retrieval_ballot_scope, source_expansion_handle,
         )
-        from application_state.agent_conversation.native_source_keywords import keyword_catalog
+        from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
         from .native_retrieval_runtime import (
@@ -933,7 +933,7 @@ class PlanJevDriver:
                     raise ValueError('Pending native selection differs from its admitted ballot')
                 native_offers = {row.handle for row in previous.parent.candidates
                                  if row.handle.startswith(CORPUS_READ_PREFIXES)}
-            metadata = set(keyword_catalog(turn.user_text, scope_sha256)) | {
+            metadata = set(keyword_catalog_for_turn(turn, scope_sha256)) | {
                 source_expansion_handle(turn, scope_sha256=scope_sha256)}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
             known |= pages.keys()

@@ -25,6 +25,7 @@ def _nonblank(value: str) -> str:
 
 _Label = Annotated[str, Field(strict=True, max_length=120), AfterValidator(_nonblank)]
 _Request = Annotated[str, Field(strict=True, max_length=2_000), AfterValidator(_nonblank)]
+_SearchText = Annotated[str, Field(strict=True, max_length=240), AfterValidator(_nonblank)]
 _Reply = Annotated[str, Field(strict=True, max_length=4_000), AfterValidator(_nonblank)]
 
 
@@ -48,6 +49,7 @@ class ContextualHandoffV1(Strict):
     route: Literal["return_to_jev"]
     request: _Request
     basis: tuple[Annotated[int, Field(strict=True, ge=1)], ...] = Field(min_length=1)
+    search_text: _SearchText | None = Field(default=None, exclude_if=lambda value: value is None)
 
 
 ContextualFollowupV1 = Annotated[
@@ -127,6 +129,11 @@ class ContextualBuildSearchV1(Strict):
     submission_id: UUID
     original_sha256: _Digest
     query: _Request
+    search_text: _SearchText | None = Field(default=None, exclude_if=lambda value: value is None)
+
+    @property
+    def lexical_query(self):
+        return self.search_text or self.query
 
     @classmethod
     def from_proposal(
@@ -143,6 +150,7 @@ class ContextualBuildSearchV1(Strict):
             submission_id=submission_id,
             original_sha256=sha256(captured.dialogue[-1].text.encode()).hexdigest(),
             query=proposal.result.request,
+            search_text=proposal.result.search_text,
         )
 
     def require_request(self, *, world_id, original_message, conversation_id=None, submission_id=None):
@@ -189,6 +197,12 @@ def decode_contextual_followup(raw: str, *, message_count: int) -> ContextualFol
 
 def _validate_result(result: ContextualFollowupV1, *, message_count: int) -> None:
     if isinstance(result, ContextualHandoffV1):
+        if result.search_text is not None:
+            from .corpus_source_search import terms
+
+            search_terms = set(terms(result.search_text))
+            if not search_terms or len(search_terms) > 16 or not search_terms <= set(terms(result.request)):
+                raise ValueError("Search text must use a bounded set of terms from the handoff")
         if max(result.basis) > message_count or len(set(result.basis)) != len(result.basis):
             raise ValueError("Clarification basis must identify distinct supplied messages")
     elif isinstance(result, ContextualQuestionV1):
