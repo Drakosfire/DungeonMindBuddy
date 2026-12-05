@@ -1340,6 +1340,9 @@ class AgentConversationService:
                 raise ApplicationStateNotFoundError("conversation not found in verified World")
             if conversation.status != "active":
                 raise ApplicationStateConflictError("conversation is archived")
+            if isinstance(submitted_intent_v2, BuildGraphIntentV1) and submitted_intent_v2.clarification_choice:
+                from .build_clarification_choice import validate_choice
+                validate_choice(conn, submission, pointer, submitted_intent_v2)
             from .retry import validate_predecessor, retain_edge
             retry_parent = validate_predecessor(conn, submission, build_retry_capability)
             advanced = repo.advance_conversation_for_turn(

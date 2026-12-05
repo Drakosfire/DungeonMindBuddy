@@ -101,17 +101,18 @@ function Card({source, identity, mode, items, onAdd, disabled, onSavePlan}: {
   </section>
 }
 
-function ChoiceQuestion({question, options, disabled, onAdd}: {
-  question: string; options: string[]; disabled: boolean; onAdd: (text: string) => void | boolean
+function ChoiceQuestion({question, options, disabled, onAdd, onChoose, choiceUnavailable}: {
+  question: string; options: string[]; disabled: boolean; onChoose?: (index: number) => void; choiceUnavailable?: string; onAdd: (text: string) => void | boolean
 }) {
   const [answer, setAnswer] = useState('')
   const [added, setAdded] = useState(false)
   return <fieldset className="conversation-workbook" disabled={disabled || added}>
     <legend>{question}</legend>
     <div className="conversation-workbook__choices">
-      {options.map(option => <button key={option} type="button" aria-pressed={answer === option}
-        onClick={() => setAnswer(option)}>{option}</button>)}
+      {options.map((option, index) => <button key={option} type="button" disabled={!!choiceUnavailable} aria-pressed={answer === option}
+        onClick={() => onChoose ? onChoose(index) : setAnswer(option)}>{option}</button>)}
     </div>
+    {choiceUnavailable && !disabled && <p>{choiceUnavailable}</p>}
     <WorkbookTextArea aria-label="Your answer" placeholder="Or write your own answer" value={answer}
       onChange={event => setAnswer(event.target.value)} />
     <button type="button" disabled={!answer.trim() || added} onClick={() => {
@@ -123,8 +124,8 @@ function ChoiceQuestion({question, options, disabled, onAdd}: {
 }
 
 /** The author chooses the interpretation. Lists are never promoted to facts or executed. */
-export function ConversationWorkbook({source, worldId, conversationId, turnId, onAdd, disabled=false, choiceDisabled=false, durable, collaboration}: {
-  collaboration?:ConversationCollaboration|ConversationConnectedPageProposal|ConversationRelationshipProposal|null; source: string; worldId: string; conversationId: string; turnId: string; onAdd: (text: string) => void|boolean; disabled?: boolean; choiceDisabled?: boolean; durable?:{disabled:boolean;onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void}
+export function ConversationWorkbook({source, worldId, conversationId, turnId, onAdd, disabled=false, choiceDisabled=false, onChoose, choiceUnavailable, durable, collaboration}: {
+  collaboration?:ConversationCollaboration|ConversationConnectedPageProposal|ConversationRelationshipProposal|null; source: string; worldId: string; conversationId: string; turnId: string; onAdd: (text: string) => void|boolean; disabled?: boolean; choiceDisabled?: boolean; onChoose?: (index: number) => void; choiceUnavailable?: string; durable?:{disabled:boolean;onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void}
 }) {
   const [chosenMode,setMode]=useState<Mode|null|undefined>(undefined)
   const mode=chosenMode===undefined?(collaboration?.kind==='plan'?'plan':collaboration?.kind==='questions'?'questions':null):chosenMode
@@ -135,7 +136,7 @@ export function ConversationWorkbook({source, worldId, conversationId, turnId, o
   if (collaboration?.kind === 'questions' && collaboration.questions.length === 1) {
     const question = collaboration.questions[0]
     if (question.options?.length) return <ChoiceQuestion key={JSON.stringify([identity, question])}
-      question={question.text} options={question.options} disabled={disabled || choiceDisabled} onAdd={onAdd} />
+      question={question.text} options={question.options} disabled={disabled || choiceDisabled} onChoose={onChoose} choiceUnavailable={choiceUnavailable} onAdd={onAdd} />
   }
   return <div><div className="conversation-workbook__choices" hidden={collaboration!==undefined}>
     <button type="button" disabled={disabled} aria-pressed={mode==='plan'} onClick={()=>setMode(mode==='plan'?null:'plan')}>Review plan</button>{' '}
