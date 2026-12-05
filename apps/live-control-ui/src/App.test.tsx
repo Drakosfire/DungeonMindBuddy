@@ -355,11 +355,10 @@ describe("App inspector integration", () => {
     render(<App />);
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Tools" })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(liveApi.getSurfaceSessionViews).toHaveBeenCalledTimes(1);
-    await user.click(screen.getByRole("button", { name: "Tools" }));
     await user.click(screen.getByRole("button", { name: /inspector/i }));
     expect(await screen.findByText(/Select a timeline ref or record event to inspect/i)).toBeInTheDocument();
   });
@@ -478,15 +477,14 @@ describe("App inspector integration", () => {
     expect(screen.getByRole("link", { name: "Build", hidden: true })).toHaveClass("active");
 
     await waitFor(() => {
-      expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument();
+      expect(screen.queryByRole("button", { name: "Tools" })).not.toBeInTheDocument();
     });
     expect(screen.queryByRole("button", { name: "Edit" })).not.toBeInTheDocument();
     expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
-    expect(screen.getByTestId("surface-tool-host")).toBeInTheDocument();
+    expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
 
     const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(screen.getByRole("button", { name: /Find existing object/ }));
+    await user.click(screen.getByRole("button", { name: "Link node" }));
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
     });
@@ -498,12 +496,12 @@ describe("App inspector integration", () => {
     await waitFor(() => {
       expect(document.querySelectorAll(".surface-projection-host")).toHaveLength(1);
     });
-    expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
+    expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
     expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
     } finally { liveApi.setNativeGraphAccessToken(null); fetchSpy.mockRestore(); }
   });
 
-  it("E7: route remount keeps singular ToolHost and Agent chrome", async () => {
+  it("E7: route remount keeps singular Agent chrome without drawers", async () => {
     const buildDocId = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
     const buildRecord = fixtureWorkspaceDocumentRecord({
       document_id: buildDocId,
@@ -590,7 +588,7 @@ describe("App inspector integration", () => {
 
     expect(await screen.findByTestId("build-surface-shell")).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
+      expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
       expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
     });
@@ -615,7 +613,7 @@ describe("App inspector integration", () => {
     await userEvent.setup().click(await screen.findByRole("button", { name: "Open", exact: true }));
     expect(await screen.findByPlaceholderText("Ask Buddy, or tell it what to change…")).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
+      expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
       expect(document.querySelectorAll(".plan-conversation-dock")).toHaveLength(1);
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
       expect(screen.getAllByPlaceholderText("Ask Buddy, or tell it what to change…")).toHaveLength(1);
@@ -631,7 +629,7 @@ describe("App inspector integration", () => {
 
     expect(await screen.findByTestId("build-surface-shell")).toBeInTheDocument();
     await waitFor(() => {
-      expect(document.querySelectorAll('[data-testid="surface-tool-host"]')).toHaveLength(1);
+      expect(screen.queryByTestId("surface-tool-host")).not.toBeInTheDocument();
       expect(screen.queryByTestId("surface-edit-host")).not.toBeInTheDocument();
       expect(document.querySelectorAll('[data-testid="agent-interaction-chrome"]')).toHaveLength(0);
     });

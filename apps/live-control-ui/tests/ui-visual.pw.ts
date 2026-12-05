@@ -10,8 +10,6 @@ const cases = [
   { story: "object-sheet--faction", viewport: narrow, snapshot: "object-faction-narrow.webp" },
   { story: "object-sheet--relationship-heavy", viewport: desktop, snapshot: "object-relationships-desktop.webp" },
   { story: "object-sheet--relationship-heavy", viewport: narrow, snapshot: "object-relationships-narrow.webp" },
-  { story: "visual-contract--tool-host-overlay", viewport: desktop, snapshot: "toolhost-overlay-desktop.webp" },
-  { story: "visual-contract--tool-host-peek", viewport: desktop, snapshot: "toolhost-peek-desktop.webp" },
 ] as const;
 
 test.describe("fixed Buddy visual contract", () => {
@@ -26,9 +24,6 @@ test.describe("fixed Buddy visual contract", () => {
       await page.goto(`/?story=${visualCase.story}&mode=preview`);
       await expect(page.locator("html[data-storyloaded]")).toBeVisible();
       await expect(page.locator("#ladle-root")).not.toBeEmpty();
-      if (visualCase.story === "visual-contract--tool-host-peek") {
-        await expect(page.locator('.app-peek-claim[data-peek-claim="tools"]:not([hidden])')).toBeVisible();
-      }
       await expect(page).toHaveScreenshot(visualCase.snapshot);
     });
   }

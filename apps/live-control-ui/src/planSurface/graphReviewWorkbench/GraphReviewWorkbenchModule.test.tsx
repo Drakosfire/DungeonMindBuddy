@@ -19,7 +19,6 @@ import type {
 import * as agentInteractionProvider from "../../agentInteraction/AgentInteractionProvider";
 import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import type { ProjectionSurfacePublication } from "../../agentInteraction/agentInteractionTypes";
-import { ToolHost } from "../../surfaceInteraction/toolHost/ToolHost";
 import { PeekRegionProvider, PeekRegionSlot } from "../../surfaceInteraction/peekHost";
 import { SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
 import type { PlanContextDescriptor } from "../types";
@@ -184,7 +183,6 @@ function renderWorkbench(
             onLocationSearchChange={options?.onLocationSearchChange}
           />
           <PeekRegionSlot />
-          <ToolHost />
           <LegacyProjectionHostAdapter />
         </PeekRegionProvider>
       </SurfaceContextProvider>
@@ -354,23 +352,21 @@ describe("GraphReviewWorkbenchModule", () => {
     );
     expect(screen.queryByTestId("graph-review-union-preview-retired")).not.toBeInTheDocument();
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: "Diagnostics" })).toBeInTheDocument(),
     );
   });
 
-  it("does not expose a Recap View overlay from the toolbox before a session is loaded", async () => {
-    const user = userEvent.setup();
+  it("does not expose a Recap View overlay from the review header before a session is loaded", async () => {
     window.history.replaceState({}, "", "/ingest");
     renderWorkbench();
 
     await waitFor(() =>
-      expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument(),
+      expect(screen.getByRole("button", { name: "Diagnostics" })).toBeInTheDocument(),
     );
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
 
     expect(screen.queryByRole("button", { name: "Ingest Recap" })).not.toBeInTheDocument();
-    expect(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Graph review session controls")).getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Author Draft" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Author Node" })).not.toBeInTheDocument();
   });
@@ -553,8 +549,7 @@ describe("GraphReviewWorkbenchModule", () => {
     );
   });
 
-  it("opens toolbox with Diagnostics and without a Recap View overlay", async () => {
-    const user = userEvent.setup();
+  it("shows Diagnostics without a Recap View overlay", async () => {
     mockExactRunReviewPackage();
     window.history.replaceState({}, "", "/ingest?campaign=longmont-c2&session=session-23&run=er_run_a");
     renderWorkbench();
@@ -563,10 +558,9 @@ describe("GraphReviewWorkbenchModule", () => {
       expect(screen.getByText("Recap graph visualization requires a managed World.")).toBeInTheDocument(),
     );
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
 
     expect(screen.queryByRole("button", { name: "Ingest Recap" })).not.toBeInTheDocument();
-    expect(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
+    expect(within(screen.getByLabelText("Graph review session controls")).getByRole("button", { name: "Diagnostics" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Author Draft" })).not.toBeInTheDocument();
   });
 
@@ -751,7 +745,7 @@ describe("GraphReviewWorkbenchModule", () => {
     const nullBefore = publishCalls.filter(call => call === null).length;
     view.rerender(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider>
       <IngestRunObservationTestHost context={{...context}} />
-      <PeekRegionSlot /><ToolHost /><LegacyProjectionHostAdapter />
+      <PeekRegionSlot /><LegacyProjectionHostAdapter />
     </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
     await screen.findByLabelText("Campaign");
     expect(publishCalls.filter(call => call === null)).toHaveLength(nullBefore);
@@ -1035,7 +1029,6 @@ describe("GraphReviewWorkbenchModule", () => {
                   sourceReviewRunId={run.run_id}
                 />
                 <PeekRegionSlot />
-                <ToolHost />
                 <LegacyProjectionHostAdapter />
               </PeekRegionProvider>
             </SurfaceContextProvider>
@@ -1061,7 +1054,6 @@ describe("GraphReviewWorkbenchModule", () => {
                 sourceReviewOnly={false}
               />
               <PeekRegionSlot />
-              <ToolHost />
               <LegacyProjectionHostAdapter />
             </PeekRegionProvider>
           </SurfaceContextProvider>

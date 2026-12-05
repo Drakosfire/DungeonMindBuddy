@@ -27,7 +27,6 @@ import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
 import { session23WorldGraphRecapFixture } from "../test/worldGraphRecapFixture";
 import { LegacyProjectionHostAdapter } from "../planSurface/projection/LegacyProjectionHostAdapter";
-import { ToolHost } from "../surfaceInteraction/toolHost/ToolHost";
 import {
   buildInitialWorkspaceDocumentLocalState,
   workspaceDocumentStorageKey,
@@ -39,15 +38,15 @@ import { BuildIngestToolbar } from "./BuildIngestToolbar";
 import { BuildSurfacePage } from "./BuildSurfacePage";
 import { BuildSurfaceShell } from "./BuildSurfaceShell";
 import type { BuildReferenceContextBinding } from "./reference/buildBuildSurfaceInteractionPublication";
-import { BUILD_REFERENCE_CONTEXT_BINDING_ID } from "./reference/buildReferenceIds";
+import { BUILD_FIND_EXISTING_TOOL_ID, BUILD_REFERENCE_CONTEXT_BINDING_ID } from "./reference/buildReferenceIds";
 import { BuildReferenceCapability } from "./reference/BuildReferenceCapability";
 
-function renderBuildPage({ withConversationDock = false, managedWorld = false }: { withConversationDock?: boolean; managedWorld?: boolean } = {}) {
+function renderBuildPage({ withConversationDock = false, managedWorld = false, withProjectionLauncher = false }: { withConversationDock?: boolean; managedWorld?: boolean; withProjectionLauncher?: boolean } = {}) {
   const page = <>
     <SurfaceContextProvider>
       <PeekRegionProvider>
         <BuildSurfacePage />
-        <ToolHost />
+        {withProjectionLauncher && <TestBuildLinkNode />}
         <LegacyProjectionHostAdapter />
       </PeekRegionProvider>
     </SurfaceContextProvider>
@@ -110,6 +109,11 @@ function mockUntitledDraftCreate(documentId = DOC_ID, campaignId = "longmont-c2"
     file_exists: false,
     loaded_revision: 1,
   });
+}
+
+function TestBuildLinkNode() {
+  const { openTool } = useAgentInteraction();
+  return <button type="button" onClick={() => openTool(BUILD_FIND_EXISTING_TOOL_ID)}>Link node</button>;
 }
 
 function BuildPublicationProbe() {
@@ -611,7 +615,7 @@ describe("BuildSurfacePage", () => {
     sessionSpy.mockRestore();
   });
 
-  it("keeps one editor usable with Tools open and navigates changed duplicate headings", async () => {
+  it("keeps one editor usable and navigates changed duplicate headings", async () => {
     const user = userEvent.setup();
     const snapshot = buildLongmontSnapshot(DOC_ID, "Mirathorn", "# Mirathorn\n\n## Guard\n\n## Guard\n");
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshot);
@@ -624,7 +628,7 @@ describe("BuildSurfacePage", () => {
         </MarkdownCanvasSessionProvider>
       </AppChrome>;
     }
-    render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider><Workspace /><ToolHost /></PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
+    render(<AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider><Workspace /></PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>);
     const mountedEditor = await screen.findByTestId("build-markdown-editor");
     await user.click(screen.getByText("Format and outline", { selector: "summary" }));
     const outline = await screen.findByRole("navigation", { name: "On this page" });
@@ -632,7 +636,6 @@ describe("BuildSurfacePage", () => {
     expect(guards).toHaveLength(2);
     await user.click(guards[1]);
     const secondHeadingPosition = current.editor!.state.selection.from;
-    await user.click(screen.getByRole("button", { name: "Tools", exact: true }));
     await act(async () => { current.editor!.chain().focus().insertContentAt(1, "New ").run(); });
     expect(screen.getByTestId("build-markdown-editor")).toBe(mountedEditor);
     expect(current.dirty).toBe(true);
@@ -1127,10 +1130,10 @@ describe("BuildSurfacePage", () => {
           <BuildReferenceCapability documentId={DOC_ID} />
           <BuildIngestToolbar documentId={DOC_ID} />
           <BuildSurfaceShell />
+          <TestBuildLinkNode />
           <AuthorityProbe />
           <InteractionProbe />
         </MarkdownCanvasSessionProvider>
-        <ToolHost />
         <LegacyProjectionHostAdapter />
       </AgentInteractionProvider>,
     );
@@ -1150,8 +1153,7 @@ describe("BuildSurfacePage", () => {
     expect(before.commitCalls).toBe(0);
     expect(before.editorContent).toEqual(editorJson);
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(screen.getByRole("button", { name: /Find existing object/ }));
+    await user.click(screen.getByRole("button", { name: "Link node" }));
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
     });
@@ -1355,7 +1357,6 @@ describe("BuildSurfacePage", () => {
           <SurfaceContextProvider>
             <PeekRegionProvider>
               <BuildSurfacePage />
-              <ToolHost />
               <LegacyProjectionHostAdapter />
             </PeekRegionProvider>
           </SurfaceContextProvider>
@@ -1450,9 +1451,9 @@ describe("BuildSurfacePage", () => {
         <SurfaceContextProvider>
           <PeekRegionProvider>
             <BuildSurfacePage />
-            <ToolHost />
             <LegacyProjectionHostAdapter />
             <PublicationProbe />
+            <TestBuildLinkNode />
           </PeekRegionProvider>
         </SurfaceContextProvider>
       </AgentInteractionProvider>,
@@ -1462,8 +1463,7 @@ describe("BuildSurfacePage", () => {
       expect(latestContext?.documentId).toBe(DOC_ID);
     });
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(screen.getByRole("button", { name: /Find existing object/ }));
+    await user.click(screen.getByRole("button", { name: "Link node" }));
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
     });
@@ -1705,12 +1705,11 @@ describe("BuildSurfacePage", () => {
     });
 
     window.history.pushState({}, "", `/build?documentId=${DOC_ID}&campaign=longmont-c1`);
-    renderBuildPage();
+    renderBuildPage({ withProjectionLauncher: true });
 
     await waitFor(() => expect(screen.getByTestId("build-surface-shell")).toBeInTheDocument());
     await waitFor(() => expect(screen.getByTestId("build-markdown-editor")).toBeInTheDocument());
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(screen.getByRole("button", { name: /Find existing object/ }));
+    await user.click(screen.getByRole("button", { name: "Link node" }));
     await waitFor(() => {
       expect(screen.getByTestId("build-reference-search-projection")).toBeInTheDocument();
     });

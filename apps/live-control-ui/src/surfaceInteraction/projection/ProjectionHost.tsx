@@ -34,7 +34,7 @@ function projectionDrawerClass(size: ProjectionSize | undefined): string {
 
 /**
  * Controlled Projection host shell (BLD-SIH-03a).
- * Owns projection drawer DOM/lifecycle only — Tool launchers belong to ToolHost (BLD-SIH-04).
+ * Owns projection panel DOM and lifecycle.
  */
 export function ProjectionHost({
   active,

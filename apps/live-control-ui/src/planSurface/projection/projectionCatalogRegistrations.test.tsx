@@ -1,8 +1,8 @@
-import { render, screen, waitFor, within } from "@testing-library/react";
+import { useAgentInteraction } from "../../agentInteraction/useAgentInteraction";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { useEffect, type ReactNode } from "react";
-import { ToolHost } from "../../surfaceInteraction/toolHost/ToolHost";
 import { PeekRegionProvider, PeekRegionSlot } from "../../surfaceInteraction/peekHost";
 
 import { fixturePlanSessionDescriptor } from "../config/planSessionDescriptor";
@@ -119,12 +119,17 @@ const ingestSurfaceConfig: SurfaceConfig = {
   theme: {},
 };
 
-// Production owns Tools and Peek outside the projection adapter.
+function CatalogLaunchers({ config }: { config: SurfaceConfig }) {
+  const { activateProjectionTool } = useAgentInteraction();
+  return <>{config.tools.map(tool =>
+    <button key={tool.id} type="button" onClick={() => void activateProjectionTool(tool.id)}>{tool.label}</button>,
+  )}</>;
+}
 function CatalogIntegrationHost({ config, children }: { config: SurfaceConfig; children: ReactNode }) {
   return (
     <PeekRegionProvider>
       <AgentInteractionProjectionTestHost config={config}>
-        <ToolHost />
+        <CatalogLaunchers config={config} />
         {children}
         <PeekRegionSlot />
       </AgentInteractionProjectionTestHost>
@@ -271,8 +276,7 @@ describe("PlanProjectionCatalogRegistration integration", () => {
       </CatalogIntegrationHost>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Recap" }));
+    await user.click(screen.getByRole("button", { name: "Recap" }));
     expect(await screen.findByTestId("recap-module")).toBeVisible();
   });
 
@@ -326,8 +330,7 @@ describe("IngestProjectionCatalogRegistration integration", () => {
       </CatalogIntegrationHost>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Diagnostics" }));
+    await user.click(screen.getByRole("button", { name: "Diagnostics" }));
     await waitFor(() => {
       expect(statuses).toContain("binding_missing");
     });
@@ -357,8 +360,7 @@ describe("IngestProjectionCatalogRegistration integration", () => {
       </CatalogIntegrationHost>,
     );
 
-    await user.click(screen.getByRole("button", { name: "Tools" }));
-    await user.click(within(screen.getByLabelText("Tools toolbar")).getByRole("button", { name: "Diagnostics" }));
+    await user.click(screen.getByRole("button", { name: "Diagnostics" }));
     expect(await screen.findByTestId("diagnostics-panel")).toBeVisible();
     expect(diagnosticsPanelSpy).toHaveBeenCalled();
   });

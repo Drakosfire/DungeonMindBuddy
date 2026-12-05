@@ -83,7 +83,7 @@ it("navigates the current landing through Build and Back/Forward with isolated c
   expect(push).not.toHaveBeenCalled();
   fireEvent.click(build);
   await screen.findByRole("heading", { name: "Build fixture" });
-  expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Tools" })).not.toBeInTheDocument();
   expect(screen.getAllByTestId("authoring-host-probe")).toHaveLength(1);
   fireEvent.click(screen.getByRole("button", { name: "Open fixture projection" }));
   expect(JSON.parse(screen.getByTestId("active-projection").textContent!)).toMatchObject({ kind: "tool", key: "fixture-projection" });
@@ -103,5 +103,5 @@ it("navigates the current landing through Build and Back/Forward with isolated c
   // This fixture publishes tools, not an Ask plugin; the real dock stays gated.
   expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
   expect(JSON.parse(screen.getByTestId("active-projection").textContent!)).toBeNull();
-  expect(screen.getByRole("button", { name: "Tools" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Tools" })).not.toBeInTheDocument();
 });

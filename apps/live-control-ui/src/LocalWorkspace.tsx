@@ -11,7 +11,6 @@ import { WorldAgentConversation, WorldAgentConversationProvider } from "./agentI
 import { AskPluginSlotProvider } from "./agentInteraction/AskPluginSlot";
 import { AgentInteractionChrome } from "./agentInteraction/AgentInteractionChrome";
 import { LegacyProjectionHostAdapter } from "./planSurface/projection/LegacyProjectionHostAdapter";
-import { ToolHost } from "./surfaceInteraction/toolHost/ToolHost";
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 import { WORLD_GRAPH_LENS_DEFAULT_CAMPAIGN_ID } from "./chrome/appChromeConfig";
@@ -54,7 +53,6 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
                     {children}
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>
-                    <ToolHost />
                     <LegacyProjectionHostAdapter />
                     {buddyAvailable && <AgentInteractionChrome />}
                   </> : null}
