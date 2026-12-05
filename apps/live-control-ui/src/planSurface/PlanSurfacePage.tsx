@@ -2607,6 +2607,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
+        {status === "ready" && [RULES_LOOKUP_TOOL, STATBLOCK_WORKBENCH_TOOL, ...(!sceneEncounterContext ? [COMBAT_TOOL] : [])]
+          .map(tool => <button key={tool.id} className="surface-context-action" type="button"
+            onClick={() => void openSceneEncounterTool(tool.id)}>{tool.label}</button>)}
         {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
           <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
           {askSlot && <button ref={sourceLauncherRef} className="surface-context-action" type="button" onClick={() => {
