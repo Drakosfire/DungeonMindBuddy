@@ -3178,6 +3178,68 @@ def test_ordinary_build_refuses_malformed_protected_response_through_app(lane, t
     assert not case.writer.calls
 
 
+@pytest.mark.parametrize('lost_ack', [None, 'sdk_entered', 'response_received'])
+def test_ordinary_build_ballot_uses_its_committed_prefix(lane, tmp_path, monkeypatch, lost_ack):
+    from contextlib import contextmanager
+    from contextvars import ContextVar
+    from application_state.agent_conversation import repository, service
+    from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
+    from application_state.errors import ApplicationStateConflictError
+
+    active = ContextVar('build_ballot_command', default=None)
+    decodes = []
+    commands = []
+    execute = NativePlanSession.execute
+    decode = repository._turn_from_row
+    transaction = service.unit_of_work
+
+    def track_execute(session, command, **fields):
+        commands.append(command)
+        token = active.set((command, getattr(fields.get('outcome'), 'outcome', None)))
+        try:
+            return execute(session, command, **fields)
+        finally:
+            active.reset(token)
+
+    def track_decode(*args, **kwargs):
+        if active.get() is not None:
+            decodes.append(active.get()[0])
+        return decode(*args, **kwargs)
+
+    @contextmanager
+    def lose_commit_ack(dsn):
+        with transaction(dsn) as conn:
+            yield conn
+        current = active.get()
+        if lost_ack is not None and current is not None and current[1] == lost_ack:
+            raise ApplicationStateConflictError('Synthetic loss of Build ballot commit acknowledgment')
+
+    monkeypatch.setattr(NativePlanSession, 'execute', track_execute)
+    monkeypatch.setattr(repository, '_turn_from_row', track_decode)
+    monkeypatch.setattr(service, 'unit_of_work', lose_commit_ack)
+    case = _fresh_case(lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+                       message='Describe A and B.', capture_pending=True)
+    first = [PlanSessionCommand.BUILD_BALLOT, PlanSessionCommand.BUILD_ENTRY]
+    if lost_ack != 'sdk_entered':
+        first.append(PlanSessionCommand.BUILD_OUTCOME)
+    assert decodes and all(command is PlanSessionCommand.BUILD_BALLOT for command in decodes)
+    if lost_ack is None:
+        assert case.response.status_code == 200, case.response.text
+        assert commands == (first + [PlanSessionCommand.BUILD_SELECTION]) * len(decodes)
+        assert case.turn.completion.native_assertion_citations
+        return
+
+    assert case.response.status_code >= 400 and not case.writer.calls
+    assert commands == first
+    assert len(case.decisions.calls) == (2 if lost_ack == 'sdk_entered' else 3)
+    events = case.turn.graph_context_execution.events
+    ballot, = [event for event in events if type(event) is t.NativeRetrievalAuthorizedV1]
+    observed = [event.outcome for event in events if type(event) is t.ProviderOutcomeEventV1
+                and event.provider_attempt_id == ballot.provider_attempt_id]
+    assert observed == (['sdk_entered'] if lost_ack == 'sdk_entered' else ['sdk_entered', 'response_received'])
+    assert not any(type(event) in (t.NativeRetrievalSelectedV1, t.NativeRetrievalSelectedV2) for event in events)
+
+
 def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import (
         assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,
@@ -3382,7 +3444,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
 
     appended = []
-    guarded_selections, guarded_writers, guarded_sources = [], [], []
+    guarded_selections, guarded_writers, guarded_sources, guarded_dispatch = [], [], [], []
     guard_checkpoint = repository.guard_retrieval_checkpoint
 
     def track_guard(conn, turn, checkpoint):
@@ -3392,8 +3454,10 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 guarded = guarded_sources
             elif type(last) is t.BuildWriterEvidenceSelectionV2:
                 guarded = guarded_writers
-            else:
+            elif type(last) is t.ProviderOutcomeEventV1 and last.outcome == 'response_received':
                 guarded = guarded_selections
+            else:
+                guarded = guarded_dispatch
             if not guarded and interrupt_after is None:
                 with conn.transaction(force_rollback=True):
                     conn.execute("UPDATE agent.turn SET request_fingerprint=repeat('a',64) WHERE turn_id=%s",
@@ -3486,6 +3550,19 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             return result
 
         monkeypatch.setattr(AgentConversationService, "_append_pending_retrieval_suffix", interrupt_staging)
+        if interrupt_after == "ballot_response":
+            from application_state.agent_conversation.native_plan_session import _SessionAdmission
+
+            append_ballot = _SessionAdmission._append_pending_retrieval_suffix
+
+            def interrupt_ballot(service, conn, turn, events, **kwargs):
+                result = append_ballot(service, conn, turn, events, **kwargs)
+                if type(events[0]) is t.ProviderOutcomeEventV1 and events[0].outcome == 'response_received':
+                    staged_handoffs.append(events[0].event_id)
+                    raise ApplicationStateConflictError("Injected rollback after staging the ballot outcome")
+                return result
+
+            monkeypatch.setattr(_SessionAdmission, "_append_pending_retrieval_suffix", interrupt_ballot)
         if lose_commit_ack:
             from contextlib import contextmanager
             from application_state.agent_conversation import service as service_module
@@ -3611,6 +3688,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     selections = [row for row in trace['app_storage'] if row['operation'] == 'record_pending_native_selection']
     assert len(guarded_selections) == len(selections)
     assert all(event.outcome == "response_received" for event in guarded_selections)
+    for method in ('enter_pending_app_page_sdk', 'record_pending_app_controller_outcome'):
+        ballot_rows = [row for row in trace['app_storage'] if row['operation'] == method]
+        assert sum('turn_decode_validation' not in row['metrics'] for row in ballot_rows) == len(selections)
     assert len(guarded_writers) == 1
     assert len(guarded_sources) == len(locked_source_observations) == 1
     [direct_observation] = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_direct_sources']
