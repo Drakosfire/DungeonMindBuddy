@@ -113,20 +113,27 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
         if (!session?.pageComposerEnabled || !editor || editor.isDestroyed) return [];
         return pageComposerActions(editor).map(action => ({ ...action, enabled: layoutAllowed && action.enabled, invoke: () => {
             if (live.current !== owner || !liveLayoutAllowed.current || editor.isDestroyed || !editor.isEditable) return;
-            // Selection and availability can change while the shared Edit panel stays open.
+            // Recheck the live selection before applying a layout command.
             const currentAction = pageComposerActions(editor).find(candidate => candidate.id === action.id);
             if (currentAction?.enabled) currentAction.invoke();
         } }));
     }, [owner, session?.pageComposerEnabled, layoutAllowed, layoutRevision]);
-    const publication = useMemo(() => buildBuildSurfaceInteractionPublication({ documentId, acceptedDocument, referenceContext, layoutActions,
+    const publication = useMemo(() => buildBuildSurfaceInteractionPublication({ documentId, acceptedDocument, referenceContext,
         documentSave: acceptedDocument && session ? { saveDisabled: session.saveDisabled, disabledReason: session.saveDisabled ? session.statusLabel : undefined, save: saveDocument } : null,
-    }), [documentId, acceptedDocument, referenceContext, session, saveDocument, layoutActions]);
+    }), [documentId, acceptedDocument, referenceContext, session, saveDocument]);
     usePublishSurfaceInteraction(publication);
     useRulesLookupProjection('build', true);
     useStatblockWorkbenchProjection('build');
     useEffect(() => registerProjectionCatalog({ projectionId: BUILD_REFERENCE_SEARCH_PROJECTION_ID, surfaceId: 'build', kind: 'tool', preferredSize: 'wide', requiredBindingIds: [BUILD_REFERENCE_CONTEXT_BINDING_ID], render: ({ bindings }) => <BuildReferenceSearchProjection bindings={bindings}/> }), [registerProjectionCatalog]);
     const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: preview?.node_id ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { void openNode(nodeId, editor); }, exactGraphScope: null }), [preview?.node_id, openNode]);
     return <GraphNodeChipRuntimeProvider value={runtime}>
+  {acceptedDocument && layoutActions.length > 0 && <details>
+    <summary>Page layout</summary>
+    <div role="group" aria-label="Create page layout">
+      {layoutActions.map(action => <button key={action.id} type="button" disabled={!action.enabled}
+        onClick={action.invoke}>{action.label}</button>)}
+    </div>
+  </details>}
   {children ?? null}
   {opening && <section aria-label="Document object preview">{opening.error ? <><p role="alert">{opening.error}</p><button type="button" onClick={() => void openNode(opening.nodeId, owner.editor ?? undefined)}>Retry object</button></> : <p role="status">Opening object…</p>}<button type="button" onClick={() => { request.current?.abort(); setOpening(null); }}>Close object</button></section>}
   {preview && <NativeGraphObjectPreview reference={preview} onClose={() => setPreview(null)}/>}
