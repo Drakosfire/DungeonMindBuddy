@@ -1059,16 +1059,16 @@ class NativeBodyNavigation:
                         ):
                             for chunk in batched(selected_group, batch.published_group_limit):
                                 issued = observed_native_source_reads(chunk)
-                                results = {}
+                                results = ()
                                 if published and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
                                         results = batch.read_published_group(
                                             tuple(source_key(row) for row in chunk), user_text=user_text,
-                                        ) or {}
-                                for index, (_, grant, _) in enumerate(issued):
-                                    if index in results:
-                                        result = results[index]
+                                        ) or ()
+                                for slot, (_, grant, _) in enumerate(issued):
+                                    if slot < len(results):
+                                        result = results[slot]
                                     else:
                                         with measure('native_source_materialization'):
                                             result = batch.read(source_artifact_id=grant.source_artifact_id,

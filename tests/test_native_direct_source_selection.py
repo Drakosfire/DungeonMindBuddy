@@ -1576,7 +1576,8 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
 
 
 @pytest.mark.parametrize('outcome', [
-    'complete', 'unavailable', 'epoch-changed', 'wide-passage', 'integrity-error', 'nomination-error',
+    'complete', 'unavailable', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
+    'integrity-error', 'nomination-error',
 ])
 def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     publication_lane, tmp_path, monkeypatch, outcome,
@@ -1633,6 +1634,7 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
 
     monkeypatch.setattr(native_source_display, 'source_display_metadata', display)
     requested, adapters, passage_batches, retries = [], [], [], []
+    selected_grants = []
     advance_epoch = False
     repo_type = type(publication_lane.repo)
     original_view = repo_type.open_native_source_view
@@ -1677,17 +1679,33 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                            and e.authorization_event_id in {g.event_id for g in grants}
                            for e in turn.graph_context_execution.events)
             passage_batches.append(tuple(evidence_ids))
+            if outcome == 'revoked-after-defer':
+                selected_grants.extend(grants)
+                reserve_actual = kwargs['reserve_transfer']
+
+                def defer_first(artifact, revision, proof, body_size):
+                    if proof.evidence_ref_id == evidence_ids[0]:
+                        body_size = 2 * (proof.end_byte - proof.start_byte)
+                    return reserve_actual(artifact, revision, proof, body_size)
+
+                kwargs['reserve_transfer'] = defer_first
         elif passage_batches and evidence_ids[0] in passage_batches[0]:
             retries.append(evidence_ids[0])
             if outcome == 'integrity-error' and evidence_ids[0] == passage_batches[0][1]:
                 raise PersistenceIntegrityError('Fixture second source integrity error')
         opened = original_spans(access, evidence_ids, **kwargs)
+        if outcome == 'revoked-after-defer' and passage_batches and evidence_ids == (passage_batches[0][0],):
+            revoked = selected_grants[1]
+            publication_lane.repo.withdraw_native_source(
+                space_id=access.space_id, source_artifact_id=revoked.source_artifact_id,
+                source_revision_id=revoked.source_revision_id,
+            )
         if len(evidence_ids) == 2:
             if outcome == 'integrity-error':
                 raise PersistenceIntegrityError('Fixture group integrity error after transfer')
             if outcome == 'epoch-changed':
                 advance_epoch = True
-            if outcome == 'wide-passage':
+            if outcome in {'wide-passage', 'revoked-after-defer'}:
                 assert opened.passages == (None, None)
             if outcome == 'unavailable':
                 return replace(opened, passages=(opened.passages[0], None), complete=False)
@@ -1731,8 +1749,11 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
         assert case.turn.status == 'interrupted' and case.turn.completion is None
         return
     assert len(passage_batches) == 1
-    assert retries == (list(passage_batches[0])
-                       if outcome in {'epoch-changed', 'wide-passage', 'integrity-error'} else [])
+    if outcome == 'revoked-after-defer':
+        assert retries == [passage_batches[0][0]]
+    else:
+        assert retries == (list(passage_batches[0])
+                           if outcome in {'epoch-changed', 'wide-passage', 'integrity-error'} else [])
     if outcome == 'integrity-error':
         first, = observed
         assert first.authorization_event_id == grants[0].event_id
@@ -1740,7 +1761,9 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
         assert case.turn.status == 'interrupted' and case.turn.completion is None
         return
     assert [e.authorization_event_id for e in observed] == [g.event_id for g in grants]
-    assert [e.excerpt is not None for e in observed] == [True, outcome != 'unavailable']
+    assert [e.excerpt is not None for e in observed] == [
+        True, outcome not in {'unavailable', 'revoked-after-defer'},
+    ]
     available = [e for e in observed if e.excerpt is not None]
     if outcome == 'wide-passage':
         assert all(2 * len(e.excerpt.text.encode()) >= e.catalog.body_bytes for e in available)
