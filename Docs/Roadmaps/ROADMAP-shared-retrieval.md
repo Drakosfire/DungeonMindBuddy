@@ -290,8 +290,9 @@ correction. The remaining cases and latency gate still hold the draft.
 
 The explicit-session cutoff correction put the exact 616-byte Q15 passage
 back into the ordinary writer packet. Overall Q15 coverage still fell from
-6/9 to 5/9 because Jev left a different catalogued match unselected. Use
-the exact selection and omission receipts before changing nomination again.
+6/9 to 5/9. The held offer projection traced the lost item's catalogued
+match to a keyword override of the explicit session-window hint. Use
+the offer and omission receipts before changing nomination again.
 The observed 4.203 s difference came with different Jev decisions and App
 work. [Q15 ordinary receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q15-recovered-the-passage-and-lost-coverage-at-selection)
 

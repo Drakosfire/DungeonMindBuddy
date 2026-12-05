@@ -2570,11 +2570,21 @@ shared 24 pins. Counts from the mixed source matches include nonrecap
 sections and cannot establish a change in Core term candidates.
 
 The exact packet join retained five of the prior six required items and
-added none. The one prior item that dropped was coverable by a catalogued
-match that Jev did not select. Of the three other missing items, two were
-coverable by acquired evidence left out of the final packet and one was
-missing upstream. The change qualified the specific passage recovery.
-Q15 still missed its ordinary coverage gate.
+added none. A different catalogued 649-byte match could have supplied the
+lost item. The shared offer projection replay dropped it at both
+post-search ballot prefixes. The 15 acknowledged keywords bypassed the
+session-window hint that would have kept the passage. The passage itself
+matched the selected keywords. Clearing only the keyword override in the
+projection restored that match and retained the recovered 616-byte pin.
+This replay uses captured catalog hits, the retained source labels and
+the existing scope owner. It establishes the filter's effect on the
+passage. Provider selection and packet coverage under that changed offer
+set remain unproven.
+
+Of the three other missing items, two were individually coverable by
+acquired units the final ballot marked irrelevant, and one was missing
+upstream. The change qualified the specific passage recovery. Q15 still
+missed its ordinary coverage gate.
 
 | Writer-off ordinary Build Q15 | Registered | Cutoff order |
 |---|---:|---:|

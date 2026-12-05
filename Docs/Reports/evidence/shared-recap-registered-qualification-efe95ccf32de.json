@@ -4219,6 +4219,41 @@
       "conversation_deleted_and_404": true,
       "app_removed": true,
       "core_removed": true
+    },
+    "held_post_search_offer_scope": {
+      "scope": "Existing shared source scope over captured lexical matches, exact post-search ledger prefixes, and retained recap display bindings. Excludes downstream candidate construction and provider replay.",
+      "lost_covering_catalogue_passage_width": 649,
+      "ordinary_prefixes": [
+        {
+          "sequence": 22,
+          "projected_section_offers": 32,
+          "lost_survives_scope": false,
+          "recovered_survives_scope": true,
+          "scope_has_episode_focus": false,
+          "scope_has_named_recap_bound": false,
+          "expanded": false,
+          "selected_keywords": 15,
+          "projected_sections_without_keyword_override": 11,
+          "lost_available_without_keyword_override": true,
+          "recovered_available_without_keyword_override": true,
+          "lost_passage_matched_selected_keywords": true
+        },
+        {
+          "sequence": 45,
+          "projected_section_offers": 32,
+          "lost_survives_scope": false,
+          "recovered_survives_scope": true,
+          "scope_has_episode_focus": false,
+          "scope_has_named_recap_bound": false,
+          "expanded": false,
+          "selected_keywords": 15,
+          "projected_sections_without_keyword_override": 11,
+          "lost_available_without_keyword_override": true,
+          "recovered_available_without_keyword_override": true,
+          "lost_passage_matched_selected_keywords": true
+        }
+      ],
+      "other_missing_items_with_individually_covering_acquired_unit_marked_irrelevant": 2
     }
   }
 }
