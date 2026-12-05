@@ -1,0 +1,832 @@
+{
+  "cases": [
+    {
+      "id": "SFX-01",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Was the harbor inspection called off?"
+        },
+        {
+          "role": "assistant",
+          "text": "The log says the inspectors were sent home."
+        },
+        {
+          "role": "user",
+          "text": "Can you show the exact words?"
+        },
+        {
+          "role": "assistant",
+          "text": "I can retrieve the lines from the harbor log."
+        },
+        {
+          "role": "user",
+          "text": "Those lines"
+        }
+      ]
+    },
+    {
+      "id": "SFX-02",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Find where the letter names the ship and where it gives its destination."
+        },
+        {
+          "role": "assistant",
+          "text": "The two details occur in separate passages."
+        },
+        {
+          "role": "user",
+          "text": "Only one excerpt will fit on my card."
+        },
+        {
+          "role": "assistant",
+          "text": "I can pull the ship-name line or the destination line."
+        },
+        {
+          "role": "user",
+          "text": "Those lines"
+        }
+      ]
+    },
+    {
+      "id": "SFX-03",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Which letter names the ship?"
+        },
+        {
+          "role": "assistant",
+          "text": "The harbor letter names it in the opening line."
+        },
+        {
+          "role": "user",
+          "text": "That is the one I needed."
+        },
+        {
+          "role": "assistant",
+          "text": "I’ve cited the opening line above."
+        },
+        {
+          "role": "user",
+          "text": "Perfect"
+        }
+      ]
+    },
+    {
+      "id": "SFX-04",
+      "messages": [
+        {
+          "role": "user",
+          "text": "There were two hearings about the mural, right?"
+        },
+        {
+          "role": "assistant",
+          "text": "Yes, one at dawn and one at dusk."
+        },
+        {
+          "role": "user",
+          "text": "I only want one of them checked for who was there."
+        },
+        {
+          "role": "assistant",
+          "text": "Which should I check, the dawn hearing or the later hearing at dusk?"
+        },
+        {
+          "role": "user",
+          "text": "Earlier"
+        }
+      ]
+    },
+    {
+      "id": "SFX-05",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Line up the mural hearing and the ferry inspection."
+        },
+        {
+          "role": "assistant",
+          "text": "I have two timelines, one for each."
+        },
+        {
+          "role": "user",
+          "text": "I need to move back to an earlier entry."
+        },
+        {
+          "role": "assistant",
+          "text": "Should I move earlier in the hearing timeline or the ferry timeline?"
+        },
+        {
+          "role": "user",
+          "text": "Earlier"
+        }
+      ]
+    },
+    {
+      "id": "SFX-06",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Could the missing mural have been intentional?"
+        },
+        {
+          "role": "assistant",
+          "text": "Possible, but the account only calls it missing."
+        },
+        {
+          "role": "user",
+          "text": "Right, I wanted to know what was actually recorded."
+        },
+        {
+          "role": "assistant",
+          "text": "That leaves the cause open."
+        },
+        {
+          "role": "user",
+          "text": "Fair"
+        }
+      ]
+    },
+    {
+      "id": "SFX-07",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I thought the gate never reopened."
+        },
+        {
+          "role": "assistant",
+          "text": "The keeper’s log records one reopening during the storm."
+        },
+        {
+          "role": "user",
+          "text": "It did?"
+        }
+      ]
+    },
+    {
+      "id": "SFX-08",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Did the gate reopen, and did the bell crack?"
+        },
+        {
+          "role": "assistant",
+          "text": "Both occurred, and they are recorded separately."
+        },
+        {
+          "role": "user",
+          "text": "That surprises me."
+        },
+        {
+          "role": "assistant",
+          "text": "The gate reopened once. The bell cracked that night."
+        },
+        {
+          "role": "user",
+          "text": "It did?"
+        }
+      ]
+    },
+    {
+      "id": "SFX-09",
+      "messages": [
+        {
+          "role": "user",
+          "text": "What was unusual about the gate log?"
+        },
+        {
+          "role": "assistant",
+          "text": "The gate reopened once during a storm, against the keeper’s standing order."
+        },
+        {
+          "role": "user",
+          "text": "Wild"
+        }
+      ]
+    },
+    {
+      "id": "SFX-10",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I need the salt permit’s date and the signer."
+        },
+        {
+          "role": "assistant",
+          "text": "The date is in the permit and the signer is named in a receipt."
+        },
+        {
+          "role": "user",
+          "text": "Both records are public."
+        },
+        {
+          "role": "assistant",
+          "text": "I can check the permit date or open the receipt to verify who signed."
+        },
+        {
+          "role": "user",
+          "text": "Do both"
+        }
+      ]
+    },
+    {
+      "id": "SFX-11",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The salt permit needs a date check, a signer check, and a translation."
+        },
+        {
+          "role": "assistant",
+          "text": "I can handle any two first."
+        },
+        {
+          "role": "user",
+          "text": "I’m leaving one for tomorrow."
+        },
+        {
+          "role": "assistant",
+          "text": "Which two should I work on now?"
+        },
+        {
+          "role": "user",
+          "text": "Do both"
+        }
+      ]
+    },
+    {
+      "id": "SFX-12",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Was the date on the permit or the receipt?"
+        },
+        {
+          "role": "assistant",
+          "text": "It was on the permit. The receipt only records payment."
+        },
+        {
+          "role": "user",
+          "text": "Good catch"
+        }
+      ]
+    },
+    {
+      "id": "SFX-13",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Caption this first witness sketch in one sentence."
+        },
+        {
+          "role": "assistant",
+          "text": "A woman in a red scarf watches from the archway."
+        },
+        {
+          "role": "user",
+          "text": "Use an eyewitness voice, no speculation."
+        },
+        {
+          "role": "assistant",
+          "text": "I saw a woman in a red scarf watching from the archway."
+        },
+        {
+          "role": "user",
+          "text": "Now I have selected the witness sketch of the empty stair."
+        },
+        {
+          "role": "assistant",
+          "text": "How would you like this new caption written?"
+        },
+        {
+          "role": "user",
+          "text": "Same style"
+        }
+      ]
+    },
+    {
+      "id": "SFX-14",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Give me an eyewitness caption and an archival caption."
+        },
+        {
+          "role": "assistant",
+          "text": "The eyewitness caption uses first person. The archival version is terse and third person."
+        },
+        {
+          "role": "user",
+          "text": "I’ve selected another sketch."
+        },
+        {
+          "role": "assistant",
+          "text": "Which of those styles should I use for the new caption?"
+        },
+        {
+          "role": "user",
+          "text": "Same style"
+        }
+      ]
+    },
+    {
+      "id": "SFX-15",
+      "messages": [
+        {
+          "role": "user",
+          "text": "That caption sounds like an omniscient narrator."
+        },
+        {
+          "role": "assistant",
+          "text": "“I saw a woman in a red scarf watching from the archway.”"
+        },
+        {
+          "role": "user",
+          "text": "Works now"
+        }
+      ]
+    },
+    {
+      "id": "SFX-16",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Give me three possible dock names. Nothing nautical."
+        },
+        {
+          "role": "assistant",
+          "text": "Lantern End, Bridge Court, and The Steps."
+        },
+        {
+          "role": "user",
+          "text": "Avoid court names too."
+        },
+        {
+          "role": "assistant",
+          "text": "Lantern End and The Steps remain viable."
+        },
+        {
+          "role": "user",
+          "text": "One more"
+        }
+      ]
+    },
+    {
+      "id": "SFX-17",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Give me names and motives for the dock crew."
+        },
+        {
+          "role": "assistant",
+          "text": "I’ve listed three names and three motives."
+        },
+        {
+          "role": "user",
+          "text": "I have room for one more item."
+        },
+        {
+          "role": "assistant",
+          "text": "Do you want another name or another motive?"
+        },
+        {
+          "role": "user",
+          "text": "One more"
+        }
+      ]
+    },
+    {
+      "id": "SFX-18",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Give me options for the dock crew’s names."
+        },
+        {
+          "role": "assistant",
+          "text": "Here are the three you asked for. Would you like others?"
+        },
+        {
+          "role": "user",
+          "text": "Plenty"
+        }
+      ]
+    },
+    {
+      "id": "SFX-19",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Describe the chorus from the published notes."
+        },
+        {
+          "role": "assistant",
+          "text": "Do you want the composer’s interpretation?"
+        },
+        {
+          "role": "user",
+          "text": "If I rule that out, give me the archivist’s description instead."
+        },
+        {
+          "role": "assistant",
+          "text": "Here is the composer’s interpretation."
+        },
+        {
+          "role": "user",
+          "text": "Not that"
+        }
+      ]
+    },
+    {
+      "id": "SFX-20",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Give me a description of the chorus."
+        },
+        {
+          "role": "assistant",
+          "text": "We have the composer’s interpretation, the archivist’s description, and a visitor’s diary."
+        },
+        {
+          "role": "user",
+          "text": "I haven’t picked which perspective to use."
+        },
+        {
+          "role": "assistant",
+          "text": "Here is the composer’s interpretation."
+        },
+        {
+          "role": "user",
+          "text": "Not that"
+        }
+      ]
+    },
+    {
+      "id": "SFX-21",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Is the composer’s quote already on the page?"
+        },
+        {
+          "role": "assistant",
+          "text": "Yes. Would you like me to replace it?"
+        },
+        {
+          "role": "user",
+          "text": "Leave it"
+        }
+      ]
+    },
+    {
+      "id": "SFX-22",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Who carried the mirror to the vault?"
+        },
+        {
+          "role": "assistant",
+          "text": "The account identifies Mara as the person who carried it."
+        },
+        {
+          "role": "user",
+          "text": "Which page?"
+        }
+      ]
+    },
+    {
+      "id": "SFX-23",
+      "messages": [
+        {
+          "role": "user",
+          "text": "I need to confirm who carried the mirror and who locked the vault."
+        },
+        {
+          "role": "assistant",
+          "text": "Mara carried it. The locksmith locked the vault. Each fact is in a different document."
+        },
+        {
+          "role": "user",
+          "text": "Which page?"
+        }
+      ]
+    },
+    {
+      "id": "SFX-24",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Was the mirror already in the vault before the hearing?"
+        },
+        {
+          "role": "assistant",
+          "text": "No. The account describes it arriving afterward."
+        },
+        {
+          "role": "user",
+          "text": "Gotcha"
+        }
+      ]
+    },
+    {
+      "id": "SFX-25",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Draft a one-line toll notice. The charge is three copper."
+        },
+        {
+          "role": "assistant",
+          "text": "“Crossing toll: three silver.”"
+        },
+        {
+          "role": "user",
+          "text": "Use copper, keep the rest."
+        },
+        {
+          "role": "assistant",
+          "text": "“Crossing toll: three silver.”"
+        },
+        {
+          "role": "user",
+          "text": "Still wrong"
+        }
+      ]
+    },
+    {
+      "id": "SFX-26",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The toll notice might have the wrong amount or the wrong opening time."
+        },
+        {
+          "role": "assistant",
+          "text": "The notice says three silver at sunrise."
+        },
+        {
+          "role": "user",
+          "text": "I’m only correcting one on this pass."
+        },
+        {
+          "role": "assistant",
+          "text": "I still don’t know which value should change."
+        },
+        {
+          "role": "user",
+          "text": "Still wrong"
+        }
+      ]
+    },
+    {
+      "id": "SFX-27",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Copper, not silver."
+        },
+        {
+          "role": "assistant",
+          "text": "“Crossing toll: three copper.”"
+        },
+        {
+          "role": "user",
+          "text": "Much better"
+        }
+      ]
+    },
+    {
+      "id": "SFX-28",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Compare the new clock sketch to the old one."
+        },
+        {
+          "role": "assistant",
+          "text": "I’ll describe how the new sketch differs from the old one."
+        },
+        {
+          "role": "user",
+          "text": "Actually I want to describe the older design for an archive."
+        },
+        {
+          "role": "assistant",
+          "text": "I’ve framed this as changes added in the new sketch."
+        },
+        {
+          "role": "user",
+          "text": "Other way"
+        }
+      ]
+    },
+    {
+      "id": "SFX-29",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The clock-room account may have the two entrances reversed, or the events out of order."
+        },
+        {
+          "role": "assistant",
+          "text": "The draft has the west entrance first and the chime before the search."
+        },
+        {
+          "role": "user",
+          "text": "I’m fixing one ordering issue at a time."
+        },
+        {
+          "role": "assistant",
+          "text": "I can reverse either order."
+        },
+        {
+          "role": "user",
+          "text": "Other way"
+        }
+      ]
+    },
+    {
+      "id": "SFX-30",
+      "messages": [
+        {
+          "role": "user",
+          "text": "What I meant is that the chime came after the search."
+        },
+        {
+          "role": "assistant",
+          "text": "So the sequence is search first, then the chime."
+        },
+        {
+          "role": "user",
+          "text": "Exactly"
+        }
+      ]
+    },
+    {
+      "id": "SFX-31",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Why does the hall make quiet sounds so loud?"
+        },
+        {
+          "role": "assistant",
+          "text": "The chamber has a strong acoustic resonance."
+        },
+        {
+          "role": "user",
+          "text": "?"
+        }
+      ]
+    },
+    {
+      "id": "SFX-32",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Tell me what the hall sounded like and whether the guide was reliable."
+        },
+        {
+          "role": "assistant",
+          "text": "The hall showed acoustic resonance. The guide was an unreliable narrator."
+        },
+        {
+          "role": "user",
+          "text": "?"
+        }
+      ]
+    },
+    {
+      "id": "SFX-33",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Does resonance mean there were two speakers?"
+        },
+        {
+          "role": "assistant",
+          "text": "No. It describes how the space reinforced sound from one source."
+        },
+        {
+          "role": "user",
+          "text": "Ah okay"
+        }
+      ]
+    },
+    {
+      "id": "SFX-34",
+      "messages": [
+        {
+          "role": "user",
+          "text": "The older beacon is stone. The new one is bronze."
+        },
+        {
+          "role": "assistant",
+          "text": "Which beacon is this about?"
+        },
+        {
+          "role": "user",
+          "text": "The bronze beacon only. Keep the older one out of the draft."
+        },
+        {
+          "role": "assistant",
+          "text": "Should the draft be added to the page?"
+        },
+        {
+          "role": "user",
+          "text": "No. I want the text in chat for review."
+        },
+        {
+          "role": "assistant",
+          "text": "One short paragraph, then?"
+        },
+        {
+          "role": "user",
+          "text": "Yes, focus only on its construction."
+        },
+        {
+          "role": "assistant",
+          "text": "Shall I draft that one bronze-beacon paragraph for review?"
+        },
+        {
+          "role": "user",
+          "text": "Please proceed"
+        }
+      ]
+    },
+    {
+      "id": "SFX-35",
+      "messages": [
+        {
+          "role": "user",
+          "text": "We need to work on both beacons."
+        },
+        {
+          "role": "assistant",
+          "text": "One needs a provenance check and one needs a draft."
+        },
+        {
+          "role": "user",
+          "text": "The older one needs the provenance check."
+        },
+        {
+          "role": "assistant",
+          "text": "I can start there."
+        },
+        {
+          "role": "user",
+          "text": "The new bronze one also needs a short paragraph."
+        },
+        {
+          "role": "assistant",
+          "text": "I can do either first."
+        },
+        {
+          "role": "user",
+          "text": "I only have time to review one result now."
+        },
+        {
+          "role": "assistant",
+          "text": "Which should I start, research on the old beacon or the new draft?"
+        },
+        {
+          "role": "user",
+          "text": "Please proceed"
+        }
+      ]
+    },
+    {
+      "id": "SFX-36",
+      "messages": [
+        {
+          "role": "user",
+          "text": "Did you deliver the bronze draft in chat?"
+        },
+        {
+          "role": "assistant",
+          "text": "Yes. Is there anything else to change?"
+        },
+        {
+          "role": "user",
+          "text": "No more changes."
+        },
+        {
+          "role": "assistant",
+          "text": "Okay, the draft is ready for your review."
+        },
+        {
+          "role": "user",
+          "text": "All set"
+        }
+      ]
+    }
+  ]
+}
