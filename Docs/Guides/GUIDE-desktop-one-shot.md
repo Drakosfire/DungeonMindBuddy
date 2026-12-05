@@ -55,6 +55,10 @@ and **Find source passages** opens Buddy for that scene. The review lists which
 scenes contain saved passage links. A title or page number in the notes requires
 the GM to look up the source separately.
 
+**Begin at** suggests the opening of the saved Plan. If you insert and save a
+cold open, the next review suggests that scene. Choose another scene in the menu
+when you want to start there.
+
 If you know the source, open **Browse saved sources** in scene prep. Load the
 World’s saved documents, choose a document and section, check the preview, and
 choose **Add passage to** the named scene. The link opens that section in Plan

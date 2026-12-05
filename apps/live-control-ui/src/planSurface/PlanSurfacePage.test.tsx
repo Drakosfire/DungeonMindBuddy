@@ -3192,7 +3192,7 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, markdown);
   const sessionApi = await import('../combat/runEncountersApi');
   const preview = vi.spyOn(sessionApi, 'previewSession').mockImplementation(async (_world, source, entry) => ({
-    request: {...source, schema_version:'dmb_world_session_create_v1', entry_scene_id:entry ?? null, encounters:[]},
+    request: {...source, schema_version:'dmb_world_session_create_v1', entry_scene_id:entry ?? 'scene:arrival', encounters:[]},
     scenes:[{scene_id:'scene:arrival',name:'Arrival',template:null,encounter_name:null,enemies:[]},
       {scene_id:'scene:warehouse',name:'Warehouse',template:null,encounter_name:null,enemies:[]}],
     excluded_orphan_count:0,
@@ -3256,6 +3256,10 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
   expect(getCommitted).toHaveBeenCalledWith(record.document_id);
   const review = within(await screen.findByRole('region',{name:'Session preparation'}));
+  const beginAt = await review.findByRole('combobox', {name: 'Begin at'});
+  expect(beginAt).toHaveValue('scene:arrival');
+  fireEvent.change(beginAt, {target: {value: 'scene:warehouse'}});
+  expect(beginAt).toHaveValue('scene:warehouse');
   expect(await review.findByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
   expect(review.getByText('Follow the keeper → Warehouse')).toBeInTheDocument();
   expect(review.getByText("1 of 2 scenes have saved passage links.")).toBeInTheDocument();
