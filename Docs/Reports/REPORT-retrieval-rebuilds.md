@@ -2852,9 +2852,12 @@ catalogue matched all 31 predicted pins in order, and the incoming
 passage proof from the retained packet leaves the newly recovered item
 uncovered. The held swap isolates the shortlist mechanism. The ordinary
 timing and work deltas include changed Jev decisions and cannot isolate
-that mechanism. The disjoint trace attributes the largest observed increase
-to App storage even though the SQL and commit tag totals held. The trace
-doesn't establish which timings would persist with fixed provider responses.
+that mechanism. The largest increase inside accounted App storage was
+`settle_pending_build_source` at 349 → 1,087 ms, including its source
+materialization callback at 240 → 979 ms. This callback ran outside the
+App transaction and before the search grant, so the later swap could not
+have caused that increase. Later selection and observation validations also
+took more time. The trace leaves their cause open.
 
 Independent review required the search owner to check the original user
 request, contextual scope, lexical query and exact-revision presentation

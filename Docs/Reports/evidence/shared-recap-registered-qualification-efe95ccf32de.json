@@ -5794,7 +5794,19 @@
       "candidate_conversation_after_deletion_status": 404,
       "ordered_pins_joined_to_projection": 31,
       "incoming_pin_exact_packet_reopen_bytes": 863,
-      "recovered_item_still_coverable_after_removing_containing_passage_proof": false
+      "recovered_item_still_coverable_after_removing_containing_passage_proof": false,
+      "pre_search_build_settlement": {
+        "app_operation": "settle_pending_build_source",
+        "disjoint_before_ready_ms_previous_candidate": [
+          348.8,
+          1087.0
+        ],
+        "inclusive_source_materialization_ms_previous_candidate": [
+          240.0,
+          978.8
+        ],
+        "relationship": "Source materialization runs outside the App transaction inside the operation envelope and precedes the search grant and shortlist swap."
+      }
     }
   }
 }
