@@ -3726,7 +3726,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
           answer_context_status:'discussion' as const,
           answer_segments:[{kind:'connective' as const,text:base.assistant_text}], citation_map:null, source_citations:[],
           collaboration:{kind:'questions' as const,questions:[{
-            text:'Which record should I use?',options:['The played recap','The draft'],
+            text:'Which record should I use?',options:['The played recap ','The draft'],
           }]}}},
     };
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue({
@@ -3743,7 +3743,12 @@ describe("one App-level World conversation host across Plan and Play", () => {
             document_id:'source-one',surface_id:'build' as const}},
       })};
     });
-    render(<Harness initial="build" buildBridge={retryBridge()} />);
+    const bridge = retryBridge();
+    const captured = insertionCapture();
+    vi.mocked(bridge.capture).mockResolvedValue({
+      ...captured, basis: {...captured.basis, selection: {end: 4, text: "site"}},
+    });
+    render(<Harness initial="build" buildBridge={bridge} />);
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     const option = await screen.findByRole('button',{name:'The played recap'});
     const composer = screen.getByLabelText('Message DungeonBuddy');
@@ -3756,13 +3761,15 @@ describe("one App-level World conversation host across Plan and Play", () => {
       fireEvent.click(option);
       await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
       expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+        build_write_capability: expect.objectContaining({basis: expect.any(Object)}),
         clarification_choice: {turn_id: row.turn_id, pointer_revision: 1, option_index: 0},
         message: 'Continue my original Build request using my answers below.\n\nOriginal request:\n'
           + 'Check what the Exchange called itself.\n\nMy answer to your clarifying question:\n\n'
-          + 'Question: Which record should I use?\nMy answer: The played recap',
+          + 'Question: Which record should I use?\nMy answer: The played recap ',
       });
     }
     expect(composer).toHaveValue('');
+    expect(bridge.insert).not.toHaveBeenCalled();
   });
 
   it('opens a named related saved-page citation inline without technical details through the mounted Build conversation',async()=>{

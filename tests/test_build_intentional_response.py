@@ -853,7 +853,7 @@ def test_fresh_build_source_ballot_distinguishes_corpus_research_from_anchored_c
     assert c.known_semantics(old_menu, c.SCOPED_BUILD_RESOLVER_DIGEST)
 
 
-@pytest.mark.parametrize("change", [None, "later_turn", "stale_pointer", "other_page", "altered_answer"])
+@pytest.mark.parametrize("change", [None, "mixed", "later_turn", "stale_pointer", "other_page", "altered_answer"])
 def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypatch, change):
     from types import SimpleNamespace as Record
     from uuid import uuid4
@@ -870,6 +870,8 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
                    "Question: Which direction?\nMy answer: Outline its history"),
     )
     latest = Record(turn_id=uuid4()) if change == "later_turn" else saved
+    if change == "mixed":
+        latest = Record(envelope=saved)
     monkeypatch.setattr(choices.repository, "list_turn_page", lambda *args, **kwargs: ([latest], False))
     reply = {"kind": "questions", "source": {"surface_id": "build", "document_id": "current-page"},
              "questions": [{"text": "Which direction?", "options": ["Name the site", "Outline its history"]}]}
@@ -880,7 +882,7 @@ def test_saved_clarification_choice_is_bound_to_the_latest_build_reply(monkeypat
         submission.user_text += " and update every related page"
     pointer = Record(revision=4 if change == "stale_pointer" else 3)
     intent = Record(clarification_choice=choice)
-    if change is None:
+    if change in (None, "mixed"):
         choices.validate_choice(None, submission, pointer, intent)
     else:
         with pytest.raises(choices.BuildClarificationChoiceUnavailable):

@@ -5506,7 +5506,7 @@ export function WorldPlanAgentConversation({
     if (questionOverride === undefined) setRetryPresentationOrigin(null);
     const admittedRun = playMode?.admittedRun;
     const source = buildMode?.savedSource;
-    const message = (questionOverride ?? composerMessage).trim();
+    const message = clarificationChoice ? questionOverride ?? "" : (questionOverride ?? composerMessage).trim();
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     if (!isBuild && playMode && playEditMode && questionOverride === undefined) {
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
@@ -5583,9 +5583,9 @@ export function WorldPlanAgentConversation({
         let initializedConversation=false;
         try {
           const workingContextReady = timing?.startSendWork("working-context");
-          const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss'||!!clarificationChoice,
+          const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
             freshBuildRetry?.context.author_interaction==='select_passage',!!freshBuildRetry?.context.reference_image_id,
-            freshBuildRetry?.context.reference_image_id, !clarificationChoice && !retryQuestion && !explicitRequest && !freshBuildRetry,
+            freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && !freshBuildRetry,
             !clarificationChoice && !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty);
           if(prepared.placementError){
             if(latestRef.current.mounted&&latestRef.current.buildPlacementFenceKey===placementFence

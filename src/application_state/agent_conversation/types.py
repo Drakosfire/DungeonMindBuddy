@@ -1108,7 +1108,7 @@ class BuildGraphIntentV1(SubmittedTurnIntentV1):
     def validate_build(self) -> "BuildGraphIntentV1":
         if self.clarification_choice is not None and (
             self.retry_of is not None or self.reviewed_step is not None
-            or self.build_draft_context_sha256 is None or self.build_write_capability_sha256 is not None
+            or self.build_draft_context_sha256 is None
             or self.build_image_move_capture_sha256 is not None
             or getattr(self, "authored_references", None) is not None
         ):

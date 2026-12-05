@@ -319,7 +319,7 @@ class AgentTurnRequest(BaseModel):
                 self.surface.surface_id != "build" or self.graph_request.mode != "world"
                 or self.primary_work is None or self.primary_work.kind != "build"
                 or self.build_draft_context is None or self.retry_of is not None
-                or self.reviewed_step is not None or self.build_write_capability is not None
+                or self.reviewed_step is not None
                 or self.build_image_move_capture is not None or self.build_authored_references is not None):
             raise ValueError("A clarification choice requires ordinary captured World Build context")
         if self.retry_of is not None and (self.surface.surface_id != "build" or self.graph_request.mode != "world" or self.build_draft_context is None or self.reviewed_step is not None):

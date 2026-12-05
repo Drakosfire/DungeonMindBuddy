@@ -18,9 +18,10 @@ def validate_choice(conn, submission, pointer, intent):
         conn, submission.world_id, submission.conversation_id,
         limit=1, before_sequence=None, lookahead=False,
     )
-    if not turns or getattr(turns[0], "envelope", turns[0]).turn_id != choice.turn_id:
+    turn = turns[0] if turns else None
+    envelope = getattr(turn, "envelope", turn)
+    if envelope is None or envelope.turn_id != choice.turn_id:
         raise BuildClarificationChoiceUnavailable("This question is no longer the latest reply.")
-    turn = turns[0]
     reply = _reply_object(turn, submission.world_id, submission.conversation_id)
     if (not reply or reply["kind"] != "questions"
             or reply["source"]["surface_id"] != "build"
@@ -33,7 +34,7 @@ def validate_choice(conn, submission, pointer, intent):
     if not options or choice.option_index >= len(options):
         raise BuildClarificationChoiceUnavailable("That answer is not available for the saved question.")
     expected_message = (
-        f"Continue my original Build request using my answers below.\n\nOriginal request:\n{turn.user_text}\n\n"
+        f"Continue my original Build request using my answers below.\n\nOriginal request:\n{envelope.user_text}\n\n"
         f"My answer to your clarifying question:\n\nQuestion: {question['text']}\n"
         f"My answer: {options[choice.option_index]}"
     )
