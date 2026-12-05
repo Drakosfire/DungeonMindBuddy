@@ -59,6 +59,15 @@ Start in **Plan** on *Surface tree down*. Give the GM this prompt before demonst
 
 Capture the first hesitation and ask “Where is the party now?” while the GM is reading ahead. Use that observation to decide whether the current-scene cue and return action are clear enough. Carry the same exercise into deployed desktop acceptance. Starting combat and resuming its tracker after reload remain separate slice 4 checks.
 
+### Uncoached Sheep baseline
+
+Two independent agents rehearsed the desktop workflow on December 4, 2026, on serving revision `5f792e19233b4ca8f12fc61cfcfc28e94dc82e4b`. Their browser inventories were empty, so an operator performed their requested UI actions and relayed the visible state. They read local copies of the same source and authored notes for long passages. The operator supplied no authoring steps or repairs. The six-page publisher text was saved in Build. Whole-document extraction failed, and reviewed extraction of the opening published Shinebright and Noke to the test World.
+
+- **Authoring.** The author found the source, drafted five sections, and used **Prepare Plan for Play**. Buddy saved the five playable cards plus a generic opening. The author verified the cards and left the Plan ready to launch. The saved Plan had page numbers in prose, with no verified source deep links, playable fork bindings, or captured encounters.
+- **Running.** The separate GM launched the saved Plan, inspected Noke’s scene, followed **Next scene** to the ending without advancing the party, and saved a reopenable checkpoint. At the table, the GM needed the source for the pursuit clue and monster mechanics. All six scenes lacked a prepared encounter. The GM identified a conflict between the printed restoration outcome and the wand’s misfire rules.
+
+For the next run, ask the author to hand over a ready-to-run adventure using the shipped controls and ordinary product help. Check that the GM can open an exact source reference for the pursuit, choose or bypass combat with a captured roster, and see the source conflict at the point of the wand decision. Verify player choices using the saved Plan and live session state. Keep this baseline as a record of the friction before those changes. [Serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/47481972091)
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
