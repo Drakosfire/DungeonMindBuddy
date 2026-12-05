@@ -1260,6 +1260,20 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
                     if next_pin is not None:
                         winner = next_pin.evidence_ref_id
                         pins[winner] = next_pin
+        elif pending_section_handles and reusable and isinstance(reserve_transfer, NativeRecapTransferBudget):
+            # The same ballot will settle these captured sections. Prefer an
+            # equally matched, shorter passage that extends one of them.
+            edges = {edge for catalog, _ in reusable.values()
+                     if native_body_handle(catalog.catalog_sha256, catalog.sections[0].section_id)
+                     in pending_section_handles
+                     for edge in (catalog.span_pin.start_byte, catalog.span_pin.end_byte)}
+            incumbent_width = rank(winner)[1]
+            alternatives = [key for key in eligible if key not in reusable
+                            and matched_terms[key] == matched_terms[winner]
+                            and rank(key)[1] < incumbent_width
+                            and (pins[key].start_byte in edges or pins[key].end_byte in edges)
+                            and reserve_transfer.adjoins_covered_pin(pins[key])]
+            winner = min(alternatives, key=lambda key: (rank(key)[1], pins[key].start_byte), default=winner)
 
         passage = None
         if winner not in reusable:

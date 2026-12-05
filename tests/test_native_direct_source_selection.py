@@ -49,8 +49,15 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     ('cap', 'cached'),
     ('unavailable-alternative', 'cached'),
     ('stale-cache', 'cached'),
+    ('uncached-equal-terms', 'adjacent'),
+    ('uncached-different-terms', 'cached'),
+    ('uncached-stale-neighbor', 'cached'),
+    ('uncached-no-selected-neighbor', 'cached'),
+    ('uncached-overlap', 'cached'),
+    ('uncached-cap', 'cached'),
+    ('uncached-unavailable', None),
 ])
-def test_direct_recap_only_trades_a_reusable_winner_with_pending_exact_section(monkeypatch, condition, expected):
+def test_direct_recap_only_trades_a_winner_with_a_pending_exact_section(monkeypatch, condition, expected):
     from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
 
     artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
@@ -67,7 +74,7 @@ def test_direct_recap_only_trades_a_reusable_winner_with_pending_exact_section(m
 
     cached, peer = pin('cached', 250, 1188), pin('peer', 1900, 2450)
     adjacent_start = {
-        'overlap': 2449, 'gap': 2451, 'earlier-prefix': 1450,
+        'overlap': 2449, 'uncached-overlap': 2449, 'gap': 2451, 'earlier-prefix': 1450,
         'mostly-covered-prefix': 1520, 'unavailable-prefix': 1450,
     }.get(condition, 2450)
     adjacent = pin('adjacent', adjacent_start, adjacent_start + 834)
@@ -75,15 +82,18 @@ def test_direct_recap_only_trades_a_reusable_winner_with_pending_exact_section(m
     source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
     for p in (cached, peer):
         assert budget.reserve(artifact, revision, p, 6500)
-    if condition == 'cap':
+    if condition in ('cap', 'uncached-cap'):
         assert budget.reserve(artifact, revision, pin('prior', 4500, 6350), 6500)
+    uncached = condition.startswith('uncached-')
     captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
         catalog_sha256=p.evidence_ref_id, sections=(SimpleNamespace(section_id=p.span_id),),
-        body_bytes=6500, authority=object() if condition == 'stale-cache' else authority), '')
-        for p in (cached, peer)}
+        body_bytes=6500, authority=object() if condition in ('stale-cache', 'uncached-stale-neighbor') else authority), '')
+        for p in ((peer,) if uncached else (cached, peer))}
     shared_term = condition in ('no-novel-term', 'earlier-prefix', 'mostly-covered-prefix', 'unavailable-prefix')
     hits = {'cached': ('gate', 'wall'), 'peer': ('river',),
             'adjacent': ('gate',) if shared_term else ('signal',)}
+    if uncached:
+        hits['adjacent'] = ('gate', 'signal') if condition == 'uncached-different-terms' else hits['cached']
     calls = []
 
     def search(_access, refs, tokens, *, max_matches):
@@ -95,7 +105,7 @@ def test_direct_recap_only_trades_a_reusable_winner_with_pending_exact_section(m
         ref, = refs
         calls.append(ref)
         p = pins[ref]
-        if condition in ('unavailable-alternative', 'unavailable-prefix'):
+        if condition in ('unavailable-alternative', 'unavailable-prefix', 'uncached-unavailable'):
             return SimpleNamespace(passages=(None,))
         assert reserve_transfer(artifact, revision, p, 6500)
         return SimpleNamespace(passages=(SimpleNamespace(pin=p),))
@@ -105,15 +115,18 @@ def test_direct_recap_only_trades_a_reusable_winner_with_pending_exact_section(m
     monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
     monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
 
-    selected = peer if condition == 'different-pending-section' else cached
+    selected = peer if uncached or condition == 'different-pending-section' else cached
+    if condition == 'uncached-no-selected-neighbor':
+        selected = cached
     pending = () if condition == 'no-pending-section' else (
         native_body_handle(selected.evidence_ref_id, selected.span_id),
     )
     assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
         reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending) == expected
-    if condition in ('pending-exact-section', 'unavailable-alternative', 'earlier-prefix', 'unavailable-prefix'):
+    if condition in ('pending-exact-section', 'unavailable-alternative', 'earlier-prefix', 'unavailable-prefix',
+                     'uncached-equal-terms', 'uncached-unavailable'):
         assert calls == ['terms', 'adjacent']
-    elif condition == 'stale-cache':
+    elif uncached or condition == 'stale-cache':
         assert calls == ['terms', 'cached']
     else:
         assert calls == ['terms']
