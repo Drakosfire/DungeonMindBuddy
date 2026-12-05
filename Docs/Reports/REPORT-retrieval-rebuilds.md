@@ -2145,6 +2145,31 @@ complete-line extent covering the missing item is 583 bytes. The recorded
 513-byte remainder rules out the existing complete-line trimming approach
 for that item.
 
+The ordinary Graph offer promises complete admitted object support. On
+Q06's first selection Jev chose six objects, and the shared owner expanded
+them into one grant for 482 assertion IDs. The read returned 402 assertions
+and marked 80 unavailable before the later ballot selected either direct
+recap. In a fixed projection of the exact prior reads and final citations,
+withholding either of two complete assertions independently freed enough
+unique bytes for the 584-byte passage. Each projection kept all six already
+covered items and raised coverage to seven of eight at the existing limit.
+One rejected trade at the level of a single support span would have lost a
+previously covered item. A runtime decision has to preserve complete
+assertion proofs and use evidence available before the read. The fixed
+projection establishes that such a trade exists for this packet, but it
+does not qualify a selection rule or show how later Jev decisions would
+change. [Object expansion and grant](../../apps/live_control_server/services/native_object_navigation.py#L44)
+· [Complete support requirement](../../apps/live_control_server/services/native_graph_reads.py#L910)
+
+For both recaps the selected body handle pointed to the exact direct
+incumbent. Running the ordinary coverage predicate on the captured prefix
+showed that the body handle was unresolved before the direct observation
+and satisfied immediately after it. Neither incumbent received a separate
+body grant. A distinct direct passage leaves the exact body handle
+unfulfilled and requires it to settle on its existing grant and captured
+proof path. A fixed check needs to demonstrate that settlement and the
+writer reopening both choices. [Covered body selections](../../src/application_state/agent_conversation/native_corpus.py#L1110)
+
 Q06 transferred 42 ranges wholly contained in an earlier range of the same
 source revision, totaling 19,574 bytes. There were no exact duplicate range
 identities. Retained earlier bytes independently verified the slice digest

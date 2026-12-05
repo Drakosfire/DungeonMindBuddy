@@ -982,5 +982,54 @@
   ],
   "runtime_review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7430585764",
   "runtime_reviewed": "79738a904ba99f916cdfd9e2009794c5e157992a",
-  "schema": "shared_recap_source_prevalence_writer_off_qualification_v1"
+  "schema": "shared_recap_source_prevalence_writer_off_qualification_v1",
+  "held_q06_graph_coverage_trade": {
+    "method": "Held final citation packet and exact pre-grant storage prefix. Remove one or two unique prior Graph span identities and insert one published direct proof; no flow rerun. Output aggregate only.",
+    "graph_objects_selected": 6,
+    "assertion_ids_in_single_graph_grant": 482,
+    "assertions_returned": 402,
+    "assertions_unavailable": 80,
+    "exact_prior_graph_support_ranges_on_affected_recap": 12,
+    "single_support_removals_that_make_room": 5,
+    "single_support_removals_that_make_room_and_preserve_all_six": 4,
+    "whole_assertion_projection": {
+      "exact_writer_assertion_rows_using_the_prior_support": 21,
+      "fit_at_unchanged_cap": 2,
+      "one_assertion_skip_fits_preserves_six_adds_one": 2,
+      "two_assertion_skips_fit_preserve_six_add_one": 39,
+      "one_assertion_skips": [
+        {
+          "assertions_dropped": 1,
+          "prior_support_shapes_released": 2,
+          "union_bytes_freed": 169,
+          "all_six_prior_preserved": true,
+          "new_witness_covered": true
+        },
+        {
+          "assertions_dropped": 1,
+          "prior_support_shapes_released": 1,
+          "union_bytes_freed": 71,
+          "all_six_prior_preserved": true,
+          "new_witness_covered": true
+        }
+      ]
+    },
+    "limitations": "Offline scope and coverage projection; an actual skip must prevent physical acquisition and preserve whole-assertion closure. No runtime rule, Gold-based selection, later provider responses, or timing are qualified."
+  },
+  "held_q06_body_fulfillment": [
+    {
+      "width": 360,
+      "exact_body_grants": 0,
+      "covered_before_direct_observation": false,
+      "covered_by_exact_direct_observation": true,
+      "would_still_skip_if_direct_observation_replaced_with_distinct_passage": false
+    },
+    {
+      "width": 834,
+      "exact_body_grants": 0,
+      "covered_before_direct_observation": false,
+      "covered_by_exact_direct_observation": true,
+      "would_still_skip_if_direct_observation_replaced_with_distinct_passage": false
+    }
+  ]
 }
