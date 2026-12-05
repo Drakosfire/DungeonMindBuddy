@@ -1,0 +1,142 @@
+{
+  "app_counter_scope": "pre-ready rows retained by the host, including read-only commit tags",
+  "candidate_main_base": "db77ab5322bc867b9c1a836ad9d8f0b109282885",
+  "candidate_revision": "c41386fc115d012ed06338fea4fcb9ed1a4d0328",
+  "cases": {
+    "Q10": {
+      "baseline": {
+        "app_rows_original": 69,
+        "app_rows_retained": 69,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 88,
+          "connection": 123,
+          "execution_validation": 41,
+          "sql_mutation": 82,
+          "sql_select": 922,
+          "turn_decode_validation": 37
+        },
+        "covered": 5,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 1789.1,
+          "app_storage_outside_above": 3333.01,
+          "controller_prep_outside_above": 505.97,
+          "dispatch_to_first_jev": 232.8,
+          "jev_dispatch_to_headers": 2222.3,
+          "jev_headers_to_sdk_result": 352.8,
+          "unassigned": 445.68,
+          "writer_prep_outside_above": 1.94
+        },
+        "dispatch_to_first_jev_ms": 233.45,
+        "dispatch_to_local_writer_transport_ms": 9100.0,
+        "dispatch_to_verified_ready_ms": 8884.25,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 4,
+        "jev_calls": 5,
+        "jev_input_tokens": 49125,
+        "jev_metered_calls": 5,
+        "jev_output_tokens": 10371,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 39900,
+        "recap_range_transfers": 34,
+        "required": 6,
+        "retained_jev_transport_attempts": 5,
+        "same_ballot_order": null,
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 29606
+      },
+      "candidate": {
+        "app_rows_original": 69,
+        "app_rows_retained": 69,
+        "app_tags_before_ready_from_retained_rows": {
+          "commit": 88,
+          "connection": 123,
+          "execution_validation": 41,
+          "sql_mutation": 82,
+          "sql_select": 922,
+          "turn_decode_validation": 37
+        },
+        "covered": 6,
+        "disjoint_host_ms": {
+          "acquisition_outside_above": 1399.74,
+          "app_storage_outside_above": 3820.09,
+          "controller_prep_outside_above": 494.57,
+          "dispatch_to_first_jev": 330.6,
+          "jev_dispatch_to_headers": 2083.9,
+          "jev_headers_to_sdk_result": 900.4,
+          "unassigned": 521.31,
+          "writer_prep_outside_above": 2.19
+        },
+        "dispatch_to_first_jev_ms": 331.68,
+        "dispatch_to_local_writer_transport_ms": 9772.14,
+        "dispatch_to_verified_ready_ms": 9553.88,
+        "duplicate_exact_recap_transfers": 0,
+        "exact_citation_reopens": 7,
+        "jev_calls": 5,
+        "jev_input_tokens": 47506,
+        "jev_metered_calls": 5,
+        "jev_output_tokens": 10424,
+        "provider_models": [
+          "jev-1.14.0"
+        ],
+        "recap_range_bytes": 40447,
+        "recap_range_transfers": 35,
+        "required": 6,
+        "retained_jev_transport_attempts": 5,
+        "same_ballot_order": null,
+        "source_grant_groups": {
+          "native_body_read_authorized_v1": 1,
+          "native_body_search_authorized_v1": 1,
+          "native_direct_source_authorized_v1": 2
+        },
+        "whole_recap_transfers": 0,
+        "writer_packet_bytes": 32242
+      },
+      "candidate_failure_present": false,
+      "new_items_in_verified_packet": 1,
+      "previous_items_lost": 0
+    }
+  },
+  "comparison_basis": "recap-cap-shortlist.AeRg4k",
+  "comparison_scope": "Ordinary Build writer-off HTTP on frozen source and Graph with fresh Jev responses. Timings are observed, with separate dispatch, ready and transport boundaries.",
+  "epoch": 299,
+  "exact_head_review": "https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7429406420",
+  "first_acquisition_authorization_digest_matches": true,
+  "focused_tests_passed": 16,
+  "graph": "rev:9abf59fe7e13cf0db0425c93e02d778b",
+  "host_partition_scope": "host clock, allocated by interval precedence with overlap counted once",
+  "indexed_passages": 464,
+  "observation_scope": "matched_corpus_and_question_with_live_jev",
+  "owned_fixtures_removed": true,
+  "private_ordinary_comparison_sha256": "b09e83f220ad17791d23c27af29eca116d727dc28638498d96a60b46e6efce38",
+  "recap_physical_and_substantive_limits_verified": true,
+  "required_passage_path": {
+    "covering_lexical_catalog_widths": [
+      635
+    ],
+    "covering_observations_in_writer_authorization": 1,
+    "covering_reopened_citations": 1,
+    "covering_source_observations": 1,
+    "latest_covered_items": 6,
+    "new_required_items": 1,
+    "previous_covered_items": 5,
+    "previous_items_lost": 0,
+    "previous_required_items": 6,
+    "same_pin_range_widths_in_transfer_order": [
+      863,
+      901,
+      951,
+      635
+    ]
+  },
+  "retained_revision": "6181dd44537303acce070d2db953bc84cbbd47ec",
+  "schema": "rebased_recap_cap_ordinary_writer_off_v1",
+  "transferred_recap_revisions": 24,
+  "writer_provider_calls": 0
+}

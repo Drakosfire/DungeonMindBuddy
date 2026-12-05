@@ -326,9 +326,11 @@ fail the actual attempt budget with an adjacent, disjoint term match from
 the same exact source revision. Preserve the successful original order
 and the existing priority tier. Core still verifies and charges each
 transfer. The wider evidence set stays partial and can reduce allowance
-for later reads. Verify ordinary writer-ready coverage and citation
-reopening before activation.
+for later reads. An ordinary Build Q10 check delivered all six required
+items with the same five Jev calls and four source groups. Gate activation
+on the remaining ordinary cases, surfaces and serving cohort.
 [Refused-slot replay](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
+[Ordinary Q10 qualification](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 
 The opening source offers in 19 retained Build ballots contained labels and
 matched terms and carried zero prose preview bytes. The lexical owner still

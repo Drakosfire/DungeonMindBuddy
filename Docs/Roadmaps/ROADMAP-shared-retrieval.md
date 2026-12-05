@@ -237,9 +237,16 @@ coverage, and the resulting shortlist lost evidence on other controls.
 Keep the existing index. In the cap draft, use a slot that would be
 refused at transfer for an adjacent same-revision match. The edited owner
 preserved all original opens in six held cases and recovered the last Q10
-range in the same batch. The ordinary finish, exact reopens and full
-serving qualification are the remaining gates for this path.
+range in the same batch. Ordinary Q10 verified the range in a 6/6 writer
+packet and reopened all seven citations. Its five Jev calls and four source
+groups matched the earlier turn. Q07 fills all 32 lexical slots. Its
+remaining source already has a successful direct read, and an eligible
+834-byte covering passage abuts a transferred interval from that revision.
+Trace why the existing direct nomination chose the 938-byte slice before
+changing the shortlist. Keep the remaining ordinary and full serving
+gates open.
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
+[Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Offer audit](../Reports/REPORT-retrieval-rebuilds.md#unopened-offers-in-the-retained-build-ballots-carry-no-prose)
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 [Ordinary Q06 correction](../Reports/REPORT-retrieval-rebuilds.md#q06-carried-the-recovered-passage-into-its-writer-packet)

@@ -1813,9 +1813,41 @@ its byte count. Q10 kept its original 31 ranges and added the exact
 635-byte adjacent range in the previously refused slot, establishing 6/6
 lexical availability without adding a slot or a batch. Its transferred
 bytes would rise **35,430 → 36,065**. The warm projection took **0.041 ms**
-per held call. Complete the ordinary writer-off check to establish whether
-Jev selects that range and the writer packet uses it.
+per held call.
 [Held ranking and edited-owner replay](evidence/shared-recap-refused-slot-replay.json)
+
+#### Ordinary Q10 reached all six required items after refill
+
+The ordinary Build request on `c41386fc115` selected the exact 635-byte
+section. Its read was authorized and verified, the producing writer
+authorization included it, and its citation reopened exactly. The five
+already covered items survived. The recap transferred the original **2,715
+bytes** and added the adjacent range for **3,350 bytes** under the existing
+cap. All actual transfers stayed within both limits across 24 recap
+revisions. The writer was stopped locally, and both fixtures and the test
+conversation were removed.
+
+| Ordinary Q10 | Before refill | Refused-slot refill |
+| --- | ---: | ---: |
+| Required evidence and exact citation reopens | 5/6 and 4 | 6/6 and 7 |
+| Jev calls and source grant groups | 5 / 4 | 5 / 4 |
+| App SELECT, mutation and commit tags | 922 / 82 / 88 | 922 / 82 / 88 |
+| Recap range transfers and bytes | 34 / 39,900 | 35 / 40,447 |
+| Exact writer input bytes | 29,606 | 32,242 |
+| Dispatch to first Jev | 0.233 s | 0.332 s |
+| Dispatch to verified writer-ready | 8.884 s | 9.554 s |
+| Dispatch to local writer transport | 9.100 s | 9.772 s |
+
+The two turns share the frozen 464-passage publication, provider model and
+exact first acquisition request. Later responses and selections differed.
+The exclusive time from Jev headers to SDK result rose **353 → 900 ms**,
+and App time outside those spans rose **3,333 → 3,820 ms**. Acquisition
+outside those spans fell **1,789 → 1,400 ms**. These partitions count
+overlap once and establish observed durations. The extra exact range and
+complete Q10 packet qualify the coverage change. Q06, Q07, control surfaces
+and full serving timing still need their own acceptance evidence.
+[Ordinary Q10 receipts and host partition](evidence/shared-recap-ordinary-q10-refill-c41386fc11.json) ·
+[Independent exact-head review](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7429406420)
 
 #### Unopened offers in the retained Build ballots carry no prose
 
@@ -1912,6 +1944,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Q10 historical citation geometry: `out/recap-cap-shortlist.AeRg4k/q10-historical-geometry-local.py` verifies the original #5376 writer authorization and citation readback against the later pin inventory and digest. It scores the complete-line prefix locally without a database or provider.
 - Published prefix component replay: `out/recap-bounded-prefix-probe.0lk6wl8x` holds the owner receipt, private candidate orders, `prefix-probe.py` and `index-loss-local.py`. Only aggregate coverage and counts appear in the repository receipt.
 - Refused-slot replay: the same directory holds `metadata-replace-parent-shortlist-local.py` and `runtime-refill-replay-local.py` with the exact local stage receipts. Both load required evidence only after the retrieval forecast runs.
+- Ordinary Q10 refill: `out/recap-refill-q10.xuvqi9br` holds the reviewed revision, frozen corpus receipt, authority-to-writer join, exact citation reopens and fixture cleanup.
 - Retained slot use and held score projection: the same directory holds `audit-recap-discovery-usage-local.py` and `recap-existing-score-projection-local.py`. The first joins committed writer and source receipts without a database. The second recomputes matching and a held score from exact pinned local slices. Both emit aggregate values.
 - Ordinary Q07: `out/recap-current-q07.cng_sr5o` holds its writer-off capture, comparison, exact reopens and fixture cleanup receipts.
 - November 9 paired runs: `.codex/recorded-names-control/DungeonMindBuddy/out/retrieval-opening-batch-v1/comparison/`, especially timing-and-resource-comparison-v1.json, residual-critical-path-audit-v2.json and merge-settlement-v1.json.
