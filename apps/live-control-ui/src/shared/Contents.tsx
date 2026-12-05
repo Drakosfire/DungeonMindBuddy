@@ -53,13 +53,14 @@ export type ContentsEntry = {
 };
 
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
-  onInsertOnPath, onOpenFlowScene, flowMemoryKey, onExpandedChange, toggleRef: externalToggleRef,
+  onInsertOnPath, onOpenFlowScene, flowMemoryKey, showPathsInList = true, onExpandedChange, toggleRef: externalToggleRef,
   toggleTestId, bodyId, bodyTestId, compact, dismissFocusRef, fallbackDismissFocusRef }: {
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
   visible: boolean;
   flowMemoryKey?: string;
+  showPathsInList?: boolean;
   onOpenFlowScene?: (id: string) => void;
   onInsertOnPath?: (path: NonNullable<ContentsEntry["paths"]>[number]) => void;
   expanded?: boolean;
@@ -148,7 +149,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
               {scene.groupTitle ? <span className="surface-contents__beat">{scene.groupTitle}</span> : null}
               {scene.current ? <span className="surface-contents__beat">Current scene</span> : null}
             </button>
-            {scene.paths?.length ? <ul className="surface-contents__paths" aria-label={`Paths from ${scene.title}`}>
+            {showPathsInList && scene.paths?.length ? <ul className="surface-contents__paths" aria-label={`Paths from ${scene.title}`}>
               {scene.paths.map(path => <li key={`${path.optionId}:${path.targetId}`}>
                 <button type="button" onClick={() => select(() => onSelect(path.sceneId))}>
                   {path.label} → {path.sceneTitle}

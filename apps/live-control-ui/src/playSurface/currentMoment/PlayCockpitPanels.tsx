@@ -60,7 +60,7 @@ export function PlaySceneOutline({
   const owner = "world_id" in deck.run ? deck.run.world_id : "local";
   return <aside className={`play-cockpit-rail play-outline${collapsed ? " is-collapsed" : ""}`}
     data-testid="play-beat-context">
-    <Contents flowMemoryKey={`adventure-flow:${owner}:${deck.run.playable_artifact_id}`} entries={entries} selectedId={inspectedSceneId ?? currentSceneId}
+    <Contents showPathsInList={false} flowMemoryKey={`adventure-flow:${owner}:${deck.run.playable_artifact_id}`} entries={entries} selectedId={inspectedSceneId ?? currentSceneId}
       visible={!collapsed} expanded={!collapsed} onExpandedChange={() => onToggle()}
       toggleRef={toggleRef} toggleTestId="play-beat-context-toggle"
       bodyId="play-outline-body" bodyTestId="play-outline-body" compact={compact}
