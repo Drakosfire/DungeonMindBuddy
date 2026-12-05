@@ -1574,5 +1574,144 @@
       "local_producer_and_direct_checks": 32
     },
     "limits": "Reconstructed term nomination and transfer eligibility at both measured bounds; preserved prior evidence in local coverage projection. Verified existing source registrations in the read-only fixture. No published or live packet measured."
+  },
+  "retained_ordinary_adjacent_qualification": {
+    "scope": "same exact source bytes, question and 498 primary pins; additional exact adjacent publication, changed code and fresh Jev choices; observational timing only",
+    "publication": {
+      "retained_primary_proofs": 498,
+      "new_adjacent_proofs": 160,
+      "prepared_adjacent_terms": 160,
+      "adjacent_affected_sources": 46,
+      "same_primary_pin_identities": true,
+      "second_plan_empty": true,
+      "exact_reopen_bytes": 538,
+      "positive_terms": 1,
+      "publication_plan_seconds": 1.591,
+      "apply_and_readback_seconds": 229.674,
+      "term_index_seconds": 0.6,
+      "baseline_passages": 498,
+      "candidate_passages": 658,
+      "sources_with_exact_nomination": 48
+    },
+    "cases": {
+      "Q06": {
+        "baseline": {
+          "covered": 6,
+          "required": 8,
+          "dispatch_to_verified_ready_ms": 19052.11,
+          "exact_citation_reopens": 411,
+          "jev_calls": 7,
+          "jev_metered_calls": 7,
+          "jev_input_tokens": 79187,
+          "jev_output_tokens": 14921,
+          "recap_range_bytes": 161337,
+          "recap_range_transfers": 218,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 208545
+        },
+        "candidate": {
+          "covered": 8,
+          "required": 8,
+          "dispatch_to_verified_ready_ms": 17338.45,
+          "exact_citation_reopens": 412,
+          "jev_calls": 7,
+          "jev_metered_calls": 7,
+          "jev_input_tokens": 81807,
+          "jev_output_tokens": 15275,
+          "recap_range_bytes": 165275,
+          "recap_range_transfers": 223,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 201098
+        },
+        "candidate_failure_present": false,
+        "new_items_in_verified_packet": 2,
+        "previous_items_lost": 0,
+        "target_adjacent_proof_citations": {
+          "passage": 1
+        }
+      },
+      "Q10": {
+        "baseline": {
+          "covered": 6,
+          "required": 6,
+          "dispatch_to_verified_ready_ms": 9186.43,
+          "exact_citation_reopens": 8,
+          "jev_calls": 5,
+          "jev_metered_calls": 5,
+          "jev_input_tokens": 49312,
+          "jev_output_tokens": 10530,
+          "recap_range_bytes": 38408,
+          "recap_range_transfers": 39,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 34261
+        },
+        "candidate": {
+          "covered": 6,
+          "required": 6,
+          "dispatch_to_verified_ready_ms": 8563.62,
+          "exact_citation_reopens": 7,
+          "jev_calls": 5,
+          "jev_metered_calls": 5,
+          "jev_input_tokens": 47370,
+          "jev_output_tokens": 10498,
+          "recap_range_bytes": 39636,
+          "recap_range_transfers": 40,
+          "whole_recap_transfers": 0,
+          "duplicate_exact_recap_transfers": 0,
+          "writer_packet_bytes": 32624
+        },
+        "candidate_failure_present": false,
+        "new_items_in_verified_packet": 0,
+        "previous_items_lost": 0,
+        "target_adjacent_proof_citations": {}
+      }
+    },
+    "qualification_summary": {
+      "writer_ready": 2,
+      "questions": 2,
+      "covered": 14,
+      "required": 14,
+      "fully_supported": 2,
+      "exact_citations": 419,
+      "median_ready_ms": 12951.038287,
+      "ordinary_retained_full_cohort_median_ms": 7393.49191,
+      "slowest": "Q06",
+      "jev_calls": 12,
+      "jev_metered_calls": 12,
+      "jev_input_tokens": 129177,
+      "jev_output_tokens": 25773,
+      "writer_provider_calls": 0,
+      "cost": "not reported",
+      "median_writer_text_tokens_est": 22209.0,
+      "fresh_questions": 2,
+      "model_ranking_precomputed": false
+    },
+    "q06_new_reopened_evidence": [
+      [
+        {
+          "source_of_citation": "passage",
+          "observation_kind": "native_direct_source_observed_v1",
+          "exact_bytes": 703,
+          "published_adjacent_target": false
+        }
+      ],
+      [
+        {
+          "source_of_citation": "passage",
+          "observation_kind": "native_direct_source_observed_v1",
+          "exact_bytes": 538,
+          "published_adjacent_target": true
+        }
+      ]
+    ],
+    "cleanup": {
+      "test_conversations_returning_404": 2,
+      "owned_core_cleanup_complete": true,
+      "owned_app_cleanup_complete": true
+    },
+    "limits": "Single retained ordinary Build comparison with fresh model choices; timing is observational. Writer was disabled; cost was not reported."
   }
 }

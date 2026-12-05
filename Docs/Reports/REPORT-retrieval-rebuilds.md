@@ -2278,6 +2278,46 @@ lexical inventory and prior exact citation identities in the comparison.
 · [Term preparation](../../scripts/prepare_published_recap_terms.py)
 · [Fixed scan and evidence accounting](evidence/shared-recap-source-prevalence-79738a904ba.json)
 
+##### Ordinary Build recovered both missing Q06 passages
+
+The disposable Core fixture published 160 adjacent proofs across 46 sources
+and preserved all 498 primary pins with their exact identities. A repeat plan
+found nothing to publish. Term preparation added all 160 adjacent rows at
+Graph `rev:ab3993ec9269a1ef6333d45a191689c3`, epoch 379. The 538-byte
+target matched a question term and reopened exactly before the ordinary
+check. Publication and indexing ran offline.
+
+The ordinary Build route at `dda298cb2486` captured two verified writer
+packets with the writer provider disabled. Q06 kept all six previously
+covered items and gained two from direct-source observations. One reopened
+an existing 703-byte proof and the other reopened the new 538-byte proof.
+Q10 retained all six items. The runtime reopened all 419 offered citations
+exactly. Both turns had zero whole-recap transfers and zero repeated exact
+recap ranges.
+
+| Dispatch-origin measure or work count | Q06 before → candidate | Q10 before → candidate |
+| --- | ---: | ---: |
+| Required evidence | 6/8 → 8/8 | 6/6 → 6/6 |
+| Exact citation reopens | 411 → 412 | 8 → 7 |
+| First Jev dispatch | 0.350 → 0.347 s | 0.265 → 0.240 s |
+| Jev calls | 7 → 7 | 5 → 5 |
+| Source grant groups | 5 → 6 | 4 → 4 |
+| Physical recap bytes | 161,337 → 165,275 | 38,408 → 39,636 |
+| Writer packet bytes | 208,545 → 201,098 | 34,261 → 32,624 |
+| App SELECT / mutation / commit tags | 1,229 / 108 / 116 → 1,241 / 110 / 117 | 922 / 82 / 88 → 922 / 82 / 88 |
+| Verified writer-ready | 19.052 → 17.338 s | 9.186 → 8.564 s |
+| Local writer transport | 19.712 → 17.627 s | 9.421 → 8.774 s |
+
+The commit tags include read-only transactions. Candidate Q06 spent 6.683 s
+in disjoint App storage time and 3.836 s in Jev transport and result handling.
+Q10 spent 3.087 s and 2.751 s respectively. The runs held the questions,
+source bytes, primary pins, surface and Jev model fixed. Fresh Jev choices
+and the additive publication prevent a causal latency estimate. The two-case
+median was 12.951 s. Browser Send, the registered cohort, and production
+Build, Plan, and Play remain open. Both test conversations were deleted and
+verified absent. Both owned fixtures were removed.
+[Publication, ordinary packets and cleanup receipts](evidence/shared-recap-source-prevalence-79738a904ba.json)
+
 Both items also had exact Graph evidence in earlier captures. All seven
 historical assertion owners were discovered in the current query and
 offered through the same object. The object was third in the catalog, its

@@ -251,8 +251,14 @@ fixed comparison. An ordinary Build run now carried the repaired exact
 held 6/6 in 9.186 s. All 419 citations reopened. Resolve the last two Q06
 items at the direct-choice and same-revision Graph allocation boundaries.
 One covering passage fits and the other exceeds the remaining substantive
-allowance by 71 bytes. Verify the remaining ordinary and serving gates. Pin the
-publisher, Graph, epoch and passage inventory in that qualification.
+allowance by 71 bytes. The next isolated publication kept those limits
+and preserved 498 primary pins while adding 160 adjacent proofs.
+Ordinary writer-off Build reached Q06 8/8 and Q10 6/6 with 419 exact
+reopens. The two recovered Q06 items came from 703- and 538-byte direct
+passages. Verified writer-ready took 17.338 s and 8.564 s respectively.
+Fresh Jev choices prevent attributing the timing difference to the fallback.
+The final cohort and ordinary signed-in gates remain open.
+[Adjacent publication and ordinary coverage](../Reports/REPORT-retrieval-rebuilds.md#ordinary-build-recovered-both-missing-q06-passages)
 [Refused-slot result](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-slot-the-recap-budget-would-refuse)
 [Ordinary Q10 receipt](../Reports/REPORT-retrieval-rebuilds.md#ordinary-q10-reached-all-six-required-items-after-refill)
 [Ordinary Q06 and Q07 verification](../Reports/REPORT-retrieval-rebuilds.md#reuse-a-direct-slot-when-the-cached-section-is-already-selected)
