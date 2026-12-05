@@ -2819,6 +2819,58 @@ stayed fixed. A term signature is a ranking hint. Distinct passages can
 share a signature, so the held coverage check and ordinary qualification
 remain necessary.
 
+Ordinary writer-off Build on `32c344be01c2` recovered **5/5 required items**
+and all **77 offered citations** reopened exactly. The comparator used
+`11899be382d5`, the same source, Graph, placement and dependency pins and
+the same Jev 1.14.0 budget. Both runs used fresh provider decisions and
+separately restored fixtures. The candidate removed 8,436 recap transfer
+bytes and three duplicate exact-range transfers. The request still made
+six Jev calls and added a selected source batch. It reached writer-ready
+725 ms later in this pair.
+
+| Q16 dispatch-clock measure | Previous → candidate |
+| --- | ---: |
+| Required items / exact citation reopens | 4/5 / 99 → 5/5 / 77 |
+| First Jev transport entry | 242.82 → 309.97 ms |
+| Verified writer-ready | 10.821 → 11.546 s |
+| Local writer transport | 11.030 → 11.764 s |
+| Jev calls / completed metered calls | 6 / 6 → 6 / 6 |
+| Search / direct / selected grant groups | 1 / 2 / 1 → 1 / 2 / 2 |
+| Retained App SELECT / mutation / commit tags before ready | 1,145 / 101 / 108 in both |
+| Recap ranges / physical bytes | 61 / 60,092 → 51 / 51,656 |
+| Largest recap coverage union | 3,701 → 3,663 bytes |
+| Writer request bytes | 113,413 → 103,228 |
+| App storage outside earlier counted spans | 4.697 → 5.529 s |
+| Acquisition outside earlier counted spans | 1.623 → 1.319 s |
+
+Both captures retained all 85 App operation rows. Their timing begins at
+dispatch and stops at the local writer boundary. Neither capture made a
+writer provider request. The isolated App and Core fixtures were removed,
+and the candidate conversation returned 404 after deletion. The ordinary
+catalogue matched all 31 predicted pins in order, and the incoming
+863-byte pin reopened in the writer packet. Removing its containing
+passage proof from the retained packet leaves the newly recovered item
+uncovered. The held swap isolates the shortlist mechanism. The ordinary
+timing and work deltas include changed Jev decisions and cannot isolate
+that mechanism. The disjoint trace attributes the largest observed increase
+to App storage even though the SQL and commit tag totals held. The trace
+doesn't establish which timings would persist with fixed provider responses.
+
+Independent review required the search owner to check the original user
+request, contextual scope, lexical query and exact-revision presentation
+before enabling the hint. Any extra source scope or independently settled
+named recap bound vetoes the swap. The check uses the already-admitted
+prefix and capture metadata, after current guest access is confirmed.
+The revoked-access control verifies that a denied capture never loads
+cold presentation. The check adds no source read or Turn validation.
+The ordinary run preceded this boundary correction. Replaying the corrected
+gate on the saved prefixes and retained presentation produced the same
+31-pin Q16 order and preserved the other 14 orders. Independent review
+approved executable `15b4eb4a2c4e` against `b670c9439e7a` after 16 focused
+checks. The owner ran 54 focused checks. The 15-case coverage,
+latency, and signed-in release gates remain open.
+[Ordinary and held receipts](evidence/shared-recap-registered-qualification-efe95ccf32de.json)
+
 Q15 already presents the exact missing proof. Its navigation label and
 matched terms do not expose the source text to Jev. The existing preview
 wire accepts a verified excerpt under the request budget. Its ordinary

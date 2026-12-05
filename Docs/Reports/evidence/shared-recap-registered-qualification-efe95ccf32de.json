@@ -5653,6 +5653,148 @@
       "coverable_losses": 0,
       "new_items_coverable_beyond_existing_packet": 1
     },
-    "focused_tests_passed": 45
+    "focused_tests_passed": 54,
+    "independent_review": {
+      "approved_execution_revision": "15b4eb4a2c4e290d9fabd55ff45aa1ce1729e680",
+      "target_main_revision": "b670c9439e7a7e005641f9aed13e58b48e422671",
+      "focused_tests_passed": 16,
+      "resolved_findings": [
+        "A rewrite could hide the original request's narrower scope.",
+        "Published-only presentation omitted separate named sources.",
+        "An independently bound recap cutoff could still enable balancing.",
+        "Lazy metadata could load before guest revocation was enforced."
+      ]
+    },
+    "corrected_scope_gate": {
+      "source_scope_inputs": [
+        "admitted caller original request",
+        "contextual scope",
+        "granted lexical query",
+        "pinned exact revision presentation"
+      ],
+      "named_recap_bound_veto": true,
+      "denied_guest_leaves_presentation_cold": true,
+      "held_gate_cases": 15,
+      "unchanged_held_cases": 14,
+      "q16_exact_ordinary_order_matches": 31,
+      "replay_scope": "Actual navigation request gate on reconstructed saved prefixes; source-scope predicate projected using retained presentation. Access and I/O boundaries covered separately with focused tests."
+    },
+    "ordinary_q16": {
+      "scope": "Two ordinary Build requests, writer intercepted at local transport. Matched pinned inputs, dependencies, Jev model and budget; fresh provider decisions and independently restored fixtures. Candidate executed before scope correction.",
+      "previous": {
+        "runtime_revision": "11899be382d55b28b5fe1ef69dabc4fe99cb586b",
+        "measures": {
+          "covered": 4,
+          "required": 5,
+          "exact_citations": 99,
+          "dispatch_to_first_jev_ms": 242.8166569999994,
+          "writer_ready_ms": 10820.816657,
+          "transport_ms": 11029.899142,
+          "jev_calls": 6,
+          "jev_metered_calls": 6,
+          "jev_input_tokens": 42962,
+          "jev_output_tokens": 10019,
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 2,
+            "native_body_read_authorized_v1": 1
+          },
+          "writer_packet_bytes": 113413,
+          "app_rows_original": 85,
+          "app_rows_retained": 85,
+          "app_tags_before_ready": {
+            "connection": 147,
+            "sql_select": 1145,
+            "sql_mutation": 101,
+            "commit": 108,
+            "turn_decode_validation": 45,
+            "execution_validation": 55
+          },
+          "recap_transfer": {
+            "ranges": 61,
+            "bytes": 60092,
+            "duplicate_exact_ranges": 3,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          }
+        },
+        "max_recap_union_bytes": 3701,
+        "writer_provider_calls": 0,
+        "core_fixture_cleaned": true,
+        "app_fixture_cleaned": true,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 242.0,
+          "jev_dispatch_to_headers": 2176.5,
+          "jev_headers_to_sdk_result": 796.1,
+          "app_storage_outside_above": 4697.3,
+          "acquisition_outside_above": 1623.06,
+          "controller_prep_outside_above": 890.78,
+          "writer_prep_outside_above": 1.08,
+          "unassigned": 393.18
+        }
+      },
+      "candidate": {
+        "runtime_revision": "32c344be01c29761028eba93d60224c24f2e05f4",
+        "measures": {
+          "covered": 5,
+          "required": 5,
+          "exact_citations": 77,
+          "dispatch_to_first_jev_ms": 309.9734990000012,
+          "writer_ready_ms": 11546.273499,
+          "transport_ms": 11763.777167,
+          "jev_calls": 6,
+          "jev_metered_calls": 6,
+          "jev_input_tokens": 43052,
+          "jev_output_tokens": 10081,
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 2,
+            "native_body_read_authorized_v1": 2
+          },
+          "writer_packet_bytes": 103228,
+          "app_rows_original": 85,
+          "app_rows_retained": 85,
+          "app_tags_before_ready": {
+            "connection": 147,
+            "sql_select": 1145,
+            "sql_mutation": 101,
+            "commit": 108,
+            "turn_decode_validation": 45,
+            "execution_validation": 55
+          },
+          "recap_transfer": {
+            "ranges": 51,
+            "bytes": 51656,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          }
+        },
+        "max_recap_union_bytes": 3663,
+        "writer_provider_calls": 0,
+        "core_fixture_cleaned": true,
+        "app_fixture_cleaned": true,
+        "disjoint_host_ms": {
+          "dispatch_to_first_jev": 309.1,
+          "jev_dispatch_to_headers": 2651.1,
+          "jev_headers_to_sdk_result": 477.7,
+          "app_storage_outside_above": 5529.17,
+          "acquisition_outside_above": 1319.12,
+          "controller_prep_outside_above": 824.22,
+          "writer_prep_outside_above": 0.97,
+          "unassigned": 434.01
+        }
+      },
+      "candidate_conversation_after_deletion_status": 404,
+      "ordered_pins_joined_to_projection": 31,
+      "incoming_pin_exact_packet_reopen_bytes": 863,
+      "recovered_item_still_coverable_after_removing_containing_passage_proof": false
+    }
   }
 }
