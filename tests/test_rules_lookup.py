@@ -169,6 +169,8 @@ def test_enlarge_reduce_opens_both_source_pages_without_claiming_other_spell_rul
         assert passage['text'] == hit['excerpt']
         assert passage['text_sha256'] == hit['text_sha256']
         assert service.inspect_passage(service.SEED_DIGEST, hit['citation_id']) is None
+    duration = service.query_rules(corpus, 'How long does Enlarge/Reduce last?')['hits']
+    assert [hit['printed_page'] for hit in duration] == [127]
     assert service.query_rules(corpus, 'Does Hold Person require concentration?')['status'] == 'no_evidence'
     assert service.query_rules(corpus, 'Can Enlarge/Reduce be cast underwater?')['status'] == 'no_evidence'
 

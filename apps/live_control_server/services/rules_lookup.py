@@ -180,6 +180,8 @@ def _query_rules(corpus: str, question: str, limit: int) -> dict:
             if corpus == ENLARGE_REDUCE_DIGEST:
                 spell = {"enlarge", "reduce"}
                 detail = terms - spell
+                if "how long" in normalized or detail & {"last", "lasts", "lasting"}:
+                    detail = detail | {"duration"}
                 if not spell <= terms or (detail and not detail & _terms(unit.text)):
                     continue
             if matched or occupancy_seed:
