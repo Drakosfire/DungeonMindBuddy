@@ -42,13 +42,13 @@ jobs:
     if: github.ref == 'refs/heads/main'
     environment: buddy-production
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
 
-      - name: Submit reviewed release data and run the App-fence checks
+      - name: Run preflight, fresh backup rehearsal, and App cutover
         env:
           REVISION: ${{ inputs.revision }}
           REGISTRY_DIGEST: ${{ inputs.registry_digest }}
@@ -106,6 +106,8 @@ jobs:
               raise SystemExit('Reviewed release files must contain JSON text')
           if hashlib.sha256(files['manifest.json'].encode()).hexdigest() != expected:
               raise SystemExit('Private release data does not match the reviewed manifest fingerprint')
+          if json.loads(files['release.json']).get('status') != 'ACTIONS_PREFLIGHT_AND_FINAL_ARCHIVE_REQUIRED':
+              raise SystemExit('Release packet must use the installed automatic-preflight operator')
           PYTHON
           ssh -T -F /dev/null -i "$ssh_dir/key" \
             -o BatchMode=yes -o IdentitiesOnly=yes \
@@ -114,6 +116,7 @@ jobs:
             -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
             "buddy-deploy@$DEPLOY_HOST" "$request" < "$ssh_dir/release.json" | tee "$ssh_dir/result"
           grep -Fxq "BUDDY_STAGED $REVISION $CANDIDATE_ID $REGISTRY_DIGEST" "$ssh_dir/result"
+          grep -Fxq "BUDDY_APP_PREFLIGHT_PASSED $REVISION $CANDIDATE_ID" "$ssh_dir/result"
           grep -Fxq "BUDDY_LIVE $REVISION $CANDIDATE_ID" "$ssh_dir/result"
           if ! grep -Fxq "BUDDY_IMAGE_RETENTION_COMPLETE $REVISION $CANDIDATE_ID" "$ssh_dir/result"; then
             echo '::error::Buddy is live, but image retention did not complete. Use the locked App-fence retention retry in the cutover runbook.'

@@ -62,7 +62,7 @@ def validated_policy(path, operator):
     return policy | {
         "app_fence_protocol": "buddy_app_fence_packet_v2",
         "recovery_boot_sha256": sha(boot.encode()),
-        "status": "PREFLIGHT_ACCEPTED_FINAL_ARCHIVE_REQUIRED",
+        "status": "ACTIONS_PREFLIGHT_AND_FINAL_ARCHIVE_REQUIRED",
     }
 
 

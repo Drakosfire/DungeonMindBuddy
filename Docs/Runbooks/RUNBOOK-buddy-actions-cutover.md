@@ -348,6 +348,8 @@ The release operator installs the versioned host program once, from a root-owned
 staging copy of the reviewed source. Use
 [install-reusable-app-fence](../../deploy/production/install-reusable-app-fence)
 with the current trusted helper SHA-256 and a root-owned JSON host policy.
+Install the operator that sets `ACTIONS_PREFLIGHT_AND_FINAL_ARCHIVE_REQUIRED`
+before dispatching releases through the automatic preflight workflow.
 The policy has exactly `postgres_image`, `postgres_server_version`, and
 `production_postgres_container`. Confirm those values against the current
 official App database runtime. Capture `BUDDY_APP_FENCE_PROGRAM_INSTALLED`
@@ -365,8 +367,8 @@ entry point. During preparation and before applying the transition, the
 operator verifies that the candidate and forward recovery images both match
 the exact `guest_build` label in the sealed manifest. The recovery entry
 point pauses Buddy turn dispatch and preserves history and
-citation routes. Qualify that recovery configuration against an isolated
-restored archive before sealing the release packet.
+citation routes. The reviewed packet pins the fixed recovery configuration. The Actions
+preflight qualifies it against an isolated restored archive before draining writes.
 
 The v2 contract covers reader-fence migrations that preserve the protected
 data domains. The host pulls the backup utility by digest, verifies its
@@ -429,20 +431,23 @@ program or infrastructure policy requires a separately reviewed installation.
 
 Review the cutover in this order:
 
-1. Before dispatch, review the pinned release, operator, and preflight
-   evidence privately through the release lane. Identify the archive used
-   in preflight and distinguish a disposable fixture from a production
-   backup. Review the exact `manifest.json`, `release.json`, and
-   `qualification.json` together. Have an independent reviewer verify
-   the manifest fingerprint against these files. Merge only the fingerprint
-   as one lowercase SHA-256 line in
+1. Before dispatch, review the pinned release, operator, and focused source
+   checks privately through the release lane. Review the exact
+   `manifest.json`, `release.json`, and `qualification.json` together. Have
+   an independent reviewer verify the manifest fingerprint against these files.
+   Merge only the fingerprint as one lowercase SHA-256 line in
    `deploy/production/app-fence-releases/<candidate-sha>.sha256`.
-2. During dispatch, the installed operator drains Buddy writers and creates
-   a fresh production App backup. It restores that archive in isolation,
-   checks its fingerprint, rehearses migration and verifies forward recovery.
-   It records the result in the private release journal. It checks the live
-   App stamp and writer closure again before starting production migration.
-   If the restore rehearsal fails, the operator does not start the migration.
+2. During dispatch, Actions invokes the installed operator under the
+   production lock. The operator captures a production backup while the
+   predecessor serves. It restores the backup in isolation, verifies its
+   fingerprint, rehearses the migration, and checks forward recovery and
+   worker cleanup. It records the private proof and emits
+   `BUDDY_APP_PREFLIGHT_PASSED` with the exact candidate pins. A failure
+   leaves the predecessor serving.
+3. The same run drains Buddy writers, captures a fresh production backup,
+   and repeats the isolated restore and parity checks. It rechecks the live
+   App stamp and writer closure before starting production migration. A
+   failed final rehearsal leaves the migration unapplied.
 
 Keep release and recovery metadata out of the public repository. The approved
 fingerprint authorizes the workflow to test the pinned release. The fresh
@@ -497,7 +502,8 @@ No executable content or caller-selected host paths cross the SSH request.
 exactly `status: accepted`, `evidence_sha256` and the manifest's
 `candidate_revision`, `candidate_id`, `recovery_revision`, `recovery_id`,
 `source_schema`, `target_schema` fields. Its evidence hash identifies the actual
-accepted rehearsal and review record. The merged record and manual dispatch
+accepted source verification and release review record. The operator records
+both rehearsal proofs at runtime. The merged record and manual dispatch
 authorize staging and cutover for those exact pins. The final drained-archive
 rehearsal still gates activation. A changed candidate, rollback, schema
 transition, recovery plan or sealed contents requires a new reviewed record.

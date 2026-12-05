@@ -502,8 +502,8 @@ def test_request_read_returns_at_most_one_byte_beyond_limit(helper):
     stream = BytesIO(b'a' * (helper.MAX_REQUEST_BYTES + 100))
     assert len(helper.read_request(stream)) == helper.MAX_REQUEST_BYTES + 1
 
-@pytest.mark.parametrize('matches', [True, False])
-def test_workflow_checks_private_payload_against_reviewed_fingerprint(tmp_path, matches):
+@pytest.mark.parametrize(('matches', 'automatic'), [(True, True), (False, True), (True, False)])
+def test_workflow_checks_private_payload_against_reviewed_fingerprint(tmp_path, matches, automatic):
     import sys
     import yaml
 
@@ -518,14 +518,16 @@ def test_workflow_checks_private_payload_against_reviewed_fingerprint(tmp_path, 
     private = tmp_path / 'release-data'
     private.write_text(json.dumps({
         'manifest.json': manifest,
-        'release.json': '{}\n',
+        'release.json': json.dumps({
+            'status': 'ACTIONS_PREFLIGHT_AND_FINAL_ARCHIVE_REQUIRED' if automatic else 'manual',
+        }),
         'qualification.json': '{}\n',
     }))
     result = subprocess.run([sys.executable, '-', str(private)], input=script, text=True,
                             capture_output=True, cwd=tmp_path,
                             env={**os.environ, 'REVISION': REV, 'PACKET_DIGEST': digest},
                             timeout=10)
-    assert (result.returncode == 0) is matches
+    assert (result.returncode == 0) is (matches and automatic)
     assert not result.stdout
     if not matches:
         assert 'does not match the reviewed manifest fingerprint' in result.stderr
@@ -916,3 +918,125 @@ def test_app_fence_cleanup_reports_retirement_before_later_error(helper, monkeyp
         'BUDDY_APP_FENCE_BACKUP_DOWNLOAD retired',
         'BUDDY_APP_FENCE_DISK after Images 1GB',
     ]
+
+
+@pytest.mark.parametrize("result", ["success", "backup failure", "restore failure", "wrong head"])
+def test_actions_preflight_requires_private_backup_and_isolated_restore(tmp_path, monkeypatch, result):
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2",
+        source_schema="20261202_0226", target_schema="20261205_0227",
+    )))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+    calls = []
+
+    def capture(admin, graph_dsn, network, *, purpose):
+        calls.append("capture")
+        assert (admin, graph_dsn, network, purpose) == ("app", "graph", "production", "preflight")
+        if result == "backup failure":
+            raise RuntimeError("backup")
+        return "/private/preflight"
+
+    def rehearse(backup, *, receipt):
+        calls.append("restore")
+        assert (backup, receipt) == ("/private/preflight", "accepted-preflight-rehearsal.json")
+        if result == "restore failure":
+            raise RuntimeError("restore")
+        head = operator.TARGET_SCHEMA if result == "success" else operator.SOURCE_SCHEMA
+        return {"head": head, "owned_workers_closed": True}
+
+    monkeypatch.setattr(operator, "capture_app_backup", capture)
+    monkeypatch.setattr(operator, "final_rehearsal", rehearse)
+    if result == "success":
+        assert operator.run_preflight("app", "graph", "production")["head"] == operator.TARGET_SCHEMA
+    else:
+        with pytest.raises((RuntimeError, AssertionError)):
+            operator.run_preflight("app", "graph", "production")
+    assert calls == (["capture"] if result == "backup failure" else ["capture", "restore"])
+
+
+@pytest.mark.parametrize("failure", ["rehearsal", "predecessor drift"])
+def test_apply_does_not_drain_after_preflight_failure(tmp_path, monkeypatch, failure):
+    from copy import deepcopy
+    from types import SimpleNamespace
+
+    program = Path(HELPER).parent / "app-fence-program"
+    for name in ("operator.py", "dogfood_engine_transport.py"):
+        (tmp_path / name).write_bytes((program / name).read_bytes())
+    source, target = "20261202_0226", "20261205_0227"
+    gate = dict(source_review="PASS", operator_review="PASS", evidence_sha256="a" * 64,
+        focused_source_verified=True, full_release_qualification="verified_exact_image_and_migration_scope")
+    (tmp_path / "release.json").write_text(json.dumps(dict(
+        app_fence_protocol="buddy_app_fence_packet_v2", source_schema=source, target_schema=target,
+        preflight=gate, old_image=OLD_IMAGE, candidate_image=IMAGE, candidate_source=REV,
+        recovery_image=IMAGE, recovery_source=REV,
+    )))
+    (tmp_path / "qualification.json").write_text(json.dumps(dict(
+        status="accepted", evidence_sha256=gate["evidence_sha256"], source_schema=source, target_schema=target,
+        candidate_id=IMAGE, candidate_revision=REV, recovery_id=IMAGE, recovery_revision=REV,
+    )))
+    monkeypatch.syspath_prepend(str(tmp_path))
+    loader = SourceFileLoader("released_operator", str(tmp_path / "operator.py"))
+    spec = importlib.util.spec_from_loader(loader.name, loader)
+    operator = importlib.util.module_from_spec(spec)
+    loader.exec_module(operator)
+    old = dict(Id="serving", Image=OLD_IMAGE, Config={}, HostConfig={},
+        State=dict(StartedAt="start", Health=dict(Status="healthy")),
+    )
+    prepared = dict(id="prepared", config_hash=operator.digest({}),
+        host_hash=operator.digest({}), networks={})
+    (tmp_path / "plan.json").write_text(json.dumps(dict(
+        old_id="serving", started_at="start", config_hash=operator.digest({}), host_hash=operator.digest({}),
+        networks={}, network="production", postgres_version="160014",
+        prepared=dict(candidate=prepared, recovery=prepared),
+    )))
+    calls = []
+
+    def inspect(name):
+        if name == "prepared":
+            return dict(State=dict(Running=False), Config={}, HostConfig={})
+        assert name == operator.SERVICE
+        current = deepcopy(old)
+        if calls and failure == "predecessor drift":
+            current["Id"] = "changed"
+        return current
+
+    def docker(*args):
+        if args[0] == "info":
+            return SimpleNamespace(stdout="/docker")
+        assert args[0] == "run" and args[-3:] == ("-Pk", "/backups", "/docker-root")
+        return SimpleNamespace(stdout="header\ndisk 0 0 20000000\ndisk 0 0 20000000\n")
+
+    def preflight(*_):
+        calls.append("preflight")
+        if failure == "rehearsal":
+            raise RuntimeError("failed isolated restore")
+        return {"head": target}
+
+    monkeypatch.setattr(operator, "inspect", inspect)
+    monkeypatch.setattr(operator, "networks", lambda _: {})
+    monkeypatch.setattr(operator, "meta", lambda *_: None)
+    monkeypatch.setattr(operator, "verify_production_postgres", lambda *_: "160014")
+    monkeypatch.setattr(operator, "environment", lambda _: {
+        operator.KEY: "postgresql://dmb_app_runtime@app/dmb_app",
+        operator.GKEY: "postgresql://dmb_graph_runtime@graph/graph",
+    })
+    monkeypatch.setattr(operator, "migration_password", lambda _: "fixture-password")
+    original_read = Path.read_text
+    monkeypatch.setattr(Path, "read_text", lambda self, *a, **kw:
+        "fixture-secret" if self.name == "app_migrator.password" else original_read(self, *a, **kw))
+    monkeypatch.setattr(operator, "child", lambda *_, code, **kw:
+        json.dumps([source]) if "schema_migrations" in code else "1000")
+    monkeypatch.setattr(operator, "docker", docker)
+    monkeypatch.setattr(operator, "run_preflight", preflight)
+    monkeypatch.setattr(operator, "save", lambda *_: pytest.fail("Cutover was entered"))
+    expected = "failed isolated restore" if failure == "rehearsal" else "Production changed during preflight"
+    with pytest.raises((RuntimeError, AssertionError), match=expected):
+        operator.apply()
+    assert calls == ["preflight"]
