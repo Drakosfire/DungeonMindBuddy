@@ -3826,6 +3826,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(await screen.findByRole('button', {name:'Open', exact:true}));
     expect(await screen.findByText(prompt)).toBeVisible();
     expect(screen.queryByRole('button', {name:'Retry', exact:true})).toBeNull();
+    expect(localStorage.getItem(`${legacyPendingKey(WORLD)}:retained:${sent.turn_id}`)).toBeNull();
     fireEvent.change(screen.getByRole('textbox', {name:'Message DungeonBuddy'}), {target:{value:'Check Session 6 only.'}});
     expect(screen.getByRole('button', {name:'Send message'})).toBeEnabled();
   });
