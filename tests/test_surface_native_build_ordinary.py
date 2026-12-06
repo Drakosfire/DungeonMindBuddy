@@ -1269,7 +1269,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         field,value = {'revision':('graph_revision','rev:missing'), 'node':('node_id','ent:missing'),
             'reference_world':('managed_world_id','foreign-world')}[failure]
         selected = selected.model_copy(update={'references':(selected.references[0].model_copy(update={field:value}),)})
-    if authored_source or direct_source == 'covered-batch' or native_source_text is not None:
+    if authored_source or direct_source in {'covered-batch', 'lexical-then-page-and-passage'} or native_source_text is not None:
         from dungeonmind.application.vnext import publish_native_text_source_evidence, list_admitted_native_text_sources
         from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
         from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
@@ -1291,6 +1291,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 payload={'context_type': 'recap_passage', 'planned': False})]
             spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
+                          and direct_source != 'lexical-then-page-and-passage'
                           else 'dungeonbuddy.source:worldbuilding')
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
@@ -1470,6 +1471,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source == 'lexical-then-page-and-passage':
+                section = next((i for i, c in enumerate(candidates) if c['kind'] == 'Exact source section'
+                                and 'Episode' in c['label']), None)
+                selected = ({i for i, c in enumerate(candidates)
+                             if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
+                            if section is None else {section} | {i for i, c in enumerate(candidates)
+                             if c['kind'] == 'Saved authored Worldbuilding page' and c['label'] in optional_contents})
             if direct_source in {'lexical-then-direct', 'lexical-then-direct-with-body'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
@@ -5091,6 +5099,80 @@ def test_saved_page_ballot_guards_the_next_native_grant(
         assert case.response.status_code == 200, case.response.text
         assert kinds[kinds.index("build_related_page_read_v1") + 1] == "native_direct_source_authorized_v1"
         assert "native_direct_source_observed_v1" in kinds and len(case.writer.calls) == 1
+
+
+@pytest.mark.parametrize('outcome', ['completed', 'page_unavailable', 'interrupted'])
+def test_build_pages_and_selected_passage_settle_in_one_grant_commit(lane, tmp_path, monkeypatch, outcome):
+    from application_state.content import pages
+    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1
+    from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    traces, opened, attempted_pages = [], [], []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda row: traces.append(agent_turn_trace.retained_trace_payload(row)))
+    read_body = pages.read_selected_page_body_in_transaction
+    select = NativeBodyNavigation.select
+
+    def read_page(conn, document_id, **pins):
+        attempted_pages.append(document_id)
+        if outcome == 'page_unavailable' and len(attempted_pages) == 2:
+            return None
+        return read_body(conn, document_id, **pins)
+
+    def check_grant(navigator, handles, *, admitted_passages=()):
+        if handles[0].startswith('native-body:'):
+            assert admitted_passages, 'The passage reached Core without the combined App grant'
+            current = navigator.adapter.fence.turn
+            durable = AgentConversationService().inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
+            grant, = admitted_passages
+            events = durable.graph_context_execution.events
+            assert events[-1] == grant and all(type(row) is t.RelatedPageRead for row in events[-3:-1])
+            opened.append(grant)
+            if outcome == 'interrupted':
+                raise RuntimeError('Interrupted after combined page and passage admission')
+        return select(navigator, handles, admitted_passages=admitted_passages)
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    monkeypatch.setattr(pages, 'read_selected_page_body_in_transaction', read_page)
+    monkeypatch.setattr(NativeBodyNavigation, 'select', check_grant)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        requested_work='discuss', read_optional_page=True, native_body='direct_support',
+        direct_source='lexical-then-page-and-passage', finish_after_reads=True, capture_pending=True,
+        cite_optional_page=True, dispatch=send, extra_optional_pages=(('Optional inventory', 'Two plates.'),))
+    events = case.turn.graph_context_execution.events
+    reads = [row for row in events if type(row) is t.RelatedPageRead]
+    grants = [row for row in events if type(row) is NativeBodyReadAuthorizedV1]
+    observations = [row for row in events if type(row) is NativeBodyReadObservedV1]
+    scopes = [row for trace in traces for row in trace.get('app_storage', ())]
+    page_scope, = [row for row in scopes if row['operation'] == 'read_pending_app_pages']
+    assert page_scope['metrics']['commit']['count'] == 1
+    assert not any(row['operation'] == 'authorize_native_body_reads' for row in scopes)
+    if outcome == 'completed':
+        assert case.response.status_code == 200, case.response.text
+        assert len(reads) == 2 and grants == opened and len(grants) == len(observations) == 1
+        read, = observations
+        assert read.authorization_event_id == grants[0].event_id
+        citation_index, = [i for i, row in enumerate(case.turn.completion.native_body_citations)
+                           if row.read_event_id == read.event_id]
+        reopened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}'
+                                   f'/native-body-excerpts/{citation_index}')
+        assert reopened.status_code == 200 and reopened.json()['content'] == read.excerpt.text
+        return
+    assert case.response.status_code == 503 and case.turn.status == 'interrupted', case.response.text
+    assert not observations and not case.writer.calls
+    if outcome == 'page_unavailable':
+        assert len(attempted_pages) == 2 and len(reads) == 1 and not grants and not opened
+    else:
+        assert len(reads) == 2 and grants == opened and len(grants) == 1
+        before = len(case.decisions.calls), len(opened)
+        retry = case.client.post('/api/live/agent/turn', json=case.request)
+        assert retry.status_code == 409, retry.text
+        assert (len(case.decisions.calls), len(opened)) == before and not case.writer.calls
 
 
 def test_saved_page_ballot_refuses_replaced_checkpoint_before_io(

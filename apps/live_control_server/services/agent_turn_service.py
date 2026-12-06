@@ -1658,6 +1658,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, requests: tuple[tuple[UUID, UUID, UUID], ...],
         authorize_current_access: Callable[..., bool],
+        following_passage_handles: tuple[str, ...] = (),
         checkpoint_handoff: NativeCheckpointHandoff | None = None,
         runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool, Exception | None]: ...

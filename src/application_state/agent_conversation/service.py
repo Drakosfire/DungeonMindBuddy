@@ -5046,16 +5046,18 @@ class AgentConversationService:
 
     def read_pending_app_pages(self, world_id, conversation_id, turn_id, *,
                                expected_revision, expected_attempt, requests,
-                               authorize_current_access,
+                               authorize_current_access, following_passage_handles=(),
                                checkpoint_handoff=None, runtime_view=None):
         """Read App-owned pages and settle their ordered prefix under one claim lock.
 
         The Content query uses the same connection. There is no host materializer
         or Core read in this transaction. Replay uses the original read identities.
         """
-        from .build_related_pages import RelatedPagesSelection, RelatedPageRead, read_selected_saved_page
+        from .build_related_pages import RelatedPagesSelection, RelatedPageRead, plan_handle, read_selected_saved_page
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
             shared_build_page_selection)
+        from .native_reads import authorize_following_passages, build_saved_page_passage_batch
+        from .native_retrieval import NativeRetrievalSelectedV2
         world_id = _world_id(world_id)
         if (type(requests) is not tuple or not requests
                 or any(type(row) is not tuple or len(row) != 3 or any(type(value) is not UUID for value in row)
@@ -5063,7 +5065,7 @@ class AgentConversationService:
                 or any(len(set(column)) != len(requests) for column in zip(*requests))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
-                or not callable(authorize_current_access)):
+                or type(following_passage_handles) is not tuple or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending page read requires its exact host selection and read/access owners')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
@@ -5089,6 +5091,14 @@ class AgentConversationService:
                                for document_id, _, _ in requests)):
                     raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
                 pages = tuple((offered[document_id], selections[0]) for document_id, _, _ in requests)
+            if following_passage_handles:
+                ballot = pages[0][1]
+                if (_locked_pending_append_input(current, authorize_current_access) is None
+                        or type(ballot) is not NativeRetrievalSelectedV2
+                        or tuple(plan_handle(pointer) for pointer, _ in pages) != tuple(
+                            handle for handle in ballot.selected_handles if handle.startswith('saved-authored-page:'))
+                        or build_saved_page_passage_batch(ballot.selected_handles) != following_passage_handles):
+                    raise ApplicationStateValidationError('Pending pages and passage grants require one fully selected Build ballot')
             if authorize_current_access(conn, current, tuple(pointer for pointer, _ in pages)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the selected saved page')
             if current.claim_expires_at <= repo.database_clock(conn):
@@ -5134,16 +5144,28 @@ class AgentConversationService:
                     raise failure
             if authorize_current_access(conn, current, tuple(read.page for read in reads)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
+            suffix = tuple(reads)
+            if failure is None and following_passage_handles:
+                from .build_pending_native import read_source_authority
+                from .native_corpus import NativeCorpusAuthorityV1
+
+                try:
+                    execution = current.graph_context_execution
+                    if not isinstance(read_source_authority(current.graph_context_receipt, execution), NativeCorpusAuthorityV1):
+                        raise ValueError('Following passages require their frozen source authority')
+                    suffix += authorize_following_passages(execution, ballot, following_passage_handles, reads)
+                except ValueError as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
             if guarded_prefix is not None:
                 checkpoint = guarded_prefix[1]
                 if detached and type(checkpoint_handoff) is NativeCheckpointHandoff:
-                    updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                    updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, suffix,
                         guarded_image=checkpoint, retain_checkpoint=True, runtime_view=runtime_view)
                 else:
-                    updated, fresh = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                    updated, fresh = self._append_pending_retrieval_suffix(conn, current, suffix,
                         guarded_image=checkpoint)
             else:
-                updated, fresh = self._append_pending_checked(conn, current, reads[0], expected_revision, *reads[1:],
+                updated, fresh = self._append_pending_checked(conn, current, suffix[0], expected_revision, *suffix[1:],
                     authorize_current_access=authorize_current_access)
         if committed is not None:
             checkpoint_handoff.committed = committed

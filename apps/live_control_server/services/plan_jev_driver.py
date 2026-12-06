@@ -961,20 +961,29 @@ class PlanJevDriver:
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
             from .build_pending_app_pages import acquire_selected_app_pages
+            from application_state.agent_conversation.native_reads import build_saved_page_passage_batch
 
-            unread_pages = tuple(handle for handle in selected.selected_handles
-                                 if handle in pages and handle not in read_pages)
-            acquire_selected_app_pages(adapter, (pages[handle].document_id for handle in unread_pages))
+            eligible_reads = native_offers - settled - metadata
+            selected_pages = tuple(handle for handle in selected.selected_handles if handle in pages)
+            unread_pages = tuple(handle for handle in selected_pages if handle not in read_pages)
+            following = (build_saved_page_passage_batch(selected.selected_handles)
+                         if unread_pages and unread_pages == selected_pages else ())
+            if not set(following) <= eligible_reads:
+                following = ()
+            carried_passages = acquire_selected_app_pages(adapter, (pages[handle].document_id for handle in unread_pages),
+                **({'following_passage_handles': following} if following else {}))
             read_pages.update(unread_pages)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
-            eligible_reads = native_offers - settled - metadata
             before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, sources.select)
                             if previous is not None else None)
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                 before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                sources.select(batch)
+                if carried_passages and batch == following:
+                    sources.select(batch, admitted_passages=carried_passages)
+                else:
+                    sources.select(batch)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')

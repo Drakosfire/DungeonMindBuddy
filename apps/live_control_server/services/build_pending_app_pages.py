@@ -24,16 +24,25 @@ def _commit(adapter, method, **fields):
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit(method, **fields))
 
 
-def acquire_selected_app_pages(adapter, document_ids):
+def acquire_selected_app_pages(adapter, document_ids, *, following_passage_handles=()):
     from .agent_turn_service import _require_fresh_execution_append
 
     requests = tuple((document_id, uuid4(), uuid4()) for document_id in document_ids)
-    if requests:
-        updated, fresh, failure = adapter.fence.commit('read_pending_app_pages', requests=requests,
-            authorize_current_access=adapter.pending_build_access)
-        adapter.turn = _require_fresh_execution_append((updated, fresh))
-        if failure is not None:
-            raise failure
+    if not requests:
+        return ()
+    updated, fresh, failure = adapter.fence.commit('read_pending_app_pages', requests=requests,
+        authorize_current_access=adapter.pending_build_access,
+        **({'following_passage_handles': following_passage_handles} if following_passage_handles else {}))
+    adapter.turn = _require_fresh_execution_append((updated, fresh))
+    if failure is not None:
+        raise failure
+    if not following_passage_handles:
+        return ()
+    from application_state.agent_conversation.native_reads import following_passage_grants
+
+    events = updated.graph_context_execution.events
+    last = next(event for event in reversed(events) if event.event_id == requests[-1][1])
+    return following_passage_grants(events, last)
 
 
 def _initial_request(adapter):

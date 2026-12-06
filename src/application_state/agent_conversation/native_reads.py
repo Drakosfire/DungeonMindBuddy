@@ -897,6 +897,15 @@ def following_passage_grants(events, last_observation):
     return tuple(grants)
 
 
+def build_saved_page_passage_batch(selected_handles):
+    """Return the single external group Build can admit with its earlier App reads."""
+    passages = tuple(handle for handle in selected_handles if not handle.startswith('saved-authored-page:'))
+    if not passages or any(not handle.startswith('native-body:') for handle in passages):
+        return ()
+    start = selected_handles.index(passages[0])
+    return passages if tuple(selected_handles[start:start + len(passages)]) == passages else ()
+
+
 def authorize_following_passages(execution, selection, following_handles, outcomes, *, replay=False):
     from functools import partial
     from .native_execution import NativePlanActionV2, NativePlanActionV3
