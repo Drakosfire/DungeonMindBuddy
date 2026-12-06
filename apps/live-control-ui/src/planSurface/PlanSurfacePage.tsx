@@ -2604,7 +2604,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
         {status === "ready" && <button ref={toolboxLauncherRef} className="surface-context-action" type="button"
-          data-guided-control={!toolboxOpen && documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined}
+          data-guided-control={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined}
           aria-expanded={toolboxOpen} aria-controls={toolboxOpen ? "surface-projection-drawer" : undefined}
           onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
           Toolbox
@@ -2826,7 +2826,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           {(fidelityBlocked || recoveryConflict) && <p>Resolve the Plan’s editing issue before adding images.</p>}
           {imageStudio.session && <p>Image Studio is already open.</p>}
           {(["library", "create"] as const).map(view => <button key={view} type="button"
-            data-guided-control={view === "create" ? "image" : undefined}
             disabled={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict || Boolean(imageStudio.session)}
             onClick={() => {
               if (imageStudio.open("", view)) {
