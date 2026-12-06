@@ -122,8 +122,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     useStatblockWorkbenchProjection('build');
     useEffect(() => registerProjectionCatalog({ projectionId: BUILD_REFERENCE_SEARCH_PROJECTION_ID, surfaceId: 'build', kind: 'tool', preferredSize: 'wide', requiredBindingIds: [BUILD_REFERENCE_CONTEXT_BINDING_ID], render: ({ bindings }) => <BuildReferenceSearchProjection bindings={bindings}/> }), [registerProjectionCatalog]);
     const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: preview?.node_id ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { void openNode(nodeId, editor); }, exactGraphScope: null }), [preview?.node_id, openNode]);
-    const contextReferences = owner.editor && !owner.editor.isDestroyed
-        ? worldContextReferences(owner.editor.getJSON().content ?? []) : [];
+    const contextContent = owner.editor && !owner.editor.isDestroyed ? owner.editor.getJSON().content : undefined;
+    const contextReferences = worldContextReferences(contextContent ?? []);
     const closeContextObject = () => {
         request.current?.abort();
         setOpening(null);
@@ -145,7 +145,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
   </details>}
   {children ?? null}
   {worldId && acceptedDocument && owner.editor && <WorldContextPanel title="Document context"
-    references={contextReferences} onOpen={(nodeId, trigger) => {
+    references={contextReferences} content={contextContent} worldId={worldId} onOpen={(nodeId, trigger) => {
         contextTrigger.current = trigger;
         void openNode(nodeId, owner.editor ?? undefined);
     }}
