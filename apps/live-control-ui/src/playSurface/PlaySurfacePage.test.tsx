@@ -1075,9 +1075,11 @@ describe("World session-copy projection", () => {
     const user = userEvent.setup();
     render(<PlaySurfacePage />);
     expect(await screen.findByTestId("play-workspace-current")).toHaveTextContent("Origin prose.");
-    await user.click(screen.getByRole("button", { name: "Edit session" }));
-    await user.click(screen.getByRole("button", { name: "Markdown" }));
-    await user.type(screen.getByRole("textbox", { name: "Session copy Markdown" }), "\nFirst unsaved edit.");
+    await user.click(screen.getByTestId("play-current-moment-cockpit").querySelector(".play-inline-scene-reader p")!);
+    await screen.findByRole("textbox", { name: "Scene text" });
+    const surface = screen.getByTestId("play-session-copy-visual");
+    const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+    act(() => { tiptap.commands.insertContentAt(tiptap.state.doc.content.size - 1, " First unsaved edit."); });
     expect(await screen.findByRole("status", { name: "Session copy Agent availability" }))
       .toHaveTextContent("Save your session changes before asking Buddy.");
     expect(vi.mocked(usePublishWorldPlayConversation).mock.calls.at(-1))
@@ -1088,7 +1090,7 @@ describe("World session-copy projection", () => {
   });
   it("keeps the current scene and its note when an edited session copy is accepted", async () => {
     const data = effectiveFixture();
-    const edited = data.content.markdown.replace("Session prose.", "Revised session prose.");
+    const edited = data.content.markdown.replace("Hall prose.\n", "Hall prose. Revised on the card.\n\n");
     const canonical = (value: unknown): string => Array.isArray(value) ? `[${value.map(canonical).join(",")}]`
       : typeof value === "object" && value !== null ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`
         : JSON.stringify(value) ?? "null";
@@ -1114,12 +1116,13 @@ describe("World session-copy projection", () => {
     await user.click(screen.getByRole("button", { name: "Show scene: Hall", exact: true }));
     await user.click(screen.getByTestId("play-make-current"));
     await waitFor(() => expect(putWorldPlayRunProgress).toHaveBeenCalledOnce());
-    await user.click(screen.getByRole("button", { name: "Edit session" }));
-    await user.click(screen.getByRole("button", { name: "Markdown" }));
-    const editor = screen.getByRole("textbox", { name: "Session copy Markdown" });
-    fireEvent.change(editor, { target: { value: edited } });
+    await user.click(screen.getByTestId("play-current-moment-cockpit").querySelector(".play-inline-scene-reader p")!);
+    const editor = await screen.findByRole("textbox", { name: "Scene text" });
+    const surface = screen.getByTestId("play-session-copy-visual");
+    const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+    act(() => { tiptap.commands.insertContentAt(tiptap.state.doc.content.size - 1, " Revised on the card."); });
     await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledOnce(), { timeout: 5000 });
-    expect(screen.getByRole("textbox", { name: "Session copy Markdown" })).toHaveValue(edited);
+    expect(editor).toHaveTextContent("Hall prose. Revised on the card.");
     expect(screen.getByTestId("play-current-moment-cockpit")).toHaveAttribute("data-current-scene-id", "scene:hall");
     await waitFor(() => expect(vi.mocked(usePublishWorldPlayConversation).mock.calls.at(-1)?.[0]).toMatchObject({ runId, runRevision: 2,
       contentBasis: { edition_revision: 3, edition_revision_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee", content_sha256: data.hash(edited) } }));

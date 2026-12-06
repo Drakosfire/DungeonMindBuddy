@@ -60,6 +60,7 @@ export interface PlayCurrentMomentCockpitProps {
   onMutationStatus: (status: RunbookMutationStatus) => void;
   onAuthoritativeRun: (run: AnyPlayRunRecord, tourDispatch?:TourDispatchScope|null) => void;
   onNoteUnsubmittedChange?: (hasUnsubmitted: boolean) => void;
+  onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
 }
 
@@ -446,6 +447,7 @@ export function PlayCurrentMomentCockpit({
   onAuthoritativeRun,
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
+  onSceneBodyTarget,
 }: PlayCurrentMomentCockpitProps) {
   const guidance=useGuidedTour();
   const run = deck.run;
@@ -1181,6 +1183,7 @@ export function PlayCurrentMomentCockpit({
                 planReferences={planReferences}
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
+                bodyTarget={onSceneBodyTarget}
                 partyContext={worldOwnedRun ? {
                   references: deck.beats.flatMap(beat => beat.scenes.flatMap(scene => worldContextReferences(scene.bodyContent ?? []))),
                   progress: run.progress,
@@ -1267,6 +1270,7 @@ export function PlayCurrentMomentCockpit({
                 planReferences={planReferences}
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
+                bodyTarget={onSceneBodyTarget}
                 choices={playSceneCardChoices(inspectedDecisions, run.progress.selections)}
                 variant="play-inspection"
                 kicker=""

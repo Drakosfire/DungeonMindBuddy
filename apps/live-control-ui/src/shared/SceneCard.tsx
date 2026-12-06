@@ -170,9 +170,10 @@ export function SceneCardChoices({ choices, variant, actions = {}, onActivateGra
 /** Shared Scene paper/card. Each surface supplies its own existing action slots. */
 export function SceneCard({ identity, scene, choices, variant, kicker, titlePrefix, headingId, headingRef,
   headerRef, className = "", testId, context, status, sceneActions, footer, choiceActions,
-  onActivateGraphNode, unsupportedMessage, rollRunId, compactHeader = false }: {
+  onActivateGraphNode, unsupportedMessage, rollRunId, bodyTarget, compactHeader = false }: {
   compactHeader?: boolean;
   rollRunId?: string;
+  bodyTarget?: Ref<HTMLDivElement>;
   identity: SceneCardIdentity;
   scene: SceneCardElement;
   choices: readonly SceneCardChoice[];
@@ -219,11 +220,14 @@ export function SceneCard({ identity, scene, choices, variant, kicker, titlePref
         {context}{status}{sceneActions}
       </header>
       <div className={`shared-scene-card__content${plan ? " world-plan-scene-reader__content" : ""}`}>
+        {bodyTarget && <div className="play-inline-scene-target" data-scene-id={scene.id} ref={bodyTarget} />}
+        <div className={bodyTarget ? "play-inline-scene-reader" : undefined}>
         <ReadOnlyBodyContent content={scene.bodyContent} fallbackText={scene.bodyText} sceneWorldId={identity.worldId}
           preparedRollScope={plan || rollRunId ? JSON.stringify([identity.worldId, identity.campaignId,
             identity.documentId, identity.sceneId, rollRunId ?? "plan"]) : undefined}
           className={plan ? "shared-scene-card__body world-plan-card__content" : "shared-scene-card__body play-body play-scene-board-body"}
           onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
+        </div>
         <SavedCitationWorld.Provider value={identity.worldId}>
           <SceneCardChoices choices={choices} variant={plan ? "plan" : "play"} actions={choiceActions}
             onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />

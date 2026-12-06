@@ -17,6 +17,7 @@ export function PlaySessionVisualEditor({
   return (
     <MarkdownEditorCore
       editorBlockContextMenu
+      ariaLabel="Scene text"
       content={content}
       editable={editable}
       documentKey={documentKey}
