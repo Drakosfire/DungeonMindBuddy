@@ -1,3 +1,4 @@
+import { worldContextEntryRole, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
 import type { Editor } from '@tiptap/core';
 import { TextSelection, type EditorState } from '@tiptap/pm/state';
@@ -805,6 +806,51 @@ export function insertSceneWorldReference(editor: Editor, expected: EditorState,
     kind: "ref", refType: "graph-node", refId: nodeId, label: title,
   });
   insertAfterSceneCue(editor, expected, schema.nodes.paragraph.create(null, reference));
+}
+
+/** Add a graph reference to the scene's own saved body with an explicit panel role. */
+export function addSceneContextReference(editor: Editor, sceneId: string, worldId: string,
+  pin: InspectionPin, nodeId: string, label: string, role: WorldContextRole) {
+  if (editor.isDestroyed || !editor.isEditable || pin.managed_world_id !== worldId
+    || pin.scope_mode !== "world" || pin.campaign_id !== null || !isValidGraphNodeId(nodeId) || !label.trim()) {
+    throw new Error("Choose an object from this World.");
+  }
+  const state = editor.state;
+  const scope = planCardScopeKey.getState(state);
+  const range = planCardRange(state.doc, sceneId);
+  if (!range || !scope?.active || scope.sceneId !== sceneId) throw new Error("Reopen the intended scene.");
+  const content = state.doc.slice(range.from, range.to).content.toJSON();
+  if (worldContextReferences(content ?? []).some(reference => reference.nodeId === nodeId && reference.role === role)) return;
+  const { schema } = editor;
+  const reference = schema.nodes.runbookReference.create({
+    kind: "ref", refType: "graph-node", refId: nodeId, label: label.trim(),
+  });
+  const entry = schema.nodes.paragraph.create(null, [schema.text(`${role}: `), reference]);
+  const transaction = state.tr.insert(range.from, entry);
+  verifyRoundtrip(editor, transaction.doc);
+  editor.view.dispatch(closeHistory(transaction));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not save the reference in this scene.");
+}
+
+export function removeSceneContextReference(editor: Editor, sceneId: string, reference: WorldContextReference) {
+  if (editor.isDestroyed || !editor.isEditable) throw new Error("Reopen the editable Plan.");
+  const state = editor.state;
+  const scope = planCardScopeKey.getState(state);
+  const range = planCardRange(state.doc, sceneId);
+  if (!range || !scope?.active || scope.sceneId !== sceneId) throw new Error("Reopen the intended scene.");
+  const transaction = state.tr;
+  state.doc.forEach((node, pos) => {
+    if (pos < range.from || pos >= range.to || node.childCount !== 2
+      || worldContextEntryRole(node.toJSON()) !== reference.role) return;
+    const last = node.lastChild;
+    if (last?.type.name !== "runbookReference" || last.attrs.refType !== "graph-node"
+      || last.attrs.refId !== reference.nodeId) return;
+    transaction.delete(transaction.mapping.map(pos), transaction.mapping.map(pos + node.nodeSize));
+  });
+  if (!transaction.docChanged) throw new Error("The reference changed. Reopen the scene.");
+  verifyRoundtrip(editor, transaction.doc);
+  editor.view.dispatch(closeHistory(transaction));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not remove this reference.");
 }
 
 /** Place a verified citation at the start of the intended scene body, independent of cursor position. */

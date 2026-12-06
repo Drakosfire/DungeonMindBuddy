@@ -1,3 +1,6 @@
+import { WorldContextPicker } from "../worldContext/WorldContextPicker";
+import { WorldContextPanel } from "../worldContext/WorldContextPanel";
+import { worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
 import { SceneWorldReferencePicker } from "./components/SceneWorldReferencePicker";
 import { SavedSceneStatblockPicker } from "./components/SavedSceneStatblockPicker";
 import { PreparedRollTableForm } from "./components/PreparedRollTableForm";
@@ -28,13 +31,13 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import { EditorContent } from "@tiptap/react";
 import { PAGE_COMPOSER_EXTENSIONS, PageComposerTools, pageComposerActions } from "../tiptap/pageComposer/PageRow";
@@ -149,6 +152,16 @@ const HIDDEN_PLAN_TOOLBAR_SECTIONS = [
   "world-plan-blocks",
 ] as const;
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
+
+function PlanSceneContext({ scene, controls, onRemove }: {
+  scene: { bodyContent: JSONContent[] };
+  controls?: ReactNode;
+  onRemove?: (reference: WorldContextReference) => void;
+}) {
+  const { activateNode } = useWorldPlanGraphReferenceActivation();
+  return <WorldContextPanel title="Scene context" references={worldContextReferences(scene.bodyContent)}
+    onOpen={activateNode} controls={controls} onRemove={onRemove} />;
+}
 
 function markdownFidelityWarnings(
   importDiagnostics: readonly MarkdownImportDiagnostic[],
@@ -2970,6 +2983,26 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               </button>
             </form>
           </details>}
+          {focusedCardEditable && navigationScenes.filter(scene => scene.id === navigationSceneId).map(scene => (
+            <PlanSceneContext key={scene.id} scene={scene} onRemove={editor?.isEditable ? reference => {
+              const active = editorRef.current;
+              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
+                || authoringHoldRef.current) return;
+              try {
+                removeSceneContextReference(active, scene.id, reference);
+                setCardEditNotice(null);
+              } catch (cause) {
+                setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
+              }
+            } : undefined} controls={editor?.isEditable && documentId ? (
+              <WorldContextPicker worldId={worldId} onAdd={(pin, nodeId, label, role) => {
+                const active = editorRef.current;
+                if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
+                  || authoringHoldRef.current) throw new Error("Reopen the editable Plan before adding a reference.");
+                addSceneContextReference(active, scene.id, worldId, pin, nodeId, label, role);
+              }} />
+            ) : undefined} />
+          ))}
           {citationInspection?.identity === citationViewIdentity && !sourceEditing && (
             <SavedTextCitation key={citationInspection.refId} worldId={worldId}
               refId={citationInspection.refId} label={citationInspection.label} onClose={() => {

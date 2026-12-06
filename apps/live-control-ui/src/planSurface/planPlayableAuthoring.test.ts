@@ -1,13 +1,15 @@
+import { PlanCardEditing, setPlanCardScope } from "./planCardEditing";
+import { worldContextReferences } from "../worldContext/worldContextReferences";
 import { Editor } from '@tiptap/core';
 import { afterEach, expect, it } from 'vitest';
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
-function mount(markdown='') {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
+function mount(markdown='', cardEditing = false) {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:cardEditing ? [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing] : DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
 function insert(kind:'scene'|'beat') {return insertPlanStructure(editor,kind,editor.state);}
 it('round-trips a connected scene choice and rejects a missing destination without mutating the draft', () => {
   mount([
@@ -561,4 +563,31 @@ it("attaches an exact citation only inside the named scene and does not duplicat
   expect(editor.state.doc.eq(editor.schema.nodeFromJSON(markdownToTiptapDoc(saved).doc))).toBe(true);
   editor.commands.undo();
   expect(editor.state.doc.eq(before)).toBe(true);
+});
+
+it("saves scene context roles with the selected scene and rejects foreign or stale references", () => {
+  mount([
+    "<!-- dmb-playable-element:v2 kind=beat id=beat:one beat_kind=spine -->", "## Edge", "",
+    "<!-- dmb-playable-element:v2 kind=scene id=scene:arrival -->", "### Arrival", "", "Keep this cue.", "",
+    "<!-- dmb-playable-element:v2 kind=scene id=scene:yard -->", "### Yard", "", "Keep that cue.",
+  ].join("\n"), true);
+  const pin = { managed_world_id: "elderwyld", native_world_id: "native", binding_version: 1,
+    revision_id: "head", scope_mode: "world" as const, campaign_id: null };
+  setPlanCardScope(editor, { active: true, sceneId: "scene:arrival" });
+  expect(() => addSceneContextReference(editor, "scene:yard", "elderwyld", pin, "ent:edge", "Edge", "Location"))
+    .toThrow("intended scene");
+  expect(() => addSceneContextReference(editor, "scene:arrival", "other", pin, "ent:edge", "Edge", "Location"))
+    .toThrow("this World");
+  addSceneContextReference(editor, "scene:arrival", "elderwyld", pin, "ent:edge", "Edge", "Location");
+  addSceneContextReference(editor, "scene:arrival", "elderwyld", pin, "ent:edge", "Edge", "Location");
+  const saved = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(saved.match(/#dmb-ref:graph-node:ent:edge/g)).toHaveLength(1);
+  expect(saved).toContain("### Yard\n\nKeep that cue.");
+  const reopened = markdownToTiptapDoc(saved).doc;
+  const references = worldContextReferences(reopened.content ?? []);
+  expect(references).toEqual([{ role: "Location", nodeId: "ent:edge", label: "Edge", explicit: true }]);
+  removeSceneContextReference(editor, "scene:arrival", references[0]);
+  const cleared = tiptapJsonToSemanticMarkdown(editor.getJSON());
+  expect(cleared).not.toContain("#dmb-ref:graph-node");
+  expect(cleared).toContain("### Yard\n\nKeep that cue.");
 });

@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+In a focused Plan card, use Scene context to add a reviewed graph reference under its role and open it in the existing World viewer. Verify the same reference projects in Play from the saved scene and that removing an explicit scene reference preserves the other scenes. Reject a cross-World choice or a stale active scene. [Focused scene authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts)
+
 In Cards, use Rename card to change the active scene heading. Verify that the title remains linked to the same scene on save and that the scene body and adjacent source bytes are preserved. [Focused card editing checks](../apps/live-control-ui/src/planSurface/planCardEditing.test.ts)
 
 For an unstructured saved Plan, open Outline, review the proposed cards, and set destinations before choosing Build cards from outline. Verify the original notes remain, a stale preview creates no cards, and the Outline lists explicit routes separately from the suggested card order. From a converted Plan, open a card, start the existing choice editor, or insert a named card before an existing scene from its Outline entry. [Plan authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts) · [Outline interaction](../apps/live-control-ui/src/planSurface/PlanSurfacePage.test.tsx)
