@@ -1399,7 +1399,7 @@ def test_actual_sdk_failure_never_replays_graph_need(source_adapter, monkeypatch
 
 
 @pytest.mark.parametrize('source_adapter', [{'unique_world': True, 'sources': [('first', '# Synthetic\n')]}], indirect=True)
-@pytest.mark.parametrize('graph_fails', [False, True, 'started', 'grant-only', 'start-rollback'])
+@pytest.mark.parametrize('graph_fails', [False, True, 'started', 'grant-only', 'start-rollback', 'settle-rollback'])
 def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, monkeypatch, graph_fails, application_state_dsn):
     import asyncio
     import httpx2
@@ -1407,9 +1407,9 @@ def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, 
     from uuid import uuid4
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_plan_graph_need import (
-        NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
+        NativePlanGraphQueryAuthorizedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryStartedV1,
     )
-    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError, _ClaimFence
     from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch, settle_graph_need
     from application_state.agent_conversation.native_plan_assertions import NativePlanQueryV2
     from tests.test_surface_native_context import wire
@@ -1467,11 +1467,29 @@ def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, 
         assert service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == before_start
 
     if graph_fails == 'started':
-        from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
         a.fence.commit('_transition_plan_graph_need', action='start', event_id=uuid4(), grant_event_id=uuid4())
         with pytest.raises(AgentTurnServiceError, match='uncertain outcome'):
             settle_graph_need(a, observed, prepare_graph=acquire)
         assert not calls
+    elif graph_fails == 'settle-rollback':
+        acknowledge = repository.acknowledge_inline_jev_append
+
+        def fail_after_settlement(conn, locked, execution):
+            updated = acknowledge(conn, locked, execution)
+            if type(execution.events[-1]) is NativePlanGraphQuerySettledV1:
+                assert updated is not None
+                raise RuntimeError('synthetic failure before Graph settlement commit')
+            return updated
+
+        with monkeypatch.context() as blocked:
+            blocked.setattr(repository, 'acknowledge_inline_jev_append', fail_after_settlement)
+            with pytest.raises(RuntimeError, match='before Graph settlement commit'):
+                settle_graph_need(a, observed, prepare_graph=acquire)
+        durable = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+        assert durable == a.fence.turn and durable.revision == before_start.revision + 1
+        assert type(durable.graph_context_execution.events[-1]) is NativePlanGraphQueryStartedV1
+        with pytest.raises(AgentTurnServiceError, match='uncertain outcome'):
+            settle_graph_need(a, observed, prepare_graph=acquire)
     elif graph_fails is True:
         with pytest.raises(RuntimeError, match='Core failure'):
             settle_graph_need(a, observed, prepare_graph=acquire)

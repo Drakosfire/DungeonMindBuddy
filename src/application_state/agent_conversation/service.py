@@ -2188,11 +2188,7 @@ class AgentConversationService:
                     grant_event_id=grant_event_id)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            if action == 'start':
-                updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
-            else:
-                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                    expected_revision=expected_revision, execution=prospective, locked_turn=turn)
+            updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph claim expired during transition admission')
         return updated, True
