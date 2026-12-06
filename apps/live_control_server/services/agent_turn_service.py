@@ -1848,6 +1848,16 @@ class _ClaimFence:
             return (self.renewer._error is None and session is not None
                     and session.matches_verified_execution(receipt, execution))
 
+    def matches_pending_retrieval_checkpoint(self, runtime_view: Turn) -> bool:
+        """Check the detached host projection without exposing the private Turn."""
+        with observed_claim_lock(self.renewer._lock):
+            handoff = self._checkpoint_handoff
+            if (self.renewer._error is not None or self.renewer._claim is not runtime_view
+                    or handoff is None or handoff.committed is None):
+                return False
+            owned, _ = handoff.committed
+            return owned is not runtime_view and owned == runtime_view
+
     def begin_plan_opening(self):
         from application_state.agent_conversation.native_plan_session import NativePlanSession, eligible_opening
 

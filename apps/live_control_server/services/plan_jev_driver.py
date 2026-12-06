@@ -869,7 +869,8 @@ class PlanJevDriver:
 
         adapter, rules, query = self.adapter, self.rules, self.adapter.native_query
         turn = adapter.fence.turn
-        view = source_view if source_view is not None and source_view.turn is turn else _navigation_view(turn)
+        view = (source_view if source_view is not None and source_view.turn is turn
+                else _navigation_view(turn, fence=adapter.fence))
         execution, scope_sha256 = view.admitted_execution, view.scope_sha256
         if execution is None or (source_view is not None and view is not source_view and query != view.query):
             raise ValueError("Pending retrieval cannot substitute its prepared query")
@@ -971,7 +972,7 @@ class PlanJevDriver:
                 with measure_host("retrieval_pending_owner_snapshot"):
                     turn = fence.turn
                 with measure_host("retrieval_pending_owner_validation"):
-                    preflight_view = _navigation_view(turn)
+                    preflight_view = _navigation_view(turn, fence=fence)
                 del turn
                 if self.adapter.native_query != preflight_view.query:
                     raise ValueError("Pending retrieval cannot substitute its prepared query")

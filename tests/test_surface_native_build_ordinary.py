@@ -22,6 +22,31 @@ from apps.live_control_server.services.workspace_document_registry import get_wo
 STORED_STATBLOCK_EVIDENCE_ID = "ev:" + "a" * 64
 
 
+def test_source_projection_requires_exact_live_detached_checkpoint():
+    from threading import RLock
+
+    from application_state.agent_conversation.service import NativeCheckpointHandoff
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    runtime = t.Turn.model_construct(user_text="original question")
+    private = runtime.model_copy(deep=True)
+    fence = object.__new__(_ClaimFence)
+    fence.renewer = SimpleNamespace(_claim=runtime, _error=None, _lock=RLock())
+    fence._checkpoint_handoff = NativeCheckpointHandoff(committed=(private, None))
+
+    assert fence.matches_pending_retrieval_checkpoint(runtime)
+    assert fence._checkpoint_handoff.committed[0] is private
+    assert not fence.matches_pending_retrieval_checkpoint(runtime.model_copy())
+
+    runtime.user_text = "modified question"
+    assert not fence.matches_pending_retrieval_checkpoint(runtime)
+    assert private.user_text == "original question"
+
+    fence.renewer._claim = private
+    assert not fence.matches_pending_retrieval_checkpoint(private)
+    assert not fence.matches_pending_retrieval_checkpoint(runtime)
+
+
 def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, monkeypatch):
     from evals.buddy_benchmark import workflow
     from evals.buddy_benchmark.context_capture import validate_context_packet
