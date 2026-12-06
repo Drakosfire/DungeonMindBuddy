@@ -88,6 +88,7 @@
   border-color: var(--ui-border-subtle);
 }
 
+.world-owned-plan .surface-contents__list { grid-template-columns: minmax(0, 1fr); }
 .world-owned-plan .surface-contents__paths .surface-contents__path-link {
   display: block;
   max-width: 100%;
