@@ -1,0 +1,35 @@
+.editor-block-context-menu {
+  position: fixed;
+  z-index: 1000;
+  padding: 0.25rem;
+  border: 1px solid #526178;
+  border-radius: 0.4rem;
+  background: #242c39;
+  color: #f1f5fb;
+  box-shadow: 0 0.35rem 1rem #0006;
+}
+
+.editor-block-context-menu button {
+  display: block;
+  min-height: 2.5rem;
+  padding: 0.4rem 0.65rem;
+  border: 0;
+  border-radius: 0.25rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+
+.editor-block-context-menu button:is(:hover, :focus-visible) {
+  background: #2d3b54;
+}
+
+.editor-block-context-menu button:focus-visible {
+  outline: 2px solid #8db4f5;
+  outline-offset: -2px;
+}
+
+.editor-block-context-target {
+  display: contents;
+}
