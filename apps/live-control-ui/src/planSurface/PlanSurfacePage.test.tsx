@@ -758,6 +758,36 @@ it("opens exact native World objects and source passages from Document and Cards
  expect(editorDom.isConnected).toBe(true);expect(editorDom.editor.getJSON()).toEqual(content);expect(projection).not.toHaveBeenCalled();expect(legacy).not.toHaveBeenCalled();expect(save).not.toHaveBeenCalled();expect(prepare).not.toHaveBeenCalled();
 });
 
+it("adds a World reference from the scene sidebar without moving the Plan editor", async () => {
+  const owner = "elderwyld";
+  const record = mockSavedPlanForAgent("saved-plan-context-sidebar", 7, 7, graphActivationMarkdown, owner);
+  const location = `/plan?world=${owner}&documentId=${record.document_id}&view=cards`;
+  window.history.replaceState({}, "", location);
+  const { catalog } = nativeGraphActivationFixture();
+  const lookup = vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(catalog);
+  vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at Plan writer"));
+  render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
+  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  const context = within(card).getByRole("complementary", { name: "Scene context" });
+  const editor = within(card).getByTestId("world-owned-plan-markdown-editor");
+  expect(context.parentElement).toHaveClass("has-scene-context");
+  expect(context.previousElementSibling).toContainElement(editor);
+  expect(lookup).not.toHaveBeenCalled();
+  const tools = within(context);
+  const add = tools.getByRole("button", { name: "Add World reference" });
+  fireEvent.click(add);
+  const close = tools.getByRole("button", { name: "Close World picker" });
+  expect(close).toHaveTextContent("×");
+  fireEvent.click(close);
+  expect(add).toHaveFocus();
+  fireEvent.click(add);
+  fireEvent.change(tools.getByLabelText("Show under"), { target: { value: "Location" } });
+  fireEvent.click(await tools.findByRole("button", { name: "Add Ironveil Warehouse", exact: true }));
+  expect(tools.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeInTheDocument();
+  expect(tools.queryByRole("button", { name: "Refresh reviewed Graph" })).not.toBeInTheDocument();
+  expect(within(card).getByTestId("world-owned-plan-markdown-editor")).toBe(editor);
+});
+
 it("keeps the local blank Plan out of Agent scope until it has been saved", async () => {
   window.history.replaceState({}, "", `/plan?world=${worldId}`);
   vi.spyOn(liveApi, "getManagedWorldPlanContext").mockResolvedValue(managedContext(worldId));

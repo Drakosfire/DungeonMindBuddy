@@ -155,3 +155,25 @@ it('opens a pinned PDF crop in the existing source disclosure', async () => {
  fireEvent.click(await screen.findByRole('button',{name:'Read supporting source'}));
  expect(await screen.findByRole('img',{name:'PDF evidence · Page 2'})).toHaveAttribute('src','data:image/png;base64,iVBORw0KGgo=');
 });
+
+it('uses a compact single-action picker with exact matches first and retry only after a failure', async()=>{
+ const choose=vi.fn();
+ vi.mocked(getNativeGraphCatalog).mockRejectedValueOnce(new Error('Authority unavailable'));
+ render(<NativeGraphInspection worldId="w" compactPicker onChoose={choose}/>);
+ expect(await screen.findByRole('alert')).toHaveTextContent('Authority unavailable');
+ fireEvent.click(screen.getByRole('button',{name:'Retry'}));
+ const search=screen.getByRole('searchbox',{name:'Find an object'});
+ fireEvent.change(search,{target:{value:' Object 1 '}});
+ const exact=await screen.findByRole('button',{name:'Add Object 1',exact:true});
+ const picker=within(screen.getByRole('region',{name:'World objects'}));
+ expect(picker.getAllByRole('button')[0]).toBe(exact);
+ expect(screen.queryByRole('button',{name:'Retry'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('button',{name:'Refresh reviewed Graph'})).not.toBeInTheDocument();
+ expect(screen.queryByRole('article',{name:'Reviewed object details'})).not.toBeInTheDocument();
+ expect(screen.queryByText(/selected published revision/)).not.toBeInTheDocument();
+ fireEvent.click(exact);
+ expect(choose).toHaveBeenCalledExactlyOnceWith(scope,'e1','Object 1');
+ fireEvent.change(search,{target:{value:'e30'}});
+ expect(screen.getByRole('button',{name:'Add e30'})).toHaveTextContent('Unnamed objecte30');
+ expect(inspectNativeGraph).not.toHaveBeenCalled();
+});

@@ -92,7 +92,7 @@ it("adds, opens, reloads, and removes a Document Context reference", async () =>
     const context = within(screen.getByRole("complementary", { name: "Document context" }));
     fireEvent.click(context.getByRole("button", { name: "Add World reference" }));
     fireEvent.change(context.getByLabelText("Show under"), { target: { value: "Relevant" } });
-    fireEvent.click(await context.findByRole("button", { name: /Insert link to/ }));
+    fireEvent.click(await context.findByRole("button", { name: "Add ent:fellinor" }));
     expect(context.queryByRole("alert")).not.toBeInTheDocument();
     expect(context.queryByRole("region", { name: "Choose a World reference" })).not.toBeInTheDocument();
     let open = await context.findByRole("button", { name: /Open .* in the World viewer/ });
