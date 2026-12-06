@@ -1864,14 +1864,14 @@ def test_fresh_plan_intent_refuses_changed_claim_storage_before_jev(
     from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
 
     claim = AgentConversationService.claim_turn
-    guard = repository.guard_fresh_plan_claim
+    guard = repository.guard_fresh_retrieval_claim
     refused = []
 
     if drift == 'root':
         claim_write = repository.claim_turn
 
         def refuse_changed_ack(conn, **kwargs):
-            assert kwargs['retain_fresh_plan_root']
+            assert kwargs['retain_fresh_claim_root']
             with conn.transaction(force_rollback=True):
                 conn.execute("""
                     CREATE FUNCTION pg_temp.rewrite_claim_fingerprint() RETURNS trigger LANGUAGE plpgsql AS $$
@@ -1893,7 +1893,7 @@ def test_fresh_plan_intent_refuses_changed_claim_storage_before_jev(
 
     def change_after_commit(service, *args, **kwargs):
         result = claim(service, *args, **kwargs)
-        owned, _ = kwargs['checkpoint_handoff'].fresh_plan_claim
+        owned, _ = kwargs['checkpoint_handoff'].fresh_retrieval_claim
         assert result.turn == owned and result.turn is not owned
         assert result.turn.graph_context_execution is not owned.graph_context_execution
         with psycopg.connect(application_state_dsn) as conn:
@@ -1917,7 +1917,7 @@ def test_fresh_plan_intent_refuses_changed_claim_storage_before_jev(
             raise
 
     monkeypatch.setattr(AgentConversationService, 'claim_turn', change_after_commit)
-    monkeypatch.setattr(repository, 'guard_fresh_plan_claim', record_refusal)
+    monkeypatch.setattr(repository, 'guard_fresh_retrieval_claim', record_refusal)
     turn_id = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
                                     'fresh_claim_drift', False, ())
     assert len(refused) == 1

@@ -212,7 +212,7 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, 
         if fresh_claim is not None:
             _, provenance = fresh_claim
             if projected_references != (provenance.primary_work, list(provenance.supporting_work), provenance.selected_object):
-                raise ApplicationStateIntegrityError('Fresh Plan claim provenance changed before intent')
+                raise ApplicationStateIntegrityError('Fresh retrieval claim provenance changed before intent')
         # Keep Rules' existing SQL transfer caps before moving either JSON body.
         # Individual columns preserve SQL NULL, JSON null and scalar types.
         cur.execute("SELECT turn_id,product_attempt,revision, "
@@ -227,7 +227,7 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, 
                     (turn_id, row["attempt"]))
         rules = cur.fetchone()
         if fresh_claim is not None and rules is not None:
-            raise ApplicationStateIntegrityError('Fresh Plan claim acquired Rules state before intent')
+            raise ApplicationStateIntegrityError('Fresh retrieval claim acquired Rules state before intent')
         if rules is not None and rules["payload"] is None:
             raise ApplicationStateIntegrityError("Rules ledger exceeds its SQL transfer cap")
         if rules is not None and rules["binding_oversized"]:
@@ -309,12 +309,12 @@ class RetrievalCheckpointImage:
     marker_version: tuple[str, str] | None = None
 
 
-def guard_fresh_plan_claim(conn, turn, row_version):
+def guard_fresh_retrieval_claim(conn, turn, row_version):
     """Lock the acknowledged inline claim before creating its first checkpoint."""
     storage = _lock_plan_session_image(conn, turn.world_id, turn.turn_id,
                                        fresh_claim=(row_version, turn.provenance))
     if storage is None:
-        raise ApplicationStateConflictError('Fresh Plan claim changed before intent')
+        raise ApplicationStateConflictError('Fresh retrieval claim changed before intent')
     return RetrievalCheckpointImage(storage, 0)
 
 
@@ -2035,7 +2035,7 @@ def claim_turn(
     expected_revision: int,
     lease_seconds: int,
     locked_turn: Turn | None = None,
-    retain_fresh_plan_root: bool = False,
+    retain_fresh_claim_root: bool = False,
 ) -> tuple[Turn | None, tuple[str, str, str] | None]:
     from .native_execution import SurfaceNativeExecutionV1
 
@@ -2061,7 +2061,7 @@ def claim_turn(
         )
     """
     claim_args = (world_id, turn_id, expected_revision)
-    if reuse and retain_fresh_plan_root:
+    if reuse and retain_fresh_claim_root:
         # Prove the already locked root fields survived the claim write. Retain
         # the exact tuple identity so the next transaction can also reject
         # changes after RETURNING, including work done by AFTER triggers.
@@ -2109,9 +2109,9 @@ def claim_turn(
             or row['claim_expires_at'] is None or row['claim_expires_at'] <= row['updated_at']):
         raise ApplicationStateIntegrityError('Fresh Turn claim differs from its storage acknowledgement')
     row_version = None
-    if reuse and retain_fresh_plan_root:
+    if reuse and retain_fresh_claim_root:
         if row.pop('exact') is not True:
-            raise ApplicationStateIntegrityError('Fresh Plan claim changed its admitted root')
+            raise ApplicationStateIntegrityError('Fresh retrieval claim changed its admitted root')
         row_version = (row.pop('table_id'), row.pop('transaction_id'), row.pop('tuple_id'))
     settled = _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=row["attempt"] - 1)
     if not reuse:

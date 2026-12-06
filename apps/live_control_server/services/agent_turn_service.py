@@ -1792,7 +1792,7 @@ class _TurnClaimRenewer:
             turn = self._turn
             guarded = {}
             if self._checkpoint_handoff is not None and type(self._service) is AgentConversationService:
-                self._checkpoint_handoff.fresh_plan_claim = None
+                self._checkpoint_handoff.fresh_retrieval_claim = None
                 guarded = {'checkpoint_handoff': self._checkpoint_handoff, 'runtime_view': turn}
             self._turn = self._service.renew_turn_claim(turn.world_id, turn.conversation_id, turn.turn_id,
                 expected_revision=turn.revision, lease_seconds=self._lease_seconds, **guarded)
@@ -2041,7 +2041,7 @@ class _ClaimFence:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:
                             self._checkpoint_handoff.committed = None
-                            self._checkpoint_handoff.fresh_plan_claim = None
+                            self._checkpoint_handoff.fresh_retrieval_claim = None
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
@@ -2673,7 +2673,10 @@ class _PolicyExecutionAdapter:
                     expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
                 )
             else:
-                if plan_request_dialogue is not None and type(self.service) is AgentConversationService:
+                from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
+
+                if (type(self.service) is AgentConversationService
+                        and (plan_request_dialogue is not None or type(plan_jev_request) is NativePlayIntentDecisionInputV1)):
                     opening_handoff = NativeCheckpointHandoff()
                 claim = self.service.claim_turn(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,

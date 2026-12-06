@@ -1330,8 +1330,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         authorizations = [row for row in logged['app_storage']
                           if row['operation'] == 'authorize_plan_jev_provider']
         assert len(authorizations) == expected_decisions
-        assert all(row['metrics']['turn_decode_validation']['count'] == 1
-                   and row['metrics']['commit']['count'] == 1 for row in authorizations)
+        assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+                for row in authorizations] == ([0, 1] if mode == 'automatic' else [0])
+        assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
         outcomes = [row['metrics'] for row in logged['app_storage']
                     if row['operation'] == 'record_provider_outcome']
         selections = [row['metrics'] for row in logged['app_storage']
@@ -1541,6 +1542,49 @@ def test_play_checkpoint_fences_the_next_jev_before_sdk_entry(
         and event.outcome in {"sdk_entered", "response_received"}
         for event in reopened.graph_context_execution.events
     )
+
+
+@pytest.mark.parametrize("drift", ["root", "provenance", "checkpoint"])
+def test_fresh_play_intent_refuses_changed_claim_before_jev(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, drift,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_fresh_retrieval_claim
+    refused = []
+
+    def change_before_intent(conn, turn, row_version):
+        assert turn.attempt == 1 and not turn.graph_context_execution.events
+        refused.append((turn.world_id, turn.turn_id))
+        with conn.transaction(force_rollback=True):
+            if drift == "root":
+                changed = conn.execute(
+                    "UPDATE agent.turn SET updated_at=updated_at WHERE turn_id=%s", (turn.turn_id,),
+                )
+            elif drift == "provenance":
+                changed = conn.execute(
+                    """UPDATE agent.turn_reference SET content_sha256=repeat('e',64)
+                       WHERE turn_id=%s AND reference_role='primary'""", (turn.turn_id,),
+                )
+            else:
+                changed = conn.execute(
+                    """INSERT INTO agent.plan_execution_checkpoint
+                       (turn_id,revision,attempt,base_count,event_count) VALUES (%s,%s,%s,0,0)""",
+                    (turn.turn_id, turn.revision, turn.attempt),
+                )
+            assert changed.rowcount == 1
+            return guard(conn, turn, row_version)
+
+    monkeypatch.setattr(repository, "guard_fresh_retrieval_claim", change_before_intent)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    [(world_id, turn_id)] = refused
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"failed", "interrupted"} and reopened.completion is None
+    assert reopened.graph_context_execution.events == []
 
 
 def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(

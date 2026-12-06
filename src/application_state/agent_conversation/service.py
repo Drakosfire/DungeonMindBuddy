@@ -342,7 +342,7 @@ class NativeCheckpointHandoff:
     """One committed retrieval checkpoint private to the moving claim."""
 
     committed: tuple[Turn, repo.RetrievalCheckpointImage] | None = None
-    fresh_plan_claim: tuple[Turn, tuple[str, str, str]] | None = None
+    fresh_retrieval_claim: tuple[Turn, tuple[str, str, str]] | None = None
 
     def take(self, world_id, conversation_id, turn_id, revision, attempt, *, final_event_types=()):
         owned, self.committed = self.committed, None
@@ -1825,7 +1825,7 @@ class AgentConversationService:
         _validate_turn_claim_lease(lease_seconds)
         interrupted_after_dispatch = False
         interrupted_domain = "Graph"
-        fresh_plan_claim = None
+        fresh_retrieval_claim = None
         with self._transaction() as conn:
             assert_connection_at_head(conn)
             turn = repo.lock_turn(conn, world_id, turn_id)
@@ -1992,13 +1992,24 @@ class AgentConversationService:
                         status="interrupted",
                         closed_at=now,
                     )
-                retain_fresh_plan_root = False
+                retain_fresh_claim_root = False
                 if (type(self) is AgentConversationService and type(checkpoint_handoff) is NativeCheckpointHandoff
                         and type(runtime_view) is Turn and runtime_view is not turn and runtime_view == turn
                         and turn.attempt == 0):
+                    from .native_context import NativePlayWorldPendingV1, SurfaceNativeContextReceiptV1
+                    from .native_execution import NativePlayActionV1, SurfaceNativeExecutionV1
                     from .native_plan_session import eligible_opening_intent_checkpoint
 
-                    retain_fresh_plan_root = eligible_opening_intent_checkpoint(turn, status='accepted')
+                    execution = turn.graph_context_execution
+                    play_opening = (
+                        turn.status == 'accepted'
+                        and type(turn.graph_context_receipt) is SurfaceNativeContextReceiptV1
+                        and type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1
+                        and type(execution) is SurfaceNativeExecutionV1
+                        and type(execution.policy.action) is NativePlayActionV1
+                        and not execution.events
+                    )
+                    retain_fresh_claim_root = play_opening or eligible_opening_intent_checkpoint(turn, status='accepted')
                 claimed, row_version = repo.claim_turn(
                     conn,
                     world_id=world_id,
@@ -2006,7 +2017,7 @@ class AgentConversationService:
                     expected_revision=expected_revision,
                     lease_seconds=lease_seconds,
                     locked_turn=turn,
-                    retain_fresh_plan_root=retain_fresh_plan_root,
+                    retain_fresh_claim_root=retain_fresh_claim_root,
                 )
                 if claimed is None:
                     raise ApplicationStateConflictError(
@@ -2015,7 +2026,7 @@ class AgentConversationService:
                 if after_claim is not None:
                     claimed = after_claim(conn, claimed)
                 if row_version is not None:
-                    fresh_plan_claim = claimed, row_version
+                    fresh_retrieval_claim = claimed, row_version
                     claimed = runtime_view.model_copy(update={name: getattr(claimed, name) for name in (
                         'revision', 'status', 'attempt', 'assistant_text', 'failure_code', 'completed_at',
                         'updated_at', 'claim_expires_at',
@@ -2025,8 +2036,8 @@ class AgentConversationService:
             raise ApplicationStateConflictError(
                 f"expired {interrupted_domain} provider claim was recorded as potentially sent and cannot be reclaimed"
             )
-        if fresh_plan_claim is not None:
-            checkpoint_handoff.fresh_plan_claim = fresh_plan_claim
+        if fresh_retrieval_claim is not None:
+            checkpoint_handoff.fresh_retrieval_claim = fresh_retrieval_claim
         return receipt
 
     def append_native_statement_events(self, world_id, conversation_id, turn_id, *,
@@ -2299,30 +2310,33 @@ class AgentConversationService:
         native_selection = type(event) in (
             *NATIVE_RETRIEVAL_SELECTION_TYPES, *NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlanAuthorScopeObservedV1,
         )
+        plan_intent_opening = type(event) is NativePlanAuthorScopeAuthorizedV1 and event.intent_opening
+        play_intent_opening = type(event) is NativeRetrievalAuthorizedV1 and event.play_intent_opening is True
         start_jev_checkpoint = False
-        fresh_plan_claim = None
+        fresh_retrieval_claim = None
         if (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
                 and type(_runtime_view) is Turn):
-            fresh, _checkpoint_handoff.fresh_plan_claim = _checkpoint_handoff.fresh_plan_claim, None
+            fresh, _checkpoint_handoff.fresh_retrieval_claim = _checkpoint_handoff.fresh_retrieval_claim, None
             if type(event) in NATIVE_PLAN_WORK_SELECTION_TYPES:
                 from .native_plan_session import eligible_after_selection
 
                 start_jev_checkpoint = eligible_after_selection(_runtime_view, event)
-            elif type(event) is NativePlanAuthorScopeAuthorizedV1 and event.intent_opening:
+            elif plan_intent_opening:
                 from .native_plan_session import eligible_opening_intent_checkpoint
 
                 start_jev_checkpoint = eligible_opening_intent_checkpoint(_runtime_view)
-                if (start_jev_checkpoint and fresh is not None and fresh[0] is not _runtime_view
-                        and fresh[0] == _runtime_view
-                        and (fresh[0].world_id, fresh[0].conversation_id, fresh[0].turn_id, fresh[0].revision, fresh[0].attempt)
-                        == (world_id, conversation_id, turn_id, expected_revision, expected_attempt)):
-                    fresh_plan_claim = fresh
-            elif type(event) is NativeRetrievalAuthorizedV1 and event.play_intent_opening is True:
+            elif play_intent_opening:
                 runtime_execution = _runtime_view.graph_context_execution
                 start_jev_checkpoint = (
                     type(runtime_execution) is SurfaceNativeExecutionV1
                     and type(runtime_execution.policy.action) is NativePlayActionV1
                 )
+            if (start_jev_checkpoint and (plan_intent_opening or play_intent_opening)
+                    and fresh is not None and fresh[0] is not _runtime_view
+                    and fresh[0] == _runtime_view
+                    and (fresh[0].world_id, fresh[0].conversation_id, fresh[0].turn_id, fresh[0].revision, fresh[0].attempt)
+                    == (world_id, conversation_id, turn_id, expected_revision, expected_attempt)):
+                fresh_retrieval_claim = fresh
         opening_checkpoint = None
         jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
@@ -2347,7 +2361,7 @@ class AgentConversationService:
                 validate_transaction=self._validate_transaction,
             )
         committed = None
-        fresh_plan_image = None
+        fresh_claim_image = None
         with transaction as conn:
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=False)
@@ -2370,9 +2384,9 @@ class AgentConversationService:
                 elif jev_checkpoint is not None:
                     turn, image = jev_checkpoint
                     repo.guard_retrieval_checkpoint(conn, turn, image)
-                elif fresh_plan_claim is not None:
-                    turn, row_version = fresh_plan_claim
-                    fresh_plan_image = repo.guard_fresh_plan_claim(conn, turn, row_version)
+                elif fresh_retrieval_claim is not None:
+                    turn, row_version = fresh_retrieval_claim
+                    fresh_claim_image = repo.guard_fresh_retrieval_claim(conn, turn, row_version)
                 else:
                     turn = (_claimed_draft_turn if _connection is not None and _claimed_draft_turn is not None
                             else self._lock_execution_append_turn(conn, world_id, turn_id))
@@ -3023,7 +3037,7 @@ class AgentConversationService:
                     or event.scope_observation.source_use != 'source_needed'
                 )
 
-                work_checkpoint = opening_checkpoint[1] if opening_checkpoint is not None else fresh_plan_image
+                work_checkpoint = opening_checkpoint[1] if opening_checkpoint is not None else fresh_claim_image
                 retain_work_checkpoint = False
                 if (type(_checkpoint_handoff) is NativeCheckpointHandoff
                         and type(event) is BuildRequestedWorkResolutionV1
