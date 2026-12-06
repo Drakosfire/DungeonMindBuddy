@@ -1,4 +1,4 @@
-import { explicitWorldContextEntry, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
+import { explicitWorldContextEntry, planContextEntries, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
 import type { Editor } from '@tiptap/core';
 import { TextSelection, type EditorState } from '@tiptap/pm/state';
@@ -9,7 +9,7 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { cardSceneButtonEdit, planCardRange, planCardScopeKey } from './planCardEditing';
+import { cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
 import type { InspectionPin } from "../api/nativeGraphInspection";
 import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
@@ -865,6 +865,37 @@ export function insertSceneWorldReference(editor: Editor, expected: EditorState,
     kind: "ref", refType: "graph-node", refId: nodeId, label: title,
   });
   insertAfterSceneCue(editor, expected, schema.nodes.paragraph.create(null, reference));
+}
+
+/** Change only the Plan-wide references, leaving the selected card untouched. */
+export function updatePlanContextReference(editor: Editor, reference: WorldContextReference, mode: "add" | "remove") {
+  if (editor.isDestroyed || !editor.isEditable || !isValidGraphNodeId(reference.nodeId) || !reference.label.trim()) {
+    throw new Error("Open the editable Plan and choose a World reference.");
+  }
+  const { state, schema } = editor;
+  const entries = planContextEntries(state.doc.toJSON().content ?? []);
+  const transaction = state.tr;
+  let offset = 0;
+  let exists = false;
+  entries.forEach((entry, index) => {
+    const current = explicitWorldContextEntry(entry);
+    const size = state.doc.child(index).nodeSize;
+    if (current?.nodeId === reference.nodeId && current.role === reference.role) {
+      exists = true;
+      if (mode === "remove") transaction.delete(transaction.mapping.map(offset), transaction.mapping.map(offset + size));
+    }
+    offset += size;
+  });
+  if (mode === "add" && !exists) {
+    const link = schema.nodes.runbookReference.create({
+      kind: "ref", refType: "graph-node", refId: reference.nodeId, label: reference.label.trim(),
+    });
+    transaction.insert(offset, schema.nodes.paragraph.create(null, [schema.text(`${reference.role}: `), link]));
+  }
+  if (!transaction.docChanged) return;
+  verifyRoundtrip(editor, transaction.doc);
+  editor.view.dispatch(closeHistory(transaction.setMeta(planContextEdit, true)));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not update the Plan context.");
 }
 
 /** Add a graph reference to the scene's own saved body with an explicit panel role. */

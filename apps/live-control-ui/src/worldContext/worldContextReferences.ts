@@ -49,3 +49,9 @@ export function worldContextReferences(content: readonly JSONContent[]): WorldCo
   content.forEach(visitEntry);
   return [...references.values()];
 }
+
+// Plan-wide references live before the first authored content in the Plan.
+export function planContextEntries(content: readonly JSONContent[]): JSONContent[] {
+  const firstOther = content.findIndex(node => !explicitWorldContextEntry(node));
+  return content.slice(0, firstOther < 0 ? content.length : firstOther);
+}

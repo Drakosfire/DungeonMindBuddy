@@ -190,3 +190,15 @@ In Mobbin, Fey shows a search tooltip beside the control and a keyboard cue duri
 Observe a new user with a fresh account or an isolated World, using their own small original adventure. Ask them to create the World, write and reopen a source, review an incorrect suggestion, find and explain a graph relationship, make an addition, use Buddy with two sources, and prepare and run a scene. Let them choose whether to consult written help or video; record each prompt or intervention and gradually withdraw assistance. Capture where they hesitate, mistaken assumptions, whether they find the help again, recovery after an error, and whether results persist in the intended World. Include keyboard and assistive-technology participants and relevant isolation checks; report the limits of each session.
 
 The November 2026 audit found that several desired steps were incomplete or hard to discover. Recheck current behavior before writing final instructions or recording, and use the roadmap's dated baseline rather than describing those observations as current production facts.
+
+
+### Plan and Play at the table
+
+Put card navigation and the Play triangle in the Plan toolbar. Give each
+action one control. The Play triangle opens a session directly from the
+saved Plan. Keep edits available in context and surface problems where the
+author can fix them.
+
+Use Plan context for references that matter across the session. Use Scene
+context for the location, people, and other references specific to that
+scene. Show both in Play and keep the scopes visible when changing scenes.

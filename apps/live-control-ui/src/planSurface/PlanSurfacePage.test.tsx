@@ -770,8 +770,7 @@ it("adds a World reference from the scene sidebar without moving the Plan editor
   const card = await screen.findByRole("region", { name: "Focused Plan scene" });
   const context = within(card).getByRole("complementary", { name: "Scene context" });
   const editor = within(card).getByTestId("world-owned-plan-markdown-editor");
-  expect(context.parentElement).toHaveClass("has-scene-context");
-  expect(context.previousElementSibling).toContainElement(editor);
+  expect(context.closest(".has-scene-context")).toContainElement(editor);
   expect(lookup).not.toHaveBeenCalled();
   const tools = within(context);
   const add = tools.getByRole("button", { name: "Add World reference" });
@@ -786,6 +785,32 @@ it("adds a World reference from the scene sidebar without moving the Plan editor
   expect(tools.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeInTheDocument();
   expect(tools.queryByRole("button", { name: "Refresh reviewed Graph" })).not.toBeInTheDocument();
   expect(within(card).getByTestId("world-owned-plan-markdown-editor")).toBe(editor);
+});
+
+it("keeps Plan context available across cards and removes it without changing their text", async () => {
+  const owner = "elderwyld";
+  const markdown = graphActivationMarkdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:yard -->\n### Yard\n\nThe yard is empty.\n";
+  const record = mockSavedPlanForAgent("saved-plan-wide-context", 7, 7, markdown, owner);
+  const location = `/plan?world=${owner}&documentId=${record.document_id}&view=cards`;
+  window.history.replaceState({}, "", location);
+  vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(nativeGraphActivationFixture().catalog);
+  render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
+  const context = within(await screen.findByRole("complementary", { name: "Plan context" }));
+  fireEvent.click(context.getByRole("button", { name: "Add World reference" }));
+  fireEvent.change(context.getByLabelText("Show under"), { target: { value: "Location" } });
+  fireEvent.click(await context.findByRole("button", { name: "Add Ironveil Warehouse" }));
+  expect(context.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeVisible();
+  const storageKey = `dmb:world-plan-local-draft:v2:${owner}`;
+  const draft = () => JSON.parse(localStorage.getItem(storageKey)!).markdown as string;
+  expect(draft()).toMatch(/^Location: .*#dmb-ref:graph-node:loc:ironveil-warehouse/);
+  expect(draft()).toContain(markdown);
+  fireEvent.click(screen.getByRole("button", { name: "Next scene" }));
+  expect(screen.getByRole("button", { name: "Show scene: Yard" })).toHaveAttribute("aria-current", "true");
+  expect(context.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeVisible();
+  expect(within(screen.getByRole("complementary", { name: "Scene context" }))
+    .queryByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).not.toBeInTheDocument();
+  fireEvent.click(context.getByRole("button", { name: /Remove Ironveil Warehouse/ }));
+  expect(draft()).toBe(markdown);
 });
 
 it("keeps the local blank Plan out of Agent scope until it has been saved", async () => {

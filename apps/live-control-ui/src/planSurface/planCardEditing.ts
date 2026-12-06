@@ -1,6 +1,7 @@
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { sceneStatblockWidget } from "./sceneStatblockWidget";
-import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
+import { explicitWorldContextEntry, planContextEntries } from "../worldContext/worldContextReferences";
+import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { parsePlayableHtmlComment } from "../tiptap/playable/playableElementIdentity";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
@@ -51,6 +52,23 @@ export function planCardChangeAllowed(before: PMNode, after: PMNode, sceneId: st
 const cardTitleEdit = new PluginKey("planCardTitleEdit");
 
 export const cardSceneButtonEdit = new PluginKey("cardSceneButtonEdit");
+
+export const planContextEdit = new PluginKey("planContextEdit");
+
+function planContextEnd(doc: PMNode) {
+  let end = 0;
+  for (const node of doc.content.content) {
+    if (!explicitWorldContextEntry(node.toJSON())) break;
+    end += node.nodeSize;
+  }
+  return end;
+}
+
+function planContextChangeAllowed(before: PMNode, after: PMNode) {
+  const oldEnd = planContextEnd(before);
+  const newEnd = planContextEnd(after);
+  return before.slice(oldEnd).eq(after.slice(newEnd));
+}
 
 function cardSceneButtonInsertion(before: PMNode, after: PMNode, sceneId: string | null) {
   const range = planCardRange(before, sceneId);
@@ -122,6 +140,8 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
         const scope = planCardScopeKey.getState(state);
         if (!tr.docChanged || !scope?.active) return true;
         if (planCardChangeAllowed(state.doc, tr.doc, scope.sceneId)) return true;
+        if ((tr.getMeta(planContextEdit) === true || isHistoryTransaction(tr))
+          && planContextChangeAllowed(state.doc, tr.doc)) return true;
         if ((tr.getMeta(cardTitleEdit) === true || isHistoryTransaction(tr))
           && planCardChangeAllowed(state.doc, tr.doc, scope.sceneId, true)) return true;
         if ((tr.getMeta(cardSceneButtonEdit) === true || isHistoryTransaction(tr))
@@ -250,6 +270,23 @@ export function exportPlanCardMarkdown(
   scope: CardScope | undefined = planCardScopeKey.getState(editor.state),
 ): string {
   if (!scope?.active) return preserveLeadingYamlFrontmatter(source, canonical);
+  const sourceDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc);
+  const originalContext = planContextEntries(sourceDoc.toJSON().content ?? []);
+  const updatedContext = planContextEntries(editor.state.doc.toJSON().content ?? []);
+  if (JSON.stringify(originalContext) !== JSON.stringify(updatedContext)
+    && planContextChangeAllowed(sourceDoc, editor.state.doc)) {
+    const { frontmatter, markdown } = splitLeadingYamlFrontmatter(source);
+    const firstOther = parseMarkdownAst(markdown).children[originalContext.length];
+    const offset = originalContext.length ? firstOther?.position?.start.offset ?? markdown.length : 0;
+    const prefix = updatedContext.length
+      ? tiptapJsonToSemanticMarkdown({ type: "doc", content: updatedContext }).trimEnd() + "\n\n"
+      : "";
+    const result = frontmatter + prefix + markdown.slice(offset);
+    if (tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(result).doc)
+      !== tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(canonical).doc)) throw new Error("Could not preserve the Plan context edit.");
+    return result;
+  }
+
   const range = planCardRange(editor.state.doc, scope.sceneId);
   if (!range) throw new Error("The selected scene cannot be resolved. Open Document.");
   const nodes = parseMarkdownAst(source).children;
@@ -264,7 +301,6 @@ export function exportPlanCardMarkdown(
   const end = next?.node.position?.start.offset ?? source.length;
   const body = tiptapJsonToSemanticMarkdown({type:"doc",content:editor.state.doc.slice(range.from,range.to).content.toJSON()});
   const updatedHeading = editor.state.doc.nodeAt(range.heading)!;
-  const sourceDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc);
   const sourceRange = planCardRange(sourceDoc, scope.sceneId);
   const headingChanged = sourceRange && !updatedHeading.eq(sourceDoc.nodeAt(sourceRange.heading)!);
   const start = heading.position.start.offset;
