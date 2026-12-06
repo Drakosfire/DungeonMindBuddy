@@ -115,3 +115,30 @@
   }
   .native-graph-inspection__layout > article { margin: 12px; }
 }
+
+.native-graph-picker label { display: block; font-size: .8rem; }
+.native-graph-picker input {
+  box-sizing: border-box;
+  width: 100%;
+  margin: .2rem 0 .4rem;
+}
+.native-graph-picker ul {
+  display: grid;
+  gap: .15rem;
+  list-style: none;
+  padding: 0;
+  margin: 0;
+  max-height: min(22rem, 45dvh);
+  overflow-y: auto;
+}
+.native-graph-picker li button {
+  display: flex;
+  justify-content: space-between;
+  gap: .5rem;
+  width: 100%;
+  text-align: start;
+  font-weight: 400;
+  overflow-wrap: anywhere;
+}
+
+.native-graph-picker small { display: block; }

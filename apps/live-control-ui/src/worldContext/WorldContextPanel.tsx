@@ -1,5 +1,6 @@
 import { useState, type ReactNode } from "react";
 import type { JSONContent } from "@tiptap/core";
+import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
 import { worldContextMaterial } from "./worldContextMedia";
 import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextReferences";
@@ -21,6 +22,7 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
   return (
     <aside className="world-context-panel" aria-label={title}>
       <h3>{title}</h3>
+      {controls}
       {WORLD_CONTEXT_ROLES.map(role => {
         const entries = references.filter(reference => reference.role === role);
         if (!entries.length) return null;
@@ -28,9 +30,9 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
           <h4>{role}</h4>
           <ul>
             {entries.map(entry => <li key={entry.nodeId}>
-              <button type="button" aria-label={`Open ${entry.label} in the World viewer`} onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</button>
-              {onRemove && entry.explicit && <button type="button" aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
-                onClick={() => onRemove(entry)}>Remove</button>}
+              <SurfaceContextAction aria-label={`Open ${entry.label} in the World viewer`} onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</SurfaceContextAction>
+              {onRemove && entry.explicit && <SurfaceContextAction aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
+                onClick={() => onRemove(entry)}>×</SurfaceContextAction>}
             </li>)}
           </ul>
         </div>;
@@ -47,7 +49,6 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
       </details>}
       {!references.length && !maps.length && !sources.length && <p>No World references yet.</p>}
       {children}
-      {controls}
     </aside>
   );
 }

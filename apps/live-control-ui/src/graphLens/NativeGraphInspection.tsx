@@ -8,7 +8,7 @@ import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Reviewed Graph inspection is unavailable.';
 
 /** Native inspection and optional authored selection share the same catalogue. */
-export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context'}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void;disabled?:boolean;selectionAction?:'Use as context'|'Insert link'}) {
+export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
  const [catalog,setCatalog]=useState<NativeGraphCatalog|null>(null);
  const [failure,setFailure]=useState<string|null>(null);
@@ -46,7 +46,40 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   const names=namesBySubject.get(node.entity_id);
   return [node.entity_id,names?.size?[...names].sort().join(' / '):node.entity_id];
  }));
- const nodes=(catalog?.catalogue.entities??[]).filter(n=>(labels.get(n.entity_id)??n.entity_id).toLocaleLowerCase().includes(query.toLocaleLowerCase()));
+ const nodes=(catalog?.catalogue.entities??[]).filter(n=>(labels.get(n.entity_id)??n.entity_id).toLocaleLowerCase().includes((compactPicker ? query.trim() : query).toLocaleLowerCase()));
+ if (compactPicker && onChoose) {
+  const term = query.trim().toLocaleLowerCase();
+  const rank = (label: string) => {
+   const name = label.toLocaleLowerCase();
+   return name === term ? 0 : name.startsWith(term) ? 1 : 2;
+  };
+  const results = nodes.map(node => {
+   const id = node.entity_id;
+   const label = labels.get(id) ?? id;
+   const names = namesBySubject.get(id);
+   return { id, label, rank: names ? Math.min(...[...names].map(rank)) : rank(label) };
+  }).sort((a,b) => a.rank - b.rank || Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
+  const occurrences = new Map<string,number>();
+  for (const {label} of results) occurrences.set(label, (occurrences.get(label) ?? 0) + 1);
+  return <section className="native-graph-picker" aria-label="World objects">
+   <label htmlFor={queryId}>Find an object</label>
+   <input id={queryId} className="surface-context-select" type="search" autoFocus value={query} onChange={event=>setQuery(event.target.value)} />
+   {failure ? <>
+    <p role="alert">{failure}</p>
+    <button type="button" className="surface-context-action" onClick={()=>setRefresh(value=>value+1)}>Retry</button>
+   </> : !catalog ? <p role="status">Loading World objects…</p> : results.length ? (
+    <ul>{results.map(result=><li key={result.id}>
+     <button type="button" className="surface-context-action" disabled={disabled}
+      aria-label={`Add ${result.label}${(occurrences.get(result.label) ?? 0) > 1 ? ` (${result.id})` : ""}`}
+      onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) onChoose(catalog.scope,result.id,result.label);}}>
+      <span title={result.id === result.label ? result.id : undefined}>{result.id === result.label ? "Unnamed object" : result.label}
+       {(occurrences.get(result.label) ?? 0) > 1 && <small>{result.id}</small>}
+      </span><span aria-hidden="true">+</span>
+     </button>
+    </li>)}</ul>
+   ) : <p>{term ? "No matching objects." : "No objects in this World yet."}</p>}
+  </section>;
+ }
  return <section className="native-graph-inspection" aria-label="Reviewed Graph inspection">
   <p role="note">{onChoose?(selectionAction==='Insert link'?'Insert a link to an existing object in this World.':'Select an object as context. Its sources are read when your request runs.'):'Read-only reviewed material. Question sources and publication are selected separately.'}</p>
   <button type="button" onClick={()=>{setCatalog(null);setDetail(null);setSelected(null);setRefresh(v=>v+1);}}>Refresh reviewed Graph</button>

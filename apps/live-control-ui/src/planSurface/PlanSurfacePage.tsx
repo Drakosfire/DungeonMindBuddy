@@ -2991,6 +2991,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!pendingRecovery) setError(null);
               setMessage(null);
             }} /> : null}
+          <div className={focusedCardEditable ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
           <div className="world-plan-visual-editor" hidden={sourceEditing && !cardsViewActive}>
           {!composing && !cardsViewActive && !sourceEditing && documentId && savedBasis.status === "verified"
             && !savedPlanDirty && !fidelityBlocked && !composerDisabledReason(markdown) ? (
@@ -3062,26 +3063,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               </button>
             </form>
           </details>}
-          {focusedCardEditable && navigationScenes.filter(scene => scene.id === navigationSceneId).map(scene => (
-            <PlanSceneContext key={scene.id} scene={scene} worldId={worldId} onRemove={editor?.isEditable ? reference => {
-              const active = editorRef.current;
-              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
-                || authoringHoldRef.current) return;
-              try {
-                removeSceneContextReference(active, scene.id, reference);
-                setCardEditNotice(null);
-              } catch (cause) {
-                setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
-              }
-            } : undefined} controls={editor?.isEditable && documentId ? (
-              <WorldContextPicker worldId={worldId} onAdd={(pin, nodeId, label, role) => {
-                const active = editorRef.current;
-                if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
-                  || authoringHoldRef.current) throw new Error("Reopen the editable Plan before adding a reference.");
-                addSceneContextReference(active, scene.id, worldId, pin, nodeId, label, role);
-              }} />
-            ) : undefined} />
-          ))}
           {citationInspection?.identity === citationViewIdentity && !sourceEditing && (
             <SavedTextCitation key={citationInspection.refId} worldId={worldId}
               refId={citationInspection.refId} label={citationInspection.label} onClose={() => {
@@ -3180,6 +3161,27 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </MarkdownEditorCore>
             </EditablePlanCitationContext.Provider>
           </PlanSurfaceCanvasFrame>
+          </div>
+          {focusedCardEditable && navigationScenes.filter(scene => scene.id === navigationSceneId).map(scene => (
+            <PlanSceneContext key={scene.id} scene={scene} worldId={worldId} onRemove={editor?.isEditable ? reference => {
+              const active = editorRef.current;
+              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
+                || authoringHoldRef.current) return;
+              try {
+                removeSceneContextReference(active, scene.id, reference);
+                setCardEditNotice(null);
+              } catch (cause) {
+                setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
+              }
+            } : undefined} controls={editor?.isEditable && documentId ? (
+              <WorldContextPicker worldId={worldId} onAdd={(pin, nodeId, label, role) => {
+                const active = editorRef.current;
+                if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
+                  || authoringHoldRef.current) throw new Error("Reopen the editable Plan before adding a reference.");
+                addSceneContextReference(active, scene.id, worldId, pin, nodeId, label, role);
+              }} />
+            ) : undefined} />
+          ))}
           </div>
         </div>
         <div className="plan-cards-workspace__reader" hidden={!cardsViewActive || focusedCardEditable}>
