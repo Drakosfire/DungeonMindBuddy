@@ -939,6 +939,11 @@ describe("Play selected-World admission", () => {
   });
 });
 
+vi.mock("../graphLens/NativeGraphInspection", () => ({
+  NativeGraphInspection: ({ onChoose }: { onChoose: (pin: unknown, id: string, label: string) => void }) =>
+    <button onClick={() => onChoose({ managed_world_id: "world-b", scope_mode: "world", campaign_id: null }, "loc:edge", "Edge")}>Choose Edge</button>,
+}));
+
 function effectiveFixture(world = "world-b", id = runId) {
   const markdown = "<!-- dmb-playable-element:v2 kind=beat id=beat:one -->\n## One\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:gate -->\n### Gate\n\nOrigin prose.\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:hall -->\n### Hall\n\nHall prose.\n";
   const hash = (text: string) => createHash("sha256").update(text).digest("hex");
@@ -971,6 +976,44 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
+  it("saves Plan context in the active Run and shows it after reopening", async () => {
+    const data = effectiveFixture();
+    const planWrite = vi.spyOn(await import("../api/liveApi"), "prepareTiptapMarkdownWrite");
+    let saved = data.content;
+    const canonical = (value: unknown): string => Array.isArray(value) ? `[${value.map(canonical).join(",")}]`
+      : typeof value === "object" && value !== null ? `{${Object.keys(value).sort().map(key => `${JSON.stringify(key)}:${canonical((value as Record<string, unknown>)[key])}`).join(",")}}`
+        : JSON.stringify(value) ?? "null";
+    vi.mocked(getWorldPlayRunContent).mockImplementation(async () => saved);
+    vi.mocked(putWorldPlayRunContentCommand).mockImplementation(async (run, world, commandId, request) => {
+      expect(run).toBe(runId);
+      expect(world).toBe(data.content.world_id);
+      expect(request.markdown).toBe("Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + data.content.markdown);
+      saved = { ...saved, edition_revision: 3, edition_revision_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
+        markdown: request.markdown, content_sha256: data.hash(request.markdown) };
+      return {
+        schema_version: "dmb_world_play_run_content_receipt_v1", world_id: world, run_id: run,
+        command_id: commandId, request_sha256: data.hash(canonical({ world_id: world, run_id: run, command_id: commandId, ...request })),
+        origin: saved.origin, expected_edition_revision: request.expected_edition_revision,
+        expected_content_sha256: request.expected_content_sha256, accepted_edition_revision: saved.edition_revision,
+        accepted_edition_revision_id: saved.edition_revision_id!, accepted_content_sha256: saved.content_sha256,
+        committed_at: saved.committed_at, observed_run_revision: saved.observed_run_revision,
+      };
+    });
+    const user = userEvent.setup();
+    const view = render(<PlaySurfacePage />);
+    const panel = await screen.findByRole("complementary", { name: "Plan context" });
+    await user.click(within(panel).getByRole("button", { name: "Add World reference" }));
+    await user.click(within(panel).getByRole("button", { name: "Choose Edge" }));
+    expect(await screen.findByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
+    view.unmount();
+    render(<PlaySurfacePage />);
+    expect(await screen.findByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
+    expect(putWorldPlayRunContentCommand).toHaveBeenCalledOnce();
+    expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
+    expect(planWrite).not.toHaveBeenCalled();
+    planWrite.mockRestore();
+  });
+
   it("switches between Play Toolbox tools without changing the current scene or run", async () => {
     const user = userEvent.setup();
     render(<PlaySurfacePage />);
