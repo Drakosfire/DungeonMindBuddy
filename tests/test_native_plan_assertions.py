@@ -1710,11 +1710,23 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
 def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
         lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
     from apps.live_control_server.services import plan_source_turn
+    from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
 
     monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
     calls = []
+    finished_intents = []
+    finish = repository.finish_retrieval_checkpoint
+
+    def finish_opening_intent(conn, turn):
+        last = turn.graph_context_execution.events[-1]
+        if type(last) is NativePlanAuthorScopeObservedV1:
+            assert repository.capture_retrieval_checkpoint(conn, turn) is not None
+            finished_intents.append(last.scope_observation.source_use)
+        return finish(conn, turn)
+
+    monkeypatch.setattr(repository, "finish_retrieval_checkpoint", finish_opening_intent)
 
     def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):
         source, authority = plan_source_turn.prepare(
@@ -1732,6 +1744,7 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
         None, None, False, native_read_admission_probes,
         related_page=saved_page_only, saved_page_only=saved_page_only)
     assert len(calls) == (0 if saved_page_only else 1)
+    assert finished_intents == (["saved_page_only"] if saved_page_only else [])
     if saved_page_only:
         return  # The ordinary helper also checks no Graph start or lexical grant.
     events = turn.graph_context_execution.events
@@ -1798,6 +1811,17 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
     storage = logged['app_storage']
     names = [row['operation'] for row in storage]
+    intent = storage[names.index('authorize_plan_jev_provider'):names.index('record_plan_author_scope_observation') + 1]
+    intent_appends = [row for row in intent if row['operation'] in {
+        'authorize_plan_jev_provider', 'record_provider_outcome', 'record_plan_author_scope_observation',
+    }]
+    assert [row['operation'] for row in intent_appends] == [
+        'authorize_plan_jev_provider', 'record_provider_outcome', 'record_provider_outcome',
+        'record_plan_author_scope_observation',
+    ]
+    assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+            for row in intent_appends] == [1, 0, 0, 0]
+    assert all(row['metrics']['commit']['count'] == 1 for row in intent_appends)
     graph_need = storage[names.index('_authorize_plan_graph_need'):names.index('_record_plan_graph_need_result') + 1]
     decision_appends = [row for row in graph_need if row['operation'] in {
         '_authorize_plan_graph_need', 'record_provider_outcome', '_record_plan_graph_need_result',
@@ -1807,7 +1831,7 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
         '_record_plan_graph_need_result',
     ]
     assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
-            for row in decision_appends] == [1, 0, 0, 0]
+            for row in decision_appends] == [0, 0, 0, 0]
     assert all(row['metrics']['commit']['count'] == 1 for row in decision_appends)
     selections = {row['operation']: row['metrics']
                   for row in logged['app_storage'] if row['operation'] in {
@@ -1816,7 +1840,7 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
                   }}
     assert {name: metrics.get('turn_decode_validation', {}).get('count', 0)
             for name, metrics in selections.items()} == {
-                'record_plan_author_scope_observation': 1,
+                'record_plan_author_scope_observation': 0,
                 'record_plan_requested_work_selection': 0,
                 'record_plan_jev_retrieval_selection': 0,
             }

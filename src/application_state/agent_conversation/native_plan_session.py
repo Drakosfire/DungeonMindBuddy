@@ -139,6 +139,13 @@ def eligible_graph_opening_checkpoint(turn, prospective):
     )
 
 
+def eligible_opening_intent_checkpoint(turn):
+    from .native_context import NativePlanGraphQueryPendingV1
+
+    return (_eligible_opening_turn(turn) and not turn.graph_context_execution.events
+            and type(turn.graph_context_receipt.native_query) is NativePlanGraphQueryPendingV1)
+
+
 def eligible_opening(turn):
     from .native_corpus import NativeBodySearchObservedV1, NativePlanRequestSearchAuthorizedV1
     from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1

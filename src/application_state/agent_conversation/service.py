@@ -382,7 +382,7 @@ def _detach_retrieval_suffix(updated, runtime_view):
     })
 
 
-def _persist_plan_graph_step_locked(conn, turn, execution, *, image=None, start_checkpoint=False):
+def _persist_plan_opening_step_locked(conn, turn, execution, *, image=None, start_checkpoint=False):
     if image is None and not start_checkpoint:
         image = repo.capture_retrieval_checkpoint(conn, turn)
     if image is not None or start_checkpoint:
@@ -2204,7 +2204,7 @@ class AgentConversationService:
             matched_view = can_handoff and runtime_view is not turn and runtime_view == turn
             start_checkpoint = (matched_view and guarded_image is None
                 and eligible_graph_opening_checkpoint(turn, prospective))
-            updated, checkpoint = _persist_plan_graph_step_locked(
+            updated, checkpoint = _persist_plan_opening_step_locked(
                 conn, turn, prospective, image=guarded_image, start_checkpoint=start_checkpoint)
             if updated is None:
                 raise ApplicationStateConflictError('Plan Graph claim expired during append')
@@ -2270,7 +2270,9 @@ class AgentConversationService:
         from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
         from .native_execution import NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
         from .native_plan_opening import NativePlanAuthorScopeObservedV1
-        from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES, NativeRetrievalAuthorizedV1
+        from .native_retrieval import (
+            NATIVE_RETRIEVAL_SELECTION_TYPES, NativePlanAuthorScopeAuthorizedV1, NativeRetrievalAuthorizedV1,
+        )
 
         native_selection = type(event) in (
             *NATIVE_RETRIEVAL_SELECTION_TYPES, *NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlanAuthorScopeObservedV1,
@@ -2282,6 +2284,10 @@ class AgentConversationService:
                 from .native_plan_session import eligible_after_selection
 
                 start_jev_checkpoint = eligible_after_selection(_runtime_view, event)
+            elif type(event) is NativePlanAuthorScopeAuthorizedV1 and event.intent_opening:
+                from .native_plan_session import eligible_opening_intent_checkpoint
+
+                start_jev_checkpoint = eligible_opening_intent_checkpoint(_runtime_view)
             elif type(event) is NativeRetrievalAuthorizedV1 and event.play_intent_opening is True:
                 runtime_execution = _runtime_view.graph_context_execution
                 start_jev_checkpoint = (
@@ -2969,7 +2975,20 @@ class AgentConversationService:
                         authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
                         authorize_body_reads_locked, authorize_direct_sources_locked)
                 )
-                from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1
+                from .native_retrieval import NativePlanOpeningAuthorizedV1
+
+                author_scope_result = type(event) is NativePlanAuthorScopeObservedV1
+                provider_outcome = type(event) is ProviderOutcomeEventV1
+                first = execution.events[0] if execution.events else None
+                initial_plan_intent = (
+                    type(first) is NativePlanAuthorScopeAuthorizedV1 and first.intent_opening
+                    and ((author_scope_result and first.provider_attempt_id == event.controller_attempt_id)
+                         or (provider_outcome and first.provider_attempt_id == event.provider_attempt_id))
+                )
+                finish_plan_intent = initial_plan_intent and author_scope_result and (
+                    event.scope_observation.requested_work != 'discuss'
+                    or event.scope_observation.source_use != 'source_needed'
+                )
 
                 work_checkpoint = opening_checkpoint[1] if opening_checkpoint is not None else None
                 retain_work_checkpoint = False
@@ -2986,6 +3005,7 @@ class AgentConversationService:
                 # Start a checkpoint only when the detached prefix
                 # still matches the actual locked and validated Turn.
                 start_jev_checkpoint = start_jev_checkpoint and _runtime_view is not turn and _runtime_view == turn
+                checkpoint = None
                 if guarded_image is not None or start_jev_checkpoint:
                     updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
                         conn, turn, updated_execution, guarded_image=guarded_image,
@@ -2996,6 +3016,17 @@ class AgentConversationService:
                         if checkpoint is None:
                             raise ApplicationStateIntegrityError('Retrieval append has no committed checkpoint image')
                         committed = (updated, checkpoint)
+                        updated = _detach_retrieval_suffix(updated, _runtime_view)
+                elif (type(self) is AgentConversationService and type(turn) is Turn
+                        and turn.completion is None and (initial_plan_intent or (provider_outcome and any(
+                            type(auth) is NativePlanGraphNeedAuthorizedV1
+                            and auth.provider_attempt_id == event.provider_attempt_id for auth in execution.events
+                        )))):
+                    updated, checkpoint = _persist_plan_opening_step_locked(conn, turn, updated_execution)
+                    if (updated is not None and checkpoint is not None
+                            and type(_checkpoint_handoff) is NativeCheckpointHandoff
+                            and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
+                        committed = updated, checkpoint
                         updated = _detach_retrieval_suffix(updated, _runtime_view)
                 elif (
                     type(self) is AgentConversationService and type(turn) is Turn
@@ -3009,19 +3040,6 @@ class AgentConversationService:
                         execution=updated_execution, locked_turn=turn, acknowledge_inline=True,
                     )
                     if (checkpoint is not None and type(_checkpoint_handoff) is NativeCheckpointHandoff
-                            and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
-                        committed = updated, checkpoint
-                        updated = _detach_retrieval_suffix(updated, _runtime_view)
-                elif (
-                    type(self) is AgentConversationService and type(turn) is Turn
-                    and turn.completion is None and type(event) is ProviderOutcomeEventV1
-                    and any(type(auth) is NativePlanGraphNeedAuthorizedV1
-                            and auth.provider_attempt_id == event.provider_attempt_id
-                            for auth in execution.events)
-                ):
-                    updated, checkpoint = _persist_plan_graph_step_locked(conn, turn, updated_execution)
-                    if (updated is not None and checkpoint is not None
-                            and type(_checkpoint_handoff) is NativeCheckpointHandoff
                             and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
                         committed = updated, checkpoint
                         updated = _detach_retrieval_suffix(updated, _runtime_view)
@@ -3045,6 +3063,9 @@ class AgentConversationService:
                         locked_turn=turn if (native_source_materializer is None
                             or type(native_source_materializer) is _NativeReadOperation) else None,
                     )
+                if updated is not None and checkpoint is not None and finish_plan_intent:
+                    repo.finish_retrieval_checkpoint(conn, committed[0] if committed is not None else updated)
+                    committed = None
             if (
                 updated is not None and isinstance(event, ValidatedSourceReadEventV2)
                 and trace_active and source_observations
