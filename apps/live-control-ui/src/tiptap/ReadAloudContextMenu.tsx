@@ -15,6 +15,10 @@ export function ReadAloudContextMenu({ editor, editable, children }: {
   const open = editable && anchor !== null;
 
   useEffect(() => {
+    if (!editable) setAnchor(null);
+  }, [editable]);
+
+  useEffect(() => {
     if (!open) return;
     const close = () => setAnchor(null);
     document.addEventListener("pointerdown", close);
