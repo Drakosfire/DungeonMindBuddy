@@ -2091,3 +2091,165 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
         assert response.status_code == 200, response.text
         assert response.json()['content'] == observed_read.excerpt.text
         assert response.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
+
+
+@pytest.mark.parametrize('condition,expected', [
+    ('pending-exact-section', 'adjacent'),
+    ('no-novel-term', 'cached'),
+    ('no-pending-section', 'cached'),
+    ('different-pending-section', 'cached'),
+    ('overlap', 'cached'),
+    ('gap', 'cached'),
+    ('unavailable-alternative', 'cached'),
+])
+def test_direct_recap_cached_ballot_prefers_adjacent_novel_term(monkeypatch, condition, expected):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+    from application_state.agent_conversation.native_corpus import native_body_handle
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    cached, peer = pin('cached', 250, 1188), pin('peer', 1900, 2450)
+    adjacent_start = {'overlap': 2449, 'gap': 2451}.get(condition, 2450)
+    adjacent = pin('adjacent', adjacent_start, adjacent_start + 834)
+    pins = {p.evidence_ref_id: p for p in (cached, peer, adjacent)}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
+    for p in (cached, peer):
+        assert budget.reserve(artifact, revision, p, 6500)
+    captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256=p.evidence_ref_id, sections=(SimpleNamespace(section_id=p.span_id),),
+        body_bytes=6500, authority=authority), '') for p in (cached, peer)}
+    hits = {'cached': ('gate', 'wall'), 'peer': ('river',),
+            'adjacent': ('gate',) if condition == 'no-novel-term' else ('signal',)}
+    calls = []
+
+    def search(_access, refs, tokens, *, max_matches):
+        calls.append('terms')
+        assert set(tokens) >= set(term for match in hits.values() for term in match)
+        return SimpleNamespace(matches=tuple(SimpleNamespace(pin=pins[ref], matched_terms=hits[ref]) for ref in refs))
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        calls.append(ref)
+        p = pins[ref]
+        if ref == 'adjacent' and condition == 'unavailable-alternative':
+            return SimpleNamespace(passages=(None,))
+        assert reserve_transfer(artifact, revision, p, 6500)
+        return SimpleNamespace(passages=(SimpleNamespace(pin=p),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    selected = peer if condition == 'different-pending-section' else cached
+    pending = () if condition == 'no-pending-section' else (
+        native_body_handle(selected.evidence_ref_id, selected.span_id),
+    )
+    assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
+        reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending) == expected
+    assert calls == (['terms', 'adjacent'] if condition in {'pending-exact-section', 'unavailable-alternative'}
+                     else ['terms'])
+
+
+@pytest.mark.parametrize('condition, expected_opens, expected', [
+    ('disjoint', ['disjoint'], 'disjoint'),
+    ('touching-only', ['incumbent'], 'incumbent'),
+    ('overlapping-alternative', ['incumbent'], 'incumbent'),
+    ('fewer-matches', ['incumbent'], 'incumbent'),
+    ('unavailable', ['disjoint', 'incumbent'], 'incumbent'),
+    ('unavailable-and-charged', ['disjoint'], None),
+])
+def test_direct_recap_uncached_ballot_prefers_equal_count_disjoint_text(
+    monkeypatch, condition, expected_opens, expected,
+):
+    key = ('artifact', 'revision', 'a' * 64)
+    artifact = SimpleNamespace(source_artifact_id=key[0], source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id=key[1], content_sha256=key[2])
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents[key[:2]] = (key[2], 6500, 0)
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id=key[0], source_revision_id=key[1],
+            content_sha256=key[2], start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    prior_start = 900 if condition == 'touching-only' else 800
+    assert budget.reserve(artifact, revision, pin('prior', prior_start, 1100), 6500)
+    if condition == 'overlapping-alternative':
+        assert budget.reserve(artifact, revision, pin('overlap', 1500, 1620), 6500)
+    if condition == 'unavailable-and-charged':
+        assert budget.reserve(artifact, revision, pin('spent', 2800, 5550), 6500)
+    incumbent, alternative = pin('incumbent', 100, 900), pin('disjoint', 1600, 1960)
+    pins = {p.evidence_ref_id: p for p in (incumbent, alternative)}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
+    fresh = SimpleNamespace(access=object(), source_presentation={})
+    term_calls, opened = [], []
+
+    def search(_access, refs, tokens, *, max_matches):
+        term_calls.append(tuple(refs))
+        alternative_terms = ('bell',) if condition == 'fewer-matches' else ('tower', 'bell')
+        return SimpleNamespace(matches=(
+            SimpleNamespace(pin=incumbent, matched_terms=('tower', 'river')),
+            SimpleNamespace(pin=alternative, matched_terms=alternative_terms),
+        ))
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        opened.append(ref)
+        if ref == 'disjoint' and condition == 'unavailable':
+            return SimpleNamespace(passages=(None,))
+        assert reserve_transfer(artifact, revision, pins[ref], 6500)
+        if ref == 'disjoint' and condition == 'unavailable-and-charged':
+            return SimpleNamespace(passages=(None,))
+        return SimpleNamespace(passages=(SimpleNamespace(pin=pins[ref]),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    assert core._read_recap_passage(fresh, source, 'tower river bell', reserve_transfer=budget) == expected
+    assert len(term_calls) == 1 and opened == expected_opens
+
+
+@pytest.mark.parametrize('deferred', [False, True])
+def test_direct_recap_group_only_falls_back_for_unavailable_slots(monkeypatch, deferred):
+    pin_a, pin_b, incumbent = (
+        SimpleNamespace(evidence_ref_id=ref) for ref in ('replacement', 'unchanged', 'incumbent')
+    )
+    scope = object()
+    deferred_refs = set()
+    opened = []
+
+    def open_spans(access, refs, *, reserve_transfer):
+        assert access is scope
+        opened.append(refs)
+        if refs == ('replacement', 'unchanged'):
+            if deferred:
+                deferred_refs.add('replacement')
+            return SimpleNamespace(passages=(None, SimpleNamespace(pin=pin_b)))
+        assert refs == ('incumbent',)
+        return SimpleNamespace(passages=(SimpleNamespace(pin=incumbent),))
+
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_spans)
+    nominations = (core._DirectRecapNomination(pin_a, None, fallback=incumbent),
+                   core._DirectRecapNomination(pin_b, None))
+    result = core._open_direct_recap_nominations(scope, nominations,
+        reserve_transfer=None, budget=SimpleNamespace(allows_pin=lambda pin: pin is incumbent),
+        deferred_refs=deferred_refs)
+    assert result[1].pin is pin_b
+    if deferred:
+        assert result[0] is None
+        assert opened == [('replacement', 'unchanged')]
+    else:
+        assert result[0].pin is incumbent
+        assert opened == [('replacement', 'unchanged'), ('incumbent',)]

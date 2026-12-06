@@ -716,6 +716,14 @@ class NativeRecapTransferBudget:
         with self._lock:
             return any(low <= pin.start_byte < pin.end_byte <= high for low, high in self._covered.get(key, ()))
 
+    def coverage_relation(self, pin):
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            covered = self._covered.get(key, ())
+            overlaps = any(low < pin.end_byte and pin.start_byte < high for low, high in covered)
+            touches = any(high == pin.start_byte or pin.end_byte == low for low, high in covered)
+        return overlaps, touches
+
     def mostly_uncovered_prefix(self, pin):
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
@@ -1097,6 +1105,7 @@ def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token
 class _DirectRecapNomination:
     pin: NativeTextSpanPin
     captured: NativeTextPassage | None
+    fallback: NativeTextSpanPin | None = None
 
     def reusable_passage(self):
         if self.captured is not None and self.captured.pin == self.pin:
@@ -1111,9 +1120,25 @@ class _DirectRecapNomination:
         return opened
 
 
+def _open_direct_recap_nominations(access, nominations, *, reserve_transfer, budget, deferred_refs=frozenset()):
+    refs = tuple(row.pin.evidence_ref_id for row in nominations)
+    opened = open_admitted_native_evidence_spans(access, refs, reserve_transfer=reserve_transfer).passages
+    results, fallbacks = [], []
+    for index, (row, passage) in enumerate(zip(nominations, opened, strict=True)):
+        results.append(row.resolve(passage))
+        if (passage is None and row.fallback is not None and refs[index] not in deferred_refs
+                and budget.allows_pin(row.fallback)):
+            fallbacks.append((index, row.fallback))
+    if fallbacks:
+        reopened = open_admitted_native_evidence_spans(access, tuple(pin.evidence_ref_id for _, pin in fallbacks),
+            reserve_transfer=reserve_transfer).passages
+        for (index, pin), passage in zip(fallbacks, reopened, strict=True):
+            results[index] = _DirectRecapNomination(pin, None).resolve(passage)
+    return results
+
+
 def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None,
                            pending_section_handles=frozenset(), adjacent=()):
-    from collections import Counter
     from itertools import batched
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
 
@@ -1129,7 +1154,7 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
         return None
     candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
     pins = {}
-    scores = Counter()
+    matched_terms = {}
     for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
         for match in search_admitted_native_spans(
             fresh.access, candidates, token_batch, max_matches=len(candidates),
@@ -1137,28 +1162,41 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
             key = match.pin.evidence_ref_id
             if pins.setdefault(key, match.pin) != match.pin:
                 raise ValueError('Direct recap nomination changed between term batches')
-            scores[key] += len(match.matched_terms)
-    eligible = dict.fromkeys(key for key in scores if budget is None or budget.allows_pin(pins[key])
+            matched_terms.setdefault(key, set()).update(match.matched_terms)
+    eligible = dict.fromkeys(key for key in matched_terms if budget is None or budget.allows_pin(pins[key])
         or (budget.covers_pin(pins[key]) and _captured_direct_recap_passage(fresh, pins[key], captured_passages) is not None))
 
     def rank(key):
         pin = pins[key]
-        return scores[key], pin.end_byte - pin.start_byte, -pin.start_byte
+        return len(matched_terms[key]), pin.end_byte - pin.start_byte, -pin.start_byte
 
     winner = max(eligible, key=rank, default=None)
     if winner is None:
         return None
     incumbent = pins[winner]
     captured = _captured_direct_recap_passage(fresh, incumbent, captured_passages)
-    if captured is not None and budget is not None:
-        if not budget.covers_pin(incumbent):
-            captured = None
-        elif pending_section_handles:
+    if captured is not None and budget is not None and not budget.covers_pin(incumbent):
+        captured = None
+    if budget is not None:
+        if captured is not None and pending_section_handles:
             catalog, _ = captured_passages[winner]
             section, = catalog.sections
             if native_body_handle(catalog.catalog_sha256, section.section_id) in pending_section_handles:
                 # The ballot still owns the exact incumbent section as a
-                # separate read. Use this direct slot for a missing lead-in.
+                # separate read. Add nearby text with a new literal match.
+                reused_terms = set().union(*(matched_terms[key] for key in eligible if budget.covers_pin(pins[key])
+                    and _captured_direct_recap_passage(fresh, pins[key], captured_passages) is not None))
+                alternatives = []
+                for key in eligible:
+                    novel = len(matched_terms[key] - reused_terms)
+                    if novel and budget.coverage_relation(pins[key]) == (False, True):
+                        count, width, start = rank(key)
+                        alternatives.append((novel, count, -width, start, key))
+                if alternatives:
+                    return _DirectRecapNomination(pins[max(alternatives)[-1]], captured)
+
+                # Preserve the qualified lead-in choices when the matches
+                # add no new terms on the exact edge.
                 winner = max((key for key in eligible if budget.mostly_uncovered_prefix(pins[key])),
                              key=rank, default=winner)
                 if pins[winner] == incumbent and adjacent:
@@ -1168,6 +1206,13 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
                             refused, batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS), budget)
                         if prefix is not None:
                             return _DirectRecapNomination(prefix, captured)
+        elif captured is None and budget.coverage_relation(incumbent)[0]:
+            match_count, width, _ = rank(winner)
+            disjoint = (key for key in eligible if len(matched_terms[key]) == match_count
+                and rank(key)[1] <= width and not budget.coverage_relation(pins[key])[0])
+            alternative = min(disjoint, key=lambda key: (rank(key)[1], pins[key].start_byte), default=winner)
+            if alternative != winner:
+                return _DirectRecapNomination(pins[alternative], None, fallback=incumbent)
     return _DirectRecapNomination(pins[winner], captured)
 
 
@@ -1202,10 +1247,8 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
             return None
         passage = nomination.reusable_passage()
         if passage is None:
-            opened, = open_admitted_native_evidence_spans(
-                fresh.access, (nomination.pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
-            ).passages
-            passage = nomination.resolve(opened)
+            passage, = _open_direct_recap_nominations(fresh.access, (nomination,),
+                reserve_transfer=reserve_transfer, budget=budget)
         if passage is None:
             return None
         return _registered_recap_passage(fresh, source, passage)
@@ -1344,26 +1387,27 @@ class DirectNativeSourceBatch:
                         selected.append((index, source, selected_context, nomination))
                     else:
                         result[index] = _registered_recap_passage(selected_context, source, passage)
-            refs = tuple(row.pin.evidence_ref_id for _, _, _, row in selected)
-            if len(set(refs)) != len(refs):
+            positions = {pin.evidence_ref_id: index for index, _, _, row in selected
+                         for pin in (row.pin, row.fallback) if pin is not None}
+            if len(positions) != len(selected) + sum(row.fallback is not None for _, _, _, row in selected):
                 return None
-            if refs:
-                positions = {row.pin.evidence_ref_id: index for index, _, _, row in selected}
+            if selected:
+                deferred_refs = set()
 
                 def reserve_replayable(artifact, revision, proof, body_size):
                     reserved = self.transfer_budget.reserve_with_replay(artifact, revision, proof, body_size)
                     if reserved is None:
-                        deferred_slots.add(positions[proof.evidence_ref_id])
+                        deferred_refs.add(proof.evidence_ref_id)
                     return reserved is True
 
-                passages = open_admitted_native_evidence_spans(
-                    fresh.access, refs,
+                passages = _open_direct_recap_nominations(
+                    fresh.access, tuple(row for _, _, _, row in selected),
                     reserve_transfer=reserve_replayable if self.transfer_budget is not None else None,
-                ).passages
-                for (index, source, selected_context, nomination), opened in zip(selected, passages, strict=True):
-                    if index in deferred_slots:
-                        continue
-                    if (passage := nomination.resolve(opened)) is not None:
+                    budget=self.transfer_budget, deferred_refs=deferred_refs,
+                )
+                deferred_slots.update(positions[ref] for ref in deferred_refs)
+                for (index, source, selected_context, _), passage in zip(selected, passages, strict=True):
+                    if index not in deferred_slots and passage is not None:
                         result[index] = _registered_recap_passage(selected_context, source, passage)
         # A single fresh epoch brackets the whole group. Never settle a result
         # produced across a binding or authority change.
