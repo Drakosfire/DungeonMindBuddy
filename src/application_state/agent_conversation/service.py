@@ -2091,8 +2091,7 @@ class AgentConversationService:
                     turn.graph_context_execution, authorization, prepared_request)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
+            updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during authorization')
         return updated, True
@@ -2126,8 +2125,7 @@ class AgentConversationService:
                     update={'events': [*execution.events, observed]}))
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=prospective, locked_turn=turn)
+            updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph-need claim expired during result admission')
         return updated, True
@@ -2995,7 +2993,8 @@ class AgentConversationService:
                     type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None and type(event) is ProviderOutcomeEventV1
                     and event.outcome in {"sdk_entered", "response_received"}
-                    and any(type(auth) in (NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1)
+                    and any(type(auth) in (NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1,
+                                           NativePlanGraphNeedAuthorizedV1)
                             and auth.provider_attempt_id == event.provider_attempt_id
                             for auth in execution.events)
                 ):

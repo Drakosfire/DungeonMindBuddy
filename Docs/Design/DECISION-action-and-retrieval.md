@@ -512,6 +512,20 @@ When an ordinary Jev authorization appends to an active retrieval checkpoint, it
 
 Selection can extend that checkpoint immediately after the matching successful Jev outcome. App still reads the protected response and checks its exact bytes, accepted parent, current source scope, and unresolved Rules reads before committing the selection. A changed response cannot grant reads. The checkpointed selection requires zero full Turn decodes and copies. Inline native selection keeps its initial locked decode and uses compact readback. When readonly Plan work opens a session, commit the selected event and its checkpoint together under the active conversation and claim. The session adopts the acknowledged private prefix with no extra commit or decode. Rolling back the selection leaves neither the selected event nor its checkpoint.
 
+The ordinary Plan Graph-need vote uses compact inline acknowledgement for
+authorization, SDK entry, the received-response outcome, and the typed SDK
+result. Each write still admits its locked Turn and keeps its own commit.
+Verify that the response remains bound to the prepared request and that an
+unknown or unacknowledged result cannot start a second dispatch. The later
+Core query start and settlement keep their separate recovery boundaries.
+[Graph-need verification](../../tests/test_native_plan_graph_need.py)
+
+In the ordinary writer-off Plan pair against `774c5403c10`, the four
+Graph-need writes used **eight to four** full Turn decodes. Both arms used
+28 SELECT tags, four commits and zero full Turn copies in those scopes.
+All four Jev requests and the 3,991-byte writer packet matched. Keep one
+decode per locked write as the regression check for this slice.
+
 Ordinary Play starts the same checkpoint with its opening intent authorization. Authorization still admits the Turn once. SDK entry, outcome, and selection reuse the acknowledged image and append their own durable suffixes. An anchored scene discussion still skips fresh source and Graph preparation. A changed marker or expired claim refuses provider entry. The source-required route still joins the later source settlement and reopens the exact recap citation. [Ordinary Play and interruption checks](../../tests/test_play_authored_source_references.py)
 
 In fixed-response, writer-off pairs against `6877141585e`, both Play openings used **six to one** full Turn decodes, with zero after authorization, zero full Turn copies, and four commits in each arm. The checkpoint path added **34 SELECT tags and five mutation tags** across those four scopes in each case. The source-required pair preserved two exact Jev inputs and a 5,963-byte writer request. The anchored pair preserved one exact Jev input and a 5,314-byte writer request. Use both the decode and storage counts to qualify this tradeoff.

@@ -1185,17 +1185,26 @@ def test_actual_sdk_callback_persists_graph_need_result(source_adapter, monkeypa
             calls.append(request.content)
             return httpx2.Response(200, request=request, json={'model': json.loads(request.content)['model'],
                 'answers': {'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
-                    'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}}},
+                    'probabilities': {'require_graph': 0, 'no_graph': 1}}},
                 'usage': {'input_tokens': 10, 'output_tokens': 1}})
     observed = asyncio.run(dispatch.run(transport=Wire(), api_key='synthetic-not-secret'))
     assert len(calls) == 1 and calls[0] == dispatch.prepared.body
-    assert observed.parent.exclusion_guidance_version == 'v1'
+    assert observed.parent.exclusion_guidance_version == 'v2'
     assert 'exclusion_guidance_version' not in calls[0].decode()
-    assert 'explicitly excludes searching' in calls[0].decode()
+    assert 'the author excludes their use' in calls[0].decode()
     assert observed.choice == 'no_graph'
     assert usage == [dispatch.call]
     [attempt] = a.trace._jev_transport.values()
-    [append] = [row for row in a.trace._app_storage if row['operation'] == '_record_plan_graph_need_result']
+    writes = [row for row in a.trace._app_storage if row['operation'] in {
+        '_authorize_plan_graph_need', 'record_provider_outcome', '_record_plan_graph_need_result',
+    }]
+    assert [row['operation'] for row in writes] == [
+        '_authorize_plan_graph_need', 'record_provider_outcome',
+        'record_provider_outcome', '_record_plan_graph_need_result',
+    ]
+    assert all(row['metrics']['turn_decode_validation']['count'] == 1
+               and row['metrics']['commit']['count'] == 1 and not row['failed'] for row in writes)
+    append = writes[-1]
     capture, close = a.trace._retrieval_work[-2:]
     assert [row['operation'] for row in (capture, close)] == [
         'plan_graph_need_usage_capture', 'plan_graph_need_client_close']
@@ -1351,7 +1360,7 @@ def test_actual_sdk_failure_never_replays_graph_need(source_adapter, monkeypatch
                 raise httpx2.ReadTimeout('synthetic timeout', request=request)
             return httpx2.Response(200, request=request, json={'model': json.loads(request.content)['model'],
                 'answers': {'graph_need': {'type': 'choice', 'choice': 'no_graph', 'confidence': 1,
-                    'probabilities': {'require_graph': 0, 'no_graph': 1, 'uncertain': 0}}},
+                    'probabilities': {'require_graph': 0, 'no_graph': 1}}},
                 'usage': {'input_tokens': 10, 'output_tokens': 1}})
     if failure == 'result_append_failure':
         monkeypatch.setattr(service, '_record_plan_graph_need_result',
