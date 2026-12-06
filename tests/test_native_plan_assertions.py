@@ -1804,10 +1804,10 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     [logged] = [log for log in logs if log.get('jev_transport')]
     authorizations = [row for row in logged['app_storage']
                       if row['operation'] == 'authorize_plan_jev_provider']
-    # Only the initial intent needs a locked Turn. The settled checkpoint
-    # serves the opening and later retrieval ballots.
+    claim, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_claim']
+    assert claim['metrics']['turn_decode_validation']['count'] == 1
     assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
-            for row in authorizations] == [1, 0, 0]
+            for row in authorizations] == [0, 0, 0]
     assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
     storage = logged['app_storage']
     names = [row['operation'] for row in storage]
@@ -1820,7 +1820,7 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
         'record_plan_author_scope_observation',
     ]
     assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
-            for row in intent_appends] == [1, 0, 0, 0]
+            for row in intent_appends] == [0, 0, 0, 0]
     assert all(row['metrics']['commit']['count'] == 1 for row in intent_appends)
     graph_need = storage[names.index('_authorize_plan_graph_need'):names.index('_record_plan_graph_need_result') + 1]
     decision_appends = [row for row in graph_need if row['operation'] in {

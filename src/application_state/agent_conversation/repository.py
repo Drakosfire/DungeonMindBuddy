@@ -158,13 +158,16 @@ def _turn_references(
     return _references_from_rows(_turn_reference_rows(conn, turn_id))
 
 
-def _turn_reference_rows(conn, turn_id, *, lock=False):
+def _turn_reference_rows(conn, turn_id, *, lock=False, require_inline=False):
+    inline = ("AND NOT EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint c WHERE c.turn_id=turn_reference.turn_id)"
+              if require_inline else "")
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
             SELECT {_TURN_REFERENCE_COLS}
             FROM agent.turn_reference
             WHERE turn_id = %s
+            {inline}
             ORDER BY {_TURN_REFERENCE_ORDER}
             LIMIT 35
             """ + (" FOR SHARE" if lock else ""),
@@ -175,7 +178,7 @@ def _turn_reference_rows(conn, turn_id, *, lock=False):
 
 
 @storage_phase("locked_load")
-def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
+def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, fresh_claim=None):
     """Read the locked storage image with a compact inline execution proof.
 
     This is a transaction-local guard input, not an admission receipt. Its caller
@@ -192,14 +195,24 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
         for name in (*columns, "answer_composition_kind", "request_fingerprint",
                      "idempotency_fingerprint", "submitted_intent_schema"))
     with conn.cursor(row_factory=dict_row, binary=True) as cur:
+        where = "WHERE world_id=%s AND turn_id=%s"
+        args = (world_id, turn_id)
+        if fresh_claim is not None:
+            row_version, _ = fresh_claim
+            where += " AND tableoid::text=%s AND xmin::text=%s AND ctid::text=%s"
+            args += row_version
         cur.execute(f"SELECT {selected} FROM agent.turn "
-                    "WHERE world_id=%s AND turn_id=%s FOR UPDATE", (world_id, turn_id))
+                    f"{where} FOR UPDATE", args)
         row = cur.fetchone()
         if row is None:
             return None
-        references = _turn_reference_rows(conn, turn_id, lock=True)
+        references = _turn_reference_rows(conn, turn_id, lock=True, require_inline=fresh_claim is not None)
         # Apply the existing provenance bound and structural refusal owner.
-        _references_from_rows(references)
+        projected_references = _references_from_rows(references)
+        if fresh_claim is not None:
+            _, provenance = fresh_claim
+            if projected_references != (provenance.primary_work, list(provenance.supporting_work), provenance.selected_object):
+                raise ApplicationStateIntegrityError('Fresh Plan claim provenance changed before intent')
         # Keep Rules' existing SQL transfer caps before moving either JSON body.
         # Individual columns preserve SQL NULL, JSON null and scalar types.
         cur.execute("SELECT turn_id,product_attempt,revision, "
@@ -213,6 +226,8 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
                     "WHERE turn_id=%s AND product_attempt=%s FOR SHARE",
                     (turn_id, row["attempt"]))
         rules = cur.fetchone()
+        if fresh_claim is not None and rules is not None:
+            raise ApplicationStateIntegrityError('Fresh Plan claim acquired Rules state before intent')
         if rules is not None and rules["payload"] is None:
             raise ApplicationStateIntegrityError("Rules ledger exceeds its SQL transfer cap")
         if rules is not None and rules["binding_oversized"]:
@@ -292,6 +307,14 @@ class RetrievalCheckpointImage:
     storage: tuple
     base_count: int
     marker_version: tuple[str, str] | None = None
+
+
+def guard_fresh_plan_claim(conn, turn, row_version):
+    storage = _lock_plan_session_image(conn, turn.world_id, turn.turn_id,
+                                       fresh_claim=(row_version, turn.provenance))
+    if storage is None:
+        raise ApplicationStateConflictError('Fresh Plan claim changed before intent')
+    return RetrievalCheckpointImage(storage, 0)
 
 
 def capture_retrieval_checkpoint(conn, turn):
@@ -2011,7 +2034,8 @@ def claim_turn(
     expected_revision: int,
     lease_seconds: int,
     locked_turn: Turn | None = None,
-) -> Turn | None:
+    retain_fresh_plan_root: bool = False,
+) -> tuple[Turn | None, tuple[str, str, str] | None]:
     from .native_execution import SurfaceNativeExecutionV1
 
     # A fresh native prefix has no attempt-owned events to rebind. It was
@@ -2026,45 +2050,75 @@ def claim_turn(
     )
     columns = ('world_id, turn_id, revision, status, attempt, assistant_text, failure_code, '
                'completed_at, updated_at, claim_expires_at') if reuse else _TURN_COLS
+    prior, owner = "", ""
+    head_args = ()
+    claim_where = """
+        world_id = %s AND turn_id = %s AND revision = %s AND (
+            status IN ('accepted', 'failed', 'interrupted') OR (
+                status = 'running' AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp())
+            )
+        )
+    """
+    claim_args = (world_id, turn_id, expected_revision)
+    if reuse and retain_fresh_plan_root:
+        compact = columns.split(', ')
+        stable = [name.strip() for name in _TURN_BASE_COLS.split(',') if name.strip() not in compact]
+        stable.extend(('answer_composition_kind', 'request_fingerprint', 'idempotency_fingerprint', 'submitted_intent_schema'))
+        frozen_json = {'graph_context_execution', 'graph_context_receipt', 'completion', 'play_context_receipt'}
+
+        def stable_columns(alias):
+            return ', '.join(f'pg_catalog.jsonb_send({alias}.{name})' if name in frozen_json
+                             else f'{alias}.{name}' for name in stable)
+
+        prior = (f"WITH prior AS MATERIALIZED (SELECT {', '.join(stable)}, world_id, turn_id, revision "
+                 "FROM agent.turn WHERE world_id=%s AND turn_id=%s AND revision=%s)")
+        head_args, claim_args = claim_args, ()
+        owner = "FROM prior"
+        claim_where = ("agent.turn.world_id=prior.world_id AND agent.turn.turn_id=prior.turn_id "
+                       "AND agent.turn.revision=prior.revision AND agent.turn.attempt=0 AND agent.turn.status='accepted'")
+        columns = ', '.join(f'agent.turn.{name}' for name in compact) + (
+            f", ROW({stable_columns('agent.turn')}) IS NOT DISTINCT FROM ROW({stable_columns('prior')}) AS exact, "
+            "agent.turn.tableoid::text AS table_id, agent.turn.xmin::text AS transaction_id, agent.turn.ctid::text AS tuple_id"
+        )
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
+            {prior}
             UPDATE agent.turn
-            SET status = 'running', revision = revision + 1,
+            SET status = 'running', revision = agent.turn.revision + 1,
                 assistant_text = NULL, failure_code = NULL,
-                attempt = attempt + 1,
+                attempt = agent.turn.attempt + 1,
                 claim_expires_at = clock_timestamp() + make_interval(secs => %s),
                 completed_at = NULL, updated_at = clock_timestamp()
-            WHERE world_id = %s AND turn_id = %s AND revision = %s
-              AND (
-                    status IN ('accepted', 'failed', 'interrupted')
-                    OR (
-                        status = 'running'
-                        AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp())
-                    )
-              )
+            {owner}
+            WHERE {claim_where}
             RETURNING {columns}
             """,
-            (lease_seconds, world_id, turn_id, expected_revision),
+            (*head_args, lease_seconds, *claim_args),
         )
         row = cur.fetchone()
     if row is None:
-        return None
+        return None, None
     if reuse and ((row['world_id'], row['turn_id'], row['revision'], row['status'], row['attempt'])
             != (world_id, turn_id, expected_revision + 1, 'running', 1)
             or any(row[name] is not None for name in ('assistant_text', 'failure_code', 'completed_at'))
             or row['claim_expires_at'] is None or row['claim_expires_at'] <= row['updated_at']):
         raise ApplicationStateIntegrityError('Fresh Turn claim differs from its storage acknowledgement')
+    row_version = None
+    if reuse and retain_fresh_plan_root:
+        if row.pop('exact') is not True:
+            raise ApplicationStateIntegrityError('Fresh Plan claim changed its admitted root')
+        row_version = (row.pop('table_id'), row.pop('transaction_id'), row.pop('tuple_id'))
     settled = _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=row["attempt"] - 1)
     if not reuse:
-        return _turn_from_row(conn, row)
+        return _turn_from_row(conn, row), None
     if settled:
         # The compact result cannot carry an execution changed by settlement.
         claimed = get_turn(conn, world_id, turn_id)
         if type(claimed) is not Turn:
             raise ApplicationStateIntegrityError('Fresh Turn claim lost its settled row')
-        return claimed
-    return locked_turn.model_copy(update=row)
+        return claimed, None
+    return locked_turn.model_copy(update=row), row_version
 
 
 @storage_phase("locked_load")

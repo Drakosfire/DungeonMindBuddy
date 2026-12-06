@@ -1792,6 +1792,7 @@ class _TurnClaimRenewer:
             turn = self._turn
             guarded = {}
             if self._checkpoint_handoff is not None and type(self._service) is AgentConversationService:
+                self._checkpoint_handoff.fresh_plan_claim = None
                 guarded = {'checkpoint_handoff': self._checkpoint_handoff, 'runtime_view': turn}
             self._turn = self._service.renew_turn_claim(turn.world_id, turn.conversation_id, turn.turn_id,
                 expected_revision=turn.revision, lease_seconds=self._lease_seconds, **guarded)
@@ -1818,7 +1819,8 @@ class _TurnClaimRenewer:
 class _ClaimFence:
     """Serialize event appends with renewals through one moving APP fence."""
 
-    def __init__(self, service: AgentTurnExecutionPersistencePort, turn: Turn, *, trace=None, pending_build_access=None) -> None:
+    def __init__(self, service: AgentTurnExecutionPersistencePort, turn: Turn, *, trace=None,
+                 pending_build_access=None, checkpoint_handoff=None) -> None:
         from application_state.agent_conversation.native_execution import (
             NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1,
         )
@@ -1830,7 +1832,9 @@ class _ClaimFence:
         ordinary_jev = (type(service) is AgentConversationService
             and type(execution) is SurfaceNativeExecutionV1
             and type(execution.policy.action) in (*NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1))
-        self._checkpoint_handoff = NativeCheckpointHandoff() if pending_build_access is not None or ordinary_jev else None
+        self._checkpoint_handoff = checkpoint_handoff
+        if self._checkpoint_handoff is None and (pending_build_access is not None or ordinary_jev):
+            self._checkpoint_handoff = NativeCheckpointHandoff()
         self.renewer = _TurnClaimRenewer(service, turn, trace=trace, checkpoint_handoff=self._checkpoint_handoff)
 
     @property
@@ -2037,6 +2041,7 @@ class _ClaimFence:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                         else:
                             self._checkpoint_handoff.committed = None
+                            self._checkpoint_handoff.fresh_plan_claim = None
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
@@ -2649,6 +2654,7 @@ class _PolicyExecutionAdapter:
         from application_state.agent_conversation.native_context import is_semantic_build_input
 
         capture = None
+        opening_handoff = None
         draft = self.request.build_draft_context
         capture_with_claim = (
             self._is_build_turn() and draft is not None and reviewed_admission is None
@@ -2667,9 +2673,13 @@ class _PolicyExecutionAdapter:
                     expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
                 )
             else:
+                if plan_request_dialogue is not None and type(self.service) is AgentConversationService:
+                    opening_handoff = NativeCheckpointHandoff()
                 claim = self.service.claim_turn(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
                     expected_revision=self.turn.revision, lease_seconds=120,
+                    **({'checkpoint_handoff': opening_handoff, 'runtime_view': self.turn}
+                       if opening_handoff is not None else {}),
                 )
         if claim.disposition != "claimed":
             raise AgentTurnServiceError(
@@ -2680,7 +2690,7 @@ class _PolicyExecutionAdapter:
         self.turn = claim.turn
         if self.trace is not None:
             self.trace.bind_durable_turn(claim.turn)
-        self.fence = _ClaimFence(self.service, claim.turn, trace=self.trace,
+        self.fence = _ClaimFence(self.service, claim.turn, trace=self.trace, checkpoint_handoff=opening_handoff,
             **({'pending_build_access': self.pending_build_access}
                if self.pending_build_source_observation is not None else {}))
         # Build requires capture; existing Plan rollout remains explicitly opt-in.

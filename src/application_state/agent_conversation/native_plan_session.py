@@ -113,7 +113,7 @@ def _after_graph_opening_event(execution, *opening_events):
                     and event.scope_observation.requested_work == 'discuss' for event in events))
 
 
-def _eligible_opening_turn(turn):
+def _eligible_opening_turn(turn, *, status="running"):
     from .authored_graph_references import native_references
     from .native_context import NativePlanRequestAdmissionV1
 
@@ -121,7 +121,7 @@ def _eligible_opening_turn(turn):
     if (type(execution) is not SurfaceNativeExecutionV1
             or type(execution.policy.action) not in (NativePlanActionV2, NativePlanActionV3)
             or type(turn.graph_context_receipt.assembled_input) is not NativePlanRequestAdmissionV1
-            or turn.status != "running"):
+            or turn.status != status):
         return False
     references = native_references(execution)
     return references is None or not references.references
@@ -139,10 +139,10 @@ def eligible_graph_opening_checkpoint(turn, prospective):
     )
 
 
-def eligible_opening_intent_checkpoint(turn):
+def eligible_opening_intent_checkpoint(turn, *, status="running"):
     from .native_context import NativePlanGraphQueryPendingV1
 
-    return (_eligible_opening_turn(turn) and not turn.graph_context_execution.events
+    return (_eligible_opening_turn(turn, status=status) and not turn.graph_context_execution.events
             and type(turn.graph_context_receipt.native_query) is NativePlanGraphQueryPendingV1)
 
 
