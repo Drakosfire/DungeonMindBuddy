@@ -1227,14 +1227,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[span]))
         for source_digest, markdown in native_corpus_sources:
-            raw = markdown.encode()
+            source_raw = markdown.encode()
             publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
                 semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=NativeTextSourceAdmissionV1(
                     space_id=world, admission_id=source_digest, expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                     created_at=NOW, body_text=markdown, expected_body_sha256=source_digest,
                     source_classification='dungeonbuddy.source:session_recap', authority='primary',
                     visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']}, spans=[
-                        dict(client_ref='recap', evidence_role='context', start_byte=0, end_byte=len(raw),
+                        dict(client_ref='recap', evidence_role='context', start_byte=0, end_byte=len(source_raw),
                              expected_slice_sha256=source_digest)]))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
