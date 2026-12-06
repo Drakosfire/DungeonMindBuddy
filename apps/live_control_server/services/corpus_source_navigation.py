@@ -958,7 +958,8 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_reads import NativeBodyCapture, selected_body_extents
         from ..integrations.dungeonmind.native_corpus_source import (
             DirectNativeSourceBatch, NativeCorpusContext, is_recap_artifact, read_native_corpus_member,
-            reopen_published_recap_passages,
+            read_selected_native_body_batch, reopen_published_recap_passages,
+            SELECTED_BODY_BATCH_BYTES, SELECTED_BODY_BATCH_LIMIT,
         )
         a = self.adapter
         measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
@@ -981,6 +982,23 @@ class NativeBodyNavigation:
                 # Reuse the Core transport after the APP grant is durable.
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
+
+        def body_kind(catalog):
+            if isinstance(catalog, NativePublishedRecapCatalogV1):
+                return 'published'
+            return 'unavailable' if is_recap_artifact(catalog.source.artifact) else 'native'
+
+        def native_body_batches(catalogs):
+            batch, size = [], 0
+            for catalog in catalogs:
+                if batch and (len(batch) == SELECTED_BODY_BATCH_LIMIT
+                              or size + catalog.body_bytes > SELECTED_BODY_BATCH_BYTES):
+                    yield tuple(batch)
+                    batch, size = [], 0
+                batch.append(catalog)
+                size += catalog.body_bytes
+            if batch:
+                yield tuple(batch)
 
         from .native_retrieval_activity import announce_source_search, observed_native_source_reads
         completed_handles = set()
@@ -1130,29 +1148,47 @@ class NativeBodyNavigation:
             if not is_direct and not is_search:
                 captures = {}
                 reads = []
-                bounded_runs = {}
-                ordered_catalogs = (catalogs[grant.catalog_sha256] for _, grant, _ in body_group)
-                for published, run in groupby(ordered_catalogs, lambda c: isinstance(c, NativePublishedRecapCatalogV1)):
-                    if published:
-                        batch = tuple(run)
-                        bounded_runs[batch[0].catalog_sha256] = batch
-                published_texts = {}
+                body_runs, planned = {}, set()
+                body_kinds = {digest: body_kind(catalog) for digest, catalog in catalogs.items()}
+                ordered_digests = (grant.catalog_sha256 for _, grant, _ in body_group)
+                for kind, run in groupby(ordered_digests, body_kinds.__getitem__):
+                    catalogs_in_run = tuple(catalogs[digest] for digest in run)
+                    unseen = []
+                    for catalog in catalogs_in_run:
+                        if catalog.catalog_sha256 not in planned:
+                            planned.add(catalog.catalog_sha256)
+                            unseen.append(catalog)
+                    if kind == 'published':
+                        body_runs[catalogs_in_run[0].catalog_sha256] = catalogs_in_run
+                    elif kind == 'native':
+                        for batch in native_body_batches(unseen):
+                            if len(batch) > 1:
+                                body_runs[batch[0].catalog_sha256] = batch
+                prefetched = {}
                 try:
                     for _, grant, _ in observed_native_source_reads(body_group):
                         digest = grant.catalog_sha256
                         if digest not in captures:
                             catalog = catalogs[digest]
-                            if isinstance(catalog, NativePublishedRecapCatalogV1):
-                                if batch := bounded_runs.get(digest):
+                            kind = body_kinds[digest]
+                            if batch := body_runs.get(digest):
+                                if kind == 'published':
                                     with measure('native_source_materialization'):
                                         ensure_read_connection()
                                         texts = reopen_published_recap_passages(context, authority=body_authority,
                                             catalogs=batch, principal=context.principal,
                                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                                             captured_passages=self._captured_recap_passages)
-                                    published_texts.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
-                                text = published_texts.pop(digest)
-                            elif not is_recap_artifact(catalog.source.artifact):
+                                else:
+                                    with measure('native_source_materialization'), measure('native_selected_body_batch'):
+                                        ensure_read_connection()
+                                        texts = read_selected_native_body_batch(authority=body_authority,
+                                            catalogs=batch, principal=context.principal, prepared=context)
+                                if texts is not None:
+                                    prefetched.update(zip((c.catalog_sha256 for c in batch), texts, strict=True))
+                            if kind == 'published' or digest in prefetched:
+                                text = prefetched.pop(digest)
+                            elif kind == 'native':
                                 with measure('native_source_materialization'):
                                     ensure_read_connection()
                                     text = read_native_corpus_member(authority=body_authority, member=catalog.source,

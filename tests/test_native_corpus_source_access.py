@@ -1463,3 +1463,111 @@ def test_coalesced_tail_open_and_donor_fallback_preserve_order(monkeypatch, mode
         assert 'alternative' in opened and 'tail' not in opened
     else:
         assert 'tail' not in opened and 'donor' in opened
+
+
+def _selected_batch_catalogs(captured, members):
+    from application_state.agent_conversation.native_corpus import build_native_body_catalog
+    return tuple(build_native_body_catalog(captured.authority, member, captured.bodies[
+        (member.artifact.source_artifact_id, member.revision.source_revision_id)]) for member in members)
+
+
+def test_selected_members_use_one_exact_ordered_batch_and_two_epoch_reads(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    for index in range(6):
+        admit(lane, f"source-{index}", body=BODY + f"\nAccount {index}.\n")
+    prepared = prepare_native_source_context(managed_world_id="managed", principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    captured = capture(lane, prepared=prepared)
+    members = tuple(reversed(captured.members))
+    catalogs = _selected_batch_catalogs(captured, members)
+    kwargs = dict(authority=captured.authority, principal=GM, prepared=prepared)
+    open_view = lane.repo.open_native_source_view
+    epochs = []
+
+    def count_view(space):
+        view = open_view(space)
+        epochs.append(view.epoch)
+        return view
+
+    monkeypatch.setattr(lane.repo, "open_native_source_view", count_view)
+    serial = tuple(owner.read_native_corpus_member(**kwargs, member=member) for member in members)
+    assert len(epochs) == 6
+    epochs.clear()
+    view_type = type(prepared.access.source_view)
+    open_single = view_type.get_native_text_source
+    requests = []
+
+    def open_batch(view, pins):
+        requests.append(pins)
+        return tuple(open_single(view, source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+                     for artifact, revision, span in pins)
+
+    monkeypatch.setattr(view_type, "get_native_text_sources", open_batch, raising=False)
+    assert owner.read_selected_native_body_batch(**kwargs, catalogs=catalogs) == serial
+    assert epochs == [captured.authority.acquisition_epoch] * 2
+    assert requests == [tuple((member.artifact.source_artifact_id, member.revision.source_revision_id,
+                               member.access_span_id) for member in members)]
+
+
+def test_selected_batch_refuses_recap_and_catalog_limits_before_open(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+    from application_state.agent_conversation.native_corpus import build_native_body_catalog
+    from application_state.agent_conversation.native_statement_input import canonical
+
+    admit(lane)
+    admit(lane, 'second', body=BODY + '\nAnother account.\n')
+    prepared = prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    captured = capture(lane, prepared=prepared)
+    catalogs = _selected_batch_catalogs(captured, captured.members)
+    ordinary, second = catalogs
+    recap_artifact = ordinary.source.artifact.model_copy(update={
+        'source_classification': 'dungeonbuddy.source:session_recap',
+    })
+    recap_member = ordinary.source.model_copy(update={'artifact_json': canonical(recap_artifact)})
+    recap = build_native_body_catalog(captured.authority, recap_member,
+        captured.bodies[(ordinary.source.artifact.source_artifact_id, ordinary.source.revision.source_revision_id)])
+    monkeypatch.setattr(owner, 'open_admitted_native_text_batch',
+        lambda *args: pytest.fail('Disallowed group reached the body batch'))
+    kwargs = dict(authority=captured.authority, principal=GM, prepared=prepared)
+    assert owner.read_selected_native_body_batch(**kwargs, catalogs=(ordinary, recap)) is None
+    assert owner.read_selected_native_body_batch(**kwargs, catalogs=(ordinary,)) is None
+    assert owner.read_selected_native_body_batch(**kwargs, catalogs=(ordinary,) * (owner.SELECTED_BODY_BATCH_LIMIT + 1)) is None
+    monkeypatch.setattr(owner, 'SELECTED_BODY_BATCH_BYTES', ordinary.body_bytes + second.body_bytes - 1)
+    assert owner.read_selected_native_body_batch(**kwargs, catalogs=(ordinary, second)) is None
+
+
+@pytest.mark.parametrize('change', ['withdrawal', 'binding'])
+def test_selected_member_batch_withholds_results_when_authority_changes(lane, monkeypatch, change):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
+
+    admit(lane)
+    admit(lane, 'second', body=BODY + '\nAnother account.\n')
+    prepared = prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=lane.repo, resolve_identity=lambda _: lane.bound)
+    captured = capture(lane, prepared=prepared)
+    catalogs = _selected_batch_catalogs(captured, captured.members)
+    original_batch = owner.open_admitted_native_text_batch
+    member = captured.members[-1]
+
+    def changed_batch(access, evidence_ref_ids):
+        result = original_batch(access, evidence_ref_ids)
+        assert all(row.status == 'available' for row in result)
+        if change == 'withdrawal':
+            lane.repo.withdraw_native_source(space_id='world:test',
+                source_artifact_id=member.artifact.source_artifact_id,
+                source_revision_id=member.revision.source_revision_id)
+        else:
+            lane.bound = SimpleNamespace(**(vars(lane.bound) | {'binding_version': 2}))
+        return result
+
+    monkeypatch.setattr(owner, 'open_admitted_native_text_batch', changed_batch)
+    kwargs = dict(authority=captured.authority, principal=GM, prepared=prepared)
+    assert owner.read_selected_native_body_batch(**kwargs, catalogs=catalogs) is None
+    if change == 'withdrawal':
+        assert owner.read_native_corpus_member(**kwargs, member=member) is None
+        assert owner.read_native_corpus_member(**kwargs, member=captured.members[0]) is not None
+    else:
+        with pytest.raises(ValueError, match='authority changed'):
+            owner.read_native_corpus_member(**kwargs, member=member)

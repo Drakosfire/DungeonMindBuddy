@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, two_ordinary_sources=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -708,6 +708,23 @@ def _ordinary_native_case(
     if advancement:
         admit_unrelated(lane, 'before-query')
     world = lane.world.world_id
+    ordinary_sections = ('# Beacon account\n\nB carried the beacon across the bridge.\n',
+        '# Bridge account\n\nB left the beacon beside the bridge.\n')
+    if two_ordinary_sources:
+        for index, section in enumerate(ordinary_sections):
+            body = section + '\n## Appendix\n\nThe weather was fair.\n'
+            raw = body.encode()
+            publish_native_text_source_evidence(repository=lane.repo,
+                domain_contract=dungeonbuddy_world_domain_contract(),
+                semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+                request=NativeTextSourceAdmissionV1(space_id=world,
+                    admission_id=f'plan-ordinary-source-{index}',
+                    expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                    created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
+                    source_classification='dungeonbuddy.source:worldbuilding', authority='primary',
+                    visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},
+                    spans=[dict(client_ref='context', evidence_role='context', start_byte=0,
+                        end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())]))
     if synthetic_guest:
         from apps.live_control_server.services import hosted_native_graph_access as access
         principal = access.HostedGuestGraphPrincipal(subject='hosted_guest', role='gm', auth_method='hosted_guest',
@@ -802,7 +819,7 @@ def _ordinary_native_case(
     request = type(request).model_validate(request.model_dump(mode='json',by_alias=True) | {
         **({'plan_requested_operation':plan_operation} if plan_operation is not None else {}),
         **({'authored_references':selected_references.model_dump(mode='json',by_alias=True)} if selected_references else {}),
-        'turn_id':str(uuid4()),'message':('Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
+        'turn_id':str(uuid4()),'message':('What did B do with the beacon by the bridge?' if two_ordinary_sources else 'Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
         'primary_work':request.primary_work.model_dump(mode='json',by_alias=True) | {'object_id':work.object_id,'expected_revision':work.revision,'expected_revision_n':work.content_basis.revision_n,'expected_content_sha256':work.content_basis.content_sha256},
         'plan_context_policy':{'schema':'dmb_plan_context_policy_v2','policy':'auto_plan_world','graph_source':'reviewed_native_graph'},
         'graph_request':{'mode':'none'},**({'plan_authoring_capture':capture.model_dump(mode='json',by_alias=True),'plan_placement_catalog':catalog.model_dump(mode='json',by_alias=True)} if capture is not None else {})})
@@ -871,6 +888,10 @@ def _ordinary_native_case(
                 assert lane.ids['B'] not in req.content.decode()
                 seen_name_requests.append(sha256(req.content).hexdigest())
             native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and c['label']==related_title}
+            if two_ordinary_sources:
+                native.update(i for i, c in enumerate(candidates) if c['kind'] in {
+                    'Source lexical navigation; not evidence or semantic completeness', 'Exact source section'}
+                    and (c['kind'].startswith('Source lexical') or 'Beacon account' in c['label'] or 'Bridge account' in c['label']))
             if selected_references is not None and 'requested_work' in body['questions']:
                 rows=body['state']['author_selected_references']
                 assert len(rows)==len(selected_references.references)
@@ -964,6 +985,11 @@ def _ordinary_native_case(
                     assert 'DISPLAY ONLY Plan source' not in excerpt[0]
                     segments.append(dict(kind='native_body_claim', text='The source describes a source-local episode.',
                         excerpt_handles=[excerpt[1]]))
+                if two_ordinary_sources:
+                    handles = re.findall(r'^\[(body\d+)\] [^\n]+$', prose, re.MULTILINE)
+                    assert len(handles) == 2 and all(section.strip() in prose for section in ordinary_sections)
+                    segments.append(dict(kind='native_body_claim', text='Both accounts describe the beacon.',
+                        excerpt_handles=handles))
                 if related_page:
                     assert f'## Saved reference · [page0] {related_title}\n{related_body}' in prose
                     assert str(saved.page.work_object_id) not in prose
@@ -1006,6 +1032,11 @@ def _ordinary_native_case(
                     assert 'DISPLAY ONLY Plan source' not in json.dumps(frame)  # Display selection is not evidence.
                     segments.append({'kind':'native_body_claim','text':'The source describes a source-local episode.',
                         'excerpt_handles':[exposed[0]['excerpt_handle']]})
+                if two_ordinary_sources:
+                    excerpts = frame['native_body_evidence']['excerpts']
+                    assert {row['text'].strip() for row in excerpts} == {section.strip() for section in ordinary_sections}
+                    segments.append(dict(kind='native_body_claim', text='Both accounts describe the beacon.',
+                        excerpt_handles=[row['excerpt_handle'] for row in excerpts]))
                 if related_page:
                     from application_state.agent_conversation.native_plan_work_view import is_semantic_frame
                     work_frame=next(item for item in frames if is_semantic_frame(item))
@@ -1427,6 +1458,18 @@ def _ordinary_native_case(
                 assert lane.repo.get_head(world) == original_head
             return
     assert turn.graph_context_receipt.work_context.plan_context_policy.graph_source=='reviewed_native_graph'
+    if two_ordinary_sources:
+        from application_state.agent_conversation.native_corpus import acquired_body_reads
+
+        reads = {row.event_id: row.excerpt for row in acquired_body_reads(turn.graph_context_execution)}
+        citations = turn.completion.native_body_citations
+        assert len(citations) == 2 and {citation.read_event_id for citation in citations} == set(reads)
+        for index, citation in enumerate(citations):
+            opened = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-body-excerpts/{index}')
+            assert opened.status_code == 200, opened.text
+            content = opened.json()['content']
+            assert content == reads[citation.read_event_id].text
+            assert sha256(content.encode()).hexdigest() == citation.excerpt_sha256
     if authored:
         history=client.get(f'/api/live/agent/worlds/{world}/conversation?include_turn_correlation=true')
         assert history.status_code==200,history.text
@@ -1914,6 +1957,18 @@ def test_native_navigation_does_not_name_c1_assertion_from_c2_name(lane,monkeypa
         assert next(row.label for row in result.object_matches if row.entity_id==lane.ids['B']).startswith('Unnamed object ')
     # Read identity and qualifications remain Core-owned; labels grant nothing.
     assert all(row.subject_entity_id==lane.ids['B'] for row in summaries)
+
+
+def test_ordinary_plan_ballot_acquires_two_worldbuilding_sections_with_graph(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from application_state.agent_conversation.native_corpus import acquired_body_reads
+
+    turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
+        None, None, False, native_read_admission_probes, two_ordinary_sources=True)
+    execution = turn.graph_context_execution
+    reads = acquired_body_reads(execution)
+    assert len(reads) == 2 and len({read.excerpt.catalog_sha256 for read in reads}) == 2
+    assert any(isinstance(event, NativePlanAssertionReadAuthorizedV1) for event in execution.events)
 
 
 def test_benchmark_context_boundary_uses_actual_sdk_admission_without_writer_io(

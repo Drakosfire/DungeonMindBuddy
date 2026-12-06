@@ -856,6 +856,16 @@ Keep the detached guard for an access callback and the surface's existing
 owner on the shared Plan and Play routes.
 [Live host partition](../Reports/REPORT-retrieval-rebuilds.md#host-partition-of-the-slower-build-turn) · [Deployed change and measured limits](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner) · [Pending App owner](../../src/application_state/agent_conversation/service.py)
 
+The shared Build, Plan, and Play navigator groups contiguous selected
+non-recap section reads across distinct catalogs after their grants commit.
+One Core batch covers up to eight catalogs and 1 MiB of admitted body
+sizes. Verify the original artifact, revision and access span for each
+result. Recheck the current World binding and Core authority epoch before
+using any of the returned text. A refused group falls back to ordered
+single reads, so an independently verified first outcome can still settle
+when a later read fails. Published recap reads keep their exact passage
+producer and shared coverage cap. [Original body batching comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) · [Current acquisition](../../apps/live_control_server/services/corpus_source_navigation.py)
+
 ### Use the shared checkpoint from ordinary Build's opening authorization
 
 In the deployed Build recap turn, the first two controller outcome mutations rewrote the inline execution in **215.1 and 280.4 ms**. Later checkpoint outcome mutations each took **4.9–5.2 ms**. The later calls ran at different phases with different prefixes. Compare the same request, packet and source reads across the change before attributing elapsed savings. [Production trace](../Reports/evidence/live-shared-prompt-activity-75b9c5fae52.json)

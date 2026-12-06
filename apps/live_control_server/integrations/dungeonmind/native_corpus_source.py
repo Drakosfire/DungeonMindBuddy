@@ -35,6 +35,7 @@ from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledg
 from application_state.agent_conversation.native_statement_input import canonical
 from application_state.agent_conversation.native_corpus import (
     NativeCorpusAuthorityV1,
+    NativeCorpusCatalogV1,
     NativeCorpusCapture,
     NativeCorpusExcerptV1,
     NativeCorpusMemberV1,
@@ -613,28 +614,78 @@ def read_native_corpus_member(*, authority, member, principal, prepared):
     """Refresh Core source access while reusing the prepared exact Graph revision."""
     with ExitStack() as scope:
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
-        evidence = fresh.access.parsed.evidence_by_id.get(member.evidence_ref_id)
-        if (evidence is None or evidence.source_artifact_id != member.artifact.source_artifact_id
-                or evidence.source_revision_id != member.revision.source_revision_id
-                or evidence.source_span_ref_id != member.access_span_id):
-            raise ValueError("Selected native source member differs from original revision membership")
-        opened = open_admitted_native_text(fresh.access, member.evidence_ref_id)
+        evidence = _selected_member_evidence(fresh, member, member.artifact)
+        opened = open_admitted_native_text(fresh.access, evidence.evidence_ref_id)
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during the selected read")
-        if opened.status != "available":
+        body = _verified_selected_body(fresh, member, evidence, opened)
+        if body is None:
             return None
-        if (opened.source_artifact_id != member.artifact.source_artifact_id
-                or opened.source_revision_id != member.revision.source_revision_id
-                or opened.span_start_byte != member.access_start_byte
-                or opened.span_end_byte != member.access_end_byte
-                or opened.span_sha256 != member.access_slice_sha256
-                or opened.source_authority_epoch > fresh.authority.acquisition_epoch):
-            raise ValueError("Selected native source read differs from its original access proof")
-        member.verify_body(opened.body_text)
         if fresh.resolve_identity(authority.managed_world_id) != fresh.binding:
             raise ValueError("Native source ownership changed during the selected read")
         _guest_access(principal, authority.managed_world_id)
-        return opened.body_text
+        return body
+
+
+def _selected_member_evidence(context, member, artifact):
+    evidence = context.access.parsed.evidence_by_id.get(member.evidence_ref_id)
+    if (evidence is None or evidence.source_artifact_id != artifact.source_artifact_id
+            or evidence.source_revision_id != member.revision.source_revision_id
+            or evidence.source_span_ref_id != member.access_span_id):
+        raise ValueError("Selected native source member differs from original revision membership")
+    return evidence
+
+
+def _verified_selected_body(context, member, evidence, opened):
+    if opened.status != "available":
+        return None
+    if (opened.source_artifact_id != evidence.source_artifact_id
+            or opened.source_revision_id != evidence.source_revision_id
+            or opened.span_start_byte != member.access_start_byte
+            or opened.span_end_byte != member.access_end_byte
+            or opened.span_sha256 != member.access_slice_sha256
+            or opened.source_authority_epoch > context.authority.acquisition_epoch):
+        raise ValueError("Selected native source read differs from its original access proof")
+    member.verify_body(opened.body_text)
+    return opened.body_text
+
+
+SELECTED_BODY_BATCH_LIMIT = 8
+SELECTED_BODY_BATCH_BYTES = MAX_NATIVE_TEXT_BYTES
+
+
+def read_selected_native_body_batch(*, authority, catalogs: tuple[NativeCorpusCatalogV1, ...], principal, prepared):
+    """Open a bounded group of distinct non-recap bodies under one current epoch.
+
+    A refused group supplies no bodies. The existing ordered reader may still
+    commit each verified outcome before encountering the first failed read.
+    """
+    if (not 2 <= len(catalogs) <= SELECTED_BODY_BATCH_LIMIT
+            or any(type(catalog) is not NativeCorpusCatalogV1 for catalog in catalogs)
+            or len({catalog.catalog_sha256 for catalog in catalogs}) != len(catalogs)
+            or sum(catalog.body_bytes for catalog in catalogs) > SELECTED_BODY_BATCH_BYTES):
+        return None
+    members = tuple(catalog.source for catalog in catalogs)
+    artifacts = tuple(member.artifact for member in members)
+    if any(is_recap_artifact(artifact) for artifact in artifacts):
+        return None
+    try:
+        with ExitStack() as scope:
+            fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+            evidence = tuple(_selected_member_evidence(fresh, member, artifact)
+                             for member, artifact in zip(members, artifacts, strict=True))
+            opened = open_admitted_native_text_batch(fresh.access, tuple(row.evidence_ref_id for row in evidence))
+            bodies = tuple(_verified_selected_body(fresh, member, row, result)
+                           for member, row, result in zip(members, evidence, opened, strict=True))
+        with ExitStack() as scope:
+            current = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
+            if (current.authority.acquisition_epoch != fresh.authority.acquisition_epoch
+                    or current.resolve_identity(authority.managed_world_id) != fresh.binding):
+                return None
+            _guest_access(principal, authority.managed_world_id)
+    except (PersistenceIntegrityError, PersistenceUnavailableError, ValueError):
+        return None
+    return bodies
 
 
 def _refresh_native_context(prepared, *, authority, principal, scope: ExitStack | None = None):
