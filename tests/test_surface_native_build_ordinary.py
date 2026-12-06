@@ -138,7 +138,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert trace.native_assertion_steps is None
 
 
-@pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry"])
+@pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry", "work_checkpoint"])
 def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         lane, tmp_path, monkeypatch, entry_refusal):
     from application_state.agent_conversation import repository
@@ -152,13 +152,17 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     def unexpected_preparation(*args, **kwargs):
         pytest.fail("An anchored Build discussion attempted preparation")
 
-    if entry_refusal == "checkpoint":
+    if entry_refusal in {"checkpoint", "work_checkpoint"}:
         guard = repository.guard_retrieval_checkpoint
 
         def replace_opening_checkpoint(conn, turn, image):
             preceding = turn.graph_context_execution.events[-1]
-            assert type(preceding) is t.ProviderAttemptAuthorizedEventV5
-            assert preceding.context_phase == "select"
+            if entry_refusal == "work_checkpoint":
+                if type(preceding) is not t.BuildOpeningIntentSelectedV1:
+                    return guard(conn, turn, image)
+            else:
+                assert type(preceding) is t.ProviderAttemptAuthorizedEventV5
+                assert preceding.context_phase == "select"
             with conn.transaction(force_rollback=True):
                 assert conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
                     "WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
@@ -195,6 +199,12 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
         message="Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
+    if entry_refusal == "work_checkpoint":
+        assert case.response.status_code >= 400, case.response.text
+        assert len(case.decisions.calls) == 1 and not case.writer.calls
+        assert any(type(event) is t.BuildOpeningIntentSelectedV1 for event in case.turn.graph_context_execution.events)
+        assert not any(type(event) is t.BuildRequestedWorkResolutionV1 for event in case.turn.graph_context_execution.events)
+        return
     if entry_refusal is not None:
         assert case.response.status_code >= 400, case.response.text
         assert not case.decisions.calls and not case.writer.calls
@@ -213,9 +223,11 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     assert intent.discussion_scope == "anchored"
     assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
     (trace,) = [row for row in traces if row.get("jev_transport")]
-    entry = next(row for row in trace["app_storage"] if row["operation"] == "enter_pending_app_page_sdk")
-    assert "turn_decode_validation" not in entry["metrics"]
-    assert entry["metrics"]["commit"]["count"] == 1
+    for operation in ("enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
+                      "record_pending_build_opening_intent", "record_build_requested_work_resolution"):
+        step = next(row for row in trace["app_storage"] if row["operation"] == operation)
+        assert "turn_decode_validation" not in step["metrics"]
+        assert step["metrics"]["commit"]["count"] == 1
 
 
 @pytest.mark.parametrize('mode', ['legacy', 'pending', 'recover', 'cited-recover'])
@@ -4289,8 +4301,11 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                for row in writer_steps)
     for method in ('enter_pending_app_page_sdk', 'record_pending_app_controller_outcome'):
         ballot_rows = [row for row in storage[:writer_start] if row['operation'] == method]
-        opening_reuse = int(method == 'enter_pending_app_page_sdk')
-        assert sum('turn_decode_validation' not in row['metrics'] for row in ballot_rows) == len(selections) + opening_reuse
+        assert sum('turn_decode_validation' not in row['metrics'] for row in ballot_rows) == len(selections) + 1
+    for method in ('record_pending_build_opening_intent', 'record_build_requested_work_resolution'):
+        [step] = [row for row in storage[:writer_start] if row['operation'] == method]
+        assert 'turn_decode_validation' not in step['metrics']
+        assert step['metrics']['commit']['count'] == 1
     assert len(guarded_writers) == 1
     assert len(guarded_sources) == len(locked_source_observations) == 1
     [direct_observation] = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_direct_sources']
