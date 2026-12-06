@@ -59,7 +59,7 @@ The [prepared request capture check](../Docs/Design/DECISION-action-and-retrieva
 
 The [saved-scene Play control](../Docs/Design/DECISION-action-and-retrieval.md#saved-scene-play-answers) checks that a chat answer restricted to the loaded scene uses the discussion action. A separate source-required control checks that an allowed external lookup still prepares World sources and Graph.
 
-The [ordinary Build source-scope controls](right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire) verify the two offered choices, `anchored` and `source_lookup`. An unclear task uses opening clarification. A tied discussion scope stops before fresh acquisition.
+The [ordinary Build source-scope controls](right-action-intent.md#explicit-build-surface-in-the-ordinary-intent-wire) verify the two offered choices, `anchored` and `source_lookup`. An unclear task or a valid tie between top work choices uses opening clarification. A tied discussion scope stops before fresh acquisition.
 
 The [locked batch-closure check](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure) verifies that Build can close an already observed source batch with one pending owner validation, then replay the same closure without another append. The action and citation expectations still apply to the resulting packet.
 
