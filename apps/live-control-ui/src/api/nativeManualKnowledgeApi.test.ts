@@ -24,6 +24,28 @@ describe('actual serialized manual wire',()=>{
   d.payload.manual_review_sha256=await api.sha256(api.stable(w.plan.review));
   reply({plan:w.plan});expect((await api.prepareManual(w.request)).review.createdAt).toBe(server);
  });
+ it('previews and confirms a publication for an audience-migrated World', async () => {
+  const w = wire();
+  w.plan.publication.schema_version = 'dm_governed_native_source_publication_v2';
+  w.plan.publication.contribution.schema_version = 'dm_prospective_knowledge_contribution_v2';
+  for (const item of w.plan.publication.contribution.items) {
+   if (item.kind !== 'create_assertion') continue;
+   delete item.metadata.standing;
+   item.metadata.lifecycle = 'active';
+  }
+  for (const alias of w.plan.publication.aliases) delete alias.standing;
+  reply({plan:w.plan});
+  const plan = await api.prepareManual(w.request);
+  expect(plan).toEqual(w.plan);
+  reply(w.receipt);
+  expect(await api.confirmManual(plan)).toEqual(w.receipt);
+ });
+ it('rejects unknown publication versions before confirmation dispatch', async () => {
+  const w = wire();
+  w.plan.publication.schema_version = 'dm_governed_native_source_publication_v3';
+  await expect(api.confirmManual(w.plan)).rejects.toThrow(/unverified/);
+  expect(live.authenticatedApiFetch).not.toHaveBeenCalled();
+ });
  it('refuses a one-microsecond difference despite equal Date.parse milliseconds',async()=>{
   const w=wire();w.plan.review.createdAt='2026-11-20T03:30:00.123001Z';w.plan.publication.created_at=w.plan.review.createdAt;
   reply({plan:w.plan});await expect(api.prepareManual(w.request)).rejects.toThrow();
