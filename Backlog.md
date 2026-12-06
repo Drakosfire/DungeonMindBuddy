@@ -475,3 +475,13 @@ a prototype is not a new durable authority.
 **Action** — Trace the 18 depth-50 misses to determine whether evidence was never offered, offered and skipped, or read and dropped. If the misses cluster before the first useful Graph read, test a few deduplicated, cited MPNet starting hints alongside ordinary Jev source selection. Require all 119 Gold items and exact citation reopening, with fewer Jev calls or input tokens, better paired latency, and no p95 regression. Keep ordinary Jev as the default.
 
 **Surfaces when** — Revisiting semantic retrieval, Graph discovery, or Jev navigation latency.
+
+## [IDEA] Give Buddy the Plan title, outline, and card lookup — captured 2026-12-05
+
+**Context** — In Session 31 Cards, asking “What do you know about this page?” produced a useful account of the focused GM note but omitted the Plan title and outline. The GM wants this after the scene context work.
+
+**Action** — Ground the conversation in the current Plan title, its card outline and connections, and the focused card. Let Buddy look up other cards when relevant, keeping the selected edit target separate from read context. Use the current draft and saved revision where appropriate and keep lookups scoped to the active Plan and World.
+
+**First slice** — From the cold open, ask what page is open and what happens at the Bath House. Verify Buddy names the Plan, describes the split from its outline, and can read the Bath House card without moving the GM or changing the edit target.
+
+**Surfaces when** — Improving Plan conversation context after scene location, cast, and party movement.
