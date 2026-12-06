@@ -116,6 +116,38 @@ def test_world_owner_projection_uses_one_fresh_statement(application_state_dsn):
             conn.execute("DELETE FROM application_state.schema_migrations WHERE version_num = %s", ('wrong_head',))
 
 
+def test_world_binding_projection_preserves_current_descriptor_in_one_statement(application_state_dsn):
+    document = _catalog()
+    service.adopt_world_catalog(document, dry_run=False)
+    assert service.get_world_binding('absent') is None
+    for expected in document.records:
+        with observe_storage() as counters:
+            actual = service.get_world_binding(expected.world_id)
+        assert actual == service.StoredWorldBinding(
+            expected.world_id, expected.source_root_relpath, expected.native_graph_binding,
+        )
+        assert counters['connection'].count == counters['sql_select'].count == 1
+        assert 'commit' not in counters
+
+    original = document.records[0]
+    inactive = original.native_graph_binding.model_copy(update={'status': 'inactive', 'binding_version': 8})
+    with service.reuse_world_read_connection():
+        assert service.get_world_binding(original.world_id).native_graph_binding == original.native_graph_binding
+        service.save_world(original.model_copy(update={'native_graph_binding': inactive}), expected_revision=1)
+        assert service.get_world_binding(original.world_id).native_graph_binding == inactive
+
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET native_world_id=%s WHERE world_id=%s",
+                     ('native:invalid\nidentity', original.world_id))
+        with pytest.raises(ApplicationStateIntegrityError, match='stored World binding is invalid'):
+            service.get_world_binding(original.world_id)
+        conn.execute("INSERT INTO application_state.schema_migrations(version_num) VALUES (%s)", ('wrong_head',))
+        try:
+            with pytest.raises(ApplicationStateMigrationError, match='multiple revisions'):
+                service.get_world_binding('absent')
+        finally:
+            conn.execute("DELETE FROM application_state.schema_migrations WHERE version_num = %s", ('wrong_head',))
+
 def test_metadata_cas_preserves_identity_and_rejects_stale_writer():
     first = service.save_world(_world(), expected_revision=0)
     changed = first.record.model_copy(update={'name': 'Renamed without identity change'})

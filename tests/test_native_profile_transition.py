@@ -887,7 +887,7 @@ def test_binding_service_errors_are_typed_before_core_io(
         def unavailable(*args):
             raise WorldContainerRegistryError("fixture unavailable", status_code=503)
 
-        monkeypatch.setattr(managed, "get_world_container", unavailable)
+        monkeypatch.setattr(managed, "get_world_binding", unavailable)
     before = state(c)
     monkeypatch.setattr(
         service.native,

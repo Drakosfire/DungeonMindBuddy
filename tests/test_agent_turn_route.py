@@ -591,7 +591,7 @@ def test_play_world_graph_http_freezes_native_binding_and_independent_pins(
         lambda world_id: current["record"] if world_id == managed.world_id else None,
     )
     monkeypatch.setattr(
-        managed_world_graph_projection, "get_world_container",
+        managed_world_graph_projection, "get_world_binding",
         lambda world_id: current["record"] if world_id == managed.world_id else None,
     )
     graph = InMemoryWorldGraphRepository()

@@ -65,6 +65,7 @@ def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, m
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, False, False, False,
         requested_work="discuss", source_need="source_lookup", dispatch=capture, capture_pending=True,
+        real_world_binding=True,
     )
     ready = json.loads((directory / "context-ready.json").read_text())
     request = json.loads((directory / "context-request.json").read_text())
@@ -980,7 +981,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,extra_optional_pages=(),include_keyword_hint=False):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1298,8 +1299,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
 
         monkeypatch.setattr(native, "prepare_query", prepare_after_ballot)
     binding = SimpleNamespace(managed_world_id=world, native_world_id=world, binding_version=1, provisioning_id=None)
-    monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: binding)
-    monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: binding)
+    if not real_world_binding:
+        monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: binding)
+        monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: binding)
     if authored_source=='source_only':
         from apps.live_control_server.services.world_graph_projection import WorldGraphProjectionServiceError
         def no_object_binding(_):

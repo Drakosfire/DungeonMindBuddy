@@ -117,7 +117,7 @@ def test_active_binding_reads_native_world_and_returns_unchanged_projection(
     bound = _record_with_binding(managed)
     monkeypatch.setattr(
         managed_projection,
-        "get_world_container",
+        "get_world_binding",
         lambda _world_id: bound,
     )
     seen, outputs = _native_projection_stub(monkeypatch)
@@ -144,7 +144,7 @@ def test_shared_binding_resolver_does_not_read_native_graph(
     managed = create_world_container(name="The Glass Orchard")
     bound = _record_with_binding(managed)
     monkeypatch.setattr(
-        managed_projection, "get_world_container", lambda _world_id: bound
+        managed_projection, "get_world_binding", lambda _world_id: bound
     )
     monkeypatch.setattr(
         managed_projection, "_read_native_projection_support",
@@ -181,7 +181,7 @@ def test_unresolvable_or_unverified_binding_fails_before_native_read(
             raise WorldContainerRegistryError("not found", status_code=404)
         return record
 
-    monkeypatch.setattr(managed_projection, "get_world_container", resolve)
+    monkeypatch.setattr(managed_projection, "get_world_binding", resolve)
     reader_calls = []
     monkeypatch.setattr(managed_projection, "_read_native_projection_support",
                         lambda *args: reader_calls.append(args) or pytest.fail("invalid binding reached native read"))
@@ -214,7 +214,7 @@ def test_binding_change_during_projection_discards_native_result(
     records = iter([initial, changed])
     monkeypatch.setattr(
         managed_projection,
-        "get_world_container",
+        "get_world_binding",
         lambda _world_id: next(records),
     )
     _native_projection_stub(monkeypatch)
@@ -355,7 +355,7 @@ def test_native_managed_projection_failures_remain_typed_without_empty_success(t
     from apps.live_control_server.services import world_graph_projection as classic
     managed = create_world_container(name="The Glass Orchard")
     bound = _record_with_binding(managed)
-    monkeypatch.setattr(managed_projection, "get_world_container", lambda _: bound)
+    monkeypatch.setattr(managed_projection, "get_world_binding", lambda _: bound)
     exception = (PersistenceUnavailableError if kind == "unavailable" else PersistenceIntegrityError)("private infrastructure detail")
     def fail_read():
         raise exception
@@ -372,7 +372,7 @@ def test_native_managed_projection_failures_remain_typed_without_empty_success(t
 def test_expected_managed_binding_change_refuses_before_native_io(tmp_path, monkeypatch):
     managed = create_world_container(name="The Glass Orchard")
     bound = _record_with_binding(managed)
-    monkeypatch.setattr(managed_projection, "get_world_container", lambda _: bound)
+    monkeypatch.setattr(managed_projection, "get_world_binding", lambda _: bound)
     monkeypatch.setattr(managed_projection, "_read_native_projection_support",
                         lambda *_args: pytest.fail("changed expected binding reached native IO"))
     expected = managed_projection.VerifiedManagedWorldBinding(managed.world_id, "old-native", 1, bound.source_root_relpath)
@@ -493,7 +493,7 @@ def test_internal_scoped_projection_reads_exact_native_context(monkeypatch, tmp_
 
     managed = create_world_container(name="The Glass Orchard")
     record = _record_with_binding(managed, native_world_id="distinct-native-space", binding_version=7)
-    monkeypatch.setattr(managed_projection, "get_world_container", lambda _: record)
+    monkeypatch.setattr(managed_projection, "get_world_binding", lambda _: record)
     context, access = object(), object()
     support = SimpleNamespace(listing=SimpleNamespace(identity=SimpleNamespace(revision_id="rev:old")))
     calls = []
