@@ -82,6 +82,25 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
           if (!scope?.active) return null;
           const range = planCardRange(state.doc, scope.sceneId);
           const decorations: Decoration[] = [];
+          if (range && range.from === range.to) {
+            decorations.push(Decoration.widget(range.from, view => {
+              const button = view.dom.ownerDocument.createElement("button");
+              button.type = "button";
+              button.className = "plan-card-start-writing";
+              button.textContent = "Start writing";
+              button.addEventListener("click", () => {
+                const active = planCardScopeKey.getState(view.state);
+                if (!view.editable || !active?.active || active.sceneId !== scope.sceneId) return;
+                const current = planCardRange(view.state.doc, active.sceneId);
+                if (!current || current.from !== current.to) return;
+                const transaction = view.state.tr.insert(current.from, view.state.schema.nodes.paragraph.create());
+                transaction.setSelection(TextSelection.create(transaction.doc, current.from + 1));
+                view.dispatch(transaction);
+                view.focus();
+              });
+              return button;
+            }, { side: -1, key: `start-writing:${scope.sceneId}`, stopEvent: () => true }));
+          }
           state.doc.forEach((node, pos) => {
             if (!range || pos < range.heading || pos >= range.to) {
               decorations.push(Decoration.node(pos, pos + node.nodeSize, { class: "plan-card-outside", "aria-hidden": "true" }));
