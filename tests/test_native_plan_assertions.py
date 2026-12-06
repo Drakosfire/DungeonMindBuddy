@@ -1257,7 +1257,7 @@ def _ordinary_native_case(
     if failure == 'fresh_claim_drift':
         assert response.status_code >= 400, response.text
         assert not decision_requests and not wire.calls and not opened_with_grant
-        return AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        return wire.adapter.turn.turn_id
     if failure is not None:
         assert response.status_code==503,response.text
         if failure=='query_missing':
@@ -1918,10 +1918,14 @@ def test_fresh_plan_intent_refuses_changed_claim_storage_before_jev(
 
     monkeypatch.setattr(AgentConversationService, 'claim_turn', change_after_commit)
     monkeypatch.setattr(repository, 'guard_fresh_plan_claim', record_refusal)
-    failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
-                                  'fresh_claim_drift', False, ())
+    turn_id = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+                                    'fresh_claim_drift', False, ())
     assert len(refused) == 1
-    assert failed.graph_context_execution.events == []
+    with psycopg.connect(application_state_dsn) as conn:
+        # Deliberately corrupted provenance may prevent typed history readback.
+        assert conn.execute("""SELECT graph_context_execution->'events',
+            (SELECT count(*) FROM agent.plan_execution_event WHERE turn_id=t.turn_id)
+            FROM agent.turn t WHERE t.turn_id=%s""", (turn_id,)).fetchone() == ([], 0)
 
 
 @pytest.mark.parametrize(('graph_choice', 'before_settlement'), [
