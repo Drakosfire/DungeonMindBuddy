@@ -1,0 +1,1819 @@
+{
+  "scope": "Registered ordinary Build over loopback HTTP. Writer off at the SDK transport sink.",
+  "ready_boundary": "Harness dispatch to verified writer-ready, measured on the monotonic clock. Browser Send is outside this clock.",
+  "native_graph_revision": "rev:5c052d7d5bd8e97bfa06fcf161278905",
+  "native_epoch": 388,
+  "core_version": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "same_graph_revision_and_epoch": true,
+  "native_storage_fingerprint_differences": {
+    "knowledge_native_source_admissions": {
+      "lost_fingerprints": 0,
+      "new_fingerprints": 0
+    },
+    "knowledge_native_source_extensions": {
+      "lost_fingerprints": 9,
+      "new_fingerprints": 9
+    },
+    "knowledge_native_source_publications": {
+      "lost_fingerprints": 0,
+      "new_fingerprints": 0
+    },
+    "knowledge_revisions": {
+      "lost_fingerprints": 9,
+      "new_fingerprints": 9
+    }
+  },
+  "separate_model_runs": true,
+  "verified_test_conversations_deleted": 15,
+  "owned_app_cleaned": true,
+  "owned_core_cleaned": true,
+  "q06_first_retrieval_dispatch": {
+    "retained_bounded_candidate": {
+      "request_envelope_sha256": "6d1c4de4209ed89e98b1c5c60b2008e60184a1c3c0aeb63437bc44c738b0dbe0",
+      "dispatch_identity_sha256": "06f31393289532027630bb2be4cbcc1e5b9e6567b628c9e890954df1487e6be9",
+      "context_mode": "default",
+      "requested_model": "jev-1.14.0",
+      "normalized_response_sha256": "0041b0feabe44247065e6f847679b4e9594ede6ddcd1ca690af205ed38375095",
+      "selected_handle_count": 16,
+      "witnesses_in_observed_physical_recap_ranges": 8
+    },
+    "current_main": {
+      "request_envelope_sha256": "6d1c4de4209ed89e98b1c5c60b2008e60184a1c3c0aeb63437bc44c738b0dbe0",
+      "dispatch_identity_sha256": "06f31393289532027630bb2be4cbcc1e5b9e6567b628c9e890954df1487e6be9",
+      "context_mode": "default",
+      "requested_model": "jev-1.14.0",
+      "normalized_response_sha256": "bec20117c46a3db73055fbe63ff3c104563772afefc9baf5299c4d1ab0ea235d",
+      "selected_handle_count": 16,
+      "witnesses_in_observed_physical_recap_ranges": 2
+    },
+    "selected_handle_overlap": 9,
+    "raw_provider_response_body_digest_retained": false,
+    "same_normalized_top_choices": 120,
+    "changed_normalized_confidence_and_probability_entries": 93,
+    "first_completed_outcomes": {
+      "retained_bounded_candidate": {
+        "graph_assertions": 402,
+        "graph_support_spans": 665,
+        "lexical_matches": 60,
+        "lexical_catalogs": 55
+      },
+      "current_main": {
+        "graph_assertions": 482,
+        "graph_support_spans": 807,
+        "lexical_matches": 42,
+        "lexical_catalogs": 37
+      }
+    },
+    "same_first_direct_pin": true,
+    "same_first_saved_page_markdown": true
+  },
+  "arms": {
+    "retained_bounded_candidate": {
+      "revision": "70eefc4da3266b8c138f374ed5c77af045121556",
+      "summary": {
+        "writer_ready": 15,
+        "exact_reopen_qualified_packets": 15,
+        "questions": 15,
+        "covered": 72,
+        "required": 72,
+        "fully_supported": 15,
+        "exact_citations": 3570,
+        "median_ready_ms": 9795.1733,
+        "ordinary_retained_full_cohort_median_ms": 7393.49191,
+        "slowest": "Q09",
+        "jev_calls": 89,
+        "jev_metered_calls": 89,
+        "jev_input_tokens": 864120,
+        "jev_output_tokens": 194152,
+        "writer_provider_calls": 0,
+        "cost": "not reported",
+        "median_writer_text_tokens_est": 23493,
+        "fresh_questions": 15,
+        "model_ranking_precomputed": false,
+        "metering_observed": {
+          "cases": 15,
+          "completed_calls": 89,
+          "metered_calls": 89,
+          "input_tokens": 864120,
+          "output_tokens": 194152
+        }
+      },
+      "cases": {
+        "Q01": {
+          "covered": 1,
+          "required": 1,
+          "exact_citations": 28,
+          "writer_ready_ms": 7486.04113,
+          "writer_packet_bytes": 39397,
+          "jev_calls_observed": 4,
+          "dispatch_to_first_jev_ms": 342.14112999999924,
+          "transport_ms": 7676.389504,
+          "app_rows_original": 60,
+          "app_rows_retained": 60,
+          "host_partition": {
+            "case": "Q01",
+            "ready_capture_ms": 7486.04,
+            "host_ready_ms": 7485.1,
+            "origin_shift_ms": 0.94,
+            "jev_attempts": 4,
+            "detailed_intervals_truncated": false,
+            "app_retained": 60,
+            "app_original": 60,
+            "last_jev_sdk_result_to_ready_ms": 1753.0,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 341.2,
+              "jev_dispatch_to_headers": 1558.9,
+              "jev_headers_to_sdk_result": 228.7,
+              "app_storage_outside_above": 3161.93,
+              "acquisition_outside_above": 856.12,
+              "controller_prep_outside_above": 717.46,
+              "writer_prep_outside_above": 0.5,
+              "unassigned": 620.29
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 39,
+            "bytes": 36432,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 73,
+            "sql_select": 752,
+            "turn_decode_validation": 30
+          }
+        },
+        "Q02": {
+          "covered": 2,
+          "required": 2,
+          "exact_citations": 354,
+          "writer_ready_ms": 16944.176273,
+          "writer_packet_bytes": 180011,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 228.17627300000095,
+          "transport_ms": 17258.935641,
+          "app_rows_original": 102,
+          "app_rows_retained": 96,
+          "host_partition": {
+            "case": "Q02",
+            "ready_capture_ms": 16944.18,
+            "host_ready_ms": 16943.5,
+            "origin_shift_ms": 0.68,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 96,
+            "app_original": 102,
+            "last_jev_sdk_result_to_ready_ms": 1136.8,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 227.5,
+              "jev_dispatch_to_headers": 2500.1,
+              "jev_headers_to_sdk_result": 1039.5,
+              "app_storage_outside_above": 8337.24,
+              "acquisition_outside_above": 3129.25,
+              "controller_prep_outside_above": 988.87,
+              "writer_prep_outside_above": 9.33,
+              "unassigned": 711.71
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 3,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 236,
+            "bytes": 170862,
+            "duplicate_exact_ranges": 10,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 3,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 131,
+            "sql_select": 1409,
+            "turn_decode_validation": 53
+          }
+        },
+        "Q03": {
+          "covered": 5,
+          "required": 5,
+          "exact_citations": 288,
+          "writer_ready_ms": 8352.67932,
+          "writer_packet_bytes": 132091,
+          "jev_calls_observed": 4,
+          "dispatch_to_first_jev_ms": 238.77931999999927,
+          "transport_ms": 8601.608548,
+          "app_rows_original": 64,
+          "app_rows_retained": 64,
+          "host_partition": {
+            "case": "Q03",
+            "ready_capture_ms": 8352.68,
+            "host_ready_ms": 8352.0,
+            "origin_shift_ms": 0.68,
+            "jev_attempts": 4,
+            "detailed_intervals_truncated": false,
+            "app_retained": 64,
+            "app_original": 64,
+            "last_jev_sdk_result_to_ready_ms": 2454.5,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 238.1,
+              "jev_dispatch_to_headers": 1468.6,
+              "jev_headers_to_sdk_result": 271.0,
+              "app_storage_outside_above": 3270.42,
+              "acquisition_outside_above": 1607.9,
+              "controller_prep_outside_above": 516.74,
+              "writer_prep_outside_above": 1.71,
+              "unassigned": 977.54
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 2,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 200,
+            "bytes": 143984,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 77,
+            "sql_select": 800,
+            "turn_decode_validation": 31
+          }
+        },
+        "Q04": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 475,
+          "writer_ready_ms": 9795.1733,
+          "writer_packet_bytes": 221088,
+          "jev_calls_observed": 4,
+          "dispatch_to_first_jev_ms": 234.77330000000075,
+          "transport_ms": 10091.69587,
+          "app_rows_original": 66,
+          "app_rows_retained": 66,
+          "host_partition": {
+            "case": "Q04",
+            "ready_capture_ms": 9795.17,
+            "host_ready_ms": 9794.4,
+            "origin_shift_ms": 0.77,
+            "jev_attempts": 4,
+            "detailed_intervals_truncated": false,
+            "app_retained": 66,
+            "app_original": 66,
+            "last_jev_sdk_result_to_ready_ms": 3732.4,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 234.0,
+              "jev_dispatch_to_headers": 1340.9,
+              "jev_headers_to_sdk_result": 643.4,
+              "app_storage_outside_above": 4952.17,
+              "acquisition_outside_above": 1726.34,
+              "controller_prep_outside_above": 515.93,
+              "writer_prep_outside_above": 2.67,
+              "unassigned": 378.99
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 2,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 244,
+            "bytes": 158187,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 83,
+            "sql_select": 872,
+            "turn_decode_validation": 35
+          }
+        },
+        "Q05": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 433,
+          "writer_ready_ms": 8472.13764,
+          "writer_packet_bytes": 193478,
+          "jev_calls_observed": 4,
+          "dispatch_to_first_jev_ms": 238.23764000000156,
+          "transport_ms": 9129.108553,
+          "app_rows_original": 60,
+          "app_rows_retained": 60,
+          "host_partition": {
+            "case": "Q05",
+            "ready_capture_ms": 8472.14,
+            "host_ready_ms": 8471.3,
+            "origin_shift_ms": 0.84,
+            "jev_attempts": 4,
+            "detailed_intervals_truncated": false,
+            "app_retained": 60,
+            "app_original": 60,
+            "last_jev_sdk_result_to_ready_ms": 3285.9,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 237.4,
+              "jev_dispatch_to_headers": 1265.2,
+              "jev_headers_to_sdk_result": 290.6,
+              "app_storage_outside_above": 2650.92,
+              "acquisition_outside_above": 2402.69,
+              "controller_prep_outside_above": 882.66,
+              "writer_prep_outside_above": 2.56,
+              "unassigned": 739.26
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 227,
+            "bytes": 162335,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 73,
+            "sql_select": 752,
+            "turn_decode_validation": 30
+          }
+        },
+        "Q06": {
+          "covered": 8,
+          "required": 8,
+          "exact_citations": 423,
+          "writer_ready_ms": 20384.07622,
+          "writer_packet_bytes": 211469,
+          "jev_calls_observed": 8,
+          "dispatch_to_first_jev_ms": 231.17621999999756,
+          "transport_ms": 20685.035896,
+          "app_rows_original": 107,
+          "app_rows_retained": 96,
+          "host_partition": {
+            "case": "Q06",
+            "ready_capture_ms": 20384.08,
+            "host_ready_ms": 20383.4,
+            "origin_shift_ms": 0.68,
+            "jev_attempts": 8,
+            "detailed_intervals_truncated": false,
+            "app_retained": 96,
+            "app_original": 107,
+            "last_jev_sdk_result_to_ready_ms": 1253.5,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 230.5,
+              "jev_dispatch_to_headers": 2777.6,
+              "jev_headers_to_sdk_result": 2057.4,
+              "app_storage_outside_above": 8614.79,
+              "acquisition_outside_above": 3259.56,
+              "controller_prep_outside_above": 1121.09,
+              "writer_prep_outside_above": 22.94,
+              "unassigned": 2299.52
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 3,
+            "native_body_read_authorized_v1": 3
+          },
+          "recap_transfer": {
+            "ranges": 223,
+            "bytes": 164130,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 130,
+            "sql_select": 1411,
+            "turn_decode_validation": 52
+          }
+        },
+        "Q07": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 29,
+          "writer_ready_ms": 6118.548324,
+          "writer_packet_bytes": 79954,
+          "jev_calls_observed": 4,
+          "dispatch_to_first_jev_ms": 235.54832400000015,
+          "transport_ms": 6308.23085,
+          "app_rows_original": 58,
+          "app_rows_retained": 58,
+          "host_partition": {
+            "case": "Q07",
+            "ready_capture_ms": 6118.55,
+            "host_ready_ms": 6117.8,
+            "origin_shift_ms": 0.75,
+            "jev_attempts": 4,
+            "detailed_intervals_truncated": false,
+            "app_retained": 58,
+            "app_original": 58,
+            "last_jev_sdk_result_to_ready_ms": 1935.0,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 234.8,
+              "jev_dispatch_to_headers": 1366.7,
+              "jev_headers_to_sdk_result": 235.7,
+              "app_storage_outside_above": 2457.58,
+              "acquisition_outside_above": 1087.22,
+              "controller_prep_outside_above": 465.65,
+              "writer_prep_outside_above": 0.59,
+              "unassigned": 269.56
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 33,
+            "bytes": 30985,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 0,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 75,
+            "sql_select": 774,
+            "turn_decode_validation": 32
+          }
+        },
+        "Q08": {
+          "covered": 5,
+          "required": 5,
+          "exact_citations": 541,
+          "writer_ready_ms": 17958.745987,
+          "writer_packet_bytes": 240003,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 235.24598699999987,
+          "transport_ms": 18257.41272,
+          "app_rows_original": 94,
+          "app_rows_retained": 94,
+          "host_partition": {
+            "case": "Q08",
+            "ready_capture_ms": 17958.75,
+            "host_ready_ms": 17958.1,
+            "origin_shift_ms": 0.65,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 94,
+            "app_original": 94,
+            "last_jev_sdk_result_to_ready_ms": 1876.4,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 234.6,
+              "jev_dispatch_to_headers": 2356.5,
+              "jev_headers_to_sdk_result": 1637.8,
+              "app_storage_outside_above": 7622.65,
+              "acquisition_outside_above": 3411.0,
+              "controller_prep_outside_above": 1763.99,
+              "writer_prep_outside_above": 3.05,
+              "unassigned": 928.51
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 3,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 244,
+            "bytes": 169298,
+            "duplicate_exact_ranges": 1,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 118,
+            "sql_select": 1249,
+            "turn_decode_validation": 45
+          }
+        },
+        "Q09": {
+          "covered": 8,
+          "required": 8,
+          "exact_citations": 120,
+          "writer_ready_ms": 23072.420278,
+          "writer_packet_bytes": 117805,
+          "jev_calls_observed": 12,
+          "dispatch_to_first_jev_ms": 241.32027800000068,
+          "transport_ms": 23297.986864,
+          "app_rows_original": 152,
+          "app_rows_retained": 96,
+          "host_partition": {
+            "case": "Q09",
+            "ready_capture_ms": 23072.42,
+            "host_ready_ms": 23071.7,
+            "origin_shift_ms": 0.72,
+            "jev_attempts": 12,
+            "detailed_intervals_truncated": false,
+            "app_retained": 96,
+            "app_original": 152,
+            "last_jev_sdk_result_to_ready_ms": 1109.8,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 240.6,
+              "jev_dispatch_to_headers": 4242.8,
+              "jev_headers_to_sdk_result": 1695.3,
+              "app_storage_outside_above": 5142.26,
+              "acquisition_outside_above": 5847.26,
+              "controller_prep_outside_above": 4495.99,
+              "writer_prep_outside_above": 12.82,
+              "unassigned": 1394.67
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 9,
+            "native_body_read_authorized_v1": 3
+          },
+          "recap_transfer": {
+            "ranges": 92,
+            "bytes": 96685,
+            "duplicate_exact_ranges": 3,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 126,
+            "sql_select": 1358,
+            "turn_decode_validation": 48
+          }
+        },
+        "Q10": {
+          "covered": 6,
+          "required": 6,
+          "exact_citations": 8,
+          "writer_ready_ms": 8367.517128,
+          "writer_packet_bytes": 34261,
+          "jev_calls_observed": 5,
+          "dispatch_to_first_jev_ms": 233.31712799999985,
+          "transport_ms": 8581.920339,
+          "app_rows_original": 69,
+          "app_rows_retained": 69,
+          "host_partition": {
+            "case": "Q10",
+            "ready_capture_ms": 8367.52,
+            "host_ready_ms": 8366.9,
+            "origin_shift_ms": 0.62,
+            "jev_attempts": 5,
+            "detailed_intervals_truncated": false,
+            "app_retained": 69,
+            "app_original": 69,
+            "last_jev_sdk_result_to_ready_ms": 538.7,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 232.7,
+              "jev_dispatch_to_headers": 1702.7,
+              "jev_headers_to_sdk_result": 778.7,
+              "app_storage_outside_above": 3504.54,
+              "acquisition_outside_above": 1226.95,
+              "controller_prep_outside_above": 497.74,
+              "writer_prep_outside_above": 2.05,
+              "unassigned": 421.52
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 2,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 40,
+            "bytes": 39636,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 0,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 88,
+            "sql_select": 920,
+            "turn_decode_validation": 36
+          }
+        },
+        "Q12": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 9,
+          "writer_ready_ms": 5447.703895,
+          "writer_packet_bytes": 40081,
+          "jev_calls_observed": 4,
+          "dispatch_to_first_jev_ms": 243.00389499999966,
+          "transport_ms": 5626.206857,
+          "app_rows_original": 57,
+          "app_rows_retained": 57,
+          "host_partition": {
+            "case": "Q12",
+            "ready_capture_ms": 5447.7,
+            "host_ready_ms": 5447.0,
+            "origin_shift_ms": 0.7,
+            "jev_attempts": 4,
+            "detailed_intervals_truncated": false,
+            "app_retained": 57,
+            "app_original": 57,
+            "last_jev_sdk_result_to_ready_ms": 1256.9,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 242.3,
+              "jev_dispatch_to_headers": 1351.1,
+              "jev_headers_to_sdk_result": 673.7,
+              "app_storage_outside_above": 1893.63,
+              "acquisition_outside_above": 637.3,
+              "controller_prep_outside_above": 403.94,
+              "writer_prep_outside_above": 0.35,
+              "unassigned": 244.68
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 30,
+            "bytes": 31813,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 0,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 72,
+            "sql_select": 738,
+            "turn_decode_validation": 30
+          }
+        },
+        "Q13": {
+          "covered": 3,
+          "required": 3,
+          "exact_citations": 24,
+          "writer_ready_ms": 15334.445677,
+          "writer_packet_bytes": 37061,
+          "jev_calls_observed": 9,
+          "dispatch_to_first_jev_ms": 236.045676999999,
+          "transport_ms": 15546.855739,
+          "app_rows_original": 111,
+          "app_rows_retained": 96,
+          "host_partition": {
+            "case": "Q13",
+            "ready_capture_ms": 15334.45,
+            "host_ready_ms": 15333.7,
+            "origin_shift_ms": 0.75,
+            "jev_attempts": 9,
+            "detailed_intervals_truncated": false,
+            "app_retained": 96,
+            "app_original": 111,
+            "last_jev_sdk_result_to_ready_ms": 1021.5,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 235.3,
+              "jev_dispatch_to_headers": 3101.6,
+              "jev_headers_to_sdk_result": 1721.8,
+              "app_storage_outside_above": 4439.1,
+              "acquisition_outside_above": 2852.67,
+              "controller_prep_outside_above": 1270.37,
+              "writer_prep_outside_above": 14.12,
+              "unassigned": 1698.74
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 3,
+            "native_body_read_authorized_v1": 4
+          },
+          "recap_transfer": {
+            "ranges": 54,
+            "bytes": 49274,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 127,
+            "sql_select": 1380,
+            "turn_decode_validation": 48
+          }
+        },
+        "Q14": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 254,
+          "writer_ready_ms": 8715.592765,
+          "writer_packet_bytes": 117514,
+          "jev_calls_observed": 5,
+          "dispatch_to_first_jev_ms": 234.99276500000013,
+          "transport_ms": 8957.994789,
+          "app_rows_original": 70,
+          "app_rows_retained": 70,
+          "host_partition": {
+            "case": "Q14",
+            "ready_capture_ms": 8715.59,
+            "host_ready_ms": 8714.8,
+            "origin_shift_ms": 0.79,
+            "jev_attempts": 5,
+            "detailed_intervals_truncated": false,
+            "app_retained": 70,
+            "app_original": 70,
+            "last_jev_sdk_result_to_ready_ms": 684.7,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 234.2,
+              "jev_dispatch_to_headers": 1513.4,
+              "jev_headers_to_sdk_result": 896.0,
+              "app_storage_outside_above": 4273.09,
+              "acquisition_outside_above": 977.27,
+              "controller_prep_outside_above": 438.35,
+              "writer_prep_outside_above": 1.66,
+              "unassigned": 380.83
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 133,
+            "bytes": 105882,
+            "duplicate_exact_ranges": 6,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 88,
+            "sql_select": 913,
+            "turn_decode_validation": 36
+          }
+        },
+        "Q15": {
+          "covered": 9,
+          "required": 9,
+          "exact_citations": 490,
+          "writer_ready_ms": 12112.875322,
+          "writer_packet_bytes": 189564,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 227.07532199999915,
+          "transport_ms": 12397.385127,
+          "app_rows_original": 79,
+          "app_rows_retained": 79,
+          "host_partition": {
+            "case": "Q15",
+            "ready_capture_ms": 12112.88,
+            "host_ready_ms": 12112.2,
+            "origin_shift_ms": 0.68,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 79,
+            "app_original": 79,
+            "last_jev_sdk_result_to_ready_ms": 1388.7,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 226.4,
+              "jev_dispatch_to_headers": 1732.4,
+              "jev_headers_to_sdk_result": 619.1,
+              "app_storage_outside_above": 4998.04,
+              "acquisition_outside_above": 2909.89,
+              "controller_prep_outside_above": 634.96,
+              "writer_prep_outside_above": 2.65,
+              "unassigned": 988.75
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 221,
+            "bytes": 155874,
+            "duplicate_exact_ranges": 0,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 98,
+            "sql_select": 1021,
+            "turn_decode_validation": 38
+          }
+        },
+        "Q16": {
+          "covered": 5,
+          "required": 5,
+          "exact_citations": 94,
+          "writer_ready_ms": 10471.808906,
+          "writer_packet_bytes": 110121,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 249.60890600000022,
+          "transport_ms": 10698.676852,
+          "app_rows_original": 89,
+          "app_rows_retained": 89,
+          "host_partition": {
+            "case": "Q16",
+            "ready_capture_ms": 10471.81,
+            "host_ready_ms": 10471.0,
+            "origin_shift_ms": 0.81,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 89,
+            "app_original": 89,
+            "last_jev_sdk_result_to_ready_ms": 587.9,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 248.8,
+              "jev_dispatch_to_headers": 1834.9,
+              "jev_headers_to_sdk_result": 493.0,
+              "app_storage_outside_above": 4969.1,
+              "acquisition_outside_above": 1963.22,
+              "controller_prep_outside_above": 582.87,
+              "writer_prep_outside_above": 1.0,
+              "unassigned": 378.11
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 3,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 61,
+            "bytes": 60356,
+            "duplicate_exact_ranges": 3,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 112,
+            "sql_select": 1189,
+            "turn_decode_validation": 44
+          }
+        }
+      },
+      "native_before_sha256": "7a05ebc51c960aaff4f74472bd7353caca5046e6331222aacba09a8d1b02562b",
+      "native_inventory_unchanged": true,
+      "retained_capture_log_sha256": "009d0f9f915a9595e13a871057a6aeb5b14bff9dabb67fa62097e830ca1b26a0",
+      "recap_acquisition_totals": {
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "individual_range_violations": 0,
+        "substantive_union_violations": 0
+      }
+    },
+    "current_main": {
+      "revision": "66fc64e95301b653cd3f152004384cdcfbc2247e",
+      "summary": {
+        "writer_ready": 15,
+        "exact_reopen_qualified_packets": 15,
+        "questions": 15,
+        "covered": 53,
+        "required": 72,
+        "fully_supported": 5,
+        "exact_citations": 4005,
+        "median_ready_ms": 9247.730205,
+        "ordinary_retained_full_cohort_median_ms": 7393.49191,
+        "slowest": "Q06",
+        "jev_calls": 90,
+        "jev_metered_calls": 90,
+        "jev_input_tokens": 1075435,
+        "jev_output_tokens": 238317,
+        "writer_provider_calls": 0,
+        "cost": "not reported",
+        "median_writer_text_tokens_est": 22964,
+        "fresh_questions": 15,
+        "model_ranking_precomputed": false,
+        "metering_observed": {
+          "cases": 15,
+          "completed_calls": 90,
+          "metered_calls": 90,
+          "input_tokens": 1075435,
+          "output_tokens": 238317
+        }
+      },
+      "cases": {
+        "Q01": {
+          "covered": 1,
+          "required": 1,
+          "exact_citations": 22,
+          "writer_ready_ms": 6925.770983,
+          "writer_packet_bytes": 34646,
+          "jev_calls_observed": 3,
+          "dispatch_to_first_jev_ms": 388.7709830000005,
+          "transport_ms": 7499.070881,
+          "app_rows_original": 46,
+          "app_rows_retained": 46,
+          "host_partition": {
+            "case": "Q01",
+            "ready_capture_ms": 6925.77,
+            "host_ready_ms": 6924.7,
+            "origin_shift_ms": 1.07,
+            "jev_attempts": 3,
+            "detailed_intervals_truncated": false,
+            "app_retained": 46,
+            "app_original": 46,
+            "last_jev_sdk_result_to_ready_ms": 1254.2,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 387.7,
+              "jev_dispatch_to_headers": 2225.1,
+              "jev_headers_to_sdk_result": 126.5,
+              "app_storage_outside_above": 2806.6,
+              "acquisition_outside_above": 734.02,
+              "controller_prep_outside_above": 230.85,
+              "writer_prep_outside_above": 0.71,
+              "unassigned": 413.21
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 42,
+            "bytes": 50645,
+            "duplicate_exact_ranges": 6,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 47,
+            "sql_select": 571,
+            "turn_decode_validation": 11
+          }
+        },
+        "Q02": {
+          "covered": 2,
+          "required": 2,
+          "exact_citations": 439,
+          "writer_ready_ms": 12108.000389,
+          "writer_packet_bytes": 203903,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 301.9003890000007,
+          "transport_ms": 12884.539507,
+          "app_rows_original": 79,
+          "app_rows_retained": 79,
+          "host_partition": {
+            "case": "Q02",
+            "ready_capture_ms": 12108.0,
+            "host_ready_ms": 12107.0,
+            "origin_shift_ms": 1.0,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 79,
+            "app_original": 79,
+            "last_jev_sdk_result_to_ready_ms": 1270.6,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 300.9,
+              "jev_dispatch_to_headers": 2533.8,
+              "jev_headers_to_sdk_result": 383.8,
+              "app_storage_outside_above": 5272.71,
+              "acquisition_outside_above": 1501.6,
+              "controller_prep_outside_above": 553.49,
+              "writer_prep_outside_above": 11.04,
+              "unassigned": 1549.66
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 242,
+            "bytes": 191989,
+            "duplicate_exact_ranges": 3,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 1,
+            "substantive_union_violations": 21
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 95,
+            "sql_select": 1132,
+            "turn_decode_validation": 17
+          }
+        },
+        "Q03": {
+          "covered": 5,
+          "required": 5,
+          "exact_citations": 369,
+          "writer_ready_ms": 11800.525376,
+          "writer_packet_bytes": 184418,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 282.92537599999923,
+          "transport_ms": 12575.772497,
+          "app_rows_original": 77,
+          "app_rows_retained": 77,
+          "host_partition": {
+            "case": "Q03",
+            "ready_capture_ms": 11800.53,
+            "host_ready_ms": 11799.6,
+            "origin_shift_ms": 0.93,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 77,
+            "app_original": 77,
+            "last_jev_sdk_result_to_ready_ms": 1193.3,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 282.0,
+              "jev_dispatch_to_headers": 2534.1,
+              "jev_headers_to_sdk_result": 370.6,
+              "app_storage_outside_above": 3839.07,
+              "acquisition_outside_above": 2485.58,
+              "controller_prep_outside_above": 862.89,
+              "writer_prep_outside_above": 2.97,
+              "unassigned": 1422.4
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 4,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 3
+          },
+          "recap_transfer": {
+            "ranges": 246,
+            "bytes": 195280,
+            "duplicate_exact_ranges": 14,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 1,
+            "substantive_union_violations": 19
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 88,
+            "sql_select": 1060,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q04": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 679,
+          "writer_ready_ms": 9584.511197,
+          "writer_packet_bytes": 268007,
+          "jev_calls_observed": 5,
+          "dispatch_to_first_jev_ms": 302.3111969999994,
+          "transport_ms": 10496.510217,
+          "app_rows_original": 62,
+          "app_rows_retained": 62,
+          "host_partition": {
+            "case": "Q04",
+            "ready_capture_ms": 9584.51,
+            "host_ready_ms": 9583.6,
+            "origin_shift_ms": 0.91,
+            "jev_attempts": 5,
+            "detailed_intervals_truncated": false,
+            "app_retained": 62,
+            "app_original": 62,
+            "last_jev_sdk_result_to_ready_ms": 1332.0,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 301.4,
+              "jev_dispatch_to_headers": 1594.9,
+              "jev_headers_to_sdk_result": 264.8,
+              "app_storage_outside_above": 2991.59,
+              "acquisition_outside_above": 2850.91,
+              "controller_prep_outside_above": 439.52,
+              "writer_prep_outside_above": 4.38,
+              "unassigned": 1136.1
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 286,
+            "bytes": 211779,
+            "duplicate_exact_ranges": 3,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 1,
+            "substantive_union_violations": 24
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 69,
+            "sql_select": 835,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q05": {
+          "covered": 4,
+          "required": 4,
+          "exact_citations": 543,
+          "writer_ready_ms": 11472.240555,
+          "writer_packet_bytes": 223679,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 299.9405550000007,
+          "transport_ms": 12327.459915,
+          "app_rows_original": 74,
+          "app_rows_retained": 74,
+          "host_partition": {
+            "case": "Q05",
+            "ready_capture_ms": 11472.24,
+            "host_ready_ms": 11470.9,
+            "origin_shift_ms": 1.34,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 74,
+            "app_original": 74,
+            "last_jev_sdk_result_to_ready_ms": 1353.1,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 298.6,
+              "jev_dispatch_to_headers": 2283.4,
+              "jev_headers_to_sdk_result": 384.6,
+              "app_storage_outside_above": 3790.82,
+              "acquisition_outside_above": 2712.07,
+              "controller_prep_outside_above": 761.63,
+              "writer_prep_outside_above": 3.66,
+              "unassigned": 1236.11
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 2,
+            "native_body_read_authorized_v1": 3
+          },
+          "recap_transfer": {
+            "ranges": 253,
+            "bytes": 201609,
+            "duplicate_exact_ranges": 6,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 1,
+            "substantive_union_violations": 19
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 83,
+            "sql_select": 983,
+            "turn_decode_validation": 11
+          }
+        },
+        "Q06": {
+          "covered": 2,
+          "required": 8,
+          "exact_citations": 488,
+          "writer_ready_ms": 12755.039373,
+          "writer_packet_bytes": 215272,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 301.5393729999996,
+          "transport_ms": 13174.263916,
+          "app_rows_original": 80,
+          "app_rows_retained": 80,
+          "host_partition": {
+            "case": "Q06",
+            "ready_capture_ms": 12755.04,
+            "host_ready_ms": 12754.0,
+            "origin_shift_ms": 1.04,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 80,
+            "app_original": 80,
+            "last_jev_sdk_result_to_ready_ms": 1412.0,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 300.5,
+              "jev_dispatch_to_headers": 2405.7,
+              "jev_headers_to_sdk_result": 398.0,
+              "app_storage_outside_above": 5662.51,
+              "acquisition_outside_above": 1721.7,
+              "controller_prep_outside_above": 477.59,
+              "writer_prep_outside_above": 11.92,
+              "unassigned": 1776.08
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 3
+          },
+          "recap_transfer": {
+            "ranges": 235,
+            "bytes": 180410,
+            "duplicate_exact_ranges": 4,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 1,
+            "substantive_union_violations": 18
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 93,
+            "sql_select": 1124,
+            "turn_decode_validation": 15
+          }
+        },
+        "Q07": {
+          "covered": 3,
+          "required": 4,
+          "exact_citations": 7,
+          "writer_ready_ms": 9247.730205,
+          "writer_packet_bytes": 75375,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 316.3302050000002,
+          "transport_ms": 9506.36626,
+          "app_rows_original": 75,
+          "app_rows_retained": 75,
+          "host_partition": {
+            "case": "Q07",
+            "ready_capture_ms": 9247.73,
+            "host_ready_ms": 9246.9,
+            "origin_shift_ms": 0.83,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 75,
+            "app_original": 75,
+            "last_jev_sdk_result_to_ready_ms": 980.3,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 315.5,
+              "jev_dispatch_to_headers": 2618.1,
+              "jev_headers_to_sdk_result": 370.1,
+              "app_storage_outside_above": 3271.35,
+              "acquisition_outside_above": 953.96,
+              "controller_prep_outside_above": 636.89,
+              "writer_prep_outside_above": 4.26,
+              "unassigned": 1076.75
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 3,
+            "native_body_read_authorized_v1": 3
+          },
+          "recap_transfer": {
+            "ranges": 39,
+            "bytes": 46020,
+            "duplicate_exact_ranges": 6,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 1
+          },
+          "source_batch_attempts": 0,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 87,
+            "sql_select": 1016,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q08": {
+          "covered": 3,
+          "required": 5,
+          "exact_citations": 387,
+          "writer_ready_ms": 11823.237814,
+          "writer_packet_bytes": 203597,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 311.23781399999933,
+          "transport_ms": 12207.858807,
+          "app_rows_original": 73,
+          "app_rows_retained": 73,
+          "host_partition": {
+            "case": "Q08",
+            "ready_capture_ms": 11823.24,
+            "host_ready_ms": 11822.2,
+            "origin_shift_ms": 1.04,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 73,
+            "app_original": 73,
+            "last_jev_sdk_result_to_ready_ms": 1403.1,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 310.2,
+              "jev_dispatch_to_headers": 2260.0,
+              "jev_headers_to_sdk_result": 328.9,
+              "app_storage_outside_above": 4840.08,
+              "acquisition_outside_above": 2364.27,
+              "controller_prep_outside_above": 433.1,
+              "writer_prep_outside_above": 11.46,
+              "unassigned": 1274.18
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 196,
+            "bytes": 176810,
+            "duplicate_exact_ranges": 15,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 19
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 86,
+            "sql_select": 1041,
+            "turn_decode_validation": 17
+          }
+        },
+        "Q09": {
+          "covered": 7,
+          "required": 8,
+          "exact_citations": 84,
+          "writer_ready_ms": 7570.873296,
+          "writer_packet_bytes": 91349,
+          "jev_calls_observed": 5,
+          "dispatch_to_first_jev_ms": 315.0732959999996,
+          "transport_ms": 7878.778033,
+          "app_rows_original": 62,
+          "app_rows_retained": 62,
+          "host_partition": {
+            "case": "Q09",
+            "ready_capture_ms": 7570.87,
+            "host_ready_ms": 7569.8,
+            "origin_shift_ms": 1.07,
+            "jev_attempts": 5,
+            "detailed_intervals_truncated": false,
+            "app_retained": 62,
+            "app_original": 62,
+            "last_jev_sdk_result_to_ready_ms": 559.3,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 314.0,
+              "jev_dispatch_to_headers": 1711.3,
+              "jev_headers_to_sdk_result": 259.7,
+              "app_storage_outside_above": 2393.9,
+              "acquisition_outside_above": 1913.11,
+              "controller_prep_outside_above": 526.34,
+              "writer_prep_outside_above": 1.12,
+              "unassigned": 450.33
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 74,
+            "bytes": 79711,
+            "duplicate_exact_ranges": 10,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 2
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 69,
+            "sql_select": 835,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q10": {
+          "covered": 3,
+          "required": 6,
+          "exact_citations": 5,
+          "writer_ready_ms": 8619.478488,
+          "writer_packet_bytes": 30662,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 311.5784880000007,
+          "transport_ms": 8878.966297,
+          "app_rows_original": 68,
+          "app_rows_retained": 68,
+          "host_partition": {
+            "case": "Q10",
+            "ready_capture_ms": 8619.48,
+            "host_ready_ms": 8618.5,
+            "origin_shift_ms": 0.98,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 68,
+            "app_original": 68,
+            "last_jev_sdk_result_to_ready_ms": 538.1,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 310.6,
+              "jev_dispatch_to_headers": 2336.6,
+              "jev_headers_to_sdk_result": 292.8,
+              "app_storage_outside_above": 2502.1,
+              "acquisition_outside_above": 2130.79,
+              "controller_prep_outside_above": 438.37,
+              "writer_prep_outside_above": 2.49,
+              "unassigned": 604.75
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 55,
+            "bytes": 70189,
+            "duplicate_exact_ranges": 18,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 0
+          },
+          "source_batch_attempts": 0,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 79,
+            "sql_select": 926,
+            "turn_decode_validation": 15
+          }
+        },
+        "Q12": {
+          "covered": 3,
+          "required": 4,
+          "exact_citations": 8,
+          "writer_ready_ms": 6241.000786,
+          "writer_packet_bytes": 40142,
+          "jev_calls_observed": 5,
+          "dispatch_to_first_jev_ms": 296.50078599999927,
+          "transport_ms": 6477.475925,
+          "app_rows_original": 58,
+          "app_rows_retained": 58,
+          "host_partition": {
+            "case": "Q12",
+            "ready_capture_ms": 6241.0,
+            "host_ready_ms": 6240.1,
+            "origin_shift_ms": 0.9,
+            "jev_attempts": 5,
+            "detailed_intervals_truncated": false,
+            "app_retained": 58,
+            "app_original": 58,
+            "last_jev_sdk_result_to_ready_ms": 412.4,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 295.6,
+              "jev_dispatch_to_headers": 1857.1,
+              "jev_headers_to_sdk_result": 230.6,
+              "app_storage_outside_above": 2397.31,
+              "acquisition_outside_above": 623.44,
+              "controller_prep_outside_above": 498.52,
+              "writer_prep_outside_above": 0.41,
+              "unassigned": 337.11
+            }
+          },
+          "source_grant_groups": {
+            "native_body_search_authorized_v1": 1,
+            "native_direct_source_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 34,
+            "bytes": 40076,
+            "duplicate_exact_ranges": 1,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 2
+          },
+          "source_batch_attempts": 0,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 65,
+            "sql_select": 759,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q13": {
+          "covered": 1,
+          "required": 3,
+          "exact_citations": 22,
+          "writer_ready_ms": 8947.505728,
+          "writer_packet_bytes": 38237,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 331.8057280000001,
+          "transport_ms": 9227.22174,
+          "app_rows_original": 69,
+          "app_rows_retained": 69,
+          "host_partition": {
+            "case": "Q13",
+            "ready_capture_ms": 8947.51,
+            "host_ready_ms": 8946.5,
+            "origin_shift_ms": 1.01,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 69,
+            "app_original": 69,
+            "last_jev_sdk_result_to_ready_ms": 1192.6,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 330.8,
+              "jev_dispatch_to_headers": 2056.9,
+              "jev_headers_to_sdk_result": 306.4,
+              "app_storage_outside_above": 3213.87,
+              "acquisition_outside_above": 1402.93,
+              "controller_prep_outside_above": 431.97,
+              "writer_prep_outside_above": 2.51,
+              "unassigned": 1201.11
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 60,
+            "bytes": 64742,
+            "duplicate_exact_ranges": 16,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 1
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 78,
+            "sql_select": 925,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q14": {
+          "covered": 3,
+          "required": 4,
+          "exact_citations": 288,
+          "writer_ready_ms": 9035.265879,
+          "writer_packet_bytes": 123376,
+          "jev_calls_observed": 7,
+          "dispatch_to_first_jev_ms": 303.76587900000123,
+          "transport_ms": 9925.426673,
+          "app_rows_original": 77,
+          "app_rows_retained": 77,
+          "host_partition": {
+            "case": "Q14",
+            "ready_capture_ms": 9035.27,
+            "host_ready_ms": 9034.3,
+            "origin_shift_ms": 0.97,
+            "jev_attempts": 7,
+            "detailed_intervals_truncated": false,
+            "app_retained": 77,
+            "app_original": 77,
+            "last_jev_sdk_result_to_ready_ms": 751.8,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 302.8,
+              "jev_dispatch_to_headers": 2110.8,
+              "jev_headers_to_sdk_result": 385.2,
+              "app_storage_outside_above": 4491.54,
+              "acquisition_outside_above": 762.29,
+              "controller_prep_outside_above": 316.47,
+              "writer_prep_outside_above": 7.11,
+              "unassigned": 658.08
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 3,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 1
+          },
+          "recap_transfer": {
+            "ranges": 147,
+            "bytes": 123467,
+            "duplicate_exact_ranges": 7,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 10
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 88,
+            "sql_select": 1047,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q15": {
+          "covered": 8,
+          "required": 9,
+          "exact_citations": 635,
+          "writer_ready_ms": 9962.754327,
+          "writer_packet_bytes": 233512,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 292.45432700000094,
+          "transport_ms": 10371.206883,
+          "app_rows_original": 70,
+          "app_rows_retained": 70,
+          "host_partition": {
+            "case": "Q15",
+            "ready_capture_ms": 9962.75,
+            "host_ready_ms": 9961.9,
+            "origin_shift_ms": 0.85,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 70,
+            "app_original": 70,
+            "last_jev_sdk_result_to_ready_ms": 1573.6,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 291.6,
+              "jev_dispatch_to_headers": 1962.4,
+              "jev_headers_to_sdk_result": 979.9,
+              "app_storage_outside_above": 4715.17,
+              "acquisition_outside_above": 1045.99,
+              "controller_prep_outside_above": 234.27,
+              "writer_prep_outside_above": 12.85,
+              "unassigned": 719.71
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 2,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 265,
+            "bytes": 193467,
+            "duplicate_exact_ranges": 2,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 1,
+            "substantive_union_violations": 25
+          },
+          "source_batch_attempts": 2,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 79,
+            "sql_select": 944,
+            "turn_decode_validation": 13
+          }
+        },
+        "Q16": {
+          "covered": 4,
+          "required": 5,
+          "exact_citations": 29,
+          "writer_ready_ms": 7654.821301,
+          "writer_packet_bytes": 101245,
+          "jev_calls_observed": 6,
+          "dispatch_to_first_jev_ms": 308.22130100000015,
+          "transport_ms": 8522.282624,
+          "app_rows_original": 68,
+          "app_rows_retained": 68,
+          "host_partition": {
+            "case": "Q16",
+            "ready_capture_ms": 7654.82,
+            "host_ready_ms": 7653.7,
+            "origin_shift_ms": 1.12,
+            "jev_attempts": 6,
+            "detailed_intervals_truncated": false,
+            "app_retained": 68,
+            "app_original": 68,
+            "last_jev_sdk_result_to_ready_ms": 620.0,
+            "disjoint_host_ms": {
+              "dispatch_to_first_jev": 307.1,
+              "jev_dispatch_to_headers": 1913.7,
+              "jev_headers_to_sdk_result": 327.9,
+              "app_storage_outside_above": 2718.42,
+              "acquisition_outside_above": 898.49,
+              "controller_prep_outside_above": 263.78,
+              "writer_prep_outside_above": 5.62,
+              "unassigned": 1218.68
+            }
+          },
+          "source_grant_groups": {
+            "native_direct_source_authorized_v1": 2,
+            "native_body_search_authorized_v1": 1,
+            "native_body_read_authorized_v1": 2
+          },
+          "recap_transfer": {
+            "ranges": 44,
+            "bytes": 50886,
+            "duplicate_exact_ranges": 6,
+            "whole_body_requests": 0,
+            "sources_at_or_above_physical_cap": 0,
+            "unknown_substantive_extents": 0,
+            "individual_range_violations": 0,
+            "substantive_union_violations": 3
+          },
+          "source_batch_attempts": 1,
+          "source_batch_trace_truncated": false,
+          "observed_app_tags_before_ready": {
+            "commit": 78,
+            "sql_select": 913,
+            "turn_decode_validation": 13
+          }
+        }
+      },
+      "native_before_sha256": "c5a8cf46a986f84704327d17bd1558e8f0e6763ec37c65c05a8e7767495c9563",
+      "native_inventory_unchanged": true,
+      "retained_capture_log_sha256": "7fb9ad6591852b1a4e9aa39c3b50dca2154584e548bbc9a20e0e07e83eb30850",
+      "recap_acquisition_totals": {
+        "whole_body_requests": 0,
+        "sources_at_or_above_physical_cap": 0,
+        "individual_range_violations": 6,
+        "substantive_union_violations": 164
+      }
+    }
+  },
+  "measurement_caveats": [
+    "Jev selections were live. The turns are independent observations.",
+    "Graph revision and publication plan matched. Nine extension and nine revision record fingerprints differ.",
+    "Application commit tags include non-mutating commits and may be nested. They are not a distinct count of durable recovery commits.",
+    "Source batch attempts count native_graph_source_batch trace intervals. They do not count physical SQL queries or every source opening.",
+    "The substantive cap report counts physical acquisition ranges. It does not assert what was reassembled in model inputs.",
+    "Scored evidence and source content remain local."
+  ],
+  "later_component_release": {
+    "revision": "be375e7c917a3fadf76c89d2fab3532a10332759",
+    "production_witness": "https://github.com/Drakosfire/DungeonMindBuddy/pull/6127#issuecomment-7448816711",
+    "included_in_cohort": false
+  }
+}
