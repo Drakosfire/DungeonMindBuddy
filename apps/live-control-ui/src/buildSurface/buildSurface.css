@@ -506,6 +506,11 @@
 .markdown-document-outline a:hover, .markdown-document-outline a:focus-visible { background: var(--surface-hover, #283543); }
 .shared-document-mode { display: flex; gap: 0.5rem; flex-wrap: wrap; }
 
+.app-wrap[data-workspace-layout="bounded"]:has(.build-document-context-main .build-workspace-projection) {
+  box-sizing: border-box;
+  max-width: 1440px;
+}
+
 .build-workspace-projection { flex: 1; width: 100%; min-height: 0; overflow: hidden; }
 .build-workspace-projection .build-surface-with-graph-context {
   grid-template-columns: minmax(0, 1fr);
@@ -517,7 +522,7 @@
   grid-template-columns: minmax(0, 1fr);
   box-sizing: border-box;
   min-width: 0;
-  width: min(54rem, 100%); margin-inline: auto; padding: clamp(.75rem, 2.5cqi, 1.5rem);
+  width: 100%; padding: clamp(.75rem, 2.5cqi, 1.5rem);
   border: 1px solid var(--ui-border-paper, #c8b78f); border-radius: 0.45rem;
   background: var(--ui-background-paper, #f5ead4); color: var(--ui-text-on-paper, #3a3124);
   box-shadow: 0 2px 12px #0002; font-family: var(--ui-font-document, Georgia, serif);
@@ -533,6 +538,18 @@
   border-radius: 0;
   background: transparent;
   padding: 0;
+}
+.build-document-context-main .build-workspace-projection .build-surface-with-graph-context {
+  gap: .625rem;
+}
+.build-document-context-main .build-surface-editor.tiptap-spike-editor {
+  margin-block-start: 0;
+}
+.build-document-context-main .build-surface-editor .ProseMirror {
+  padding-block-start: .25rem;
+}
+.build-document-context-main .build-surface-editor .ProseMirror > :first-child {
+  margin-block-start: 0;
 }
 .build-workspace-projection .build-source-reader__title { font-size: clamp(1.65rem, 3vw, 2.15rem); }
 
@@ -743,7 +760,7 @@
     overflow: hidden;
   }
   .build-document-context-layout:has(> .build-document-context-rail:not([hidden])) {
-    grid-template-columns: minmax(0, 1fr) min(var(--context-width, max(12rem, 27%)), 32%);
+    grid-template-columns: minmax(0, 1fr) min(var(--context-width, clamp(12rem, 22%, 17rem)), 32%);
     gap: .75rem;
   }
   .build-document-context-main { min-height: 0; }
