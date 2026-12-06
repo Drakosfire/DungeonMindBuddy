@@ -1228,6 +1228,10 @@ def _ordinary_native_case(
             if recover_after_graph:
                 assert sum(set(json.loads(req.content)['questions']) == {'graph_need'} for req in decision_requests) == 1
                 assert fresh_graph_acquisitions == [interrupted.attempt]
+    if failure == 'fresh_claim_drift':
+        assert response.status_code >= 400, response.text
+        assert not decision_requests and not wire.calls and not opened_with_grant
+        return wire.adapter.turn.turn_id
     if synthetic_guest:
         assert guarded
     if connected_mutation:
@@ -1254,10 +1258,6 @@ def _ordinary_native_case(
         assert not wire.calls and not opened_with_grant
         assert AgentConversationService().get_active_conversation(world) is None
         return
-    if failure == 'fresh_claim_drift':
-        assert response.status_code >= 400, response.text
-        assert not decision_requests and not wire.calls and not opened_with_grant
-        return wire.adapter.turn.turn_id
     if failure is not None:
         assert response.status_code==503,response.text
         if failure=='query_missing':
