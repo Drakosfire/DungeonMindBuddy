@@ -47,7 +47,7 @@ export function NativeGraphObjectPreview({reference:ref,pending,onClose,inlineHo
   <div className="saved-statblock-dialog__body">
   <GraphNodeViewer dialog label={label} kind={kind || undefined} partial={detail?.entity.completeness.status === "partial"} controls={<button type="button" autoFocus aria-label={ref?"Close object preview":"Close object"} onClick={onClose}>×</button>}>
    {error?<><p role="alert">{error}</p><button type="button" onClick={retryRead}>Retry object</button></>:!detail?<p role="status">{pending?"Opening object…":"Loading selected object…"}</p>:dossier && ref ? <>
-    {ref.label !== ref.node_id && <MatchingBuildPageLink worldId={ref.managed_world_id} label={ref.label} />}
+    {ref.label !== ref.node_id && <MatchingBuildPageLink worldId={ref.managed_world_id} label={ref.label} onOpen={onClose} />}
     <NodeDossier model={dossier} detail={detail} entityId={ref.node_id} labels={labels}
       showStatblocks={kind !== "event"} inlineHost={inlineHost} onInlineOpened={onClose} compactPreview />
    </> : <p>This object is unavailable in the selected revision.</p>}

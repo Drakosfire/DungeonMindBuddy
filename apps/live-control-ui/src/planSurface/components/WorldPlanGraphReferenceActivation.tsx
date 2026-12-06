@@ -5,7 +5,6 @@ import {GraphNodeChipRuntimeProvider} from '../../graphReference/GraphNodeChipRu
 import {NativeGraphObjectPreview} from '../../graphLens/NativeGraphObjectPreview';
 import {readCurrentNativeObjectReference} from '../../graphLens/readCurrentNativeObjectReference';
 import {isValidGraphNodeId} from '../../tiptap/references/runbookReferences';
-import './WorldPlanGraphReferenceActivation.css';
 
 interface ActivationValue {activateNode:(nodeId:string,trigger?:HTMLElement)=>void}
 const ActivationContext=createContext<ActivationValue|null>(null);
