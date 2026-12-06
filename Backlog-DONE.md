@@ -25,7 +25,8 @@ and the owning issues and PRs. Repository operating policy lives in
   retained its original context.
 - [#6175](https://github.com/Drakosfire/DungeonMindBuddy/pull/6175)
   keeps the empty Play fork action compact. Hosted Enter focused the form
-  title and Cancel returned focus to the action, including the narrow layout.
+  title and Cancel returned focus to the action. The compact button also fit
+  at 390 px.
 - [#6182](https://github.com/Drakosfire/DungeonMindBuddy/pull/6182)
   fixes Combat setup text on paper. Hosted Create and Load sample measured
   at least 11.26:1 across all three presets and fit at 390 px.
