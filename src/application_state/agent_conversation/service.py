@@ -375,6 +375,7 @@ def _detach_retrieval_suffix(updated, runtime_view):
     suffix = updated.graph_context_execution.events[len(execution.events):]
     return runtime_view.model_copy(update={
         'revision': updated.revision, 'updated_at': updated.updated_at,
+        'claim_expires_at': updated.claim_expires_at,
         'graph_context_execution': execution.model_copy(update={
             'events': [*execution.events, *(event.model_copy(deep=True) for event in suffix)],
         }),

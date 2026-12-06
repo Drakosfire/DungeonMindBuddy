@@ -151,12 +151,19 @@ def test_readonly_session_commits_detached_views_and_finishes_through_real_codec
     session = NativePlanSession(case.turn)
     accounting = t.validate_provider_envelope_accounting
     checked = []
+    copied = []
+    copy_turn = t.Turn.__deepcopy__
 
     def record_accounting(assembled, prefix, event):
         checked.append(event.event_id)
         return accounting(assembled, prefix, event)
 
+    def record_copy(turn, *args, **kwargs):
+        copied.append(turn.revision)
+        return copy_turn(turn, *args, **kwargs)
+
     monkeypatch.setattr(t, 'validate_provider_envelope_accounting', record_accounting)
+    monkeypatch.setattr(t.Turn, '__deepcopy__', record_copy)
     old_receipt, old_execution = case.turn.graph_context_receipt, case.turn.graph_context_execution
     assert session.matches_verified_execution(old_receipt, old_execution)
     step = case.steps[-1]
@@ -165,11 +172,17 @@ def test_readonly_session_commits_detached_views_and_finishes_through_real_codec
         selection=step.selection, producer_proof=step.proof)
     assert fresh
     assert checked == []
+    assert copied == []
     revision = updated.revision
     receipt, execution = updated.graph_context_receipt, updated.graph_context_execution
     assert session.matches_verified_execution(receipt, execution)
     assert not session.matches_verified_execution(old_receipt, old_execution)
     assert not session.matches_verified_execution(receipt.model_copy(update={'context_receipt_sha256': '0' * 64}), execution)
+    # This event also appears in the newly published view. A mutation through
+    # the older orchestration view must never change the private prefix.
+    original_id = old_execution.events[0].event_id
+    old_execution.events[0].event_id = uuid4()
+    assert not session.matches_verified_execution(receipt, execution)
     updated.graph_context_execution.events.clear()
     assert not session.matches_verified_execution(receipt, execution)
     updated.user_text = 'changed public export'
@@ -177,8 +190,10 @@ def test_readonly_session_commits_detached_views_and_finishes_through_real_codec
         expected_revision=revision, expected_attempt=case.turn.attempt,
         selection=step.selection, producer_proof=step.proof)
     assert not fresh and replay.graph_context_execution.events
+    assert replay.graph_context_execution.events[0].event_id == original_id
     assert replay.user_text == case.turn.user_text
     assert checked == []
+    assert copied == [revision]
     final = session.finish()
     assert checked
     assert final == case.service.inspect_turn(world_id=final.world_id, turn_id=final.turn_id)

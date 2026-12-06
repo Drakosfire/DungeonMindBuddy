@@ -27,7 +27,7 @@ from .native_execution import (
     _locked_plan_read_turn, _validate_owned_context_binding,
 )
 from .native_record_execution import _OwnedRecordPrefix
-from .service import AgentConversationService, _ready_dsn, _validate_turn_claim_lease
+from .service import AgentConversationService, _detach_retrieval_suffix, _ready_dsn, _validate_turn_claim_lease
 from .types import ProviderAttemptAuthorizedEventV1, Turn
 
 
@@ -292,6 +292,7 @@ class NativePlanSession:
         self._lock = RLock()
         self._record_prefix = _OwnedRecordPrefix()
         self._committed = self._checkpoint = self._pending = None
+        self._runtime_view = None
         self._build_admission = expected if build_ballot else None
         self._build_view = None
         self._sealed = False
@@ -303,6 +304,7 @@ class NativePlanSession:
                     or checkpoint.marker_version is None or not accepts(current)):
                 raise ApplicationStateIntegrityError('Readonly session differs from its committed admission')
             self._committed, self._checkpoint = current, checkpoint
+            self._runtime_view = expected
             return
         if build_ballot:
             if build_checkpoint is not None and build_checkpoint[0] == expected:
@@ -323,6 +325,8 @@ class NativePlanSession:
             base_count = repo._activate_plan_checkpoint(conn, current)
         self._committed = current
         self._checkpoint = repo.RetrievalCheckpointImage(image, base_count)
+        if current == expected:
+            self._runtime_view = expected
 
     def _transaction(self, dsn):
         if self._authorize_transaction is None and self._validate_transaction is None:
@@ -357,6 +361,7 @@ class NativePlanSession:
         self._sealed = True
         self._record_prefix.clear()
         self._committed = self._checkpoint = self._pending = None
+        self._runtime_view = None
         self._build_admission = self._build_view = None
 
     def abort(self):
@@ -523,6 +528,7 @@ class NativePlanSession:
                 elif updated is not self._committed or self._pending is not None:
                     raise ApplicationStateIntegrityError('Session replay changed its committed generation')
                 self._pending = None
+                view = self._publish_plan_view(turn, updated)
                 if export_ids is not None:
                     committed = self._committed
                     matches = {}
@@ -535,15 +541,10 @@ class NativePlanSession:
                     if command is PlanSessionCommand.DIRECT_OBSERVATIONS and owned.get('following_passage_handles'):
                         from .native_reads import following_passage_grants
                         exported += following_passage_grants(committed.graph_context_execution.events, exported[-1])
-                    return (PlanSessionClaim(committed.world_id, committed.conversation_id,
-                        committed.turn_id, committed.revision, committed.attempt, lambda: deepcopy(committed)),
-                        deepcopy(exported))
+                    return self._plan_claim(committed, view), deepcopy(exported)
                 if export_claim:
-                    committed = self._committed
-                    return PlanSessionClaim(committed.world_id, committed.conversation_id,
-                        committed.turn_id, committed.revision, committed.attempt,
-                        lambda: deepcopy(committed)), fresh
-                return deepcopy(self._committed), fresh
+                    return self._plan_claim(self._committed, view), fresh
+                return view, fresh
             except ApplicationStateValidationError:
                 if not self.opening:
                     self._seal()
@@ -553,6 +554,25 @@ class NativePlanSession:
                 raise
             finally:
                 self._busy = False
+
+    def _publish_plan_view(self, previous, updated):
+        # Orchestration can change its detached view. Only reuse it while it
+        # exactly matches the prefix App owned before this committed append.
+        view = self._runtime_view
+        if view is None or view != previous:
+            view = deepcopy(updated)
+        elif updated is not previous:
+            view = _detach_retrieval_suffix(updated, view)
+        self._runtime_view = view
+        return view
+
+    @staticmethod
+    def _plan_claim(committed, view):
+        def snapshot():
+            return view if view == committed else deepcopy(committed)
+
+        return PlanSessionClaim(committed.world_id, committed.conversation_id,
+            committed.turn_id, committed.revision, committed.attempt, snapshot)
 
     def _publish_build_ballot(self, updated, fresh):
         # Service return acknowledges the commit. Keep storage and orchestration
@@ -607,7 +627,7 @@ class NativePlanSession:
                         'claim_expires_at': renewed.claim_expires_at,
                     })
                     return self._build_view
-                return deepcopy(renewed)
+                return self._publish_plan_view(turn, renewed)
             except BaseException:
                 self._seal()
                 raise
