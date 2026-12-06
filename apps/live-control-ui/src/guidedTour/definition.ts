@@ -36,7 +36,7 @@ export const TOUR_HINTS:Record<StepId,string>={
  encounter:'Use this encounter group to prepare and inspect the scene’s actors.',
  mechanics:'Edit and save a new mechanics version. Earlier versions are retained.',
  adoption:'Preview the exact saved version, then explicitly adopt it for the chosen actors.',
- image:'Generate an image, choose where it belongs, then save the Plan.',
+ image:'In Plan, open Toolbox, choose Images, then Generate an image. Place the image and save the Plan.',
  play:'Review the saved Plan and entry scene before starting this Run.',
  progress:'Record a choice and notes. Keep unresolved possibilities clearly marked.',
  roll:'Choose a table in this group, then enter your actual physical roll.',
