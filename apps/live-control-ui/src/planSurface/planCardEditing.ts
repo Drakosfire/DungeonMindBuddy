@@ -201,8 +201,9 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
                 if (plainLabel && view.editable) {
                   const edit = doc.createElement("button");
                   edit.type = "button";
-                  edit.className = "plan-card-scene-button";
-                  edit.textContent = "Edit label";
+                  edit.className = "plan-card-scene-button plan-card-scene-button--edit";
+                  edit.textContent = "✎";
+                  edit.title = "Edit label";
                   edit.setAttribute("aria-label", `Edit label for ${label}`);
                   edit.addEventListener("click", () => onEditSceneButton(option.optionId, label));
                   group.append(edit);

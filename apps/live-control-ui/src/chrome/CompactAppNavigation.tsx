@@ -153,9 +153,14 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
       accountSummary.current?.focus();
     }}>
       <summary ref={accountSummary} aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
-        {auth.displayName ?? auth.subject}
+        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+          <circle cx="12" cy="7.5" r="3.5" />
+          <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+        </svg>
       </summary>
       <div className="app-nav-account__menu">
+        <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>
         <button type="button" disabled={signingOut} onClick={() => void signOut()}>
           {signingOut ? "Signing out…" : "Sign out"}
         </button>

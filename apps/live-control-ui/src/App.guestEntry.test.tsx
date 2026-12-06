@@ -1163,7 +1163,9 @@ describe("canonical local guest entry", () => {
     render(<App />);
     const user = userEvent.setup();
     const account = await screen.findByLabelText("Account: Aster Example");
+    expect(account.textContent).toBe("");
     await user.click(account);
+    expect(screen.getByText("Aster Example", { exact: true })).toBeVisible();
     const menu = account.closest("details")!;
     expect(menu).toHaveAttribute("open");
     screen.getByRole("button", { name: "Sign out" }).focus();
@@ -1177,7 +1179,7 @@ describe("canonical local guest entry", () => {
     Object.defineProperty(dialog, "close", { value() { dialog.removeAttribute("open"); } });
     expect(screen.getByRole("button", { name: "Choose World" })).toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Sign out" }));
-    expect(await screen.findByRole("alert")).toHaveTextContent("Sign-out failed");
+    expect(await screen.findByText("Sign-out failed. Try again.", { exact: true })).toHaveAttribute("role", "alert");
     expect(fetchMock).toHaveBeenCalledWith("/api/auth/logout", expect.objectContaining({
       method: "POST", credentials: "same-origin",
     }));
