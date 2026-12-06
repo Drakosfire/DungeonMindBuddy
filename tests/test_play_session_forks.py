@@ -107,3 +107,29 @@ def test_group_checkpoints_round_trip_with_current_run_position():
 def test_group_checkpoints_reject_unknown_targets(groups, active, field):
     with pytest.raises(ApplicationStateConflictError, match=field):
         admit(BASE | {"group_scene_ids": groups, "active_group": active})
+
+
+def test_party_locations_save_individual_and_group_positions_without_moving_current_scene():
+    progress = BASE | {
+        "group_scene_ids": {"Exchange": "scene:gate", "Bath House": "scene:room"},
+        "group_locations": {"Exchange": "ent:exchange", "Bath House": "ent:bathhouse"},
+        "party_positions": {
+            "ent:bonogo": {"group": "Exchange", "location": None},
+            "ent:baergrom": {"group": "Exchange", "location": "ent:edge"},
+        },
+    }
+    saved = admit(progress)
+    assert saved["current_scene_id"] == BASE["current_scene_id"]
+    assert saved["party_positions"] == progress["party_positions"]
+    assert saved["group_locations"] == progress["group_locations"]
+
+
+@pytest.mark.parametrize("change, field", [
+    ({"group_locations": {"Unknown": "ent:edge"}}, "group_locations"),
+    ({"party_positions": {"ent:bonogo": {"group": "Unknown", "location": None}}}, "party_positions"),
+    ({"party_positions": {"ent:bonogo": {"group": None, "location": None}}}, "party_positions"),
+    ({"party_positions": {"ent:bonogo": {"group": None, "location": "not a graph ID"}}}, "party_positions"),
+])
+def test_party_locations_reject_unknown_groups_or_invalid_assignments(change, field):
+    with pytest.raises(ApplicationStateConflictError, match=field):
+        admit(BASE | {"group_scene_ids": {"Exchange": "scene:gate"}} | change)

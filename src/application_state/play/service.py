@@ -255,6 +255,8 @@ def _admit_progress_payload(
         and canonical["notes_by_element_id"] == {}
         and not progress.get("group_scene_ids")
         and progress.get("active_group") is None
+        and not progress.get("party_positions")
+        and not progress.get("group_locations")
         and not progress.get("session_forks")
         and progress.get("active_fork_id") is None
     )
