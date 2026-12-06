@@ -2612,7 +2612,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
           Toolbox
         </button>}
-        {status === "ready" && !sourceEditing && <WorldContextRailToggle expanded={contextExpanded}
+        {status === "ready" && !sourceEditing && (!cardsViewActive || focusedCardEditable) && <WorldContextRailToggle expanded={contextExpanded}
           controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} />}
         {sceneEncounterContext && !cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
           && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
