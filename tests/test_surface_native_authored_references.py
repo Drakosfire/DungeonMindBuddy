@@ -249,10 +249,10 @@ def test_attached_graph_support_spends_from_the_attempt_recap_allowance(
     monkeypatch.setattr(source_statements, 'open_admitted_native_text', no_whole_body)
     grant = human_grant(context, references(lane))
     available = native.read_authored_reference(context, grant, GM,
-        reserve_transfer=NativeRecapTransferBudget().reserve)
+        reserve_transfer=NativeRecapTransferBudget(lambda: access).reserve)
     assert getattr(available, f'{support_kind}_reads')
 
-    budget = NativeRecapTransferBudget()
+    budget = NativeRecapTransferBudget(lambda: access)
     fence = SimpleNamespace(turn=turn)
 
     def append(method, identity_field, identity, **values):

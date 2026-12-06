@@ -47,7 +47,6 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         return None
     if request.surface.surface_id != 'play' or principal is None or principal.role != 'gm':
         raise ValueError('Play source references require the exact GM-owned Play request')
-    budget = NativeRecapTransferBudget()
     if existing_turn is not None:
         receipt = existing_turn.graph_context_receipt
         frozen = getattr(receipt, 'authored_source_context', None)
@@ -65,6 +64,8 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         if prepared is None:
             prepared=prepare_native_source_context(managed_world_id=frozen.authority.managed_world_id,
                 principal=principal,revision_id=frozen.authority.revision_id)
+        budget = NativeRecapTransferBudget(lambda: prepared.access)
+        budget.restore_checkpoint(existing_turn.graph_context_execution)
         for row in captured:
             if isinstance(row.catalog, NativePublishedRecapCatalogV1):
                 text, = reopen_published_recap_passages(prepared, authority=frozen.authority,
@@ -83,6 +84,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
     if prepared is None:
         prepared = prepare_native_source_context(managed_world_id=request.owner_scope.world_id,
             principal=principal)
+    budget = NativeRecapTransferBudget(lambda: prepared.access)
     ctx = PlayAuthoredSourceContextV1(authority=prepared.authority, references=refs)
     rows = []
     for index, ref in enumerate(refs.references):

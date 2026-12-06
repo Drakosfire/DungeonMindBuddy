@@ -88,6 +88,11 @@ def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
         if publish_last_passage:
             spans[-1]['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
                 payload={'context_type': 'recap_passage', 'planned': False})]
+        if source_classification == 'dungeonbuddy.source:session_recap':
+            from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
+            raw = BODY.encode()
+            spans.append(_recap_source_spans(BODY, raw, hashlib.sha256(raw).hexdigest())[0])
         root = publish_native_text_source_evidence(
             repository=repo, domain_contract=domain, semantic_profile=profile,
             request=NativeTextSourceAdmissionV1(

@@ -190,7 +190,7 @@ def test_selected_recap_statement_uses_shared_reservation(application_state_dsn,
     install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), requested)
     monkeypatch.setattr(statements, 'open_admitted_native_text',
                         lambda *_: pytest.fail('ordinary statement opened a full recap'))
-    budget = NativeRecapTransferBudget()
+    budget = NativeRecapTransferBudget(lambda: ctx.pinned[1])
     (read,), unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
     assert not unavailable
     assert read.support.clause_text == BODY.splitlines(keepends=True)[0]

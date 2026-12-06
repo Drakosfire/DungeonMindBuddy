@@ -43,6 +43,7 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     from hashlib import sha256
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from graph_memory.vnext.domain_runtime import GM_LABEL
     from tests.test_native_corpus_source_access import NOW
 
@@ -61,7 +62,8 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
             origin=({'namespace': 'dungeonbuddy.app-recap-source.v1',
                      'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'} if registered else None),
             spans=[dict(client_ref='support', evidence_role='support', start_byte=start,
-                        end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest())],
+                        end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest()),
+                   _recap_source_spans(body, raw, sha256(raw).hexdigest())[0]],
         ),
     )
     context = prepared(lane)
@@ -90,7 +92,7 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     from contextlib import ExitStack, nullcontext
     from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
 
-    reservation = core.NativeRecapTransferBudget().reserve
+    reservation = core.NativeRecapTransferBudget(lambda: context.access).reserve
     proof = receipt.bindings[0].evidence_ref_id
     graph = _bounded_assertion_passages(
         context.access, (proof,), nullcontext, reserve_transfer=reservation,
@@ -152,7 +154,7 @@ def test_direct_recap_group_reuses_only_current_admitted_exact_passages(lane, mo
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    budget = core.NativeRecapTransferBudget()
+    budget = core.NativeRecapTransferBudget(lambda: context.access)
     north = context.direct_source_index[keys[0]]
     published, _ = core._direct_recap_refs(context, north)
     nominated = core._nominate_direct_recap(context, north, {'drawbridge', 'raised'}, published)
@@ -224,7 +226,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    transfers = core.NativeRecapTransferBudget()
+    transfers = core.NativeRecapTransferBudget(lambda: context.access)
     with ExitStack() as scope:
         direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers.reserve)
         pin = dict(source_artifact_id=receipt.source_artifact_id,
@@ -1151,6 +1153,45 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     assert direct['metrics']['commit']['count'] == lexical['metrics']['commit']['count'] == 1
 
 
+def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publication_lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
+    install_recap_passage_reader(monkeypatch, type(view), [])
+    capture_search = NativeBodyNavigation._capture_search
+
+    def capture_once(nav, grant, world_id, context):
+        with pytest.raises(ValueError, match='search has an unresolved durable grant'):
+            nav.offered()
+        capture_search(nav, grant, world_id, context)
+        assert native_corpus_search_handle(grant.query_sha256) not in {row.handle for row in nav.offered()}
+
+    monkeypatch.setattr(NativeBodyNavigation, '_capture_search', capture_once)
+
+    def send(client, _world, body, _decisions):
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+        native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
+        dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    selection = next(e for e in events if e.kind.startswith('native_retrieval_selected_'))
+    assert any(handle.startswith('native-object:') for handle in selection.selected_handles)
+    assert any(handle.startswith('native-corpus-search:') for handle in selection.selected_handles)
+    search_grant, = [e for e in events if e.kind == 'native_body_search_authorized_v1']
+    search_observation, = [e for e in events if e.kind == 'native_body_search_observed_v1']
+    graph_grant = next(e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1')
+    direct_grant = next(e for e in events if e.kind == 'native_direct_source_authorized_v1')
+    assert selection.sequence < search_grant.sequence < search_observation.sequence < graph_grant.sequence
+    assert graph_grant.sequence < direct_grant.sequence
+    assert search_observation.authorization_event_id == search_grant.event_id
+    assert all(g.provider_attempt_id == selection.controller_attempt_id for g in (search_grant, graph_grant))
+    assert case.turn.status == 'completed' and case.turn.completion.native_assertion_citations
+
+
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
     from threading import RLock
 
@@ -1765,12 +1806,12 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     nominations = []
     original_nominate = core._nominate_direct_recap
 
-    def nominate(fresh, source, query, refs):
+    def nominate(fresh, source, query, refs, **options):
         artifact_id = source.source_artifact.source_artifact_id
         nominations.append(artifact_id)
         if outcome == 'nomination-error' and len(nominations) >= 2 and artifact_id == nominations[1]:
             raise PersistenceIntegrityError('Fixture second source nomination error')
-        return original_nominate(fresh, source, query, refs)
+        return original_nominate(fresh, source, query, refs, **options)
 
     monkeypatch.setattr(core, '_nominate_direct_recap', nominate)
 

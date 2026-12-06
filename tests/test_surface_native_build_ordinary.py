@@ -1216,16 +1216,20 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         start = raw.index(b'# Episode') if published else 0
         span = dict(client_ref='opening', evidence_role='context', start_byte=start,
             end_byte=len(raw), expected_slice_sha256=sha256(raw[start:]).hexdigest())
+        spans = [span]
         if published:
+            from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
             span['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
                 payload={'context_type': 'recap_passage', 'planned': False})]
+            spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
                           else 'dungeonbuddy.source:worldbuilding')
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
-                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[span]))
+                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans))
         for source_digest, markdown in native_corpus_sources:
             source_raw = markdown.encode()
             publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
@@ -1248,14 +1252,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 from tests.test_native_direct_source_selection import install_recap_passage_reader
 
                 view = context.access.source_view
-                proof = context.access.parsed.get_evidence(meta.evidence_ref_ids[0])
+                proof = context.access.parsed.get_evidence(admission.bindings[0].evidence_ref_id)
                 stored = view.get_native_text_source(source_artifact_id=admission.source_artifact_id,
                     source_revision_id=admission.source_revision_id, span_id=proof.source_span_ref_id)
                 section_id = published_recap_section_id(_recap_span_pin(meta.source_artifact,
                     meta.source_revision, stored.span_proof))
                 install_recap_passage_reader(monkeypatch, type(view), [])
             source_ref=AuthoredSourceReferenceV1(managed_world_id=world,native_world_id=world,binding_version=1,knowledge_revision=context.authority.revision_id,
-                source_artifact_id=admission.source_artifact_id,source_revision_id=admission.source_revision_id,evidence_ref_id=meta.evidence_ref_ids[0],content_sha256=sha256(raw).hexdigest(),
+                source_artifact_id=admission.source_artifact_id,source_revision_id=admission.source_revision_id,evidence_ref_id=admission.bindings[0].evidence_ref_id,content_sha256=sha256(raw).hexdigest(),
                 selection_kind='full_document' if authored_source=='full_document' else 'section',section_id=section_id,label='DISPLAY ONLY source label')
             selected=AuthoredReferencesV2(references=(() if authored_source=='source_only' else selected.references)+(source_ref,))
     admit_unrelated(lane, 'after-human-pick-before-http')
@@ -1390,7 +1394,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     for row in body["state"].get("examined_subjects", []))
                 selected = set() if excerpt_already_open else sections or navigation or selected
             if failure == "deferred_graph_citation":
-                selected = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
+                selected = objects | selected if direct_source == 'mixed' else objects
             if direct_source == 'lexical-sections':
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
@@ -5930,10 +5935,11 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
         lambda trace: traced.append(agent_turn_trace.retained_trace_payload(trace)))
 
-    def read_with_pass_projection(adapter, query, selected_handles, *, catalog):
+    def read_with_pass_projection(adapter, query, selected_handles, *, catalog, before_first_grant=None):
         assert catalog.query_sha256 == query.sha256
         projected_queries.append(catalog.query_sha256)
-        return read_selected_objects(adapter, query, selected_handles, catalog=catalog)
+        return read_selected_objects(adapter, query, selected_handles, catalog=catalog,
+                                     before_first_grant=before_first_grant)
 
     monkeypatch.setattr(native_object_navigation, "read_selected_objects", read_with_pass_projection)
 
@@ -5957,7 +5963,8 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
             resumed.setattr(native_graph_reads, "read_selected",
                 lambda *_args, **_kwargs: pytest.fail("An unresolved grant reopened Core"))
             with pytest.raises(ValueError, match="Graph read has an unresolved result"):
-                read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles)
+                read_selected_objects(adapters[-1], context.query, current_selection(stored).selected_handles,
+                    before_first_grant=lambda: pytest.fail("An unresolved Graph grant started a source search"))
         opened_grants.append(grant.event_id)
         results = read_selected(context, grant, principal, **timing)
         if renew_during_read:

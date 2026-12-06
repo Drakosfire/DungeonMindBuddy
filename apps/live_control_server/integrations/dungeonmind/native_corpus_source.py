@@ -28,7 +28,7 @@ from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityEr
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache, NativeTextSourceMetadata
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
-    MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES, NativeTextSpanPin,
+    MAX_NATIVE_TEXT_BYTES, MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES, NativeTextSpanPin,
 )
 from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
@@ -42,6 +42,7 @@ from application_state.agent_conversation.native_corpus import (
     published_recap_section_id,
     verify_native_source_body,
 )
+from application_state.agent_conversation.native_source_catalog import recap_coverage_limit
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
@@ -652,14 +653,127 @@ def is_recap_artifact(artifact):
 
 
 class NativeRecapTransferBudget:
-    """Charge physical recap reads to one ordinary attempt."""
+    """One shared substantive coverage allowance with a separate transfer count."""
 
-    def __init__(self):
+    def __init__(self, access_for_recaps):
+        self._access_for_recaps = access_for_recaps
         self._charged = {}
+        self._covered = {}
         self._lock = Lock()
+
+    @cached_property
+    def _extents(self):
+        access = self._access_for_recaps()
+        extents = {}
+        if access is None:
+            return extents
+        for evidence in access.parsed.evidence_by_id.values():
+            for tag in _recap_annotations(access, evidence.evidence_ref_id):
+                if tag.get('context_type') != SUBSTANTIVE_EXTENT:
+                    continue
+                pair = evidence.source_artifact_id, evidence.source_revision_id
+                digest, size, start = (tag.get(name) for name in (
+                    'body_sha256', 'body_bytes', 'substantive_start_byte',
+                ))
+                extent = (digest, size, start) if (isinstance(digest, str) and type(size) is int
+                    and type(start) is int and 0 <= start <= size <= MAX_NATIVE_TEXT_BYTES) else None
+                if pair in extents and extents[pair] != extent:
+                    extent = None
+                extents[pair] = extent
+        return extents
+
+    def _reservation(self, key, ranges, *, body_size=None, transfer=True):
+        extent = self._extents.get(key[:2])
+        if extent is None or extent[0] != key[2]:
+            return None
+        _, size, substantive_start = extent
+        if body_size is not None and body_size != size:
+            return None
+        limit = recap_coverage_limit(size - substantive_start)
+        if any(not substantive_start <= start < end <= size or end - start > limit for start, end in ranges):
+            return None
+        charged = self._charged.get(key, 0)
+        if transfer:
+            charged += sum(end - start for start, end in ranges)
+            if charged >= size:
+                return None
+        union = []
+        for low, high in sorted((*self._covered.get(key, ()), *ranges)):
+            if union and low <= union[-1][1]:
+                union[-1] = union[-1][0], max(high, union[-1][1])
+            else:
+                union.append((low, high))
+        return (charged, union) if sum(high - low for low, high in union) <= limit else None
+
+    def allows_pin(self, pin):
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return self._reservation(key, ((pin.start_byte, pin.end_byte),)) is not None
+
+    def covers_pin(self, pin):
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return any(low <= pin.start_byte < pin.end_byte <= high for low, high in self._covered.get(key, ()))
+
+    def restore_checkpoint(self, execution):
+        """Carry committed coverage across a reclaimed Turn without charging old transfers."""
+        from application_state.agent_conversation.native_corpus import acquired_body_catalogs
+        from application_state.agent_conversation.native_plan_assertions import selected_read_records as assertions
+        from application_state.agent_conversation.native_plan_statements import selected_read_records as statements
+
+        ranges = {}
+        for catalog in acquired_body_catalogs(execution).values():
+            source = catalog.source
+            if is_recap_artifact(source.artifact):
+                revision = source.revision
+                key = revision.source_artifact_id, revision.source_revision_id, revision.content_sha256
+                ranges.setdefault(key, set()).add((source.access_start_byte, source.access_end_byte))
+        for _, read in assertions(execution):
+            for span in read.spans:
+                pair = span.source_artifact_id, span.source_revision_id
+                if pair in self._extents and hasattr(span, 'start_byte'):
+                    ranges.setdefault((*pair, span.body_sha256), set()).add((span.start_byte, span.end_byte))
+        for _, read in statements(execution):
+            support = read.support
+            pair = support.source_artifact_id, support.source_revision_id
+            if pair in self._extents:
+                ranges.setdefault((*pair, support.source_body_sha256), set()).add((support.clause_start_byte, support.clause_end_byte))
+        with self._lock:
+            for key, spans in ranges.items():
+                reservation = self._reservation(key, spans, transfer=False)
+                if reservation is None:
+                    raise ValueError('Committed recap coverage exceeds the current substantive allowance')
+                self._covered[key] = reservation[1]
+
+    def prioritize_shortlist(self, pins, *, priority, matched_terms):
+        """Keep strong distinct matches when one selected group exceeds its allowance."""
+        ordered = list(pins)
+        groups = {}
+        for index, pin in enumerate(ordered):
+            key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+            groups.setdefault(key, []).append(index)
+        with self._lock:
+            for key, indices in groups.items():
+                if len(indices) < 2:
+                    continue
+                siblings = [ordered[index] for index in indices]
+                if self._reservation(key, tuple((pin.start_byte, pin.end_byte) for pin in siblings)) is not None:
+                    continue
+                siblings.sort(key=lambda pin: (pin.evidence_ref_id not in priority, pin.end_byte - pin.start_byte))
+                if len(siblings) == 2:
+                    leading, later = siblings
+                    lead_id, later_id = leading.evidence_ref_id, later.evidence_ref_id
+                    if ((lead_id in priority) == (later_id in priority) and leading.end_byte <= later.start_byte
+                            and matched_terms[lead_id] < matched_terms[later_id]):
+                        siblings.reverse()
+                for index, pin in zip(indices, siblings, strict=True):
+                    ordered[index] = pin
+        return tuple(ordered)
 
     def reserve(self, artifact, revision, proof, body_size) -> bool:
         return self._reserve(artifact, revision, proof, body_size, allow_replay=False) is True
+
+    __call__ = reserve
 
     def reserve_with_replay(self, artifact, revision, proof, body_size) -> bool | None:
         """Reserve a transfer with room for replay. None requires a single read."""
@@ -671,12 +785,12 @@ class NativeRecapTransferBudget:
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
         with self._lock:
-            total = self._charged.get(key, 0) + width
-            if total >= body_size:
+            reservation = self._reservation(key, ((proof.start_byte, proof.end_byte),), body_size=body_size)
+            if reservation is None:
                 return False
-            if allow_replay and total + width >= body_size:
+            if allow_replay and reservation[0] + width >= body_size:
                 return None
-            self._charged[key] = total
+            self._charged[key], self._covered[key] = reservation
             return True
 
 
@@ -757,18 +871,23 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
                  for match in result.matches}
     priority, explicit_route = chronological_passage_handles(source_scope_text or user_text, hits, addresses, displays)
-    over_limit = len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES
+    budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
+    eligible = tuple(match for match in result.matches if budget.allows_pin(match.pin)) if budget else result.matches
+    over_limit = len(eligible) > MAX_NATIVE_SPAN_SEARCH_MATCHES
     if priority and over_limit and not explicit_route:
         # Inferred chronology breaks ties when the passage limit forces a choice.
-        prioritized = sorted(result.matches, key=lambda match: (
+        prioritized = sorted(eligible, key=lambda match: (
             -len(match.matched_terms), match.pin.evidence_ref_id not in priority,
         ))
     else:
         if not priority and over_limit:
             priority = rare_named_section_handles(user_text, hits)
-        prioritized = (sorted(result.matches, key=lambda match: match.pin.evidence_ref_id not in priority)
-                       if priority else result.matches)
-    selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
+        prioritized = (sorted(eligible, key=lambda match: match.pin.evidence_ref_id not in priority)
+                       if priority else eligible)
+    shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
+    if budget:
+        shortlist = budget.prioritize_shortlist(shortlist, priority=priority, matched_terms=hits)
+    selected = tuple(pin.evidence_ref_id for pin in shortlist)
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:
         return (), incomplete
@@ -898,7 +1017,7 @@ def _direct_recap_refs(fresh, source):
     return published, legacy
 
 
-def _nominate_direct_recap(fresh, source, query, published):
+def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None):
     from collections import Counter
     from itertools import batched
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
@@ -926,11 +1045,12 @@ def _nominate_direct_recap(fresh, source, query, published):
             if pins.setdefault(key, match.pin) != match.pin:
                 raise ValueError('Direct recap nomination changed between term batches')
             scores[key] += len(match.matched_terms)
-    if not scores:
-        return None
-    return pins[max(scores, key=lambda key: (
+    eligible = (key for key in scores if budget is None or budget.allows_pin(pins[key])
+        or (budget.covers_pin(pins[key]) and _captured_direct_recap_passage(fresh, pins[key], captured_passages) is not None))
+    winner = max(eligible, key=lambda key: (
         scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
-    ))]
+    ), default=None)
+    return None if winner is None else pins[winner]
 
 
 def _captured_direct_recap_passage(fresh, pin, captured_passages):
@@ -956,10 +1076,14 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
         return None
     published, legacy = _direct_recap_refs(fresh, source)
     if published:
-        pin = _nominate_direct_recap(fresh, source, query, published)
+        budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
+        pin = _nominate_direct_recap(fresh, source, query, published,
+            budget=budget, captured_passages=captured_passages)
         if pin is None:
             return None
         passage = _captured_direct_recap_passage(fresh, pin, captured_passages)
+        if passage is not None and budget is not None and not budget.covers_pin(pin):
+            passage = None
         if passage is None:
             passage, = open_admitted_native_evidence_spans(
                 fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
@@ -1094,9 +1218,12 @@ class DirectNativeSourceBatch:
                 published, _ = _direct_recap_refs(selected_context, source)
                 if not published:
                     return None  # Preserve the single-source legacy nomination.
-                pin = _nominate_direct_recap(selected_context, source, query, published)
+                pin = _nominate_direct_recap(selected_context, source, query, published,
+                    budget=self.transfer_budget, captured_passages=self.captured_passages)
                 if pin is not None:
                     passage = _captured_direct_recap_passage(fresh, pin, self.captured_passages)
+                    if passage is not None and self.transfer_budget is not None and not self.transfer_budget.covers_pin(pin):
+                        passage = None
                     if passage is None:
                         selected.append((index, source, selected_context, pin))
                     else:
@@ -1202,9 +1329,11 @@ def reopen_published_recap_passages(prepared, *, authority, catalogs, principal,
         fresh = _refresh_native_context(prepared, authority=authority, principal=principal, scope=scope)
         texts = [None] * len(catalogs)
         misses = []
+        budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
         for index, catalog in enumerate(catalogs):
             captured = (captured_passages or {}).get(catalog.source.evidence_ref_id)
-            if captured is not None and captured[0] == catalog and catalog.authority == fresh.authority:
+            if (captured is not None and captured[0] == catalog and catalog.authority == fresh.authority
+                    and (budget is None or budget.covers_pin(catalog.span_pin))):
                 texts[index] = captured[1]
             else:
                 misses.append((index, catalog))

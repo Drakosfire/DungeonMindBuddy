@@ -244,13 +244,13 @@ def chronological_passage_handles(question, hits, addresses, displays) -> tuple[
         if campaign and position:
             by_campaign[campaign].append((int(position[1]), handle, terms))
     if route:
-        windows = []
-        for rows in by_campaign.values():
-            for start, first, first_terms in rows:
+        windows = {}
+        for campaign, rows in by_campaign.items():
+            for start, _, first_terms in rows:
                 early = first_terms & origin
                 if not early:
                     continue
-                for end, last, last_terms in rows:
+                for end, _, last_terms in rows:
                     late = last_terms & destination
                     if not 1 <= end - start <= 3 or len(late) < 2:
                         continue
@@ -259,13 +259,23 @@ def chronological_passage_handles(question, hits, addresses, displays) -> tuple[
                         len(late),
                         sum(1 / frequency[term] for term in sorted(late)),
                     )
-                    interior = {handle for session, handle, _ in rows if start < session < end}
-                    windows.append((rank, frozenset({first, last} | interior)))
+                    window = campaign, start, end
+                    if rank > windows.get(window, ()):
+                        windows[window] = rank
         if not windows:
             return set(), True
-        best = max(rank for rank, _ in windows)
-        choices = {handles for rank, handles in windows if rank == best}
-        return (set(next(iter(choices))) if len(choices) == 1 else set()), True
+        best = max(windows.values())
+        winners = [window for window, rank in windows.items() if rank == best]
+        if len(winners) != 1:
+            return set(), True
+        campaign, start, end = winners[0]
+        # Publications can split the landmarks of one route across exact spans.
+        return {
+            handle for session, handle, terms in by_campaign[campaign]
+            if (session == start and terms & origin
+                or session == end and terms & destination
+                or start < session < end and any(len(term) > 1 for term in terms))
+        }, True
 
     windows = []
     for rows in by_campaign.values():
