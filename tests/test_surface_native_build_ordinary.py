@@ -3609,8 +3609,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         offered = corpus_source_navigation.NativeBodyNavigation.offered
         projections = []
 
-        def track_projection(turn):
-            view = project(turn)
+        def track_projection(turn, *, fence=None):
+            view = project(turn, fence=fence)
             projections.append(view)
             return view
 
@@ -3620,6 +3620,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             if previous is None:
                 assert source_view is not None
                 assert source_view is projections[before - 1]
+                assert source_view.admitted_execution is source_view.turn.graph_context_execution
                 assert len(projections) == before
             return result
 
