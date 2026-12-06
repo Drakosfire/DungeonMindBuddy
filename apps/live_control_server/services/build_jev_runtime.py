@@ -84,6 +84,7 @@ def load_offline_accounting(path: Path) -> ExperimentalAccounting:
     counter = ExperimentalAccounting(
         TOKENIZER_VERSION,
         lambda text: len(encoding.encode(text, disallowed_special=())),
+        split_question_prefix=True,
     )
     counter.estimate({"preparation": "🐐 café 中文 <|endoftext|>"})
     return counter
