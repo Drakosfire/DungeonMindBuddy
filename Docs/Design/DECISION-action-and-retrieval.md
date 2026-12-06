@@ -855,6 +855,10 @@ Dispatch-to-writer-ready moved in opposite directions across the pairs. The
 ordinary saved reply reopened both page passages, the Graph support, and the
 source section exactly. [Mixed-ballot and interruption checks](../../tests/test_plan_authored_references.py)
 
+Build uses the same passage-grant producer when its ballot selects fresh saved pages and one contiguous bounded passage run. Build already opens the App pages before the external reads. The combined append follows that execution order and keeps Graph, Rules, lexical search, and direct-source groups on their existing paths. A failed page settles only the verified page prefix. After a combined commit, Core can open only the exact durable grants. Interrupting that handoff preserves the page records and outstanding grant without reopening either on ordinary replay. [Ordinary Build coverage](../../tests/test_surface_native_build_ordinary.py)
+
+With two pages and one bounded passage, Build's local writer-off pair kept four exact Jev requests, ordered evidence, and the 7,242-byte writer request in both run orders. The page-and-grant scopes fell from **two to one** commit tags, **39 to 20** SELECT tags, and **four to two** mutation tags, with zero full Turn decodes in both arms. Those scopes took **17.4 → 10.9 ms** and **16.2 → 11.5 ms**. The corresponding dispatch-to-writer-ready samples were **781.5 → 646.8 ms** and **661.0 → 658.2 ms**. These fixed-response timings qualify the component saving. Serving latency remains open.
+
 A second-hop variant settles the Graph and pages first. A different
 controller attempt selects the source section only after that first
 observation and page batch. The fixture verifies the second grant in App
