@@ -1549,6 +1549,41 @@ def test_play_checkpoint_fences_the_next_jev_before_sdk_entry(
     )
 
 
+@pytest.mark.parametrize("predecessor", [
+    "native_play_intent_selected_v1", "native_play_source_started_v1", "native_play_source_settled_v1",
+])
+def test_play_preparation_handoff_refuses_replaced_checkpoint(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, predecessor,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_retrieval_checkpoint
+    refused = []
+
+    def replace_marker(conn, turn, image):
+        events = turn.graph_context_execution.events
+        if events[-1].kind != predecessor:
+            return guard(conn, turn, image)
+        refused.append((turn.world_id, turn.turn_id, list(events)))
+        with conn.transaction(force_rollback=True):
+            assert conn.execute(
+                "UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                (turn.turn_id,),
+            ).rowcount == 1
+            return guard(conn, turn, image)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", replace_marker)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    [(world_id, turn_id, events)] = refused
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"interrupted", "failed"} and reopened.completion is None
+    assert reopened.graph_context_execution.events == events
+
+
 def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(
     application_state_dsn, monkeypatch, tmp_path, source_case, request,
 ):
