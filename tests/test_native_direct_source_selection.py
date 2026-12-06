@@ -591,6 +591,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('broad', False, id='broad'),
     pytest.param('broad-after-direct', False, id='broad-after-direct'),
     pytest.param('broad-after-direct-oversized', False, id='broad-after-direct-oversized'),
+    pytest.param('broad-with-attachment', False, id='broad-with-attachment'),
     pytest.param('lexical-then-direct', False, id='lexical-then-direct'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
@@ -609,9 +610,11 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
+    authored_full = route == 'broad-with-attachment'
 
     def send(client, _world, body, _decisions):
-        body["build_authored_references"] = None
+        if not authored_full:
+            body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
@@ -634,6 +637,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
     additional = '# Travel notes\n\nThe ferryman sold a brass bell.\n'
     additional_digest = sha256(additional.encode()).hexdigest()
+    recap_digest = sha256(body.encode()).hexdigest()
+    recap_admission = recap_digest if authored_full else 'human-selected-source'
     fragment = ('Éphanna repaired the bridge.\n' + ('\n' if published_geometry else '')).encode()
     second = ('The guard inspected the bridge.\n' + ('\n' if published_geometry else '')).encode()
     start = body.encode().index(fragment)
@@ -644,7 +649,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         if after_direct and request.admission_id == additional_digest:
             request = request.model_copy(update={'source_classification': 'dungeonbuddy.source:worldbuilding'})
             kwargs['request'] = request
-        if request.admission_id == 'human-selected-source':
+        if request.admission_id == recap_admission:
             spans = (_recap_source_spans(body, body.encode(), sha256(body.encode()).hexdigest()) if published_geometry else [
                 dict(client_ref=f'support-{i}', evidence_role='support',
                      start_byte=body.encode().index(part), end_byte=body.encode().index(part) + len(part),
@@ -658,7 +663,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             })
             kwargs['request'] = request
         result = original_publish(*args, **kwargs)
-        if request.admission_id == 'human-selected-source':
+        if request.admission_id == recap_admission:
             published.append(result)
         return result
     monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish)
@@ -749,8 +754,11 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=selection,
-        native_source_text=body, finish_after_reads=True, capture_pending=True, dispatch=send,
-        native_corpus_sources=((additional_digest, additional),) if after_direct else (),
+        authored_source='full_document' if authored_full else None,
+        native_source_text=additional if authored_full else body,
+        finish_after_reads=True, capture_pending=True, dispatch=send,
+        native_corpus_sources=(((recap_digest, body),) if authored_full else
+            ((additional_digest, additional),) if after_direct else ()),
         include_keyword_hint=mixed_hint,
         before_provider=(lambda adapter, _: adapters.append(adapter)) if after_direct else None)
     if interrupt_direct:
@@ -806,7 +814,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         direct_ids = {e.authorization_event_id for e in direct}
         controllers = {e.provider_attempt_id for e in execution.events if e.event_id in direct_ids}
         assert controllers == {e.provider_attempt_id for e in body_grants}
-        assert any(e.excerpt is not None and e.excerpt.selector_policy == 'native_full_document_v1'
+        assert any(e.excerpt is not None
+            and e.excerpt.selector_policy == 'native_full_document_v1'
             and e.catalog.source.artifact.source_classification == 'dungeonbuddy.source:worldbuilding'
             for e in direct)
         if not oversized:
@@ -815,7 +824,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             assert {row['text'].encode() for row in evidence} == {fragment, second}
             assert all(row['extent_kind'] == 'section' for row in evidence)
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
-    expects_vote = oversized
+    expects_vote = oversized or authored_full
     if not lexical and not mixed_hint:
         exploratory = [e.excerpt for e in execution.events if getattr(e, 'excerpt', None) is not None
                        and e.excerpt.selector_policy == 'native_full_document_v1']
@@ -868,6 +877,16 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
     assert citation.selector_policy == 'native_published_recap_passage_v1'
     assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
+
+    if authored_full:
+        request = json.loads(case.writer.calls[0].content)
+        evidence = json.loads(request['input'][-1]['content'])['native_body_evidence']['excerpts']
+        assert [row['text'] for row in evidence if row['extent_kind'] == 'full_document'] == [additional]
+        assert {row['text'].encode() for row in evidence if row['extent_kind'] == 'section'} == {fragment, second}
+        attached, = [e for e in execution.events if e.kind == 'native_authored_source_read_v1']
+        index, = [i for i, c in enumerate(citations) if c.read_event_id == attached.event_id]
+        opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
+        assert opened.status_code == 200 and opened.json()['content'] == additional
 
     if with_draft:
         calls = len(case.decisions.calls), len(case.writer.calls)

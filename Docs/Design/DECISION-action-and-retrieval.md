@@ -646,7 +646,8 @@ bounded passages through the existing passage projection. Exclude the whole
 body and keep the settled Graph support. Composition, locked admission and
 saved citation reopening use the same passage projection. Keep the writer
 selection vote when the projected packet exceeds the allowance or another
-eligibility check fails.
+eligibility check fails. Keep whole documents explicitly attached by the
+author in the existing writer path.
 [Ordinary mixed-source check](../../tests/test_native_direct_source_selection.py)
 · [Retained writer omission](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7452244167)
 
