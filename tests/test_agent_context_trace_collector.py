@@ -792,6 +792,7 @@ def test_deferred_body_grant_binds_trace_and_next_commit_without_copying():
     from application_state.agent_conversation.native_plan_session import PlanSessionClaim, PlanSessionCommand
 
     capture, store, initial = collector()
+    initial.graph_context_execution = None
     fence = _ClaimFence(store, initial)
     capture.fence = fence
     snapshots = []
@@ -806,6 +807,8 @@ def test_deferred_body_grant_binds_trace_and_next_commit_without_copying():
     grants = (object(),)
 
     class Session:
+        build_ballot = False
+
         def execute_source_events(self, command, *, expected_revision, expected_attempt, grants):
             assert command is PlanSessionCommand.BODY_GRANTS
             assert (expected_revision, expected_attempt) == (4, 1)

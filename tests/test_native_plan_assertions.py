@@ -1727,8 +1727,9 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     assert intent.sequence < started.sequence
 
 
+@pytest.mark.parametrize('mutate_old_claim', [False, True], ids=['exact', 'detached-claim-mutation'])
 def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
-        lane, tmp_path, monkeypatch, native_read_admission_probes):
+        lane, tmp_path, monkeypatch, native_read_admission_probes, mutate_old_claim):
     from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services import native_graph_reads as native
 
@@ -1743,10 +1744,36 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     def unexpected_body(*_args):
         pytest.fail('Ordinary assertion selection and citation reopen need only the exact passage')
 
+    repaired = []
+    if mutate_old_claim:
+        from application_state.agent_conversation.native_plan_session import NativePlanSession
+
+        record_outcome = NativePlanSession.record_provider_outcome
+        earlier = None
+
+        def mutate_detached_claim(session, **fields):
+            nonlocal earlier
+            claim, fresh = record_outcome(session, **fields)
+            if earlier is None:
+                earlier = claim
+            elif not repaired:
+                snapshot = earlier.snapshot()
+                assert snapshot.revision < claim.revision
+                first = snapshot.graph_context_execution.events[0]
+                original_id = first.event_id
+                first.event_id = uuid4()
+                assert earlier.snapshot().graph_context_execution.events[0].event_id == original_id
+                repaired.append(claim.snapshot().graph_context_execution.events[0].event_id)
+                assert repaired == [original_id]
+            return claim, fresh
+
+        monkeypatch.setattr(NativePlanSession, 'record_provider_outcome', mutate_detached_claim)
+
     monkeypatch.setattr(native, 'open_admitted_native_text', unexpected_body)
     _ordinary_native_case(
         lane, tmp_path, monkeypatch, False, False, None, None, False, native_read_admission_probes,
     )
+    assert bool(repaired) is mutate_old_claim
     [logged] = [log for log in logs if log.get('jev_transport')]
     authorizations = [row for row in logged['app_storage']
                       if row['operation'] == 'authorize_plan_jev_provider']
