@@ -16,7 +16,8 @@ export function playInlineSceneBody(markdown: string, sceneId: string) {
   if (headingIndex < 0) return null;
   const heading = nodes[headingIndex];
   if (heading?.type !== "heading" || heading.position?.end.offset == null) return null;
-  let start = heading.position.end.offset;
+  const contextStart = heading.position.end.offset;
+  let start = contextStart;
   let end = markdown.length;
   for (let index = headingIndex + 1; index < nodes.length; index += 1) {
     const node = nodes[index];
@@ -39,5 +40,5 @@ export function playInlineSceneBody(markdown: string, sceneId: string) {
     if (!entry || !explicitWorldContextEntry(entry)) break;
     start = to;
   }
-  return { start, end, markdown: markdown.slice(start, end).trim() };
+  return { contextStart, start, end, markdown: markdown.slice(start, end).trim() };
 }

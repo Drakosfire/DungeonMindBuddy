@@ -40,6 +40,14 @@ def test_plan_context_reference_can_be_added_to_running_session():
     assert validate_edition_structure(SOURCE, candidate, manifest())
 
 
+def test_scene_context_reference_can_be_added_to_running_session():
+    candidate = SOURCE.replace(
+        "### The Gate", "### The Gate\n\nLocation: [Edge](#dmb-ref:graph-node:loc:edge)", 1
+    )
+    assert candidate != SOURCE
+    assert validate_edition_structure(SOURCE, candidate, manifest())
+
+
 @pytest.mark.parametrize(
     "candidate",
     [

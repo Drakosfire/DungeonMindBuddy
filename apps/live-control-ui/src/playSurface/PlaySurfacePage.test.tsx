@@ -976,7 +976,7 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
-  it("saves Plan context in the active Run and shows it after reopening", async () => {
+  it.each(["Plan", "Scene"] as const)("saves %s context in the active Run and shows it after reopening", async scope => {
     const data = effectiveFixture();
     const planWrite = vi.spyOn(await import("../api/liveApi"), "prepareTiptapMarkdownWrite");
     let saved = data.content;
@@ -987,7 +987,10 @@ describe("World session-copy projection", () => {
     vi.mocked(putWorldPlayRunContentCommand).mockImplementation(async (run, world, commandId, request) => {
       expect(run).toBe(runId);
       expect(world).toBe(data.content.world_id);
-      expect(request.markdown).toBe("Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + data.content.markdown);
+      const row = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n";
+      expect(request.markdown).toBe(scope === "Plan"
+        ? row + data.content.markdown
+        : data.content.markdown.replace("Hall prose.", row + "Hall prose."));
       saved = { ...saved, edition_revision: 3, edition_revision_id: "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee",
         markdown: request.markdown, content_sha256: data.hash(request.markdown) };
       return {
@@ -1001,12 +1004,26 @@ describe("World session-copy projection", () => {
     });
     const user = userEvent.setup();
     const view = render(<PlaySurfacePage />);
-    const panel = await screen.findByRole("complementary", { name: "Plan context" });
-    expect(within(panel).getByRole("button", { name: "Choose Edge" })).toBeVisible();
+    const inspectHall = () => user.click(screen.getByRole("button", { name: "Show scene: Hall", exact: true }));
+    await screen.findByTestId("play-workspace-current");
+    if (scope === "Scene") {
+      const currentPanel = await screen.findByRole("complementary", { name: "Scene context" });
+      await user.click(within(currentPanel).getByRole("button", { name: "Add World reference" }));
+      expect(within(currentPanel).getByRole("button", { name: "Choose Edge" })).toBeVisible();
+      await inspectHall();
+    }
+    const panel = await screen.findByRole("complementary", { name: `${scope} context` });
+    expect(within(panel).queryByRole("button", { name: "Choose Edge" })).not.toBeInTheDocument();
+    await user.click(within(panel).getByRole("button", { name: "Add World reference" }));
     await user.click(within(panel).getByRole("button", { name: "Choose Edge" }));
-    expect(await screen.findByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
+    expect(await within(panel).findByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
     view.unmount();
     render(<PlaySurfacePage />);
+    await screen.findByTestId("play-workspace-current");
+    if (scope === "Scene") {
+      expect(screen.queryByRole("button", { name: "Open Edge in the World viewer" })).not.toBeInTheDocument();
+      await inspectHall();
+    }
     expect(await screen.findByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
     expect(putWorldPlayRunContentCommand).toHaveBeenCalledOnce();
     expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
