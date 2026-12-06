@@ -1,11 +1,26 @@
 """Scope navigation is reversible and independent of source/fact authority."""
 import pytest
-from apps.live_control_server.services.native_source_candidate_scope import post_cutoff_source_pairs, preferred_source_pairs
+from apps.live_control_server.services.native_source_candidate_scope import (
+    chronological_passage_handles, post_cutoff_source_pairs, preferred_source_pairs,
+)
 
 
 def display(campaign='longmont-c1', session='session-8', **changes):
     return dict(kind='recap', status='available', origin_matches_current_metadata=True,
         campaign_id=campaign, session_id=session, label=f'{campaign} {session}', **changes)
+
+
+@pytest.mark.parametrize('question, explicit', [
+    ('What was Mara’s route from Ridge to Harbour Dock?', True),
+    ('What did Mara do from Ridge to Harbour Dock, including the stop between?', False),
+])
+def test_chronological_window_distinguishes_explicit_routes(question, explicit):
+    hits = {'start': {'mara', 'ridge'}, 'middle': {'mara', 'camp'}, 'end': {'mara', 'harbour', 'dock'}}
+    addresses = dict(zip(hits, ('first', 'second', 'third'), strict=True))
+    displays = {source: display(session=f'session-{index}')
+                for index, source in enumerate(addresses.values(), start=1)}
+
+    assert chronological_passage_handles(question, hits, addresses, displays) == (set(hits), explicit)
 
 
 @pytest.mark.parametrize('question,expected', [

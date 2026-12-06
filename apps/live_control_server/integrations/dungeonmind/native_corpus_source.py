@@ -661,12 +661,18 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
     hits = {match.pin.evidence_ref_id: set(match.matched_terms) for match in result.matches}
     addresses = {match.pin.evidence_ref_id: (match.pin.source_artifact_id, match.pin.source_revision_id)
                  for match in result.matches}
-    priority = chronological_passage_handles(source_scope_text or user_text, hits, addresses, displays)
-    if not priority and len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES:
-        priority = rare_named_section_handles(user_text, hits)
-    prioritized = result.matches
-    if priority:
-        prioritized = sorted(prioritized, key=lambda match: match.pin.evidence_ref_id not in priority)
+    priority, explicit_route = chronological_passage_handles(source_scope_text or user_text, hits, addresses, displays)
+    over_limit = len(result.matches) > MAX_NATIVE_SPAN_SEARCH_MATCHES
+    if priority and over_limit and not explicit_route:
+        # Inferred chronology breaks ties when the passage limit forces a choice.
+        prioritized = sorted(result.matches, key=lambda match: (
+            -len(match.matched_terms), match.pin.evidence_ref_id not in priority,
+        ))
+    else:
+        if not priority and over_limit:
+            priority = rare_named_section_handles(user_text, hits)
+        prioritized = (sorted(result.matches, key=lambda match: match.pin.evidence_ref_id not in priority)
+                       if priority else result.matches)
     selected = tuple(match.pin.evidence_ref_id for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:

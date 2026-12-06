@@ -544,8 +544,10 @@ def test_named_recap_search_interleaves_sources_before_candidate_cap(monkeypatch
 
 @pytest.mark.parametrize(
     'total, name_matches, chronological, promoted',
-    [(34, 2, False, True), (34, 4, False, False), (34, 2, True, False), (32, 2, False, False)],
-    ids=['rare-name-before-cutoff', 'common-name', 'chronology-first', 'complete-shortlist'],
+    [(34, 2, None, True), (34, 4, None, False), (34, 2, 'explicit', False),
+     (34, 2, 'inferred', False), (32, 2, 'inferred', False), (32, 2, None, False)],
+    ids=['rare-name-before-cutoff', 'common-name', 'explicit-chronology-first',
+         'inferred-chronology-breaks-ties', 'uncapped-chronology-order', 'complete-shortlist'],
 )
 def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     monkeypatch, total, name_matches, chronological, promoted,
@@ -578,7 +580,8 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
         return order, True
 
     if chronological:
-        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles', lambda *_: {refs[-1]})
+        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+                            lambda *_: ({refs[1], refs[-1]}, chronological == 'explicit'))
     monkeypatch.setattr(core, 'search_admitted_native_spans', search)
     monkeypatch.setattr(core, '_open_recap_passages', open_passages)
     passages, incomplete = core._search_published_recaps(
@@ -587,8 +590,10 @@ def test_published_recap_search_prioritizes_rare_names_at_the_read_limit(
     )
 
     ordered = refs[-name_matches:] + refs[:-name_matches] if promoted else refs
-    if chronological:
-        ordered = refs[-1:] + refs[:-1]
+    if chronological == 'explicit' or (chronological == 'inferred' and total == 32):
+        ordered = (refs[1], refs[-1], refs[0], *refs[2:-1])
+    elif chronological == 'inferred':
+        ordered = (refs[1], refs[0], *refs[2:])
     assert passages == ordered[:32]
     assert incomplete is (total > 32)
     assert operations == ['nominate', 'open']
