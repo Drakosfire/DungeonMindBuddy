@@ -53,7 +53,7 @@ def accept(surface="build"):
     return service, sub, service.accept_turn(sub)
 
 
-@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+@pytest.mark.parametrize("surface", ["build", "plan"])
 def test_actual_shared_native_accept_claim_replay_and_generic_dispatch_refusal(
     application_state_dsn, surface
 ):

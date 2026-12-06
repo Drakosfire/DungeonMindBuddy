@@ -1962,6 +1962,7 @@ def claim_turn(
 
     # A fresh native prefix has no attempt-owned events to rebind. It was
     # fully decoded under this transaction's root lock by the claim owner.
+    # Turn write triggers validate the resulting row and do not rewrite it.
     reuse = (
         type(locked_turn) is Turn
         and (locked_turn.world_id, locked_turn.turn_id, locked_turn.revision, locked_turn.status, locked_turn.attempt)
