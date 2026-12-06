@@ -1339,6 +1339,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             pytest.fail("Graph-reference review opened an unrelated authoring page")
 
         monkeypatch.setattr(build_related_pages, "materialize", unexpected_related_page_read)
+        from application_state.content import pages
+
+        monkeypatch.setattr(pages, "read_selected_page_body_in_transaction", unexpected_related_page_read)
         discover_pages = build_related_pages.discover
 
         def discover_after_intent(request):
@@ -4919,18 +4922,26 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
 @pytest.mark.parametrize("enabled", [False, True])
 def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, enabled):
     from application_state.agent_conversation import repository
+    from application_state.content import pages
 
     saved_page_guards = []
+    page_connections = []
     read_pages = AgentConversationService.read_pending_app_pages
     guard_checkpoint = repository.guard_retrieval_checkpoint
+    read_body = pages.read_selected_page_body_in_transaction
+
+    def record_page(conn, *args, **kwargs):
+        page_connections.append(conn)
+        return read_body(conn, *args, **kwargs)
 
     def record_read_guards(service, *args, **kwargs):
         def record_guard(conn, turn, checkpoint):
-            saved_page_guards.append(checkpoint)
+            saved_page_guards.append(conn)
             return guard_checkpoint(conn, turn, checkpoint)
 
         with monkeypatch.context() as patch:
             patch.setattr(repository, "guard_retrieval_checkpoint", record_guard)
+            patch.setattr(pages, "read_selected_page_body_in_transaction", record_page)
             return read_pages(service, *args, **kwargs)
 
     monkeypatch.setattr(AgentConversationService, "read_pending_app_pages", record_read_guards)
@@ -4959,9 +4970,11 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
     assert ("build_app_page_selection_authorized_v1" in kinds) is not enabled
     assert ("build_app_coverage_decided_v1" in kinds) is not enabled
     assert any("source_requirement" in request["questions"] for request in requests) is not enabled
+    first, second = page_connections
+    assert first is second
     if enabled:
-        admitted, settled = saved_page_guards
-        assert admitted is settled
+        guarded, = saved_page_guards
+        assert first is guarded
         ballot = next(request for request in requests if "operation" in request["questions"])
         assert any(candidate["kind"] == "Saved authored Worldbuilding page"
                    and candidate["label"] == "Optional lore" for candidate in ballot["state"]["candidates"])
@@ -4985,24 +4998,27 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
     }
 
 
-def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, tmp_path, monkeypatch):
-    from apps.live_control_server.services import build_related_pages
+@pytest.mark.parametrize("statement_error", [False, True])
+def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, tmp_path, monkeypatch, statement_error):
+    from application_state.content import pages
 
     monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
-    public_materialize = build_related_pages.materialize
+    read_body = pages.read_selected_page_body_in_transaction
     attempted = []
 
-    def materialize(pointer):
-        attempted.append(pointer)
+    def read_selected(conn, document_id, **pins):
+        attempted.append(document_id)
         if len(attempted) == 2:
-            raise ValueError("The second saved page no longer matches its observed revision")
-        return public_materialize(pointer)
+            if statement_error:
+                conn.execute("SELECT 1 / 0")
+            return None
+        return read_body(conn, document_id, **pins)
 
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
-    monkeypatch.setattr(build_related_pages, "materialize", materialize)
+    monkeypatch.setattr(pages, "read_selected_page_body_in_transaction", read_selected)
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,
@@ -5013,7 +5029,7 @@ def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, t
     assert case.turn.status == "interrupted" and not case.writer.calls
     events = case.turn.graph_context_execution.events
     read, = [event for event in events if isinstance(event, t.RelatedPageRead)]
-    assert len(attempted) == 2 and read.page.document_id == attempted[0].document_id
+    assert len(attempted) == 2 and read.page.document_id == attempted[0]
     assert not any(event.kind == "native_read_batch_concluded_v1" for event in events)
 
 
@@ -5077,34 +5093,37 @@ def test_saved_page_ballot_guards_the_next_native_grant(
         assert "native_direct_source_observed_v1" in kinds and len(case.writer.calls) == 1
 
 
-def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
+def test_saved_page_ballot_refuses_replaced_checkpoint_before_io(
     lane, application_state_dsn, tmp_path, monkeypatch,
 ):
     import psycopg
-    from apps.live_control_server.services import build_related_pages
+    from application_state.content import pages
 
     monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
-    public_materialize = build_related_pages.materialize
+    read_pages = AgentConversationService.read_pending_app_pages
     rewrites = []
 
-    def materialize(pointer):
-        snapshot = public_materialize(pointer)
+    def replace_before_read(service, world_id, conversation_id, turn_id, **fields):
         with psycopg.connect(application_state_dsn, options="-c lock_timeout=1000") as conn:
             rewritten = conn.execute(
                 "UPDATE agent.plan_execution_checkpoint c SET revision=c.revision "
-                "FROM agent.turn t WHERE c.turn_id=t.turn_id AND t.world_id=%s AND t.status='running' "
+                "WHERE c.turn_id=%s "
                 "RETURNING c.turn_id",
-                (pointer.world_id,),
+                (turn_id,),
             ).fetchone()
             assert rewritten is not None
             rewrites.append(rewritten[0])
-        return snapshot
+        return read_pages(service, world_id, conversation_id, turn_id, **fields)
+
+    def forbidden_read(*args, **kwargs):
+        pytest.fail("A stale claim opened a saved page")
 
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
-    monkeypatch.setattr(build_related_pages, "materialize", materialize)
+    monkeypatch.setattr(AgentConversationService, "read_pending_app_pages", replace_before_read)
+    monkeypatch.setattr(pages, "read_selected_page_body_in_transaction", forbidden_read)
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="source_lookup", read_optional_page=True,

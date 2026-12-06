@@ -3699,9 +3699,8 @@ class AgentConversationService:
                               expected_revision, expected_attempt, selection_event_id, requests,
                               following_passage_handles=()):
         """Read one eligible Plan ballot group and acknowledge its ordered prefix."""
-        from application_state.content.pages import read_selected_page_body_in_transaction
         from .build_related_pages import (
-            PageReference, RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled, records,
+            effective_catalog, plan_handle, plan_read_enabled, read_selected_saved_page, records,
         )
         from .native_execution import SurfaceNativeExecutionV1
         from .native_retrieval import NativeRetrievalSelectedV1, _current_selection_from_execution
@@ -3770,17 +3769,9 @@ class AgentConversationService:
             failure = None
             for page, (_, event_id, read_id) in zip(pages, requests, strict=True):
                 try:
-                    actual = read_selected_page_body_in_transaction(
-                        conn, page.document_id, world_id=world_id, object_revision=page.registry_revision,
-                        title=page.title, visibility=page.visibility,
-                    )
-                    if actual is None:
-                        raise ApplicationStateConflictError("Selected saved page is no longer available at its exact revision")
-                    markdown, digest = actual
-                    reads.append(RelatedPageRead(
-                        event_id=event_id, read_id=read_id, sequence=len(execution.events) + len(reads),
-                        selection_event_id=selection_event_id, markdown=markdown,
-                        page=PageReference(**page.model_dump(), content_sha256=digest),
+                    reads.append(read_selected_saved_page(
+                        conn, page, event_id=event_id, read_id=read_id,
+                        sequence=len(execution.events) + len(reads), selection_event_id=selection_event_id,
                     ))
                 except (ApplicationStateConflictError, ApplicationStateIntegrityError) as exc:
                     failure = exc
@@ -5055,15 +5046,14 @@ class AgentConversationService:
 
     def read_pending_app_pages(self, world_id, conversation_id, turn_id, *,
                                expected_revision, expected_attempt, requests,
-                               materialize_page, authorize_current_access,
+                               authorize_current_access,
                                checkpoint_handoff=None, runtime_view=None):
-        """Open one admitted ballot's exact pages outside App row locks.
+        """Read App-owned pages and settle their ordered prefix under one claim lock.
 
-        Settle the completed prefix before reporting a materialization failure to
-        the claim owner. Replay uses the original read identities and pointers.
+        The Content query uses the same connection. There is no host materializer
+        or Core read in this transaction. Replay uses the original read identities.
         """
-        from . import types as t
-        from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead
+        from .build_related_pages import RelatedPagesSelection, RelatedPageRead, read_selected_saved_page
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
             shared_build_page_selection)
         world_id = _world_id(world_id)
@@ -5073,35 +5063,35 @@ class AgentConversationService:
                 or any(len(set(column)) != len(requests) for column in zip(*requests))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
-                or not callable(materialize_page) or not callable(authorize_current_access)):
+                or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending page read requires its exact host selection and read/access owners')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        committed = None
         with unit_of_work(_ready_dsn()) as conn:
-            before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
+            current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
-            detached = type(runtime_view) is Turn and runtime_view is not before and runtime_view == before
+            detached = type(runtime_view) is Turn and runtime_view is not current and runtime_view == current
             if guarded_prefix is not None and not detached:
                 raise ApplicationStateConflictError('Pending saved-page runtime view differs from its acknowledged Turn')
-            events = before.graph_context_execution.events
+            events = current.graph_context_execution.events
             if shared_build_page_catalog(events) is not None:
                 try:
                     pages = tuple(shared_build_page_selection(events, document_id) for document_id, _, _ in requests)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
             else:
-                catalogs = [event for event in before.graph_context_execution.events
-                            if type(event) is BuildAppPageCatalogObservedV1]
-                selections = [event for event in before.graph_context_execution.events if type(event) is RelatedPagesSelection]
+                catalogs = [event for event in events if type(event) is BuildAppPageCatalogObservedV1]
+                selections = [event for event in events if type(event) is RelatedPagesSelection]
                 offered = {page.document_id: page for catalog in catalogs for page in catalog.pages}
                 if (len(catalogs) != 1 or len(selections) != 1
                         or any(document_id not in offered or document_id not in selections[0].document_ids
                                for document_id, _, _ in requests)):
                     raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
                 pages = tuple((offered[document_id], selections[0]) for document_id, _, _ in requests)
-            if authorize_current_access(conn, before, tuple(pointer for pointer, _ in pages)) is not True:
+            if authorize_current_access(conn, current, tuple(pointer for pointer, _ in pages)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the selected saved page')
-            if before.claim_expires_at <= repo.database_clock(conn):
+            if current.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending saved-page claim expired before materialization')
             by_document = {event.page.document_id: event for event in events if type(event) is RelatedPageRead}
             event_ids = {event.event_id for event in events}
@@ -5118,29 +5108,22 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
                 pending.append((pointer, selection.event_id, event_id, read_id))
             if not pending:
-                return runtime_view if detached else before, False, None
-            sequence = len(events)
-            if guarded_prefix is None and _locked_pending_append_input(before, authorize_current_access) is not None:
-                checkpoint = repo.capture_retrieval_checkpoint(conn, before)
+                return runtime_view if detached else current, False, None
+            if guarded_prefix is None and _locked_pending_append_input(current, authorize_current_access) is not None:
+                checkpoint = repo.capture_retrieval_checkpoint(conn, current)
                 if checkpoint is not None:
-                    guarded_prefix = before, checkpoint
-            if guarded_prefix is None:
-                frozen = (before.graph_context_receipt.context_receipt_sha256,
-                          before.graph_context_execution.execution_policy_sha256,
-                          t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
-        reads = []
-        failure = None
-        for pointer, selection_id, event_id, read_id in pending:
+                    guarded_prefix = current, checkpoint
+            reads = []
+            failure = None
             try:
-                materialized = materialize_page(pointer.model_copy())
-                if type(materialized) is not dict or set(materialized) != set(PageReference.model_fields) | {'markdown'}:
-                    raise ValueError('Pending page materialization must return the exact public App snapshot')
-                read = RelatedPageRead(event_id=event_id, sequence=sequence + len(reads), read_id=read_id,
-                    selection_event_id=selection_id, markdown=materialized['markdown'],
-                    page=PageReference.model_validate({key: value for key, value in materialized.items() if key != 'markdown'}))
-                if any(getattr(read.page, key) != getattr(pointer, key) for key in PagePointer.model_fields):
-                    raise ValueError('Pending page materialization changed the selected saved pointer')
-                reads.append(read)
+                # A statement error can roll back the read group without
+                # releasing the outer claim or losing its verified prefix.
+                with conn.transaction():
+                    for pointer, selection_id, event_id, read_id in pending:
+                        reads.append(read_selected_saved_page(
+                            conn, pointer, event_id=event_id, read_id=read_id,
+                            sequence=len(events) + len(reads), selection_event_id=selection_id,
+                        ))
             except Exception as exc:
                 if isinstance(exc, (ValueError, TypeError, KeyError, AttributeError)):
                     failure = ApplicationStateValidationError(str(exc))
@@ -5149,24 +5132,11 @@ class AgentConversationService:
                     failure = exc
                 if not reads:
                     raise failure
-                break
-        committed = None
-        with unit_of_work(_ready_dsn()) as conn:
-            current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
-            if guarded_prefix is None:
-                actual = (current.graph_context_receipt.context_receipt_sha256,
-                          current.graph_context_execution.execution_policy_sha256,
-                          t.canonical_sha256(current.graph_context_execution), current.submitted_intent_fingerprint_v2)
-                if actual != frozen:
-                    raise ApplicationStateConflictError('Pending request or execution changed during saved-page materialization')
             if authorize_current_access(conn, current, tuple(read.page for read in reads)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
             if guarded_prefix is not None:
                 checkpoint = guarded_prefix[1]
                 if detached and type(checkpoint_handoff) is NativeCheckpointHandoff:
-                    if runtime_view != current:
-                        raise ApplicationStateConflictError('Pending saved-page runtime view changed during materialization')
                     updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
                         guarded_image=checkpoint, retain_checkpoint=True, runtime_view=runtime_view)
                 else:

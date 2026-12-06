@@ -1657,7 +1657,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
     def read_pending_app_pages(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, requests: tuple[tuple[UUID, UUID, UUID], ...],
-        materialize_page: Callable[..., Any], authorize_current_access: Callable[..., bool],
+        authorize_current_access: Callable[..., bool],
         checkpoint_handoff: NativeCheckpointHandoff | None = None,
         runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool, Exception | None]: ...

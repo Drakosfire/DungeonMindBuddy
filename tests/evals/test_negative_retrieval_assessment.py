@@ -429,6 +429,27 @@ def test_page_probe_hashes_returned_body_without_retaining_text(monkeypatch):
     assert "returned_content_sha256" not in records[0]
 
 
+def test_page_probe_observes_typed_saved_page_without_exporting_body(monkeypatch):
+    from hashlib import sha256
+    from types import SimpleNamespace
+    from application_state.agent_conversation import build_related_pages as typed_pages
+    from evals.negative_retrieval.related_page_probe import observe_related_page_owners
+
+    body = "Synthetic private body."
+    digest = sha256(body.encode()).hexdigest()
+    pointer = SimpleNamespace(world_id="w", document_id="d", registry_revision=1)
+    page = SimpleNamespace(**vars(pointer), content_sha256=digest)
+    result = SimpleNamespace(page=page, markdown=body)
+    monkeypatch.setattr(typed_pages, "read_selected_saved_page", lambda conn, pointer, **kwargs: result, raising=False)
+    with observe_related_page_owners() as records:
+        assert typed_pages.read_selected_saved_page(None, pointer) is result
+    assert records == [{"owner": "related_page_materialization", "state": "returned",
+                        "world_id": "w", "document_id": "d", "registry_revision": 1,
+                        "returned_world_id": "w", "returned_document_id": "d",
+                        "returned_registry_revision": 1, "returned_content_sha256": digest}]
+    assert body not in repr(records)
+
+
 def test_page_probe_distinguishes_direct_metadata_from_catalog_and_body(monkeypatch):
     from types import SimpleNamespace
     from evals.negative_retrieval import related_page_probe as probe
@@ -2495,12 +2516,15 @@ def test_pending_page_probe_witnesses_admitted_app_acquisition(monkeypatch, choi
         adapter.fence.renewer.update_turn(state.turn)
         monkeypatch.setattr(build_related_pages, "discover", lambda request: [page.model_dump(mode="json")])
 
-        def materialize(pointer):
-            assert pointer == page
-            text = "Synthetic saved page."
-            return dict(pointer.model_dump(mode="json"), content_sha256=sha256(text.encode()).hexdigest(), markdown=text)
+        from application_state.content import pages as content_pages
 
-        monkeypatch.setattr(build_related_pages, "materialize", materialize)
+        def read_body(conn, document_id, *, world_id, object_revision, title, visibility):
+            assert (document_id, world_id, object_revision, title, visibility) == (
+                page.document_id, page.world_id, page.registry_revision, page.title, page.visibility)
+            text = "Synthetic saved page."
+            return text, sha256(text.encode()).hexdigest()
+
+        monkeypatch.setattr(content_pages, "read_selected_page_body_in_transaction", read_body)
         harness = BuildJevHarness(decision_transport=Transport())
         harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
         with observe_related_page_owners() as records:

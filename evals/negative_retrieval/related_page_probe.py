@@ -24,12 +24,13 @@ def observe_related_page_owners():
     try:
         from apps.live_control_server.services import build_related_pages
 
-        def watch(name, function):
+        def watch(name, function, *, typed=False):
             @wraps(function)
             def wrapped(*args, **kwargs):
                 row = {"owner": name, "state": "entered"}
-                if name == "related_page_materialization" and args:
-                    pointer = args[0]
+                if name == "related_page_materialization":
+                    pointer_index = int(typed)
+                    pointer = args[pointer_index] if len(args) > pointer_index else kwargs.get("pointer")
                     get = pointer.get if isinstance(pointer, dict) else lambda key: getattr(pointer, key, None)
                     identity = get("document_id")
                     if isinstance(identity, (str, UUID)) and str(identity):
@@ -53,15 +54,17 @@ def observe_related_page_owners():
                     # Store no body; record its digest only when the actual
                     # returned text and declared digest agree. Malformed
                     # results remain unproven without changing owner behavior.
-                    if name == "related_page_materialization" and isinstance(result, dict):
-                        body = result.get("markdown")
+                    if name == "related_page_materialization" and (isinstance(result, dict) or typed):
+                        page = getattr(result, "page", None) if typed else result
+                        get_result = page.get if isinstance(page, dict) else lambda key: getattr(page, key, None)
+                        body = getattr(result, "markdown", None) if typed else result.get("markdown")
                         try:
                             body_hash = sha256(body.encode("utf-8")).hexdigest() if isinstance(body, str) else None
                         except UnicodeError:
                             body_hash = None
-                        if body_hash is not None and result.get("content_sha256") == body_hash:
-                            world, document, revision = (result.get("world_id"), result.get("document_id"),
-                                                         result.get("registry_revision"))
+                        if body_hash is not None and get_result("content_sha256") == body_hash:
+                            world, document, revision = (get_result("world_id"), get_result("document_id"),
+                                                         get_result("registry_revision"))
                             if (isinstance(world, str) and world and isinstance(document, (str, UUID))
                                     and str(document) and type(revision) is int and revision > 0):
                                 row.update(returned_world_id=world, returned_document_id=str(document),
@@ -81,6 +84,11 @@ def observe_related_page_owners():
         with ExitStack() as stack:
             stack.enter_context(patch.object(build_related_pages, "discover", watch("related_catalog_discovery", build_related_pages.discover)))
             stack.enter_context(patch.object(build_related_pages, "materialize", watch("related_page_materialization", build_related_pages.materialize)))
+            from application_state.agent_conversation import build_related_pages as typed_pages
+            typed_read = getattr(typed_pages, "read_selected_saved_page", None)
+            if callable(typed_read):
+                stack.enter_context(patch.object(typed_pages, "read_selected_saved_page",
+                    watch("related_page_materialization", typed_read, typed=True)))
             direct = getattr(pending, "_lookup_current_saved_page", None)
             if callable(direct):
                 stack.enter_context(patch.object(pending, "_lookup_current_saved_page", watch("current_page_metadata", direct)))

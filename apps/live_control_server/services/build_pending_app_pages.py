@@ -26,12 +26,11 @@ def _commit(adapter, method, **fields):
 
 def acquire_selected_app_pages(adapter, document_ids):
     from .agent_turn_service import _require_fresh_execution_append
-    from .build_related_pages import materialize
 
     requests = tuple((document_id, uuid4(), uuid4()) for document_id in document_ids)
     if requests:
         updated, fresh, failure = adapter.fence.commit('read_pending_app_pages', requests=requests,
-            materialize_page=materialize, authorize_current_access=adapter.pending_build_access)
+            authorize_current_access=adapter.pending_build_access)
         adapter.turn = _require_fresh_execution_append((updated, fresh))
         if failure is not None:
             raise failure

@@ -72,6 +72,25 @@ class RelatedPageRead(Frozen):
         return self
 
 
+def read_selected_saved_page(conn, pointer: PagePointer, *, event_id: UUID, read_id: UUID,
+                             selection_event_id: UUID, sequence: int) -> RelatedPageRead:
+    """Bind exact Content bytes to one already-admitted saved-page selection."""
+    from application_state.content.pages import read_selected_page_body_in_transaction
+    from application_state.errors import ApplicationStateConflictError
+
+    body = read_selected_page_body_in_transaction(
+        conn, pointer.document_id, world_id=pointer.world_id,
+        object_revision=pointer.registry_revision, title=pointer.title, visibility=pointer.visibility,
+    )
+    if body is None:
+        raise ApplicationStateConflictError("Selected saved page is no longer available at its exact revision")
+    markdown, digest = body
+    return RelatedPageRead(
+        event_id=event_id, read_id=read_id, sequence=sequence, selection_event_id=selection_event_id,
+        page=PageReference(**pointer.model_dump(), content_sha256=digest), markdown=markdown,
+    )
+
+
 class RelatedPageInclusion(Frozen):
     kind: Literal["build_related_page_inclusion_v1"] = "build_related_page_inclusion_v1"
     event_id: UUID
