@@ -1596,6 +1596,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, event_id: UUID,
         discover_pages: Callable[..., Any], authorize_current_access: Callable[..., bool],
+        runtime_view: Turn | None = None, checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def authorize_pending_app_page_selection(
@@ -2004,15 +2005,12 @@ class _ClaimFence:
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                             "record_pending_build_writer_selection", "read_pending_app_pages",
+                            "observe_pending_build_app_catalog", "settle_pending_build_source",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                             fields["runtime_view"] = current
                         elif method_name in {"record_pending_native_selection", "authorize_pending_build_writer"}:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
-                        elif method_name == "settle_pending_build_source":
-                            self._checkpoint_handoff.committed = None
-                            fields["checkpoint_handoff"] = self._checkpoint_handoff
-                            fields["runtime_view"] = current
                         else:
                             self._checkpoint_handoff.committed = None
                     with measure("native_writer_authorization_persistence"):
