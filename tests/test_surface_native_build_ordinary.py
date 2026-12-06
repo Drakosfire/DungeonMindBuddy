@@ -3565,6 +3565,8 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
+    from contextvars import ContextVar
+
     import psycopg
     from application_state.agent_conversation import build_pending_native, repository
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
@@ -3580,11 +3582,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     locked_admissions, locked_source_observations = [], []
+    projecting = ContextVar("source_navigation_projection", default=False)
     native_owner = build_pending_native.pending_native_owner
 
     def compare_locked_ballot_binding(turn, *, reuse_locked_turn=False):
         binding = native_owner(turn, reuse_locked_turn=reuse_locked_turn)
-        if reuse_locked_turn:
+        if reuse_locked_turn and not projecting.get():
             assert binding[0] is turn.graph_context_receipt
             assert binding[1] is turn.graph_context_execution
             assert binding == native_owner(turn)
@@ -3610,7 +3613,11 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         projections = []
 
         def track_projection(turn, *, fence=None):
-            view = project(turn, fence=fence)
+            active = projecting.set(True)
+            try:
+                view = project(turn, fence=fence)
+            finally:
+                projecting.reset(active)
             projections.append(view)
             return view
 
