@@ -2,6 +2,7 @@
 from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from dungeonmind.application.vnext import list_admitted_native_text_sources
@@ -92,19 +93,27 @@ def test_source_origin_stays_exact_after_later_admission(source_case):
 
 def test_attached_recap_uses_the_published_pin_and_attempt_allowance(source_case, monkeypatch):
     from application_state.agent_conversation.authored_graph_references import validate_selected_source_read
-    from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
+    from application_state.agent_conversation.native_corpus import NativeAuthoredSourceReadV1, NativePublishedRecapCatalogV1
+    from application_state.agent_conversation.play_authored_sources import PlayAuthoredSourceContextV1
+    from apps.live_control_server.services.native_play_graph_owner import prepare_authored_sources
     from tests.test_native_direct_source_selection import install_recap_passage_reader
 
-    fragment = BODY[BODY.index('# Episode'):].encode()
-    start = BODY.encode().index(fragment)
-    admit(source_case, body=BODY, recap=True, spans=[dict(client_ref='recap-passage', evidence_role='context',
-        start_byte=start, end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest(),
-        domain_metadata=[dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
-            payload={'context_type': 'recap_passage', 'planned': False})])])
+    fragment = ('# Episode\n' + '🌿 The party crossed the old bridge.\n' * 600).encode()
+    prefix = ('# Opening\n' + 'Earlier facts.\n' * 1400).encode()
+    body = prefix + fragment
+    start = len(prefix)
+    tags = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+        payload={'context_type': 'recap_passage', 'planned': False})]
+    admit(source_case, body=body.decode(), recap=True, spans=[
+        dict(client_ref='whole-recap', evidence_role='context', start_byte=0, end_byte=len(body),
+            expected_slice_sha256=sha256(body).hexdigest(), domain_metadata=tags),
+        dict(client_ref='recap-passage', evidence_role='context', start_byte=start, end_byte=len(body),
+            expected_slice_sha256=sha256(fragment).hexdigest(), domain_metadata=tags),
+    ])
     context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
         repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
     source, = list_admitted_native_text_sources(context.access).sources
-    evidence_ref, = source.evidence_ref_ids
+    evidence_ref = source.evidence_ref_ids[0]
     preview = owner.open_admitted_native_text(context.access, evidence_ref)
     view_type = type(context.access.source_view)
     requested = []
@@ -145,6 +154,18 @@ def test_attached_recap_uses_the_published_pin_and_attempt_allowance(source_case
     assert owner.reopen_published_recap_passage(context, authority=context.authority, catalog=catalog, principal=GM) == excerpt.text
     with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
         owner.read_authored_source(context, ref, reserve_transfer=budget.reserve)
+
+    retained = NativeAuthoredSourceReadV1(event_id=uuid4(), capture_event_id=uuid4(), sequence=1,
+        reference_index=0, catalog=catalog, excerpt=excerpt)
+    refs = AuthoredReferencesV2(references=(ref,))
+    frozen = PlayAuthoredSourceContextV1(authority=context.authority, references=refs)
+    turn = SimpleNamespace(graph_context_receipt=SimpleNamespace(authored_source_context=frozen),
+        graph_context_execution=SimpleNamespace(events=(retained,)))
+    request = SimpleNamespace(surface=SimpleNamespace(surface_id='play'), authored_references=refs)
+    resumed = prepare_authored_sources(request, GM, existing_turn=turn, prepared=context)
+    assert resumed.reads[0].excerpt == excerpt
+    with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
+        owner.read_authored_source(context, ref, reserve_transfer=resumed.recap_transfer_budget.reserve)
 
 
 def test_generic_bundle_retains_distinct_source_extents_and_refuses_conflicting_snapshots(source_case):

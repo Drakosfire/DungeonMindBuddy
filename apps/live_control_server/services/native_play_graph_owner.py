@@ -47,6 +47,7 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         return None
     if request.surface.surface_id != 'play' or principal is None or principal.role != 'gm':
         raise ValueError('Play source references require the exact GM-owned Play request')
+    budget = NativeRecapTransferBudget()
     if existing_turn is not None:
         receipt = existing_turn.graph_context_receipt
         frozen = getattr(receipt, 'authored_source_context', None)
@@ -59,15 +60,15 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         # refreshes current access to those exact original-revision members.
         from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
         from ..integrations.dungeonmind.native_corpus_source import (
-            is_recap_artifact, read_native_corpus_member, reopen_published_recap_passage,
+            is_recap_artifact, read_native_corpus_member, reopen_published_recap_passages,
         )
         if prepared is None:
             prepared=prepare_native_source_context(managed_world_id=frozen.authority.managed_world_id,
                 principal=principal,revision_id=frozen.authority.revision_id)
         for row in captured:
             if isinstance(row.catalog, NativePublishedRecapCatalogV1):
-                text = reopen_published_recap_passage(prepared, authority=frozen.authority,
-                    catalog=row.catalog, principal=principal)
+                text, = reopen_published_recap_passages(prepared, authority=frozen.authority,
+                    catalogs=(row.catalog,), principal=principal, reserve_transfer=budget.reserve)
             else:
                 if is_recap_artifact(row.catalog.source.artifact):
                     raise ValueError('Choose an exact published recap passage')
@@ -78,12 +79,11 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
             if text != row.excerpt.text:
                 raise ValueError('Retained Play source is no longer readable at its original extent')
         return PreparedPlayAuthoredSources(frozen, tuple(PreparedPlaySourceRead(
-            row.reference_index, row.catalog, row.excerpt) for row in captured))
+            row.reference_index, row.catalog, row.excerpt) for row in captured), budget)
     if prepared is None:
         prepared = prepare_native_source_context(managed_world_id=request.owner_scope.world_id,
             principal=principal)
     ctx = PlayAuthoredSourceContextV1(authority=prepared.authority, references=refs)
-    budget = NativeRecapTransferBudget()
     rows = []
     for index, ref in enumerate(refs.references):
         catalog, excerpt = read_authored_source(prepared, ref, reserve_transfer=budget.reserve)

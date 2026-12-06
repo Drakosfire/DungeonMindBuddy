@@ -296,14 +296,16 @@ def authored_recap_choices(prepared, opened):
     for key, record in zip(selected_keys, access.source_view.get_native_span_metadata(selected_keys), strict=True):
         if record is None or record.proof.evidence_ref_id != keys[key]:
             continue
-        pin = _recap_span_pin(record.artifact, record.revision, record.proof)
-        if (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != (
+        if (record.artifact.source_artifact_id, record.revision.source_revision_id, record.revision.content_sha256) != (
                 opened.source_artifact_id, opened.source_revision_id, opened.body_sha256):
             raise ValueError('Published recap choice differs from the opened preview')
-        if record.body_size != body_bytes or pin.end_byte > body_bytes:
+        proof = record.proof
+        if record.body_size != body_bytes or not 0 <= proof.start_byte < proof.end_byte <= body_bytes:
             raise ValueError('Published recap choice exceeds the opened preview')
-        if pin.end_byte - pin.start_byte >= body_bytes:
+        width = proof.end_byte - proof.start_byte
+        if width >= body_bytes or width > MAX_NATIVE_TEXT_PASSAGE_BYTES:
             continue
+        pin = _recap_span_pin(record.artifact, record.revision, proof)
         choices.append(dict(evidence_ref_id=pin.evidence_ref_id, section_id=published_recap_section_id(pin),
             byte_start=pin.start_byte, byte_end=pin.end_byte))
     return tuple(sorted(choices, key=lambda row: (row['byte_start'], row['byte_end'], row['evidence_ref_id'])))
