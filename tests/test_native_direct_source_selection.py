@@ -544,7 +544,7 @@ def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monke
     assert epochs == [first.authority.acquisition_epoch, second.authority.acquisition_epoch]
 
 
-@pytest.mark.parametrize('outcome', ['complete', 'failure', 'epoch-change'])
+@pytest.mark.parametrize('outcome', ['complete', 'failure', 'epoch-change', 'mixed'])
 def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     publication_lane, tmp_path, monkeypatch, outcome,
 ):
@@ -552,7 +552,9 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     import dungeonmind.application.vnext as vnext
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    bodies = tuple(f'# Chapter {index}\n\nDistinct evidence for the bridge {index}.\n' for index in range(2))
+    mixed = outcome == 'mixed'
+    bodies = tuple(f'# Chapter {index}\n\nDistinct evidence for the bridge {index}.\n'
+                   for index in range(3 if mixed else 2))
     extra_sources = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
     source_ids = {'human-selected-source', *(digest for digest, _ in extra_sources)}
     publish = vnext.publish_native_text_source_evidence
@@ -563,7 +565,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
             kwargs['request'] = request.model_copy(update={'source_classification': 'dungeonbuddy.source:worldbuilding'})
         return publish(**kwargs)
 
-    adapters, snapshots, opened = [], [], []
+    adapters, snapshots, opened, groups = [], [], [], []
     reader = core.DirectNativeSourceBatch.read_body_group
     refresh = core.refresh_native_text_source_access_scope
     open_member = core.open_native_corpus_member
@@ -576,7 +578,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         adapter = adapters[-1]
         turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.fence.turn.turn_id)
         grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
-        assert len(grants) == 3
+        assert len(grants) == (5 if mixed else 3)
         assert not any(type(event) is NativeDirectSourceObservedV1 for event in turn.graph_context_execution.events)
         opened.append(prepared.admitted_source_metadata[0].source_artifact.source_artifact_id)
         if outcome == 'failure' and len(opened) == 2:
@@ -584,6 +586,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         return open_member(prepared, evidence_id)
 
     def identify_group(batch, keys, **kwargs):
+        groups.append(keys)
         count = len(snapshots)
         result = reader(batch, keys, **kwargs)
         assert len(snapshots) - count == 2
@@ -598,6 +601,18 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     monkeypatch.setattr(core, 'refresh_native_text_source_access_scope', count_refresh)
     monkeypatch.setattr(core, 'open_native_corpus_member', inspect_read)
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read_body_group', identify_group)
+    if mixed:
+        # Put the existing unrelated recap between the first Worldbuilding
+        # source and the three that can share a scope.
+        metadata = core.NativeCorpusContext.admitted_source_metadata.func
+        positions = {sha256(bodies[0].encode()).hexdigest(): 0,
+                     sha256(b'An unrelated later session.').hexdigest(): 1}
+
+        def ordered_metadata(context):
+            return tuple(sorted(metadata(context),
+                key=lambda item: positions.get(item.source_revision.content_sha256, 2)))
+
+        monkeypatch.setattr(core.NativeCorpusContext, 'admitted_source_metadata', property(ordered_metadata))
     if outcome == 'epoch-change':
         is_current = core.DirectNativeSourceBatch.group_is_current
 
@@ -607,16 +622,22 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         monkeypatch.setattr(core.DirectNativeSourceBatch, 'group_is_current', epoch_changed)
 
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-        native_body='direct_support', direct_source='full-document', native_source_text=bodies[0],
+        native_body='direct_support', direct_source=True if mixed else 'full-document', native_source_text=bodies[0],
         native_corpus_sources=extra_sources, before_provider=lambda adapter, _: adapters.append(adapter),
         capture_pending=True, dispatch=send)
     turn = case.turn
     if outcome != 'failure':
         assert turn.status == 'completed', case.response.text
-        assert len(turn.completion.native_body_citations) == 3
+        assert len(turn.completion.native_body_citations) == (4 if mixed else 3)
     grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
     observed = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceObservedV1]
     expected = [grant.source_artifact_id for grant in grants]
+    keys, = groups
+    if mixed:
+        assert grants[1].content_sha256 == sha256(b'An unrelated later session.').hexdigest()
+        assert observed[1].excerpt is None
+        assert [row[0] for row in keys] == expected[2:]
+        expected.pop(1)
     if outcome == 'failure':
         assert turn.status == 'interrupted' and turn.completion is None
         assert opened == expected[:2]
@@ -624,7 +645,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     else:
         assert opened == (expected * 2 if outcome == 'epoch-change' else expected)
         assert [event.authorization_event_id for event in observed] == [grant.event_id for grant in grants]
-        for index, event in enumerate(observed):
+        for index, event in enumerate(row for row in observed if row.excerpt is not None):
             url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{turn.turn_id}/native-body-excerpts/{index}'
             response = case.client.get(url)
             assert response.status_code == 200 and response.json()['content'] == event.excerpt.text
