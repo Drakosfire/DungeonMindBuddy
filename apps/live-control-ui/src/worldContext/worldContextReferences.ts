@@ -1,0 +1,46 @@
+import type { JSONContent } from "@tiptap/core";
+import { isValidGraphNodeId } from "../tiptap/references/runbookReferences";
+
+export const WORLD_CONTEXT_ROLES = ["Location", "Present", "Relevant", "Map", "Source"] as const;
+export type WorldContextRole = typeof WORLD_CONTEXT_ROLES[number];
+
+export type WorldContextReference = {
+  nodeId: string;
+  label: string;
+  role: WorldContextRole;
+  explicit?: boolean;
+};
+
+function graphReference(node: JSONContent, role: WorldContextRole): WorldContextReference | undefined {
+  const attrs = node.attrs;
+  if (node.type !== "runbookReference" || attrs?.refType !== "graph-node"
+    || typeof attrs.refId !== "string" || !isValidGraphNodeId(attrs.refId)) return;
+  const label = typeof attrs.label === "string" && attrs.label.trim() ? attrs.label : attrs.refId;
+  return { nodeId: attrs.refId, label, role };
+}
+
+export function explicitWorldContextEntry(node: JSONContent): WorldContextReference | undefined {
+  if (node.type !== "paragraph" || node.content?.length !== 2) return;
+  const [label, link] = node.content;
+  const role = WORLD_CONTEXT_ROLES.find(value => label.type === "text" && !label.marks?.length
+    && label.text?.trimEnd() === `${value}:`);
+  const reference = role && graphReference(link, role);
+  return reference ? { ...reference, explicit: true } : undefined;
+}
+
+export function worldContextReferences(content: readonly JSONContent[]): WorldContextReference[] {
+  const references = new Map<string, WorldContextReference>();
+  function visit(node: JSONContent) {
+    const reference = graphReference(node, "Relevant");
+    if (reference && !references.has(`Relevant:${reference.nodeId}`)) {
+      references.set(`Relevant:${reference.nodeId}`, reference);
+    }
+    node.content?.forEach(visit);
+  }
+  for (const node of content) {
+    const reference = explicitWorldContextEntry(node);
+    if (reference) references.set(`${reference.role}:${reference.nodeId}`, reference);
+    else visit(node);
+  }
+  return [...references.values()];
+}

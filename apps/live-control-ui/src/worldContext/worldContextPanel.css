@@ -1,0 +1,33 @@
+.world-context-panel {
+  margin-block: 1rem;
+  padding: 0.85rem 1rem;
+  border: 1px solid var(--ui-border, #526178);
+  border-radius: 0.6rem;
+  background: var(--ui-background-panel, #1b202a);
+  color: var(--ui-text, #f1f5fb);
+}
+
+.world-context-panel :is(h3, h4, p) {
+  margin: 0;
+}
+
+.world-context-panel__group {
+  margin-top: 0.65rem;
+}
+
+.world-context-panel__group ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+  padding: 0;
+  margin: 0.25rem 0 0;
+  list-style: none;
+}
+
+.world-context-panel button {
+  border: 1px solid #526178;
+  border-radius: 0.35rem;
+  background: #242c39;
+  color: #f1f5fb;
+  padding: 0.3rem 0.55rem;
+}

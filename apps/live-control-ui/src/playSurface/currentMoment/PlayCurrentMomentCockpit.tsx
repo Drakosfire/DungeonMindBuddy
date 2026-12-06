@@ -1,3 +1,5 @@
+import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
+import { worldContextReferences } from "../../worldContext/worldContextReferences";
 import {
   useWorldPlanGraphReferenceActivation,
   WorldPlanGraphReferenceActivationProvider,
@@ -212,7 +214,11 @@ function narrowPlayViewport(): boolean {
 
 function WorldReferenceSceneCard(props: ComponentProps<typeof SceneCard>) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
-  return <SceneCard {...props} onActivateGraphNode={activateNode} />;
+  const references = worldContextReferences(props.scene.bodyContent ?? []);
+  return <>
+    <SceneCard {...props} onActivateGraphNode={activateNode} />
+    {references.length > 0 && <WorldContextPanel title="Scene context" references={references} onOpen={activateNode} />}
+  </>;
 }
 
 function PlaySceneCard(props: ComponentProps<typeof SceneCard>) {
