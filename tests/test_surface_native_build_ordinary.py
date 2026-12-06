@@ -4060,7 +4060,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 expected_revision=turn.revision, execution=execution,
             )
         assert guarded_checkpoint is not None and guarded_checkpoint.marker_version is not None
-        if interrupt_after is None:
+        if interrupt_after is None and finish_after_reads:
             with conn.transaction(force_rollback=True):
                 conn.execute("""
                     CREATE FUNCTION pg_temp.shift_writer_write_time() RETURNS trigger LANGUAGE plpgsql AS $$
