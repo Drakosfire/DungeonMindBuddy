@@ -764,7 +764,7 @@ it("adds a World reference from the scene sidebar without moving the Plan editor
   const location = `/plan?world=${owner}&documentId=${record.document_id}&view=cards`;
   window.history.replaceState({}, "", location);
   const { catalog } = nativeGraphActivationFixture();
-  vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(catalog);
+  const lookup = vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(catalog);
   vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at Plan writer"));
   render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
   const card = await screen.findByRole("region", { name: "Focused Plan scene" });
@@ -780,6 +780,7 @@ it("adds a World reference from the scene sidebar without moving the Plan editor
   fireEvent.click(await tools.findByRole("button", { name: "Add Ironveil Warehouse", exact: true }));
   expect(tools.getByRole("button", { name: "Open Ironveil Warehouse in the World viewer" })).toBeInTheDocument();
   expect(search).toHaveFocus();
+  expect(lookup).toHaveBeenCalledTimes(1);
   expect(tools.queryByRole("button", { name: "Refresh reviewed Graph" })).not.toBeInTheDocument();
   expect(within(card).getByTestId("world-owned-plan-markdown-editor")).toBe(editor);
 });
