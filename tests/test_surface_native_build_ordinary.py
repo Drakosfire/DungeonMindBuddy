@@ -3657,14 +3657,27 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         return reader(*args, **kwargs)
 
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", read_without_app_lock)
-    from application_state.agent_conversation import native_execution
+    from application_state.agent_conversation import native_execution, native_plan_statements
 
     validate_suffix = native_execution._append_owned_pending_read_events
     compared_suffixes = []
     writer_selection_suffix = []
 
     def compare_with_original_codec(turn, events):
-        candidate = validate_suffix(turn, events)
+        graph_folds = []
+        fold = native_plan_statements.validate_selected_record_events
+
+        def record_fold(query, execution):
+            graph_folds.append(True)
+            return fold(query, execution)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(native_plan_statements, "validate_selected_record_events", record_fold)
+            candidate = validate_suffix(turn, events)
+        source_only = all(event.kind.startswith(
+            ("native_direct_source_", "native_body_search_", "native_body_read_")) for event in events)
+        if source_only:
+            assert graph_folds == []
         prior = turn.graph_context_execution
         assert all(a is b for a, b in zip(prior.events, candidate.events))
         assert candidate.events[len(prior.events):] == list(events)
