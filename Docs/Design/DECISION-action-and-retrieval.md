@@ -779,8 +779,8 @@ On the first shared native claim with an empty execution, App already owns a dec
 
 In the fixed-response writer-off Build pair, the claim recorded **two to one** Turn decodes, **eight to seven** SELECTs, one commit and zero full Turn copies. All four Jev requests, four ordered source reads and the 6,652-byte writer packet matched. Claim elapsed was **55.9 → 57.9 ms** and dispatch to writer-ready was **759.1 → 732.9 ms**. The App checks observed one fresh-claim decode on Build, Plan and ordinary Play. After an injected lost acknowledgement, a repeated claim reopened the same live attempt.
 
-Ordinary request-first Plan can carry the fresh, empty claim into initial
-intent. The claim UPDATE checks that the admitted root fields survived the
+Request-first Plan and the ordinary pending Play opening carry the fresh,
+empty claim into initial intent. The claim UPDATE checks that the admitted root fields survived the
 write and returns its exact PostgreSQL row version. App retains the typed Turn
 privately after commit. Intent locks the current conversation and claim,
 verifies the row version, provenance, and empty checkpoint and Rules state,
@@ -795,6 +795,17 @@ exact Jev inputs and writer packets. The one decode is the initial claim.
 Combined App time was **69.55 → 61.92 ms** for the source-required pair and
 **69.14 → 68.50 ms** for the anchored pair. Use these pairs to isolate the
 removed read and decode. [Ordinary Plan checks](../../tests/test_native_plan_assertions.py)
+
+The source-required and anchored Play pairs at held compositions `2bceb5c633d8`
+and `ad71f8369f6f` both used **two to one** full Turn decodes and **26 to 23**
+SELECTs across claim and first authorization. The claim keeps the sole decode.
+Each pair kept two commits, zero full Turn copies, and exact Jev inputs and
+writer packets. Combined App time was **80.08 → 80.86 ms** with sources and
+**71.19 → 69.83 ms** when anchored. With the held preparation continuation,
+both Play Jev authorizations and their outcomes and selections had zero full
+Turn decodes. The ordinary controls reopen the exact citation and refuse
+changed roots, references and an unexpected marker before the first Jev send.
+[Ordinary Play controls](../../tests/test_play_authored_source_references.py)
 
 The [priority queue](../Roadmaps/ROADMAP-shared-retrieval.md#restore-the-admitted-turn-and-remove-redundant-app-work) starts by restoring the guarded Build ballot owner. Batch compatible reads from one ballot and delete repeated prefix proofs in separate slices. Keep the shipped trace-snapshot and progress-write deletions as regression checks. Each slice preserves the current claim, its recovery facts, and exact evidence. [Trace snapshots](https://github.com/Drakosfire/DungeonMindBuddy/pull/6080#issuecomment-7440681036) · [Graph progress](https://github.com/Drakosfire/DungeonMindBuddy/pull/6092#issuecomment-7441527640) · [Source progress](https://github.com/Drakosfire/DungeonMindBuddy/pull/6095#issuecomment-7441947956)
 
