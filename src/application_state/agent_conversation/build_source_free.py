@@ -724,7 +724,8 @@ def pending_passage_forwarding(execution) -> Literal['as_acquired', 'passages_on
     """Choose the shared writer's body projection for a settled Build discussion."""
     from . import types as t
     from .native_corpus import (
-        NativePublishedRecapCatalogV1, acquired_body_catalogs, acquired_body_reads, _is_writer_passage,
+        NativeAuthoredSourceReadV1, NativePublishedRecapCatalogV1, acquired_body_catalogs, acquired_body_reads,
+        _is_writer_passage,
     )
     from .native_execution import NativeWriterEstimatedBudgetV1
 
@@ -743,7 +744,8 @@ def pending_passage_forwarding(execution) -> Literal['as_acquired', 'passages_on
     for read in acquired_body_reads(execution):
         catalog = catalogs[read.excerpt.catalog_sha256]
         if not _is_writer_passage(read, catalog):
-            if catalog.source.artifact.source_classification != 'dungeonbuddy.source:worldbuilding':
+            if (isinstance(read, NativeAuthoredSourceReadV1)
+                    or catalog.source.artifact.source_classification != 'dungeonbuddy.source:worldbuilding'):
                 return None
             mode = 'passages_only'
         elif type(catalog) is NativePublishedRecapCatalogV1:

@@ -806,7 +806,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         direct_ids = {e.authorization_event_id for e in direct}
         controllers = {e.provider_attempt_id for e in execution.events if e.event_id in direct_ids}
         assert controllers == {e.provider_attempt_id for e in body_grants}
-        assert any(e.excerpt is not None and e.excerpt.selector_policy == 'native_full_document_v1'
+        assert any(e.excerpt is not None
+            and e.excerpt.selector_policy == 'native_full_document_v1'
             and e.catalog.source.artifact.source_classification == 'dungeonbuddy.source:worldbuilding'
             for e in direct)
         if not oversized:
@@ -814,6 +815,25 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             evidence = json.loads(request['input'][-1]['content'])['native_body_evidence']['excerpts']
             assert {row['text'].encode() for row in evidence} == {fragment, second}
             assert all(row['extent_kind'] == 'section' for row in evidence)
+            from application_state.agent_conversation.build_source_free import pending_passage_forwarding
+            from application_state.agent_conversation.native_corpus import (
+                NativeAuthoredSourceReadV1, acquired_body_catalogs, acquired_body_reads, _is_writer_passage,
+            )
+
+            writer = next(e for e in execution.events if type(e) is NativeBuildWriterAuthorizedV2)
+            prefix = execution.model_copy(update={'events': execution.events[:writer.sequence]})
+            assert pending_passage_forwarding(prefix) == 'passages_only'
+            events = list(prefix.events)
+            catalogs = acquired_body_catalogs(prefix)
+            observed = next(read for read in acquired_body_reads(prefix)
+                            if not _is_writer_passage(read, catalogs[read.excerpt.catalog_sha256]))
+            # Exercise eligibility with the same text under an explicit attachment owner.
+            events[observed.sequence] = NativeAuthoredSourceReadV1(
+                event_id=observed.event_id, sequence=observed.sequence,
+                capture_event_id=observed.authorization_event_id, reference_index=0,
+                catalog=catalogs[observed.excerpt.catalog_sha256], excerpt=observed.excerpt,
+            )
+            assert pending_passage_forwarding(prefix.model_copy(update={'events': events})) is None
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
     expects_vote = oversized
     if not lexical and not mixed_hint:
