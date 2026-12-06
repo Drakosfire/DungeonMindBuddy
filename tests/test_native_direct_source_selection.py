@@ -544,6 +544,100 @@ def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monke
     assert epochs == [first.authority.acquisition_epoch, second.authority.acquisition_epoch]
 
 
+@pytest.mark.parametrize('outcome', ['complete', 'failure', 'epoch-change'])
+def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
+    publication_lane, tmp_path, monkeypatch, outcome,
+):
+    from hashlib import sha256
+    import dungeonmind.application.vnext as vnext
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    bodies = tuple(f'# Chapter {index}\n\nDistinct evidence for the bridge {index}.\n' for index in range(3))
+    extra_sources = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
+    source_ids = {'human-selected-source', *(digest for digest, _ in extra_sources)}
+    publish = vnext.publish_native_text_source_evidence
+
+    def publish_worldbuilding(**kwargs):
+        request = kwargs['request']
+        if request.admission_id in source_ids:
+            kwargs['request'] = request.model_copy(update={'source_classification': 'dungeonbuddy.source:worldbuilding'})
+        return publish(**kwargs)
+
+    adapters, snapshots, opened = [], [], []
+    reader = core.DirectNativeSourceBatch.read_body_group
+    refresh = core.refresh_native_text_source_access_scope
+    open_member = core.open_native_corpus_member
+
+    def count_refresh(**kwargs):
+        snapshots.append(True)
+        return refresh(**kwargs)
+
+    def inspect_read(prepared, evidence_id):
+        adapter = adapters[-1]
+        turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.fence.turn.turn_id)
+        grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
+        assert len(grants) == 3
+        assert not any(type(event) is NativeDirectSourceObservedV1 for event in turn.graph_context_execution.events)
+        opened.append(prepared.admitted_source_metadata[0].source_artifact.source_artifact_id)
+        if outcome == 'failure' and len(opened) == 2:
+            raise RuntimeError('Injected second worldbuilding read failure')
+        return open_member(prepared, evidence_id)
+
+    def identify_group(batch, keys, **kwargs):
+        count = len(snapshots)
+        result = reader(batch, keys, **kwargs)
+        assert len(snapshots) - count == 2
+        assert bool(result) == (outcome != 'epoch-change')
+        return result
+
+    def send(client, _world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish_worldbuilding)
+    monkeypatch.setattr(core, 'refresh_native_text_source_access_scope', count_refresh)
+    monkeypatch.setattr(core, 'open_native_corpus_member', inspect_read)
+    monkeypatch.setattr(core.DirectNativeSourceBatch, 'read_body_group', identify_group)
+    if outcome == 'epoch-change':
+        is_current = core.DirectNativeSourceBatch.group_is_current
+
+        def epoch_changed(batch, epoch):
+            return is_current(batch, epoch + 1)
+
+        monkeypatch.setattr(core.DirectNativeSourceBatch, 'group_is_current', epoch_changed)
+
+    def run():
+        return _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+            native_body='direct_support', direct_source=True, native_source_text=bodies[0],
+            native_corpus_sources=extra_sources, before_provider=lambda adapter, _: adapters.append(adapter),
+            capture_pending=True, dispatch=send)
+
+    if outcome == 'failure':
+        with pytest.raises(AssertionError, match='Injected second worldbuilding read failure'):
+            run()
+        adapter = adapters[-1]
+        turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.turn.turn_id)
+    else:
+        case = run()
+        turn = case.turn
+        assert turn.status == 'completed'
+        assert len(turn.completion.native_body_citations) == 3
+    grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
+    observed = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceObservedV1]
+    expected = [grant.source_artifact_id for grant in grants]
+    if outcome == 'failure':
+        assert turn.status == 'interrupted' and turn.completion is None
+        assert opened == expected[:2]
+        assert [event.authorization_event_id for event in observed] == [grants[0].event_id]
+    else:
+        assert opened == (expected * 2 if outcome == 'epoch-change' else expected)
+        assert [event.authorization_event_id for event in observed] == [grant.event_id for grant in grants]
+        for index, event in enumerate(observed):
+            url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{turn.turn_id}/native-body-excerpts/{index}'
+            response = case.client.get(url)
+            assert response.status_code == 200 and response.json()['content'] == event.excerpt.text
+
+
 @pytest.mark.parametrize('changed', [dict(source_artifact_id='foreign'),
     dict(source_revision_id='foreign'), dict(content_sha256='0'*64)])
 def test_unadmitted_or_changed_source_refuses_before_body_read(lane, monkeypatch, changed):

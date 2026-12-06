@@ -36,6 +36,7 @@ from application_state.agent_conversation.native_statement_input import canonica
 from application_state.agent_conversation.native_corpus import (
     NativeCorpusAuthorityV1,
     NativeCorpusCapture,
+    NativeCorpusCatalogV1,
     NativeCorpusExcerptV1,
     NativeCorpusMemberV1,
     NativePublishedRecapCatalogV1,
@@ -1572,10 +1573,11 @@ def _registered_recap_passage(prepared, source, passage):
 
 
 @dataclass(frozen=True)
-class _DirectRecapGroup:
+class _DirectSourceGroup:
     epoch: int
-    results: tuple[tuple[NativePublishedRecapCatalogV1, NativeCorpusExcerptV1] | None, ...]
+    results: tuple[tuple[NativeCorpusCatalogV1 | NativePublishedRecapCatalogV1, NativeCorpusExcerptV1] | None, ...]
     deferred_slots: frozenset[int]
+    failure: Exception | None = None
 
 
 class DirectNativeSourceBatch:
@@ -1624,7 +1626,41 @@ class DirectNativeSourceBatch:
         source = self.prepared.direct_source_index.get(key)
         return source is not None and is_registered_recap(source)
 
-    def read_published_group(self, keys, *, user_text) -> _DirectRecapGroup | None:
+    def read_body_group(self, keys, *, before_read) -> _DirectSourceGroup | None:
+        """Reuse one exact source epoch for consecutive direct non-recap reads."""
+        # Opening and rechecking a shared scope only removes work with three
+        # or more sources. Use the existing direct wave bound for retained bodies.
+        if not 3 <= len(keys) <= self.published_group_limit or any(
+            (source := self.prepared.direct_source_index.get(key)) is None
+            or is_recap_artifact(source.source_artifact) for key in keys
+        ):
+            return None
+        results = []
+        failure = None
+        try:
+            with ExitStack() as scope:
+                fresh = _refresh_native_context(
+                    self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
+                )
+                selected = tuple(self._eligible_source(fresh, key) for key in keys)
+                if any(source is not None and is_recap_artifact(source.source_artifact) for source in selected):
+                    return None
+                for key, source in zip(keys, selected, strict=True):
+                    before_read()
+                    try:
+                        results.append(self._read_eligible_source(fresh, key, source, ''))
+                    except Exception as exc:
+                        failure = exc
+                        break
+            epoch = fresh.access.source_view.epoch
+            if not self.group_is_current(epoch):
+                return None
+        except (PersistenceIntegrityError, PersistenceUnavailableError, ValueError):
+            # Replay in order through the existing fresh single-read boundary.
+            return None
+        return _DirectSourceGroup(epoch, tuple(results), frozenset(), failure)
+
+    def read_published_group(self, keys, *, user_text) -> _DirectSourceGroup | None:
         """Read replayable slots together and leave single-only slots for fresh reads."""
         if not 2 <= len(keys) <= self.published_group_limit:
             raise ValueError("Direct recap group exceeds its single-wave limit")
@@ -1635,7 +1671,7 @@ class DirectNativeSourceBatch:
             # a later nomination or passage read fails.
             return None
 
-    def _read_published_group(self, keys, user_text) -> _DirectRecapGroup | None:
+    def _read_published_group(self, keys, user_text) -> _DirectSourceGroup | None:
         from application_state.agent_conversation.corpus_source_search import terms
 
         query = set(terms(user_text))
@@ -1691,26 +1727,28 @@ class DirectNativeSourceBatch:
         # A single fresh epoch brackets the whole group. Never settle a result
         # produced across a binding or authority change.
         epoch = fresh.access.source_view.epoch
-        if not self.published_group_is_current(epoch):
+        if not self.group_is_current(epoch):
             return None
-        return _DirectRecapGroup(epoch, tuple(result), frozenset(deferred_slots))
+        return _DirectSourceGroup(epoch, tuple(result), frozenset(deferred_slots))
 
-    def published_group_is_current(self, epoch: int) -> bool:
+    def group_is_current(self, epoch: int) -> bool:
         with refresh_native_text_source_access_scope(
             repository=self.prepared.repository, context=self.prepared.access,
         ) as current:
             if current.source_view.epoch != epoch:
                 return False
         if self.prepared.resolve_identity(self.authority.managed_world_id) != self.prepared.binding:
-            raise ValueError('Native source ownership changed during the selected recap read')
+            raise ValueError('Native source ownership changed during the selected group read')
         _guest_access(self.prepared.principal, self.authority.managed_world_id)
         return True
 
     def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
+        key = (source_artifact_id, source_revision_id, content_sha256)
+        return self._read_eligible_source(fresh, key, self._eligible_source(fresh, key), user_text)
+
+    def _read_eligible_source(self, fresh, key, eligible, user_text):
         from application_state.agent_conversation.native_corpus import build_native_full_document
 
-        key = (source_artifact_id, source_revision_id, content_sha256)
-        eligible = self._eligible_source(fresh, key)
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.

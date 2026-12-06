@@ -4,7 +4,7 @@ from contextlib import ExitStack, closing, nullcontext
 from collections import Counter, defaultdict
 from dataclasses import dataclass
 from functools import cached_property, partial
-from itertools import batched, groupby, takewhile
+from itertools import batched, chain, groupby, takewhile
 from types import SimpleNamespace
 from uuid import uuid4
 from application_state.agent_conversation import types as t
@@ -1083,19 +1083,25 @@ class NativeBodyNavigation:
                             for chunk in batched(selected_group, batch.published_group_limit):
                                 issued = observed_native_source_reads(chunk)
                                 group = None
+                                keys = tuple(source_key(row) for row in chunk)
                                 if published and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
-                                        group = batch.read_published_group(
-                                            tuple(source_key(row) for row in chunk), user_text=user_text,
-                                        )
+                                        group = batch.read_published_group(keys, user_text=user_text)
+                                elif len(keys) >= 3:
+                                    announced = []
+                                    with measure('native_source_materialization'), measure('native_direct_body_shared_scope'):
+                                        group = batch.read_body_group(keys, before_read=lambda: announced.append(next(issued)))
+                                    issued = chain(announced, issued)
                                 read_since_batch = False
                                 for slot, (_, grant, _) in enumerate(issued):
+                                    if group is not None and slot == len(group.results) and group.failure is not None:
+                                        raise group.failure
                                     if group is not None and slot not in group.deferred_slots and read_since_batch:
                                         # A fresh single can cross an authority change. Discard any
                                         # unconsumed batch results before using them at the new epoch.
                                         with measure('native_direct_recap_group_freshness'):
-                                            if not batch.published_group_is_current(group.epoch):
+                                            if not batch.group_is_current(group.epoch):
                                                 group = None
                                         read_since_batch = False
                                     if group is not None and slot not in group.deferred_slots:
