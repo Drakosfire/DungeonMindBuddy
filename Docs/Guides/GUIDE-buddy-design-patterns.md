@@ -43,14 +43,37 @@ for verified desktop and narrow behavior.
 Follow the [callout node](../../apps/live-control-ui/src/tiptap/extensions/CalloutNode.ts)
 and [prepared table node](../../apps/live-control-ui/src/preparedTables/PreparedTableNode.ts).
 
+## Shared control placement
+
+Before implementing or materially changing a shared control, agree on its
+entry point and placement across affected surfaces, its default state, and
+its narrow layout. Specify what content it acts on, how it opens and closes,
+and what happens to the primary workspace and keyboard focus. Record the
+decision in the shared design guide or its linked owning contract. If
+placement, default state, or narrow behavior is unclear or conflicts with
+an existing pattern, bring the specific question to design discussion and
+resolve it before implementing the shared interaction.
+
 ## Context and progressive disclosure
 
-- Put common actions where the work happens. In Build, Plan, and Play context, show
-  a direct **+ Add** action even when the panel is empty. It opens
-  search and results inside the corresponding Document, Plan, or Scene context panel.
-  Keep attached references visible and bound the initial result list. The
-  surface toolbar’s **Context** button hides or reopens the whole column,
-  including its resize handle, and gives the page the released space.
+- Place **Context** in the same position in the workspace toolbar on Build,
+  Plan, and Play. Use the shared link symbol with an accessible Context name.
+  Context starts closed. The button toggles an anchored panel that can stay
+  open while working, without resizing the document or scene. At narrow
+  widths, use a dismissible overlay with the same controls and order. Escape
+  dismisses the panel and returns focus to the toolbar button.
+- In Build, show the open document’s saved references grouped by role. In
+  Plan, show Plan context first, then context for the selected scene if one
+  exists. In Play, follow the same Plan and current-scene order, with Party
+  locations below in a single group that starts collapsed.
+- Show saved references in compact rows. Where adding is available, keep
+  **+ Add** visible even when the group is empty. Open search in that group
+  on demand and bound the result list. Reuse the picker interaction for
+  conversation references and label their scope as the conversation.
+- Check Context in a populated workflow with the conversation open at desktop
+  and narrow widths. The user should be able to read and work on the page,
+  scan saved references, add one where permitted, and dismiss Context from
+  the keyboard.
 - Put item actions beside their target. A saved reference can open its World
   object from its own row. Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
