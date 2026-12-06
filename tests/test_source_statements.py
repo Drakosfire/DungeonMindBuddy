@@ -55,7 +55,7 @@ def lane(application_state_dsn, tmp_path, monkeypatch):
 
 
 def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
-              source_classification="dungeonbuddy.source:worldbuilding"):
+              source_classification="dungeonbuddy.source:worldbuilding", publish_last_passage=False):
     monkeypatch.setenv("DMB_GRAPH_REVIEW_PREPARE_BINDING_KEY", "statement-tests")
     repo = repo if repo is not None else InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(sources, "_repository", lambda: repo)
@@ -85,6 +85,9 @@ def make_lane(tmp_path, monkeypatch, *, repo=None, narrow=False, multiple=False,
         if multiple:
             spans.append({"client_ref": "second", "evidence_role": "support", "start_byte": size,
                           "end_byte": len(BODY.encode()), "expected_slice_sha256": hashlib.sha256(BODY.encode()[size:]).hexdigest()})
+        if publish_last_passage:
+            spans[-1]['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                payload={'context_type': 'recap_passage', 'planned': False})]
         root = publish_native_text_source_evidence(
             repository=repo, domain_contract=domain, semantic_profile=profile,
             request=NativeTextSourceAdmissionV1(
