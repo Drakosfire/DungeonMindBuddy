@@ -438,20 +438,16 @@ describe("PlayCurrentMomentCockpit", () => {
     catalog.mockRestore();
   });
 
-  it("keeps empty context discoverable beside the card and links to the exact source Plan", () => {
+  it("keeps empty Plan context discoverable beside the card", () => {
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan", MARKDOWN)}
       mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
     const card = screen.getByTestId("play-workspace-current");
     expect(card).toHaveTextContent("Tunnel unique body.");
-    const panel = within(card).getByRole("complementary", { name: "Scene context" });
+    const panel = within(card).getByRole("complementary", { name: "Plan context" });
     expect(panel.closest(".play-context-rail")).not.toBeNull();
     expect(panel.closest(".surface-card-layout")).toBeNull();
-    expect(panel).toHaveTextContent("No linked context in this session copy.");
-    const href = new URL(within(panel).getByRole("link", { name: "Open source Plan" }).getAttribute("href")!, "https://buddy.example");
-    expect(href.pathname).toBe("/plan");
-    expect(href.searchParams.get("world")).toBe(run.world_id);
-    expect(href.searchParams.get("documentId")).toBe(run.playable_artifact_id);
+    expect(panel).toHaveTextContent("No World references yet.");
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 

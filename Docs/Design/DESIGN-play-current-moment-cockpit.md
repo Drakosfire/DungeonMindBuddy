@@ -455,7 +455,8 @@ This design does **not** freeze a new `RunNote` table/schema. Independent note i
 The shared workspace aligns the live Play cockpit with the navigation above
 it. Contents and scene paper start immediately below that navigation. On
 desktop the context column sits beside the paper. An empty session copy shows
-one compact status with a link to its source Plan when available. At narrow
+the Plan context panel with **+ Add**. That action links a World object to the
+current session copy. The source Plan keeps its own authoring workflow. At narrow
 widths context follows the card in reading order.
 
 ## 9. `At a Glance` — presence-first context inventory

@@ -28,8 +28,7 @@ import type { AnyPlayRunRecord, PlayRunProgress, WorldPlayRunRecordV2 } from "..
 import { ReadOnlyBodyContent } from "../../markdownReader/ReadOnlyBodyContent";
 import { FloatingSceneNotes } from "./FloatingSceneNotes";
 import { SessionForkControls, SessionForkRejoin } from "./SessionForkControls";
-import { interceptPrimaryNavigationClick } from "../../chrome/appNavigation";
-import { keepSessionForkHref, playRunbookAuthoringHref } from "../playRunbookAuthoringHref";
+import { keepSessionForkHref } from "../playRunbookAuthoringHref";
 import { SceneCard, type SceneCardChoice, type SceneCardChoiceActions, type SceneCardIdentity } from "../../shared/SceneCard";
 import {
   canonicalizePlayRunProgress,
@@ -61,6 +60,7 @@ export interface PlayCurrentMomentCockpitProps {
   onMutationStatus: (status: RunbookMutationStatus) => void;
   onAuthoritativeRun: (run: AnyPlayRunRecord, tourDispatch?:TourDispatchScope|null) => void;
   onNoteUnsubmittedChange?: (hasUnsubmitted: boolean) => void;
+  onPlanContextTarget?: (target: HTMLDivElement | null) => void;
   onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
 }
@@ -228,13 +228,14 @@ type PlaySceneContext = {
 type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
   partyContext?: PlaySceneContext;
   planReferences?: WorldContextReference[];
+  planContextTarget?: (target: HTMLDivElement | null) => void;
 };
 
-function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
+function WorldReferenceSceneCard({ partyContext, planReferences, planContextTarget, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
   const { maps, sources } = worldContextMaterial(props.scene.bodyContent ?? []);
-  const hasPlanContext = Boolean(planReferences?.length);
+  const hasPlanContext = Boolean(planReferences);
   const hasPartyTools = Boolean(partyContext && (
     Object.keys(partyContext.progress.group_scene_ids ?? {}).length
     || partyContext.references.some(reference => reference.role === "Present" && reference.nodeId.length <= 200)
@@ -247,7 +248,8 @@ function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: Con
     <div className="play-context-rail">
       <RailResizeHandle label="Resize Play context" owner=".play-context-layout" property="--context-width" edge="left" min={176} />
       {hasPlanContext && planReferences && <WorldContextPanel title="Plan context" references={planReferences}
-        onOpen={activateNode} worldId={props.identity.worldId} />}
+        onOpen={activateNode} worldId={props.identity.worldId}
+        controls={planContextTarget && <div ref={planContextTarget} className="world-context-panel__controls-slot" />} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"
         references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
         {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
@@ -256,23 +258,19 @@ function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: Con
         <aside className="world-context-panel play-context-empty" aria-label="Scene context">
           <h3>Scene context</h3>
           <p>No linked context in this session copy.</p>
-          {planReferences && props.identity.worldId && props.identity.documentId && (
-            <a href={playRunbookAuthoringHref(props.identity.documentId, `?world=${encodeURIComponent(props.identity.worldId)}`)}
-              onClick={interceptPrimaryNavigationClick}>Open source Plan</a>
-          )}
         </aside>
       )}
     </div>
   </div>;
 }
 
-function PlaySceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
+function PlaySceneCard({ partyContext, planReferences, planContextTarget, ...props }: ContextSceneCardProps) {
   const { worldId, documentId, sceneId } = props.identity;
   if (!worldId) return <SceneCard {...props} />;
   return <WorldPlanGraphReferenceActivationProvider
     worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
   >
-    <WorldReferenceSceneCard {...props} partyContext={partyContext} planReferences={planReferences} />
+    <WorldReferenceSceneCard {...props} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} />
   </WorldPlanGraphReferenceActivationProvider>;
 }
 
@@ -459,6 +457,7 @@ export function PlayCurrentMomentCockpit({
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
   onSceneBodyTarget,
+  onPlanContextTarget,
 }: PlayCurrentMomentCockpitProps) {
   const guidance=useGuidedTour();
   const run = deck.run;
@@ -1169,7 +1168,7 @@ export function PlayCurrentMomentCockpit({
           aria-hidden={compactOverlayOpen ? true : undefined}
         >
           {workspaceKind === "current" && activeFork ? (
-            <PlaySceneCard planReferences={planReferences} identity={sceneCardIdentity(activeFork.fork_id)}
+            <PlaySceneCard planReferences={planReferences} planContextTarget={onPlanContextTarget} identity={sceneCardIdentity(activeFork.fork_id)}
               scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}
               choices={[]} variant="play-current" kicker="Session fork" headingId="play-workspace-heading"
               headingRef={workspaceHeadingRef}
@@ -1192,6 +1191,7 @@ export function PlayCurrentMomentCockpit({
             >
               <PlaySceneCard
                 planReferences={planReferences}
+                planContextTarget={onPlanContextTarget}
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 bodyTarget={onSceneBodyTarget}
@@ -1279,6 +1279,7 @@ export function PlayCurrentMomentCockpit({
             >
               <PlaySceneCard
                 planReferences={planReferences}
+                planContextTarget={onPlanContextTarget}
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 bodyTarget={onSceneBodyTarget}

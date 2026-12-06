@@ -31,7 +31,9 @@
   column-gap: .5rem;
   min-width: 0;
 }
-.world-context-panel > * { grid-column: 1 / -1; min-width: 0; }
+.world-context-panel__controls-slot { display: contents; }
+.world-context-panel > *,
+.world-context-panel__controls-slot > * { grid-column: 1 / -1; min-width: 0; }
 .world-context-panel > h3 { grid-column: 1; grid-row: 1; font-size: .95rem; }
 .world-context-panel__group li {
   display: flex;
@@ -39,7 +41,7 @@
   min-width: 0;
 }
 .world-context-panel__group li button { overflow-wrap: anywhere; }
-.world-context-panel > .world-context-panel__picker-toggle {
+:is(.world-context-panel, .world-context-panel__controls-slot) > .world-context-panel__picker-toggle {
   grid-column: 2;
   grid-row: 1;
   min-height: 1.75rem;
