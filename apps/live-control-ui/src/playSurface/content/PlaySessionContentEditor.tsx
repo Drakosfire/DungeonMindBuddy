@@ -153,7 +153,7 @@ export function PlaySessionContentEditor({
           canEdit={mediaCanEdit} onClose={() => setMediaTarget(null)} />
     ) : null}
     {bodyTarget && bodyTarget.dataset.sceneId === displayedSceneId && !canRender &&
-      createPortal(<p className="play-inline-scene-notice">Open the source in Plan to edit this card’s structure or unsupported content.</p>, bodyTarget)}
+      createPortal(<p className="play-inline-scene-notice">Edit the source document to change this card’s structure or content.</p>, bodyTarget)}
     {canRender && editing && createPortal(<PlaySessionVisualEditor
       content={imported.doc}
       editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
