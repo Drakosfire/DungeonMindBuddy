@@ -4235,7 +4235,7 @@ it("hands a conversation image seed to the existing Plan Studio without changing
   expect(commit).not.toHaveBeenCalled();
 });
 
-it("places a library image from the Plan navbar through the current Plan autosave", async () => {
+it.each(["navbar", "View image library", "Generate an image"])("places an image from %s through the current Plan autosave", async entry => {
   const record = mockSavedPlanForAgent();
   const assetId = "ac6c15cc-8c68-4732-8ae2-d9f3f051393a";
   vi.spyOn(liveApi, "authenticatedApiFetch").mockResolvedValue({ response: Response.json({ asset_id: assetId, state: "ready" }), csrf: null, requestEpoch: 0 });
@@ -4244,14 +4244,22 @@ it("places a library image from the Plan navbar through the current Plan autosav
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider>);
   const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
   await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
-  expect(screen.getByLabelText("Image Studio · Plan")).toBeInTheDocument();
-  await screen.findByLabelText("Synthetic Image Studio");
   const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.doc.content.size - 1, inside: 0 });
+  if (entry === "navbar") {
+    fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
+  } else {
+    fireEvent.contextMenu(editor.view.dom, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Add image/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: entry }));
+  }
+  expect(screen.getByLabelText("Image Studio · Plan")).toBeInTheDocument();
+  await screen.findByLabelText("Synthetic Image Studio");
+  expect(mediaWizardCapture.props.initialView).toBe(entry === "View image library" ? "library" : "create");
+  expect(mediaWizardCapture.props.directPlacement).toBe(entry !== "navbar");
   const abort = new AbortController();
   const placing = mediaWizardCapture.props.onChoose({ asset_id: assetId, state: "ready" }, { prompt: "Saved map" }, { mode: "click", signal: abort.signal });
-  fireEvent.pointerUp(editor.view.dom, { clientX: 10, clientY: 10 });
+  if (entry === "navbar") fireEvent.pointerUp(editor.view.dom, { clientX: 10, clientY: 10 });
   await act(async () => { await placing; });
   expect(screen.queryByLabelText("Image Studio · Plan")).not.toBeInTheDocument();
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;

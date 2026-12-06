@@ -4,9 +4,10 @@ import { pickMediaInsertion } from '../documentEditing/pickMediaInsertion';
 import { mediaMarkdown, MEDIA_ASSET_ID } from './mediaReferences';
 
 export type DocumentMediaState = { editor: Editor; identity: string; version: string; canEdit: boolean };
-export type DocumentMediaCapture = { editor: Editor; identity: string; version: string; caret: number; editorJson: string };
+export type DocumentMediaCapture = { editor: Editor; identity: string; version: string; caret: number; fixed?: boolean; editorJson: string };
 export type DocumentMediaBridge = {
   pickInsertion: (options: { assetId: string; signal: AbortSignal; mode: 'click' | 'drag' }) => Promise<DocumentMediaCapture>;
+  captureAt?: (position: number) => DocumentMediaCapture;
   insert: (capture: DocumentMediaCapture, assetId: string, alt: string) => void;
 };
 
@@ -19,6 +20,11 @@ export function createDocumentMediaBridge(getCurrent: () => DocumentMediaState |
       && now.identity === start.identity && now.version === start.version;
   }
   return {
+    captureAt(position) {
+      const start = getCurrent();
+      if (!start || !same(start)) throw new Error('Open the editable document before placing this image.');
+      return { ...start, fixed: true, caret: position, editorJson: JSON.stringify(start.editor.getJSON()) };
+    },
     async pickInsertion(options) {
       const current = getCurrent(); const start = current ? { ...current } : null;
       if (!start || !same(start)) throw new Error('Open the editable document before placing this image.');
@@ -32,7 +38,7 @@ export function createDocumentMediaBridge(getCurrent: () => DocumentMediaState |
       if (applied.has(capture)) throw new Error('This image has already been placed.');
       if (!same({ ...capture, canEdit: true }) || !MEDIA_ASSET_ID.test(assetId)) throw new Error('The document changed. Place the image again.');
       const admitted = admitMarkdownInsertion(mediaMarkdown(assetId, alt));
-      if (!capture.editor.state.selection.empty || capture.editor.state.selection.from !== capture.caret) {
+      if (!capture.fixed && (!capture.editor.state.selection.empty || capture.editor.state.selection.from !== capture.caret)) {
         throw new Error('The page or insertion point changed. Place the image again.');
       }
       // Artwork follows the clicked top-level block; splitting prose can change its Markdown.

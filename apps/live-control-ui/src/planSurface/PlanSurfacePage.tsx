@@ -2812,7 +2812,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           ) : null}
         </div>}
       />
-      {imageStudio.session ? <DocumentImageStudio key={mediaIdentity} initialPrompt={imageStudio.session.prompt} bridge={mediaBridge} targetLabel="Plan" onClose={imageStudio.close} /> : null}
+      {imageStudio.session ? <DocumentImageStudio key={mediaIdentity} initialPrompt={imageStudio.session.prompt} initialView={imageStudio.session.view} position={imageStudio.session.position} bridge={mediaBridge} targetLabel="Plan" onClose={imageStudio.close} /> : null}
       {documentId&&status==='ready'&&<ConnectedPageReviewControl key={JSON.stringify([worldId,documentId])} surface="plan" worldId={worldId} documentId={documentId}/>}
       <PlanConversationDockAdapter contextLabel={focusTitle ? `${focusTitle} · Full saved Plan` : `${worldName} · Full saved Plan`} reader={(
       <main
@@ -3025,6 +3025,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             }}>
             <MarkdownEditorCore
               editorBlockContextMenu
+              openContextImage={documentId && status === "ready" && !fidelityBlocked && !recoveryConflict && !imageStudio.session
+                ? (view, position) => { imageStudio.open("", view, position); } : undefined}
               content={editorContent}
               documentKey={editorIdentity}
               editable={status === "ready" && !fidelityBlocked && (!composing || (!saving && !recoveryConflict))}

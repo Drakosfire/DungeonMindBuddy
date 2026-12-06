@@ -71,6 +71,8 @@ function LibraryThumbnail({ record, port }: { record: MediaRecord; port: ImageGe
 }
 
 type MediaImageWizardProps = {
+  directPlacement?: boolean;
+  initialView?: import("../shared/useSurfaceImageStudio").ImageStudioView;
   initialPrompt?: string; initialPurpose?: 'illustration' | 'map'; preparationId?: string; chooseLabel?: string; placeAfterBlock?: boolean; selectionOnly?: boolean; requireSaved?: boolean; onClose: () => void; onChoose?: (image: GeneratedMediaImage, result: ImageGenerationResult, placement: { mode: 'click' | 'drag'; signal: AbortSignal }) => void | Promise<void>; port?: ImageGenerationPort;
 };
 
@@ -81,7 +83,7 @@ export function MediaImageWizard(props: MediaImageWizardProps) {
   return <WorldImageWizard key={worldId} worldId={worldId} {...props} />;
 }
 
-function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', initialPurpose = 'illustration', preparationId, chooseLabel = 'Insert into page', placeAfterBlock = false, selectionOnly = false, requireSaved = false, port = livePort }: MediaImageWizardProps & { worldId?: string }) {
+function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', initialView = 'create', initialPurpose = 'illustration', preparationId, chooseLabel = 'Insert into page', placeAfterBlock = false, directPlacement = false, selectionOnly = false, requireSaved = false, port = livePort }: MediaImageWizardProps & { worldId?: string }) {
   const guest = guestBuildActive();
   const imageObservation=useTourImage(),tourImage=selectionOnly?null:imageObservation;
   const [collapsed, setCollapsed] = useState(false);
@@ -96,13 +98,14 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
   const [storageConfigured, setStorageConfigured] = useState(false);
   const [libraryReady, setLibraryReady] = useState(false);
   const [library, setLibrary] = useState<MediaRecord[]>([]);
-  const [libraryOpen, setLibraryOpen] = useState(false);
+  const [libraryOpen, setLibraryOpen] = useState(initialView === "library");
   const [libraryBusy, setLibraryBusy] = useState(false);
   const [saving, setSaving] = useState<string | null>(null);
   const saveBusy = useRef(false);
   const [view, setView] = useState<'create' | 'preview'>('create');
   const [completion, setCompletion] = useState<GeneratedMediaImage | null>(null);
-  const libraryOpenRef = useRef(false);
+  const libraryOpenRef = useRef(initialView === "library");
+  const initialLibraryPending = useRef(initialView === "library");
   const browseSequence = useRef(0);
   const currentWorld = useRef(worldId);
   currentWorld.current = worldId;
@@ -192,6 +195,12 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     } catch (error) { if (sequence === browseSequence.current) setError(error instanceof Error ? error.message : 'The image library could not be opened.'); }
     finally { if (sequence === browseSequence.current) setLibraryBusy(false); }
   };
+  useEffect(() => {
+    if (!initialLibraryPending.current || capabilityState === "loading") return;
+    initialLibraryPending.current = false;
+    if (libraryReady) void openLibrary();
+    else if (capabilityState === "loaded") setError("The image library is unavailable.");
+  });
   const reopen = async (id: string) => {
     const sequence = ++browseSequence.current;
     setLibraryBusy(true); setError(''); libraryOpenRef.current = true;
@@ -240,11 +249,11 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
     catch (reason) { if (!controller.signal.aborted) { setError(reason instanceof Error ? reason.message : selectionOnly ? 'The image could not be selected.' : 'The image could not be placed.'); setCollapsed(false); } }
     finally { if (placementAbort.current === controller) placementAbort.current = null; setPlacing(false); }
   };
-  const showCreate = () => { ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); setView('create'); };
+  const showCreate = () => { initialLibraryPending.current = false; ++browseSequence.current; libraryOpenRef.current = false; setLibraryBusy(false); setLibraryOpen(false); setView('create'); };
   const cancelPlacement = () => { placementAbort.current?.abort(); placementAbort.current = null; setPlacing(false); setCollapsed(false); };
   useTourNavigationGuard({worldId:null,reason:()=>!selectionOnly&&(pending||placing||saving!==null||!!prompt.trim()||!!result||!!completion)?'Finish or explicitly close Image Studio before leaving its work.':null});
   const placementLabel = chooseLabel === 'Insert into page' ? 'Place on page' : chooseLabel;
-  const phase = placing ? (selectionOnly ? 'Selecting image…' : placeAfterBlock ? 'Click or drop on a block to place the image after it' : 'Click the page or drop the image to place it') : pending ? 'Generating…' : saving ? 'Saving…' : error ? 'Couldn’t finish — expand for details' : completion || result ? 'Image ready' : 'Ready';
+  const phase = placing ? (selectionOnly ? 'Selecting image…' : directPlacement ? 'Placing image…' : placeAfterBlock ? 'Click or drop on a block to place the image after it' : 'Click the page or drop the image to place it') : pending ? 'Generating…' : saving ? 'Saving…' : error ? 'Couldn’t finish — expand for details' : completion || result ? 'Image ready' : 'Ready';
   const studio = <section className={'media-image-wizard' + (collapsed ? ' is-collapsed' : '')} aria-label="Create an image" aria-busy={pending}>
     <header className="media-image-wizard__header" role="toolbar" aria-label="Image Studio controls">
       <h2>Image Studio</h2>
@@ -329,7 +338,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
         {selectionOnly && requireSaved && result.images.some(image => image.state !== 'ready') && <p>Save the image before choosing it as a portrait.</p>}
       </>}
       </details></fieldset>}
-    {result && <figure className="media-image-wizard__result" hidden={view !== 'preview' || libraryOpen}>{result.images.map((image, index) => <img key={index} src={image.delivery_url ?? image.data_url} alt={result.prompt} draggable={!selectionOnly && selectable(image) && !!onChoose} onDragStart={event => { if (selectionOnly || !selectable(image) || !onChoose) { event.preventDefault(); return; } event.dataTransfer.clearData(); event.dataTransfer.setData('application/x-dmb-media', image.asset_id); event.dataTransfer.effectAllowed='copy'; void choose(image, 'drag'); }} />)}</figure>}
+    {result && <figure className="media-image-wizard__result" hidden={view !== 'preview' || libraryOpen}>{result.images.map((image, index) => <img key={index} src={image.delivery_url ?? image.data_url} alt={result.prompt} draggable={!selectionOnly && !directPlacement && selectable(image) && !!onChoose} onDragStart={event => { if (selectionOnly || directPlacement || !selectable(image) || !onChoose) { event.preventDefault(); return; } event.dataTransfer.clearData(); event.dataTransfer.setData('application/x-dmb-media', image.asset_id); event.dataTransfer.effectAllowed='copy'; void choose(image, 'drag'); }} />)}</figure>}
     </div>
   </section>;
   return selectionOnly ? studio : createPortal(<div className="media-image-wizard-overlay">{studio}</div>, document.body);
