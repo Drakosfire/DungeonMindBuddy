@@ -402,7 +402,15 @@ a prototype is not a new durable authority.
 
 **Context:** The operator reports that conversation loading seems broken.
 **Action:** Reproduce with existing saved conversations on hosted Buddy. Audit the picker, active conversation selection, history pagination, refresh and surface changes, and recovery of interrupted or failed turns. Trace failures from browser to durable storage, then add regressions for the confirmed cases.
+**Hosted observation, 2026-12-06:** During a rollout, Conversations exposed a JSON parser message when the proxy returned HTML. After readiness, the list and a saved-message preview loaded. Check the rollout recovery path and show a clear retryable status for a non-JSON response.
+
 **Surfaces when:** Saved conversation loading, history display, or recovery work begins.
+
+## [IDEA] Clarify World reference roles and scope — captured 2026-12-06
+
+**Context:** A first-use reviewer attached a creature with inline search in Plan and Play. They initially read Show under and Location as object categories, and could not tell from the Play heading whether the attachment belonged to the current scene or the session copy.
+
+**Action:** Make the role and scope clear at the existing inline control. Verify that users can distinguish a session-wide reference from scene context and pick the intended role without adding another step.
 
 ## [IDEA] Stop a Buddy turn and exclude it from future context — captured 2026-11-19
 
