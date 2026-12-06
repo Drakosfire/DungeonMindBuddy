@@ -733,17 +733,42 @@ class NativeRecapTransferBudget:
                 pair = span.source_artifact_id, span.source_revision_id
                 if pair in self._extents and hasattr(span, 'start_byte'):
                     ranges.setdefault((*pair, span.body_sha256), set()).add((span.start_byte, span.end_byte))
-        for _, read in statements(execution):
-            support = read.support
-            pair = support.source_artifact_id, support.source_revision_id
-            if pair in self._extents:
-                ranges.setdefault((*pair, support.source_body_sha256), set()).add((support.clause_start_byte, support.clause_end_byte))
+        recap_statements = [read for _, read in statements(execution) if (
+            read.support.source_artifact_id, read.support.source_revision_id) in self._extents]
+        if recap_statements:
+            self._restore_statement_spans(recap_statements, ranges)
         with self._lock:
             for key, spans in ranges.items():
                 reservation = self._reservation(key, spans, transfer=False)
                 if reservation is None:
                     raise ValueError('Committed recap coverage exceeds the current substantive allowance')
                 self._covered[key] = reservation[1]
+
+    def _restore_statement_spans(self, reads, ranges):
+        """Resolve the transferred evidence extent, which can contain a shorter saved clause."""
+        access = self._access_for_recaps()
+        by_span = {}
+        for read in reads:
+            support = read.support
+            pair = support.source_artifact_id, support.source_revision_id
+            identifier = support.payload['proof']['evidence_ref_id']
+            evidence = access.parsed.get_evidence(identifier)
+            if (evidence is None or (evidence.source_artifact_id, evidence.source_revision_id) != pair
+                    or evidence.source_span_ref_id is None):
+                raise ValueError('Committed recap statement lacks its exact source evidence')
+            by_span.setdefault((*pair, evidence.source_span_ref_id), []).append((identifier, read))
+        records = access.source_view.get_native_span_metadata(tuple(by_span))
+        for (key, statements), record in zip(by_span.items(), records, strict=True):
+            if record is None or (record.artifact.source_artifact_id, record.revision.source_revision_id,
+                    record.proof.span_id) != key or not 0 <= record.epoch <= access.source_view.epoch:
+                raise ValueError('Committed recap statement source span is unavailable')
+            proof, digest = record.proof, record.revision.content_sha256
+            if any(identifier != proof.evidence_ref_id or read.source_body_bytes != record.body_size
+                    or read.support.source_body_sha256 != digest
+                    or not proof.start_byte <= read.support.clause_start_byte < read.support.clause_end_byte <= proof.end_byte
+                    for identifier, read in statements):
+                raise ValueError('Committed recap statement differs from its transferred span')
+            ranges.setdefault((*key[:2], digest), set()).add((proof.start_byte, proof.end_byte))
 
     def prioritize_shortlist(self, pins, *, priority, matched_terms):
         """Keep strong distinct matches when one selected group exceeds its allowance."""

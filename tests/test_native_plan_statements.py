@@ -178,26 +178,69 @@ def test_query_does_not_open_clauses_before_selected_read(lane, monkeypatch):
 
 
 def test_selected_recap_statement_uses_shared_reservation(application_state_dsn, tmp_path, monkeypatch):
+    from hashlib import sha256
+
     from tests.test_native_direct_source_selection import install_recap_passage_reader
+    from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadObservedV1
+    from application_state.agent_conversation.native_source_catalog import recap_coverage_limit
     from tests.test_source_statements import make_lane
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
     from apps.live_control_server.services import source_statements as statements
 
     lane = make_lane(tmp_path, monkeypatch, narrow=True, source_classification='dungeonbuddy.source:session_recap')
+    clause = BODY.split(';', 1)[0]
+    clause_bytes = clause.encode()
+    lane.selection = lane.selection.model_copy(update={
+        'end_byte': len(clause_bytes), 'clause_sha256': sha256(clause_bytes).hexdigest(),
+    })
     commit(lane)
     ctx, result = query(lane)
     requested = []
-    install_recap_passage_reader(monkeypatch, type(ctx.pinned[1].source_view), requested)
+    access = ctx.pinned[1]
+    view_type = type(access.source_view)
+    install_recap_passage_reader(monkeypatch, view_type, requested)
     monkeypatch.setattr(statements, 'open_admitted_native_text',
                         lambda *_: pytest.fail('ordinary statement opened a full recap'))
     budget = NativeRecapTransferBudget(lambda: ctx.pinned[1])
     (read,), unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
     assert not unavailable
-    assert read.support.clause_text == BODY.splitlines(keepends=True)[0]
+    assert read.support.clause_text == clause
     assert len(requested) == 1
 
     reads, unavailable = selected(lane, ctx, reserve_transfer=budget.reserve)
     assert reads == () and unavailable == (result.matches[0].statement_id,)
+
+    support = read.support
+    reference = access.parsed.get_evidence(support.payload['proof']['evidence_ref_id'])
+    key = support.source_artifact_id, support.source_revision_id, reference.source_span_ref_id
+    source = access.source_view.get_native_text_source(
+        source_artifact_id=key[0], source_revision_id=key[1], span_id=key[2])
+    proof = source.span_proof
+    assert proof.start_byte == 0 and proof.end_byte > support.clause_end_byte
+    metadata = SimpleNamespace(artifact=source.source_artifact, revision=source.source_revision, proof=proof,
+        epoch=source.authority_epoch, body_size=len(source.body_bytes))
+    calls = []
+
+    def read_metadata(_view, keys):
+        calls.append(keys)
+        return (metadata,)
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail('Reclaim opened source text')
+
+    monkeypatch.setattr(view_type, 'get_native_span_metadata', read_metadata, raising=False)
+    monkeypatch.setattr(view_type, 'get_native_text_source', forbidden)
+    monkeypatch.setattr(view_type, 'read_native_evidence_spans', forbidden)
+    observed = NativePlanStatementReadObservedV1(event_id=uuid4(), sequence=1,
+        authorization_event_id=uuid4(), reads=(read,), unavailable_statement_ids=(), status='complete')
+    reclaimed = NativeRecapTransferBudget(lambda: access)
+    reclaimed.restore_checkpoint(SimpleNamespace(events=(observed,)))
+    assert calls == [(key,)]
+    limit = recap_coverage_limit(len(source.body_bytes))
+    disjoint = SimpleNamespace(start_byte=proof.end_byte, end_byte=limit + 1)
+    assert not reclaimed.reserve(source.source_artifact, source.source_revision, disjoint, len(source.body_bytes))
+    disjoint.end_byte = limit
+    assert reclaimed.reserve(source.source_artifact, source.source_revision, disjoint, len(source.body_bytes))
 
 
 @pytest.mark.parametrize('whole_clause,unavailable_read', [(False, False), (True, False), (False, True)])
