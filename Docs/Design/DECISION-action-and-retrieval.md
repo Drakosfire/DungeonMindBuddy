@@ -686,6 +686,8 @@ Carry the validated live retrieval state through Jev decisions, source reads and
 
 ### Keep the admitted prefix in memory between steps
 
+Fresh native acceptance uses the typed submission App already validated. After the insert, App checks the returned root against the exact payload sent to storage and reuses the provenance values its reference inserts just saved. It validates the Turn's admission join and exposes the result only after commit. Open authorization callbacks and durable receipt replays still use the storage decoder. Verify exact fresh and replayed receipts with zero full Turn decodes at ordinary Build, Plan and Play acceptance.
+
 On the first shared native claim with an empty execution, App already owns a decoded Turn under its root lock. The claim write returns the changed lifecycle fields and checks the returned identity, next revision, first attempt, and expiry. App reuses the locked typed prefix and exposes the claimed view after commit. Reclaim and any persisted checkpoint settlement use the durable execution reader because those operations can change attempt-owned state.
 
 In the fixed-response writer-off Build pair, the claim recorded **two to one** Turn decodes, **eight to seven** SELECTs, one commit and zero full Turn copies. All four Jev requests, four ordered source reads and the 6,652-byte writer packet matched. Claim elapsed was **55.9 → 57.9 ms** and dispatch to writer-ready was **759.1 → 732.9 ms**. The App checks observed one fresh-claim decode on Build, Plan and ordinary Play. After an injected lost acknowledgement, a repeated claim reopened the same live attempt.
