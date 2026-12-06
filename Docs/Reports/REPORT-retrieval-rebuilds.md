@@ -1329,6 +1329,44 @@ affected grant commits and dispatch-to-ready time on the ordinary path.
 Direct-source and lexical selections without a fresh Graph grant still use
 the existing co-grant path.
 
+### Ordinary Q09 kept the same score and lost a cited item
+
+The focused ordinary Build qualification on `bdbffb67bad88` reached three
+verified writer-ready packets, 17/21 required evidence items, and 766 exact
+reopens. It made zero whole-recap requests and had zero per-recap substantive
+cap violations. The two opening Jev request bytes matched the retained
+captures for each case. Jev chose different first retrieval selections, and
+later requests differed. These elapsed differences do not isolate the cap.
+[Exact head, work counts, and cleanup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7452244167)
+
+| Case | Writer evidence, retained → candidate | Jev calls | App commits | Dispatch to writer-ready |
+| --- | ---: | ---: | ---: | ---: |
+| Q03 | 5/5 → 5/5 | 7 → 3 | 88 → 49 | 11.801 → 5.785 s |
+| Q06 | 2/8 → 5/8 | 7 → 6 | 93 → 82 | 12.755 → 8.138 s |
+| Q09 | 7/8 → 7/8 | 5 → 12 | 69 → 117 | 7.571 → 11.659 s |
+
+Q09 physically acquired all eight items. It gained one in the packet and
+lost a different item that was present in the retained packet. The lost
+passage matched lexical search, was selected and granted, and settled as a
+successful read. The final writer selection judged it irrelevant and kept
+10 of the 50 units. A 10,987-byte whole Worldbuilding document read made
+the all-passage forwarding guard false. Q06 had two exploration-only
+Worldbuilding documents at that boundary. These were separate from recap
+acquisition. [Forwarding guard](../../src/application_state/agent_conversation/build_source_free.py#L719) · [Writer selection fallback](../../apps/live_control_server/services/build_jev_harness.py#L657)
+
+An offline projection matched the decoded compacted requests and their exact
+input estimates, then composed each pre-vote prefix with the existing
+passage-only frame. It excluded all whole-document bodies and estimated
+109,842 input tokens for Q06 and 54,460 for Q09. Both fit the existing
+128,000-token envelope with 4,096 reserved. The packets grew from 198,668
+to 241,537 bytes and from 60,114 to 114,994 bytes respectively. This
+establishes envelope room for these captures. Before changing eligibility,
+verify the matching App writer proof, exact citation reopening, and the
+handling of bounded passages derived from an exploration-only document.
+The ordinary Q09 packet regression holds [#6161](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161)
+at draft. The next check belongs at writer admission instead of recap
+nomination.
+
 ### The held keyword-window change did not repair the newer misses
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
