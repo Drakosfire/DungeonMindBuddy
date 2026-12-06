@@ -1216,11 +1216,14 @@ def _ordinary_native_case(
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
         if failure == 'opening_timeout':
-            from application_state.agent_conversation.native_retrieval import NativePlanOpeningAuthorizedV1
+            from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
             from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
             events = failed.graph_context_execution.events
             assert len(decision_requests) == 1 and not wire.calls
-            assert len([e for e in events if type(e) is NativePlanOpeningAuthorizedV1]) == 1
+            opening, = [e for e in events if type(e) is NativePlanAuthorScopeAuthorizedV1]
+            assert opening.intent_opening
+            assert [e.outcome for e in events if type(e) is t.ProviderOutcomeEventV1
+                    and e.provider_attempt_id == opening.provider_attempt_id] == ['sdk_entered', 'outcome_unknown']
             assert not any(type(e) in (NativePlanOpeningSelectedV1, NativeWriterAuthorizedV1) for e in events)
             replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
             assert replay.status_code == 409
@@ -1713,9 +1716,11 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
     assert_app_base_reply_acceptance(logged)
     authorizations = [row for row in logged['app_storage']
                       if row['operation'] == 'authorize_plan_jev_provider']
-    assert authorizations
-    assert all(row['metrics']['turn_decode_validation']['count'] == 1
-               and row['metrics']['commit']['count'] == 1 for row in authorizations)
+    # The active Plan session already avoids the full load. Its inline
+    # authorizations still need one locked Turn before the append.
+    assert {row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+            for row in authorizations} == {0, 1}
+    assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
     [candidate] = [row['attributes'] for row in logged['spans']
                    if row['name'] == 'plan_opening_candidate_preparation' and row['status'] == 'ok']
     opening_client = next(row for row in logged['spans'] if row['name'] == 'jev_client_setup'

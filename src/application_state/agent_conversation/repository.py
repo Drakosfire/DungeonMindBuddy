@@ -58,6 +58,13 @@ _CONVERSATION_COLS = """
     created_at, updated_at, archived_at
 """
 _WORLD_COLS = "world_id, active_conversation_id, pointer_revision AS revision"
+_TURN_REFERENCE_COLS = """
+    reference_role, ordinal, resolution, kind, object_id, revision,
+    content_sha256, object_revision, work_revision_id, revision_n
+"""
+_TURN_REFERENCE_ORDER = """
+    CASE reference_role WHEN 'primary' THEN 0 WHEN 'supporting' THEN 1 ELSE 2 END, ordinal
+"""
 _TURN_BASE_COLS = """
     turn_id, conversation_id, world_id, idempotency_key, sequence, revision,
     status, user_text, assistant_text, failure_code, surface_resolution,
@@ -154,13 +161,11 @@ def _turn_references(
 def _turn_reference_rows(conn, turn_id, *, lock=False):
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
-            """
-            SELECT reference_role, ordinal, resolution, kind, object_id, revision,
-                   content_sha256, object_revision, work_revision_id, revision_n
+            f"""
+            SELECT {_TURN_REFERENCE_COLS}
             FROM agent.turn_reference
             WHERE turn_id = %s
-            ORDER BY CASE reference_role WHEN 'primary' THEN 0 WHEN 'supporting' THEN 1 ELSE 2 END,
-                     ordinal
+            ORDER BY {_TURN_REFERENCE_ORDER}
             LIMIT 35
             """ + (" FOR SHARE" if lock else ""),
             (turn_id,),
@@ -2307,18 +2312,31 @@ def acknowledge_inline_jev_append(conn, turn, execution):
             return None
         if ack["revision"] != turn.revision + 1 or ack["exact"] is not True:
             raise ApplicationStateIntegrityError("Inline Jev append changed its acknowledged Turn")
-        # AFTER triggers run after the RETURNING projection. With the root lock
-        # still held, verify that the acknowledged tuple is the actual final row.
+        # AFTER triggers run after RETURNING. Verify the final tuple and read its
+        # Rules summary and bounded provenance in a single storage round trip.
         cur.execute(
-            f"""SELECT ctid::text=%s AS exact, {_rules_summary_select("agent.turn")}
-                FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
+            f"""
+            WITH final AS MATERIALIZED (
+                SELECT turn_id, ctid::text=%s AS exact, {_rules_summary_select("agent.turn")}
+                FROM agent.turn WHERE world_id=%s AND turn_id=%s
+            )
+            SELECT final.exact, final.rules_summary, refs.*
+            FROM final
+            LEFT JOIN LATERAL (
+                SELECT {_TURN_REFERENCE_COLS}
+                FROM agent.turn_reference WHERE turn_id=final.turn_id
+                ORDER BY {_TURN_REFERENCE_ORDER}
+                LIMIT 35
+            ) refs ON TRUE
+            ORDER BY {_TURN_REFERENCE_ORDER}
+            """,
             (ack["tuple_id"], turn.world_id, turn.turn_id),
         )
-        final = cur.fetchone()
-    if final is None or final["exact"] is not True:
+        final = cur.fetchall()
+    if not final or final[0]["exact"] is not True:
         raise ApplicationStateIntegrityError("Inline Jev append changed after SQL acknowledgement")
-    validate_base_composition_summary(final["rules_summary"])
-    refs = _turn_references(conn, turn.turn_id)
+    validate_base_composition_summary(final[0]["rules_summary"])
+    refs = _references_from_rows([row for row in final if row["reference_role"] is not None])
     provenance = turn.provenance
     if refs != (provenance.primary_work, list(provenance.supporting_work), provenance.selected_object):
         raise ApplicationStateIntegrityError("Inline Jev append changed its historical references")
