@@ -138,6 +138,7 @@ def test_ordinary_plan_selects_two_saved_pages_in_one_wave(
 @pytest.mark.parametrize('source_on_second_ballot', [False, True], ids=['same-ballot', 'second-hop'])
 def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
         lane, tmp_path, monkeypatch, native_read_admission_probes, source_on_second_ballot):
+    from uuid import uuid4
     from application_state.agent_conversation import AgentConversationService
     from application_state.agent_conversation.build_related_pages import RelatedPageRead
     from apps.live_control_server.services import agent_turn_trace
@@ -156,6 +157,9 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
             final_page = events[-len(admitted_passages) - 1]
             assert type(final_page) is RelatedPageRead
             issued_with_pages.extend(admitted_passages)
+            altered = admitted_passages[0].model_copy(update={'event_id': uuid4()})
+            with pytest.raises(ValueError, match='unresolved durable grant'):
+                select(navigator, handles, admitted_passages=(altered, *admitted_passages[1:]))
         return select(navigator, handles, admitted_passages=admitted_passages)
 
     monkeypatch.setattr(NativeBodyNavigation, 'select', inspect_granted_passages)
@@ -175,6 +179,31 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
 def test_plan_page_failure_does_not_grant_following_passages(lane, tmp_path, monkeypatch, native_read_admission_probes):
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, 'second_page_unavailable', False,
         native_read_admission_probes, related_page=True, two_saved_pages=True)
+
+
+def test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from application_state.agent_conversation.build_related_pages import RelatedPageRead
+    from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    select = NativeBodyNavigation.select
+    pending = []
+
+    def interrupt_before_source(navigator, handles, *, admitted_passages=()):
+        if admitted_passages:
+            pending.extend(admitted_passages)
+            raise RuntimeError('Interrupted after combined page and source admission')
+        return select(navigator, handles)
+
+    monkeypatch.setattr(NativeBodyNavigation, 'select', interrupt_before_source)
+    failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+        'page_passage_interrupted', False, native_read_admission_probes, related_page=True, two_saved_pages=True)
+    grant, = pending
+    events = failed.graph_context_execution.events
+    assert all(type(event) is RelatedPageRead for event in events[grant.sequence - 2:grant.sequence])
+    assert events[grant.sequence] == grant
+    assert not any(type(event) is NativeBodyReadObservedV1 for event in events)
 
 
 def test_ordinary_plan_finds_different_saved_source_after_discussion(

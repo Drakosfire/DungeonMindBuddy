@@ -1300,6 +1300,17 @@ def _ordinary_native_case(
         assert not wire.calls and not opened_with_grant
         assert AgentConversationService().get_active_conversation(world) is None
         return
+    if failure == 'page_passage_interrupted':
+        assert response.status_code == 503, response.text
+        failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        assert failed.status == 'interrupted' and failed.completion is None
+        assert not wire.calls
+        call_count = len(decision_requests)
+        replay = client.post('/api/live/agent/turn', json=wire_request)
+        assert replay.status_code == 409, replay.text
+        assert len(decision_requests) == call_count and not wire.calls
+        assert AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
+        return failed
     if failure == 'second_page_unavailable':
         from application_state.agent_conversation.build_related_pages import RelatedPageRead
         from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
