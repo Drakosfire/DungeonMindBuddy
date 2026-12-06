@@ -1,7 +1,7 @@
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
-import { worldContextReferences } from "../../worldContext/worldContextReferences";
+import { planContextEntries, worldContextReferences } from "../../worldContext/worldContextReferences";
 import {
   useWorldPlanGraphReferenceActivation,
   WorldPlanGraphReferenceActivationProvider,
@@ -221,11 +221,18 @@ type PlaySceneContext = {
   onChange: (next: Pick<PlayRunProgress, "party_positions" | "group_locations">) => void;
 };
 
-function WorldReferenceSceneCard({ partyContext, ...props }: ComponentProps<typeof SceneCard> & { partyContext?: PlaySceneContext }) {
+type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
+  partyContext?: PlaySceneContext;
+  planReferences?: WorldContextReference[];
+};
+
+function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
   return <>
     <SceneCard {...props} onActivateGraphNode={activateNode} />
+    {planReferences && <WorldContextPanel title="Plan context" references={planReferences}
+      onOpen={activateNode} worldId={props.identity.worldId} />}
     {(references.length > 0 || partyContext || props.scene.bodyContent?.length) && <WorldContextPanel title="Scene context"
       references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
       {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
@@ -233,13 +240,13 @@ function WorldReferenceSceneCard({ partyContext, ...props }: ComponentProps<type
   </>;
 }
 
-function PlaySceneCard({ partyContext, ...props }: ComponentProps<typeof SceneCard> & { partyContext?: PlaySceneContext }) {
+function PlaySceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
   const { worldId, documentId, sceneId } = props.identity;
   if (!worldId) return <SceneCard {...props} />;
   return <WorldPlanGraphReferenceActivationProvider
     worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
   >
-    <WorldReferenceSceneCard {...props} partyContext={partyContext} />
+    <WorldReferenceSceneCard {...props} partyContext={partyContext} planReferences={planReferences} />
   </WorldPlanGraphReferenceActivationProvider>;
 }
 
@@ -550,6 +557,9 @@ export function PlayCurrentMomentCockpit({
   const worldOwnedRun = run.schema_version === "dmb_world_play_run_record_v2";
   const planSource = "kind" in deck.snapshot ? deck.snapshot.kind === "plan"
     : "record" in deck.snapshot && deck.snapshot.record.kind === "plan";
+  const planReferences = planSource
+    ? worldContextReferences(planContextEntries(deck.importedDoc.content ?? []))
+    : undefined;
   useTourNavigationOwner(worldOwnedRun?{role:'panel',worldId:run.world_id,surface:'play',objectId:run.run_id,parent:guidedRunPins(run).parent,inspections:[{
     id:'play-scene-notes',step:'progress',label:'Open current scene notes',target:guidedRunPins(run).target,impact:'projection',unavailable:!currentScene?'Select a current scene through the ordinary controls.':undefined,
     perform:request=>{if(request.isCurrent())setNotesOpen(true);},
@@ -1113,7 +1123,7 @@ export function PlayCurrentMomentCockpit({
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
           {workspaceKind === "current" && activeFork ? (
-            <PlaySceneCard identity={sceneCardIdentity(activeFork.fork_id)}
+            <PlaySceneCard planReferences={planReferences} identity={sceneCardIdentity(activeFork.fork_id)}
               scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}
               choices={[]} variant="play-current" kicker="Session fork" headingId="play-workspace-heading"
               headingRef={workspaceHeadingRef}
@@ -1135,6 +1145,7 @@ export function PlayCurrentMomentCockpit({
               aria-labelledby="play-workspace-heading"
             >
               <PlaySceneCard
+                planReferences={planReferences}
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 partyContext={worldOwnedRun ? {
@@ -1221,6 +1232,7 @@ export function PlayCurrentMomentCockpit({
               aria-labelledby="play-workspace-heading"
             >
               <PlaySceneCard
+                planReferences={planReferences}
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 choices={playSceneCardChoices(inspectedDecisions, run.progress.selections)}

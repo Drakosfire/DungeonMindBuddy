@@ -1,7 +1,7 @@
 import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
-import { worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
+import { planContextEntries, worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
 import { SceneWorldReferencePicker } from "./components/SceneWorldReferencePicker";
 import { SavedSceneStatblockPicker } from "./components/SavedSceneStatblockPicker";
 import { PreparedRollTableForm } from "./components/PreparedRollTableForm";
@@ -31,7 +31,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -154,15 +154,16 @@ const HIDDEN_PLAN_TOOLBAR_SECTIONS = [
 ] as const;
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
 
-function PlanSceneContext({ scene, worldId, controls, onRemove }: {
+function PlanContextPanel({ title, content, worldId, controls, onRemove }: {
   worldId: string;
-  scene: { bodyContent: JSONContent[] };
+  title: "Plan context" | "Scene context";
+  content: JSONContent[];
   controls?: ReactNode;
   onRemove?: (reference: WorldContextReference) => void;
 }) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
-  return <WorldContextPanel title="Scene context" references={worldContextReferences(scene.bodyContent)}
-    onOpen={activateNode} controls={controls} onRemove={onRemove} content={scene.bodyContent} worldId={worldId} />;
+  return <WorldContextPanel title={title} references={worldContextReferences(content)}
+    onOpen={activateNode} controls={controls} onRemove={onRemove} content={content} worldId={worldId} />;
 }
 
 function markdownFidelityWarnings(
@@ -2957,7 +2958,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!pendingRecovery) setError(null);
               setMessage(null);
             }} /> : null}
-          <div className={focusedCardEditable ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
+          <div className={status === "ready" && !sourceEditing ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
           <div className="world-plan-visual-editor" hidden={sourceEditing && !cardsViewActive}>
           {!composing && !cardsViewActive && !sourceEditing && documentId && savedBasis.status === "verified"
             && !savedPlanDirty && !fidelityBlocked && !composerDisabledReason(markdown) ? (
@@ -3128,8 +3129,33 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </EditablePlanCitationContext.Provider>
           </PlanSurfaceCanvasFrame>
           </div>
+          <div className="world-plan-context-rail">
+          {status === "ready" && !sourceEditing && <PlanContextPanel title="Plan context" worldId={worldId}
+            content={planContextEntries(cardProjectionDocument.content ?? [])}
+            onRemove={editor?.isEditable ? reference => {
+              const active = editorRef.current;
+              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
+                || authoringHoldRef.current) return;
+              try {
+                updatePlanContextReference(active, reference, "remove");
+                setCardEditNotice(null);
+              } catch (cause) {
+                setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
+              }
+            } : undefined}
+            controls={editor?.isEditable ? <WorldContextPicker key={editorIdentity} worldId={worldId}
+              onAdd={(pin, nodeId, label, role) => {
+                const active = editorRef.current;
+                if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
+                  || authoringHoldRef.current || pin.managed_world_id !== worldId
+                  || pin.scope_mode !== "world" || pin.campaign_id !== null) {
+                  throw new Error("Choose an object from the open Plan’s World.");
+                }
+                updatePlanContextReference(active, { nodeId, label, role }, "add");
+                setCardEditNotice(null);
+              }} /> : undefined} />}
           {focusedCardEditable && navigationScenes.filter(scene => scene.id === navigationSceneId).map(scene => (
-            <PlanSceneContext key={scene.id} scene={scene} worldId={worldId} onRemove={editor?.isEditable ? reference => {
+            <PlanContextPanel key={scene.id} title="Scene context" content={scene.bodyContent} worldId={worldId} onRemove={editor?.isEditable ? reference => {
               const active = editorRef.current;
               if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
                 || authoringHoldRef.current) return;
@@ -3148,6 +3174,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               }} />
             ) : undefined} />
           ))}
+          </div>
           </div>
         </div>
         <div className="plan-cards-workspace__reader" hidden={!cardsViewActive || focusedCardEditable}>

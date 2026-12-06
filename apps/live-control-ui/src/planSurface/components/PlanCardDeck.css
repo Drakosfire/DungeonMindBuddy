@@ -107,7 +107,7 @@
   .world-plan-context-layout.has-scene-context > .world-plan-visual-editor {
     display: block;
   }
-  .world-plan-context-layout.has-scene-context > .world-context-panel {
+  .world-plan-context-layout.has-scene-context > .world-plan-context-rail {
     position: sticky;
     top: .5rem;
     margin: 0;
@@ -115,3 +115,6 @@
 }
 
 .world-plan-context-layout > .world-plan-visual-editor { min-width: 0; }
+
+.world-plan-context-rail { display: grid; gap: .5rem; min-width: 0; }
+.world-plan-context-rail:empty { display: none; }

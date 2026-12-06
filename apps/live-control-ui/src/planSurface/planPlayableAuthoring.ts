@@ -1,4 +1,4 @@
-import { explicitWorldContextEntry, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
+import { explicitWorldContextEntry, planContextEntries, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
 import type { Editor } from '@tiptap/core';
 import { TextSelection, type EditorState } from '@tiptap/pm/state';
@@ -9,7 +9,7 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { cardSceneButtonEdit, planCardRange, planCardScopeKey } from './planCardEditing';
+import { cardSceneButtonEdit, planCardRange, planCardScopeKey, planContextEdit } from './planCardEditing';
 import type { InspectionPin } from "../api/nativeGraphInspection";
 import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
@@ -266,8 +266,10 @@ export function previewPlanOutline(state: EditorState): string[] {
   const sections = planOutlineSections(state.doc);
   const numbered = sections.length ? [] : numberedOutlineSections(state.doc);
   if (numbered.length) return numbered.map(section => section.title);
-  const first = state.doc.firstChild;
-  const titleEnd = first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0;
+  const contextCount = planContextEntries(state.doc.toJSON().content ?? []).length;
+  const contextEnd = state.doc.content.content.slice(0, contextCount).reduce((size, node) => size + node.nodeSize, 0);
+  const first = state.doc.nodeAt(contextEnd);
+  const titleEnd = contextEnd + (first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0);
   const titles = sections.map(section => section.title);
   if (!sections.length || sections[0].pos > titleEnd) titles.unshift('Opening');
   return titles;
@@ -308,23 +310,23 @@ export function prepareUnstructuredPlanForPlay(
   const markdown = tiptapJsonToSemanticMarkdown(json);
   if (!markdown.trim()) throw new Error('Add some adventure notes before preparing this Plan.');
   if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan contains playable markers or marker examples. Review those in Document view before preparing it for Play.');
-  let hasBody = false;
-  original.forEach(node => {
-    if (node.type.name !== 'heading' && hasPlayableContent(node)) hasBody = true;
-  });
+  const contextCount = planContextEntries(json.content ?? []).length;
+  const hasBody = original.content.content.slice(contextCount)
+    .some(node => node.type.name !== 'heading' && hasPlayableContent(node));
   if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
-  let titleEnd = 0;
+  let titleEnd = original.content.content.slice(0, contextCount).reduce((size, node) => size + node.nodeSize, 0);
   const headings = planOutlineSections(original).map(section => section.pos);
   const numbered = headings.length ? [] : numberedOutlineSections(original);
   const firstBeatPosition = headings[0] ?? null;
   const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {
+    if (index < contextCount) return;
     if (node.type.name !== 'heading') {
       if (hasPlayableContent(node)) bodyPositions.push(pos);
       return;
     }
     if (node.attrs.level === 1) {
-      if (index !== 0) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
+      if (index !== contextCount) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
       titleEnd = pos + node.nodeSize;
     }
   });
@@ -865,6 +867,37 @@ export function insertSceneWorldReference(editor: Editor, expected: EditorState,
     kind: "ref", refType: "graph-node", refId: nodeId, label: title,
   });
   insertAfterSceneCue(editor, expected, schema.nodes.paragraph.create(null, reference));
+}
+
+/** Change only the Plan-wide references, leaving the selected card untouched. */
+export function updatePlanContextReference(editor: Editor, reference: WorldContextReference, mode: "add" | "remove") {
+  if (editor.isDestroyed || !editor.isEditable || !isValidGraphNodeId(reference.nodeId) || !reference.label.trim()) {
+    throw new Error("Open the editable Plan and choose a World reference.");
+  }
+  const { state, schema } = editor;
+  const entries = planContextEntries(state.doc.toJSON().content ?? []);
+  const transaction = state.tr;
+  let offset = 0;
+  let exists = false;
+  entries.forEach((entry, index) => {
+    const current = explicitWorldContextEntry(entry);
+    const size = state.doc.child(index).nodeSize;
+    if (current?.nodeId === reference.nodeId && current.role === reference.role) {
+      exists = true;
+      if (mode === "remove") transaction.delete(transaction.mapping.map(offset), transaction.mapping.map(offset + size));
+    }
+    offset += size;
+  });
+  if (mode === "add" && !exists) {
+    const link = schema.nodes.runbookReference.create({
+      kind: "ref", refType: "graph-node", refId: reference.nodeId, label: reference.label.trim(),
+    });
+    transaction.insert(offset, schema.nodes.paragraph.create(null, [schema.text(`${reference.role}: `), link]));
+  }
+  if (!transaction.docChanged) return;
+  verifyRoundtrip(editor, transaction.doc);
+  editor.view.dispatch(closeHistory(transaction.setMeta(planContextEdit, true)));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not update the Plan context.");
 }
 
 /** Add a graph reference to the scene's own saved body with an explicit panel role. */

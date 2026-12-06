@@ -438,6 +438,21 @@ describe("PlayCurrentMomentCockpit", () => {
     catalog.mockRestore();
   });
 
+  it("shows captured Plan context separately from the current Scene context", () => {
+    const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
+    const markdown = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" +
+      MARKDOWN.replace("Tunnel unique body.", "Present: [Lysandra](#dmb-ref:graph-node:ent:lysandra)");
+    render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan", markdown)}
+      mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    const card = within(screen.getByTestId("play-workspace-current"));
+    const plan = within(card.getByRole("complementary", { name: "Plan context" }));
+    const scene = within(card.getByRole("complementary", { name: "Scene context" }));
+    expect(plan.getByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
+    expect(scene.getByRole("button", { name: "Open Lysandra in the World viewer" })).toBeVisible();
+    expect(scene.queryByText("Edge")).not.toBeInTheDocument();
+    expect(plan.queryByText("Lysandra")).not.toBeInTheDocument();
+  });
+
   it("fails closed for unsafe or unknown captured body nodes and keeps legacy plain text readable", () => {
     const unsafeDeck = readyDeck(runRecord({
       progress: progress({ current_scene_id: "scene:tunnel" }),
