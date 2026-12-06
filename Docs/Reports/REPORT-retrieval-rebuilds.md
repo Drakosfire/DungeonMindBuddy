@@ -10,6 +10,8 @@ The December 3 [serving-branch recovery sweep](#serving-branch-recovery-sweep) c
 
 **Some rework protected data. Some repeated already measured work.** A suffix cannot become visible before old workers and rollback can read it. That justifies reader-first releases and separate grants and observations around external I/O. It does not require rebuilding an already proven prefix for every append, reloading a row already locked, or rebuilding a ballot after it has been acknowledged. Successors repeatedly started from a serving parent with different code, or optimized storage while leaving the caller's full-history codec in place. A test of final bytes can pass in both implementations. [First storage contract](../Plans/HANDOFF-RETRIEVAL-shared-checkpoint.md) · [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/5241) · [acknowledged ballot reuse](https://github.com/Drakosfire/DungeonMindBuddy/pull/5376)
 
+**December 6 qualification still fails.** Current main reached 53/72 required items at a 9.248 s median. The held bounded run reached 72/72. Q06 lost six witnesses before writer packing. [Current-main cohort and first divergence](#current-main-lost-evidence-before-writer-packing)
+
 ## Reconstruction
 
 | Period and authority | What actually moved | Evidence and limit |
@@ -1212,6 +1214,54 @@ Require each earlier covered item to survive alongside new evidence before
 running the full writer-off cohort. Keep the shared per-recap limit and exact
 authority checks in that comparison. The isolated fixture and its three test
 conversations were removed.
+
+### Current main lost evidence before writer packing
+
+The December 6 registered ordinary Build run on `66fc64e9530` reached 15/15
+writer-ready packets and reopened all 4,005 citations. It covered **53/72
+required items**, down from **72/72** on the held bounded candidate
+`70eefc4da32`. Median dispatch to writer-ready was **9.248 s**, versus
+**9.795 s** on the held candidate and a **6.54 s** acceptance limit. The slowest
+current case was Q06 at **12.755 s**. The writer stopped at local transport in
+both arms. The receipt records per-case Jev calls, source batch attempts,
+packet size, exact reopens, App work tags and the distinct timing boundaries.
+App commit tags include read-only commits. Both isolated fixtures were
+removed and all 15 test conversations returned 404 after deletion.
+[Aggregate receipt](evidence/shared-recap-main-cohort-66fc64e9530.json) ·
+[Held candidate](https://github.com/Drakosfire/DungeonMindBuddy/blob/b7a8c17aaef1407fc180902908dc6232fdd6e24e/Docs/Reports/evidence/shared-recap-integrated-cohort-70eefc4da32.json)
+
+**Q06 lost six items before writer packing.** The physical recap ranges
+opened during acquisition already fell from 8/8 to 2/8 against the local
+witnesses. The final packet held the same 2/8 even though it reopened 488
+citations versus 423. The first retrieval ballot used identical request bytes,
+dispatch identity, context mode and all 120 normalized top choices. Confidence
+and probabilities differed in 93 answers. The first direct source pin and
+saved page matched. The host acquired 482 Graph assertions instead of 402 and
+offered 42 lexical matches instead of 60. This localizes a divergence after
+the first vote. Later ballots had different inputs and outputs. The existing
+main driver reads selected Graph objects before lexical search. The held
+candidate moves a selected lexical search ahead of the first fresh Graph grant
+and uses a different coverage budget. Hold the mixed ballot and authority
+fixed to isolate the order, budget and shortlist effects before carrying
+them forward. [Current driver](../../apps/live_control_server/services/plan_jev_driver.py) ·
+[Held cap and order changes](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
+
+**Passage-only I/O still exceeded the substantive cap.** The current cohort
+made zero whole-recap requests and stayed below the physical stored-length
+limit. Against the held `min(4,096 bytes, 80% of substantive bytes)` cap it
+recorded six individual failures and 164 case-source pairs with an over-cap
+union. The held run recorded zero on both measures. This measures physical
+acquisition and leaves model-side reconstruction to the separate prompt check.
+[Current physical budget](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
+
+The registered inputs, Core pin, Graph revision, epoch and additive publication
+plan matched. Nine extension and nine revision record fingerprints differ
+after rebuilding the isolated fixture. Jev was live, and the runs exercised
+different Buddy revisions. The cohort supplies observed coverage and timing
+differences. The identical first Q06 ballot provides a narrower replay
+boundary. #6127 deployed after this capture. Its separate live check reduced
+context-mode selection from 1,334.3 to 24.1 ms with both citations reopened.
+[Production timing](https://github.com/Drakosfire/DungeonMindBuddy/pull/6127#issuecomment-7448816711)
 
 ### Locating the private evidence
 

@@ -43,6 +43,14 @@ Use this order for passage acquisition. For each executable slice, obtain indepe
 
 ### Prevent near-whole recap reads
 
+The current-main writer-off cohort recorded zero whole-recap requests and 164
+case-source pairs above the held substantive coverage limit. Q06 physically
+opened only two of eight required items. Its first ballot kept the exact
+request and top choices, then the host produced different lexical and Graph
+results. Use that fixed mixed ballot to qualify the shared cap and preserve its
+available witnesses across both acquisition families before another full run.
+[Current-main cohort](../Reports/REPORT-retrieval-rebuilds.md#current-main-lost-evidence-before-writer-packing)
+
 Take this as the next passage-acquisition slice, ahead of further direct-read
 tuning. A signed-in Build turn (`bec1d7df-8495-4085-b99d-ad5030a09018`) sent
 37 passages from 23 recap revisions. Longmont C1 Session 16 returned 5,674 of
@@ -222,6 +230,13 @@ Ship one handoff per PR. Use a fixed-input writer-off comparison with identical 
 Keep retrieval measurements **writer-off** at the verified writer-ready packet. Separately measure Send to first usable reply and Send to saved render through ordinary production turns. Compare with the serving parent and last qualified baseline using matched surfaces, inputs, corpora, models and timing boundaries. Keep failures and slow cases visible. Keep Gold local.
 
 The goal completes when the shared path is live on Build, Plan and Play, anchored turns skip fresh acquisition, and a genuine second hop adds used evidence. The registered cohort must reach **15/15 writer-ready packets**, cover **72/72 required evidence items**, reopen **every offered citation exactly**, and achieve **median dispatch to verified writer-ready ≤6.54 s**, with six seconds as the target. Report the slowest case, per-case packet size, Jev calls, source batches, durable commits, and the timing boundary. Link the deployment receipt, correlated traces, and measured removals from the shared design.
+
+**Current registered check.** On `66fc64e9530`, Build reached 15/15
+writer-ready and 4,005 exact reopens with **53/72** required items at a **9.248 s**
+median. Q06 was slowest at 12.755 s. This pin predates the deployed ballot
+counting optimization. Preserve the held 72/72 as the coverage reference and
+keep the cross-surface, second-hop, recovery and latency gates open.
+[Current evidence and per-case counts](../Reports/REPORT-retrieval-rebuilds.md#current-main-lost-evidence-before-writer-packing)
 
 ## Evidence at the pause
 
