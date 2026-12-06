@@ -3,7 +3,20 @@
 @import "../tiptap/prepMarkdownThemes.css";
 @import "../graphReference/graphReference.css";
 
-.build-starter-form { display: grid; gap: .75rem; }
+.build-workspace-projection .build-surface-with-graph-context:has(> .build-empty-landing) {
+  min-block-size: 100%;
+}
+.build-surface-shell.build-empty-landing,
+.build-starter-form {
+  display: flex;
+  flex-direction: column;
+  gap: .75rem;
+}
+.build-starter-form,
+.build-starter-body { flex: 1; }
+.build-starter-body,
+.build-starter-body .tiptap-spike-editor,
+.build-starter-body .tiptap-spike-editor > div { display: grid; }
 .build-starter-title {
   box-sizing: border-box;
   width: 100%;
@@ -569,6 +582,7 @@
 .build-surface-shell .markdown-document-outline button { text-align: left; }
 .markdown-document-outline li > button { width: 100%; text-align: left; padding: .35rem; }
 .build-surface-editor .tiptap { min-height: 60vh; outline: none; }
+.build-starter-body .build-surface-editor .tiptap { min-height: 12rem; }
 .build-surface-editor .tiptap:focus-visible { outline: 1px solid #b99a56; outline-offset: .5rem; }
 .build-source-evidence { margin-bottom: 1rem; font-family: var(--ui-font-interface, sans-serif); }
 .build-source-evidence .build-source-reader { padding: .75rem; border: 1px solid #b8a780; }

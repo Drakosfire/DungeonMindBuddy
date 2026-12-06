@@ -150,6 +150,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     [showContext, contextExpanded, contextRailId]);
     const hasContextToolbar = Boolean(useOptionalSurfaceContext());
     const canEditContext = insertionAllowed && owner.editor?.isEditable;
+    if (!documentId && !children) return null;
     return <GraphNodeChipRuntimeProvider value={runtime}>
   {hasContextToolbar && showContext && <ContextToolbar contribution={{
     id: "build-document-context", order: 20, surfaceIdentity: publication.identity, content: contextToolbar,
