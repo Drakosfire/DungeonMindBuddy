@@ -45,9 +45,9 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
 
 ## Context and progressive disclosure
 
-- Put common actions where the work happens. In Plan and Play context, show
+- Put common actions where the work happens. In Build, Plan, and Play context, show
   a direct **+ Add** action even when the panel is empty. It opens
-  search and results inside the corresponding Plan or Scene context panel.
+  search and results inside the corresponding Document, Plan, or Scene context panel.
   Keep attached references visible and bound the initial result list. The
   surface toolbar’s **Context** button hides or reopens the whole column,
   including its resize handle, and gives the page the released space.
