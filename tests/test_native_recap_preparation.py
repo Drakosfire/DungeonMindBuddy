@@ -406,6 +406,26 @@ def test_recap_create_requires_selected_name(lane, kind, record_id, fields):
     assert lane.repo.get_head(SPACE_ID).head_revision_id == lane.parent
 
 
+def test_nameless_legacy_packet_can_recover_but_cannot_first_commit(lane, monkeypatch):
+    lane.body["selections"] = [choice("beat", kind="beat", fields=("node_type", "summary"))]
+    with monkeypatch.context() as legacy:
+        legacy.setattr(service, "_require_create_name", lambda _: None)
+        packet = confirmation(lane)
+
+    refused = confirm(lane, packet)
+    assert refused.status_code == 409 and "recap_create_name_required" in refused.text
+    assert lane.repo.get_head(SPACE_ID).head_revision_id == lane.parent
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(service, "_require_create_name", lambda _: None)
+        published = confirm(lane, packet)
+    assert published.status_code == 200, published.text
+    replay = confirm(lane, packet)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["recovered"]
+    assert replay.json()["result"] == published.json()["result"]
+
+
 def test_reviewed_metadata_and_temporal_qualification_survive(lane):
     lane.body["selections"] = [choice("new", fields=("description", "label"))]
     metadata = lane.body["selections"][0]["facts"][0]["metadata"]
