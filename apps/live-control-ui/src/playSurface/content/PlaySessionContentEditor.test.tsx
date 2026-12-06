@@ -20,6 +20,15 @@ vi.mock("../../graphLens/NativeGraphInspection", () => ({
   </>,
 }));
 
+const visualFailure = vi.hoisted(() => ({ enabled: false }));
+vi.mock("./PlaySessionVisualEditor", async importOriginal => {
+  const actual = await importOriginal<typeof import("./PlaySessionVisualEditor")>();
+  return { PlaySessionVisualEditor: (props: Parameters<typeof actual.PlaySessionVisualEditor>[0]) => {
+    if (visualFailure.enabled) throw new Error("Fixture editor render failure");
+    return <actual.PlaySessionVisualEditor {...props} />;
+  } };
+});
+
 const mediaWizardCapture = vi.hoisted(() => ({ props: null as any }));
 vi.mock("../../media/MediaImageWizard", () => ({ MediaImageWizard: (props: any) => { mediaWizardCapture.props = props; return <div aria-label="Synthetic Image Studio" />; } }));
 afterEach(() => vi.restoreAllMocks());
@@ -85,6 +94,45 @@ describe("Inline Play card editor", () => {
     await user.click(screen.getByRole("button", { name: "Choose Edge" }));
     await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
       expect.any(String), expect.objectContaining({ markdown: markdown.replace(sceneHeading, "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + sceneHeading) })));
+  });
+
+  it("keeps the reader available after an editor render failure and retries the same scene", async () => {
+    const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
+    vi.mocked(putWorldPlayRunContentCommand).mockClear();
+    vi.spyOn(console, "error").mockImplementation(() => undefined);
+    visualFailure.enabled = true;
+    try {
+      render(<InlineEditor content={content} />);
+      fireEvent.click(screen.getByText("Read scene"));
+      expect(await screen.findByRole("alert")).toHaveTextContent("Could not load scene editor.");
+      expect(screen.getByText("Read scene")).toBeVisible();
+      expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
+      visualFailure.enabled = false;
+      fireEvent.click(screen.getByRole("button", { name: "Retry scene editor" }));
+      expect(await screen.findByRole("textbox", { name: "Scene text" })).toHaveTextContent("Original prose.");
+      expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
+    } finally {
+      visualFailure.enabled = false;
+    }
+  });
+
+  it("edits Read Aloud prose in place and saves the block intact", async () => {
+    const markdown = sceneHeading + "\n> [!READ-ALOUD]\n> The road to Edge was narrow.\n";
+    const rich = { ...content, markdown, content_sha256: await contentSha256(markdown) };
+    const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
+    vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
+    render(<InlineEditor content={rich} />);
+    fireEvent.click(screen.getByText("Read scene"));
+    const surface = await screen.findByTestId("play-session-copy-visual");
+    const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+    let end = 0;
+    tiptap.state.doc.descendants((node, position) => {
+      if (node.isText && node.text?.includes("The road to Edge")) end = position + node.nodeSize;
+    });
+    expect(end).toBeGreaterThan(0);
+    act(() => { tiptap.commands.insertContentAt(end, " Mist rises."); });
+    await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
+      expect.any(String), expect.objectContaining({ markdown: expect.stringContaining("> [!READ-ALOUD]\n> The road to Edge was narrow. Mist rises.") })));
   });
 
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {

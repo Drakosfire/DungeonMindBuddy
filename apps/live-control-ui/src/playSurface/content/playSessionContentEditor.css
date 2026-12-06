@@ -42,3 +42,21 @@
 @media (max-width: 42rem) {
   .play-session-content { width: calc(100% - 1rem); margin: .5rem auto; }
 }
+
+.play-inline-scene-target > [role="alert"] {
+  margin-block-end: .5rem;
+  padding: .5rem .65rem;
+  border: 1px solid #a77344;
+  border-radius: .35rem;
+  background: #fff0d8;
+  color: #482c1e;
+}
+
+.play-inline-scene-target > [role="alert"] p { margin: 0 0 .35rem; }
+.play-inline-scene-target > [role="alert"] button {
+  padding: .3rem .55rem;
+  border: 1px solid #80502c;
+  border-radius: .3rem;
+  background: #fff8ec;
+  color: #482c1e;
+}

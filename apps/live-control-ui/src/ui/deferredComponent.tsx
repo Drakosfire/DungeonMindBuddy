@@ -1,6 +1,6 @@
 import { Component, Suspense, createElement, lazy, useMemo, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
-class DeferredFailure extends Component<{ label: string; retry: () => void; children: ReactNode }, { failed: boolean }> {
+export class ComponentLoadBoundary extends Component<{ label: string; retry: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
   static getDerivedStateFromError() { return { failed: true }; }
   render() {
@@ -19,10 +19,10 @@ export function deferredComponent<T extends ComponentType<any>>(
   return function DeferredComponent(props: ComponentProps<T>) {
     const [attempt, setAttempt] = useState(0);
     const Child = useMemo(() => lazy(load), [attempt]);
-    return <DeferredFailure key={attempt} label={label} retry={() => setAttempt(value => value + 1)}>
+    return <ComponentLoadBoundary key={attempt} label={label} retry={() => setAttempt(value => value + 1)}>
       <Suspense fallback={<p role="status">Loading {label}…</p>}>
         {createElement(Child as ComponentType<ComponentProps<T>>, props)}
       </Suspense>
-    </DeferredFailure>;
+    </ComponentLoadBoundary>;
   };
 }
