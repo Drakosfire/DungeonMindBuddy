@@ -1450,6 +1450,45 @@ The ballots and their work differed, so the overall delta is an observed
 cost of this run. The fixed controls establish the selector mechanism.
 The full cohort is still required for the latency and evidence gates.
 
+The next fixed replay, at Buddy `c21c3211075` on the same Core, Graph, and
+epoch, reproduced both Q06 proof identities. It also restored the exact
+834-byte Q07 proof and 360-byte Q13 proof. Q07's incumbent already had a
+separate exact body selection. The restored direct nomination added a new
+literal match in a neighboring, nonoverlapping proof. Q13's incumbent
+overlapped acquired bytes. The restored nomination found a smaller disjoint
+proof with the same number of literal matches. Both alternatives were
+already published and reopened byte-for-byte. The successful path adds no
+term search or body read for either rule. An unavailable alternative can
+fall back to the original pin within the remaining transfer cap.
+The source-selection lineage is
+[`a66f5e58ff7`](https://github.com/Drakosfire/DungeonMindBuddy/commit/a66f5e58ff7)
+and [`93e7c6ba6fa`](https://github.com/Drakosfire/DungeonMindBuddy/commit/93e7c6ba6fa).
+
+Two ordinary writer-off Build captures on that head acquired the same
+held proofs. All required items were present and all citations reopened.
+Source grant groups and App commit tags stayed constant within each case.
+The fixed reads isolate the selection improvement. Live Jev ballots,
+packet sizes, and elapsed times varied across the ordinary captures.
+
+| Case and capture | Evidence | Exact reopens | Writer bytes | Jev calls | Source grant groups | App commit tags | Recap transfers | Dispatch to first Jev | Dispatch to ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q07 retained | 3/4 | 27 | 81,553 | 3 | 3 | 49 | 31 | 240 ms | 3.920 s |
+| Q07 restored | 4/4 | 35 | 91,754 | 3 | 3 | 49 | 33 | 312 ms | 4.878 s |
+| Q13 retained | 2/3 | 67 | 83,433 | 3 | 4 | 52 | 52 | 244 ms | 4.062 s |
+| Q13 restored | 3/3 | 52 | 84,302 | 3 | 4 | 52 | 51 | 237 ms | 3.797 s |
+
+Neither restored turn read a whole recap or exceeded a cap. Both dedicated
+test conversations and both owned fixtures were removed.
+
+A fixed Q10 lexical replay reproduced the exact order of all 32 opened
+passages. The two primary proofs that supplied three missing items in
+the held run were among 234 literal matches. Both fit the initial cap
+and neither reached the shortlist. Substituting only the held
+source-frequency ranking put one target on the shortlist and opened it.
+That replay opened 31 passages and retained 19 of the original 32. It
+shows where the current path drops the evidence and why the ranking
+change alone needs broader retention checks before adoption.
+
 ### The held keyword-window change did not repair the newer misses
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
