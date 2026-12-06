@@ -27,14 +27,31 @@ export function addDocumentWorldReference(editor: Editor, worldId: string, pin: 
 export function removeDocumentWorldReference(editor: Editor, reference: WorldContextReference) {
   if (editor.isDestroyed || !editor.isEditable) throw new Error("Reopen the editable document.");
   const transaction = editor.state.tr;
+  const changedRows = new Set<number>();
   editor.state.doc.descendants((node, position, parent) => {
     if (node.type.name === "pageRow" || node.type.name === "pageSlot") return true;
     if (parent?.type.name !== "doc" && parent?.type.name !== "pageSlot") return false;
     const entry = explicitWorldContextEntry(node.toJSON());
     if (entry?.nodeId !== reference.nodeId || entry.role !== reference.role) return false;
+    if (parent?.type.name === "pageSlot") {
+      const resolved = editor.state.doc.resolve(position);
+      for (let depth = resolved.depth; depth > 0; depth--) {
+        if (resolved.node(depth).type.name === "pageRow") {
+          changedRows.add(resolved.before(depth));
+          break;
+        }
+      }
+    }
     transaction.delete(transaction.mapping.map(position), transaction.mapping.map(position + node.nodeSize));
     return false;
   });
+  for (const originalPosition of changedRows) {
+    const position = transaction.mapping.map(originalPosition);
+    const row = transaction.doc.nodeAt(position);
+    if (row?.type.name === "pageRow" && [...Array(row.childCount).keys()].every(index => row.child(index).childCount === 0)) {
+      transaction.delete(position, position + row.nodeSize);
+    }
+  }
   if (!transaction.docChanged) throw new Error("That reference is no longer in this document.");
   editor.view.dispatch(transaction);
   if (worldContextReferences(editor.getJSON().content ?? [])

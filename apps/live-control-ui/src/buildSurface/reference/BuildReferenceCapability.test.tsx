@@ -69,6 +69,24 @@ it('inserts an existing reference, roundtrips Markdown and opens the same native
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
 });
+it("removes a composed row when its last block is a removed Document Context reference", async () => {
+    const ref = { type: "paragraph", content: [
+      { type: "text", text: "Location: " },
+      { type: "runbookReference", attrs: { kind: "ref", refType: "graph-node", refId: "ent:edge", label: "Edge" } },
+    ] };
+    const neighbor = { type: "paragraph", content: [{ type: "text", text: "Keep this paragraph." }] };
+    current = session("doc-a", "w", makeEditor({ type: "doc", content: [
+      { type: "pageRow", content: [{ type: "pageSlot", content: [ref] }, { type: "pageSlot" }] },
+      neighbor,
+    ] }));
+    render(<Harness />);
+    const context = within(screen.getByRole("complementary", { name: "Document context" }));
+    fireEvent.click(context.getByRole("button", { name: "Remove Edge from location" }));
+    expect(context.queryByRole("alert")).not.toBeInTheDocument();
+    expect(current.editor!.getJSON().content?.map(node => node.type)).toEqual(["paragraph"]);
+    expect(exportMarkdownWithAdapter(current.editor!.getJSON()).trim()).toBe("Keep this paragraph.");
+});
+
 it("adds, opens, reloads, and removes a Document Context reference", async () => {
     const first = render(<Harness />);
     const context = within(screen.getByRole("complementary", { name: "Document context" }));
