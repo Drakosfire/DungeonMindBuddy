@@ -1521,11 +1521,27 @@ Q12's first witness already reopened in the retained packet. Its missing
 direct witness is covered by the same published 834-byte proof restored
 in Q07. The restored lexical shortlist admits the 550-byte neighbor
 that was present in the held Q12 ballot and absent from the rebased
-capture. Both direct passages match the same literal there. The held
-same-ballot equal-match companion rule needs a separate exact replay
-with the neighbor selected.
+capture. Both direct passages match the same literal there. On
+`ed77cebb1da`, the fixed read kept the 938-byte incumbent without the
+selected neighbor and returned the exact 834-byte companion when the
+ballot contained that neighbor. Both citations reopened exactly.
 
-### The held keyword-window change did not repair the newer misses
+The same head restored cutoff balancing. Q16 used a primary match. Q14
+used the bounded lookup for already-published section tails, which could
+join the confirmed window without establishing it. The fixed 15-case
+projection through the new runtime gained five physical items over the
+62/72 control and retained all its covered evidence.
+
+| Ordinary writer-off Build at `ed77cebb1da` | Physical evidence | Packet evidence | Exact reopens | Writer bytes | Jev calls | Source grant groups | App commit tags | Dispatch to first Jev | Dispatch to ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q12 | 4/4 | 4/4 | 9 | 40,081 | 3 | 3 | 48 | 316 ms | 4.349 s |
+| Q14 | 4/4 | 3/4 | 254 | 116,748 | 4 | 4 | 61 | 245 ms | 5.120 s |
+| Q16 | 5/5 | 5/5 | 64 | 104,489 | 5 | 5 | 70 | 234 ms | 4.914 s |
+
+All three turns used bounded recap transfers with zero cap violations. All
+test conversations and both owned fixtures were removed.
+
+### A restored Q14 proof exposed a separate keyword-ballot omission
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
 retained `66fc64e9530` single-search prefixes preserved the passage offers
@@ -1535,8 +1551,77 @@ same code added seven offers and increased the count coverable from 2 to 7
 on the older held Q15 input. This reuses captured catalog rows and retained
 recap presentation keyed by exact source and revision. It exercises the
 scope projection before full ballot construction. No source read, provider
-call, or writer packet was replayed. Leave the keyword-window port out of
-the release slice. [Original held scope evidence](https://github.com/Drakosfire/DungeonMindBuddy/blob/73dfadef3bdabb827259e133ff0fc9203a7fc168/Docs/Reports/REPORT-retrieval-rebuilds.md#supplement-the-keyword-view-with-the-verified-session-window)
+call, or writer packet was replayed. It supplied no evidence for adding
+the port at that point. [Original held scope evidence](https://github.com/Drakosfire/DungeonMindBuddy/blob/73dfadef3bdabb827259e133ff0fc9203a7fc168/Docs/Reports/REPORT-retrieval-rebuilds.md#supplement-the-keyword-view-with-the-verified-session-window)
+
+With the section tail restored, the ordinary Q14 capture acquired and
+matched the missing proof. No retained Jev request offered its exact
+label, and no selection or grant named its handle. The held Q14 request
+offered and granted the proof. The newer path bypassed the confirmed
+window whenever keyword choices were active. Changing only the offer
+scope at `e1512e8b80f` restored five eligible sections in both retained
+Q14 post-search ballots and removed none. The projection covered 4/4
+instead of 3/4. Q12 and Q16 offer order stayed identical. The restored
+guard preserves explicit source bounds and skips excluded revisions.
+
+### All 15 packets qualified at 5.244 seconds median, with one Q15 evidence loss
+
+The ordinary Build capture used Buddy `e1512e8b80f`, Core `88c56794a85a`,
+Graph `rev:5c052d7d5bd8e97bfa06fcf161278905`, and source epoch 388.
+It produced **15/15 packets**, **71/72 evidence items**, and **3,552 exact
+citation reopens**. Relative to the earlier 62/72 cohort, it recovered
+ten items and lost one. Median dispatch to writer-ready was **5.244 s**
+versus 5.345 s in that cohort. Q08 was slowest at 8.611 s. The live
+ballots varied. The comparison establishes observed timings and
+coverage across those runs.
+
+| Case | Evidence | Exact reopens | Writer bytes | Jev calls | Source grant groups | App commit tags | First Jev from dispatch | Writer-ready from dispatch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q01 | 1/1 | 30 | 42,371 | 3 | 3 | 47 | 316 ms | 4.735 s |
+| Q02 | 2/2 | 332 | 194,679 | 3 | 4 | 55 | 230 ms | 5.201 s |
+| Q03 | 5/5 | 289 | 133,559 | 3 | 4 | 49 | 309 ms | 5.661 s |
+| Q04 | 4/4 | 473 | 213,435 | 3 | 4 | 52 | 236 ms | 5.439 s |
+| Q05 | 4/4 | 436 | 196,447 | 3 | 3 | 47 | 232 ms | 5.116 s |
+| Q06 | 8/8 | 447 | 245,347 | 6 | 6 | 80 | 242 ms | 7.340 s |
+| Q07 | 4/4 | 29 | 81,114 | 3 | 3 | 49 | 234 ms | 3.418 s |
+| Q08 | 5/5 | 463 | 219,742 | 6 | 6 | 82 | 232 ms | 8.611 s |
+| Q09 | 8/8 | 120 | 113,313 | 8 | 10 | 103 | 238 ms | 8.232 s |
+| Q10 | 6/6 | 36 | 69,810 | 3 | 4 | 50 | 242 ms | 3.415 s |
+| Q12 | 4/4 | 10 | 41,140 | 5 | 4 | 65 | 237 ms | 4.699 s |
+| Q13 | 3/3 | 52 | 79,585 | 3 | 4 | 52 | 242 ms | 3.508 s |
+| Q14 | 4/4 | 259 | 120,675 | 4 | 4 | 59 | 238 ms | 5.433 s |
+| Q15 | 8/9 | 514 | 206,967 | 5 | 4 | 69 | 252 ms | 6.680 s |
+| Q16 | 5/5 | 62 | 96,413 | 5 | 5 | 70 | 239 ms | 5.244 s |
+
+There were 2,045 bounded recap transfers, zero whole recap reads,
+and zero cap violations. Jev reported 702,253 input and 171,170 output
+tokens over 63 calls. The writer stopped at local transport. Both owned
+App and Core fixture pairs were removed, along with all 15 dedicated
+test conversations.
+
+The source-tree guard stopped the first run after Q02 when a report
+edit changed the tracked tree. The remaining 13 cases resumed on the
+same exact runtime head. The two restored Core fixtures share the same
+archive, Graph, epoch, plan digest, and verified proof geometry. Each
+fixture stayed unchanged during its own capture. The nine regenerated
+section-tail publication records and revision envelopes differ between
+fixtures. Both use publication timestamps from their own restore.
+
+Q15 acquired all nine items physically. The witness-containing 760-byte
+child was offered after lexical search but never selected or granted.
+The held run selected and reopened the published 1,623-byte proof
+spanning that child and its adjacent 863-byte sibling. Their byte union
+equals the held proof on the same revision and planning classification.
+The child matches cover all three held terms together. The retained
+selector can coalesce those same-tier adjacent slots into the exact
+published proof and recover the original donors if the combined proof
+is unavailable. That is the remaining candidate change for Q15.
+[Held coalescing](https://github.com/Drakosfire/DungeonMindBuddy/commit/eb7d8338636)
+and [donor recovery](https://github.com/Drakosfire/DungeonMindBuddy/commit/4812a21ed3f).
+
+Production still needs the exact-World publication receipt for the
+extents and bounded primary, adjacent, and section-tail proofs. The
+receipts underlying this cohort are isolated.
 
 ### Locating the private evidence
 
