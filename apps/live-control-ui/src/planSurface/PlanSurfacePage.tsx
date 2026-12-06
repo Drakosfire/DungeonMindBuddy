@@ -3146,7 +3146,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                 setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
               }
             } : undefined}
-            controls={editor?.isEditable && (!cardsViewActive || focusedCardEditable) ? <WorldContextPicker key={editorIdentity} worldId={worldId}
+            controls={editor?.isEditable && (!cardsViewActive || focusedCardEditable) ? <WorldContextPicker key={editorIdentity} worldId={worldId} collapsible
               onAdd={(pin, nodeId, label, role) => {
                 const active = editorRef.current;
                 if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
@@ -3169,7 +3169,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                 setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
               }
             } : undefined} controls={editor?.isEditable && documentId ? (
-              <WorldContextPicker worldId={worldId} onAdd={(pin, nodeId, label, role) => {
+              <WorldContextPicker worldId={worldId} collapsible onAdd={(pin, nodeId, label, role) => {
                 const active = editorRef.current;
                 if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
                   || authoringHoldRef.current) throw new Error("Reopen the editable Plan before adding a reference.");

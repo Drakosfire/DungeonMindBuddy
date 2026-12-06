@@ -40,11 +40,14 @@ export function WorldContextPicker({ worldId, onAdd, collapsible = false }: {
           {WORLD_CONTEXT_ROLES.map(value => <option key={value}>{value}</option>)}
         </SurfaceContextSelect></label>
       </div>
-      <NativeGraphInspection worldId={worldId} compactPicker onChoose={(pin, nodeId, label) => {
+      <NativeGraphInspection worldId={worldId} compactPicker autoFocusSearch={collapsible} onChoose={(pin, nodeId, label) => {
         try {
           onAdd(pin, nodeId, label, role);
-          if (collapsible) close();
-          else setError("");
+          if (collapsible) {
+            close();
+            return false;
+          }
+          setError("");
         } catch (cause) {
           setError(cause instanceof Error ? cause.message : "Could not add the World reference.");
         }
