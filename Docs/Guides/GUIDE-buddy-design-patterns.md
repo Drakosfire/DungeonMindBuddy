@@ -125,3 +125,11 @@ and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.
    [focused visual checks](../../apps/live-control-ui/README.md#concurrent-visual-verification)
    to record proof. For performance claims, measure to usable content and keep
    cold entry, warm navigation, and saved-document opens distinct.
+
+
+### Plan to Play
+
+The Play triangle starts a session directly from the saved Plan. Keep editing
+on the surface where the content is used, and offer fixes beside the relevant
+content. Show save failures, conflicts, and unavailable material where they
+occur. Starting Play still verifies and captures the exact saved revision.

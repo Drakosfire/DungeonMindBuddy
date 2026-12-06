@@ -10,13 +10,14 @@ export type PlanHandoffReview = {
  onFindSources?: (sceneId: string) => void;
 };
 
-export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,onPrepareScene,planReview,disabled=false}:{worldId:string;source:SessionSource;entrySceneId?:string|null;onChange:(request:WorldSessionRequest|null)=>void;disabled?:boolean;onPrepareScene?:(sceneId:string)=>void;planReview?:PlanHandoffReview}){
+export function WorldSessionPreparation({worldId,source,entrySceneId,onChange,onPrepareScene,planReview,direct=false,disabled=false}:{worldId:string;source:SessionSource;entrySceneId?:string|null;onChange:(request:WorldSessionRequest|null)=>void;disabled?:boolean;direct?:boolean;onPrepareScene?:(sceneId:string)=>void;planReview?:PlanHandoffReview}){
  const [preview,setPreview]=useState<PreparationPreview|null>(null),[message,setMessage]=useState('');
  const sourceKey=exactIntent(source);
  useEffect(()=>{let live=true;onChange(null);setPreview(null);setMessage('Loading saved preparation…');
   previewSession(worldId,source,entrySceneId).then(result=>{if(!live)return;setPreview(result);setMessage('');onChange(result.request);}).catch(error=>{if(live)setMessage(String(error));});
   return()=>{live=false;};
  },[worldId,sourceKey,entrySceneId]);
+ if (direct) return message ? <p role="status">{message}</p> : null;
  const encounterCount = preview?.request.encounters.filter(scene => scene.template !== null).length ?? 0;
  const linkedSceneCount = preview?.scenes.filter(scene => (planReview?.passageLinks?.get(scene.scene_id) ?? 0) > 0).length ?? 0;
  const pathCount = preview?.scenes.reduce((count, scene) => count + (planReview?.routes.get(scene.scene_id)?.length ?? 0), 0) ?? 0;
