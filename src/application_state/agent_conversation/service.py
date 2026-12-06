@@ -4249,7 +4249,7 @@ class AgentConversationService:
                     expected_revision, expected_attempt, final_event_types=predecessor_types)
             else:
                 checkpoint_handoff.committed = None
-        with unit_of_work(_ready_dsn()) as conn:
+        with _execution_append_transaction(lambda _name: nullcontext(), source_append=True) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 guarded_prefix=guarded_prefix)

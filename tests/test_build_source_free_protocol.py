@@ -5149,7 +5149,7 @@ def test_pending_native_dispatch_selection_join_exact_bytes_capture_and_one_shot
         assert len(state.source_prepares) == len(state.query_searches) == 1 and not state.query_reopens
 
 
-def test_pending_native_ballot_refuses_schema_mismatch_before_lock(monkeypatch, application_state_dsn):
+def test_pending_native_appends_refuse_schema_mismatch_before_lock(monkeypatch, application_state_dsn):
     from application_state import cli
     from application_state.agent_conversation import service as service_module
     from application_state.errors import ApplicationStateMigrationError
@@ -5170,6 +5170,7 @@ def test_pending_native_ballot_refuses_schema_mismatch_before_lock(monkeypatch, 
         for method, arguments in (
             ('authorize_pending_native_retrieval', {'authorization': auth, 'prepared_input_proof': proof}),
             ('record_pending_native_selection', {'selection': selection, 'producer_proof': proof | {'response_json': response}}),
+            ('authorize_native_body_search', {'event_id': uuid4()}),
         ):
             with observe_storage() as metrics, pytest.raises(ApplicationStateMigrationError, match="schema is behind"):
                 call(method, **arguments)

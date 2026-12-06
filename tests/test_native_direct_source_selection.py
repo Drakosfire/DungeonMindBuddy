@@ -1649,7 +1649,7 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
 
 @pytest.mark.parametrize('outcome', [
     'complete', 'unavailable', 'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
-    'middle-deferred', 'deferred-integrity-error', 'integrity-error', 'nomination-error',
+    'middle-deferred', 'deferred-integrity-error', 'integrity-error', 'nomination-error', 'app-settlement-error',
 ])
 def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     publication_lane, tmp_path, monkeypatch, outcome,
@@ -1821,6 +1821,24 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     monkeypatch.setattr(core, 'open_admitted_native_text', no_recap_one)
     monkeypatch.setattr(core, 'open_admitted_native_text_batch', no_recap_batch)
 
+    append_connections = []
+    if outcome == 'app-settlement-error':
+        from application_state.agent_conversation.service import AgentConversationService
+        from application_state.errors import ApplicationStateIntegrityError
+
+        original_append = AgentConversationService._append_pending_retrieval_suffix
+
+        def fail_before_settlement_commit(service, conn, turn, events, **kwargs):
+            appended = original_append(service, conn, turn, events, **kwargs)
+            if type(events[0]) is NativeDirectSourceAuthorizedV1:
+                append_connections.append(conn)
+            if type(events[0]) is NativeDirectSourceObservedV1:
+                append_connections.append(conn)
+                raise ApplicationStateIntegrityError('Fixture failure after writing direct recap outcomes')
+            return appended
+
+        monkeypatch.setattr(AgentConversationService, '_append_pending_retrieval_suffix', fail_before_settlement_commit)
+
     def send(client, _world, body, _decisions):
         body['build_authored_references'] = None
         return client.post('/api/live/agent/turn', json=body)
@@ -1836,6 +1854,13 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1
                 and e.authorization_event_id in {g.event_id for g in grants}]
     assert len(published) == len(grants) == len(bodies)
+    if outcome == 'app-settlement-error':
+        grant_connection, outcome_connection = append_connections
+        assert grant_connection is outcome_connection and grant_connection.closed
+        assert len(passage_batches) == 1 and not retries and not observed
+        assert case.turn.status == 'interrupted' and case.turn.completion is None
+        assert not case.writer.calls
+        return
     if outcome == 'nomination-error':
         assert not passage_batches
         assert nominations == [g.source_artifact_id for g in grants] * 2

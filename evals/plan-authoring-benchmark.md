@@ -21,6 +21,8 @@ The [named recap passage checks](../tests/test_native_direct_source_selection.py
 
 The [grouped source progress check](../tests/test_agent_context_trace_collector.py) verifies one ordered queued append for a committed group and a live label when each item starts. On interruption only the settled prefix can be marked read. Compare source progress App operations separately from the durable grants and outcomes.
 
+The [source append transaction check](../tests/application_state/test_surface_native_acquisition.py) verifies that a selected-source grant is visible to another connection before I/O and a later transaction can roll back on the same connection. The [pending App schema check](../tests/test_build_source_free_protocol.py) refuses a schema mismatch before acquiring the Turn lock. The ordinary route should reuse the leased connection across its source grants and observations, with exact packets, reopens and commit counts.
+
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.
 
 The [ordinary published recap checks](../tests/test_native_direct_source_selection.py) verify that an eligible passage packet goes directly to writer authorization after retrieval, including when Build carries a working draft. Check that the exact draft reaches the writer once, the extra Jev call and its selection receipt disappear, exact citations reopen, and replay sends no provider requests. Check that a packet over the bound or with a whole-document read still uses the relevance decision.
