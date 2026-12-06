@@ -310,6 +310,7 @@ class RetrievalCheckpointImage:
 
 
 def guard_fresh_plan_claim(conn, turn, row_version):
+    """Lock the acknowledged inline claim before creating its first checkpoint."""
     storage = _lock_plan_session_image(conn, turn.world_id, turn.turn_id,
                                        fresh_claim=(row_version, turn.provenance))
     if storage is None:
@@ -2061,6 +2062,9 @@ def claim_turn(
     """
     claim_args = (world_id, turn_id, expected_revision)
     if reuse and retain_fresh_plan_root:
+        # Prove the already locked root fields survived the claim write. Retain
+        # the exact tuple identity so the next transaction can also reject
+        # changes after RETURNING, including work done by AFTER triggers.
         compact = columns.split(', ')
         stable = [name.strip() for name in _TURN_BASE_COLS.split(',') if name.strip() not in compact]
         stable.extend(('answer_composition_kind', 'request_fingerprint', 'idempotency_fingerprint', 'submitted_intent_schema'))

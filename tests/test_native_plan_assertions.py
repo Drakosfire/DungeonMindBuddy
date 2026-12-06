@@ -1254,6 +1254,10 @@ def _ordinary_native_case(
         assert not wire.calls and not opened_with_grant
         assert AgentConversationService().get_active_conversation(world) is None
         return
+    if failure == 'fresh_claim_drift':
+        assert response.status_code >= 400, response.text
+        assert not decision_requests and not wire.calls and not opened_with_grant
+        return AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
     if failure is not None:
         assert response.status_code==503,response.text
         if failure=='query_missing':
@@ -1850,6 +1854,74 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
         assert row['metrics'].get('turn_decode_validation', {}).get('count', 0) == 0
         assert row['metrics']['commit']['count'] == 1
     assert len(requested) >= 2
+
+
+@pytest.mark.parametrize('drift', ['root', 'provenance', 'marker'])
+def test_fresh_plan_intent_refuses_changed_claim_storage_before_jev(
+        lane, tmp_path, monkeypatch, application_state_dsn, drift):
+    import psycopg
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+
+    claim = AgentConversationService.claim_turn
+    guard = repository.guard_fresh_plan_claim
+    refused = []
+
+    if drift == 'root':
+        claim_write = repository.claim_turn
+
+        def refuse_changed_ack(conn, **kwargs):
+            assert kwargs['retain_fresh_plan_root']
+            with conn.transaction(force_rollback=True):
+                conn.execute("""
+                    CREATE FUNCTION pg_temp.rewrite_claim_fingerprint() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        NEW.request_fingerprint := repeat('e',64);
+                        RETURN NEW;
+                    END;
+                    $$
+                """)
+                conn.execute("""
+                    CREATE TRIGGER rewrite_claim_fingerprint BEFORE UPDATE OF attempt ON agent.turn
+                    FOR EACH ROW EXECUTE FUNCTION pg_temp.rewrite_claim_fingerprint()
+                """)
+                with pytest.raises(ApplicationStateIntegrityError, match='changed its admitted root'):
+                    claim_write(conn, **kwargs)
+            return claim_write(conn, **kwargs)
+
+        monkeypatch.setattr(repository, 'claim_turn', refuse_changed_ack)
+
+    def change_after_commit(service, *args, **kwargs):
+        result = claim(service, *args, **kwargs)
+        owned, _ = kwargs['checkpoint_handoff'].fresh_plan_claim
+        assert result.turn == owned and result.turn is not owned
+        assert result.turn.graph_context_execution is not owned.graph_context_execution
+        with psycopg.connect(application_state_dsn) as conn:
+            if drift == 'root':
+                changed = conn.execute('UPDATE agent.turn SET updated_at=updated_at WHERE turn_id=%s', (owned.turn_id,))
+            elif drift == 'provenance':
+                changed = conn.execute("""UPDATE agent.turn_reference SET content_sha256=repeat('e',64)
+                    WHERE turn_id=%s AND reference_role='primary'""", (owned.turn_id,))
+            else:
+                changed = conn.execute("""INSERT INTO agent.plan_execution_checkpoint
+                    (turn_id,revision,attempt,base_count,event_count) VALUES (%s,%s,%s,0,0)""",
+                    (owned.turn_id, owned.revision, owned.attempt))
+            assert changed.rowcount == 1
+        return result
+
+    def record_refusal(*args):
+        try:
+            return guard(*args)
+        except (ApplicationStateConflictError, ApplicationStateIntegrityError) as exc:
+            refused.append(str(exc))
+            raise
+
+    monkeypatch.setattr(AgentConversationService, 'claim_turn', change_after_commit)
+    monkeypatch.setattr(repository, 'guard_fresh_plan_claim', record_refusal)
+    failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+                                  'fresh_claim_drift', False, ())
+    assert len(refused) == 1
+    assert failed.graph_context_execution.events == []
 
 
 @pytest.mark.parametrize(('graph_choice', 'before_settlement'), [
