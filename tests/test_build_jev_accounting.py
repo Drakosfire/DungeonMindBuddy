@@ -1,6 +1,7 @@
 """Explicit estimate evaluation; never an asserted Jev tokenizer guarantee."""
 
 import asyncio
+from dataclasses import replace
 import json
 import os
 from pathlib import Path
@@ -65,6 +66,35 @@ def test_adversarial_content_counted_without_normalization(accounting, text):
     decoded = validate_body(raw, state, accounting=accounting)
     assert decoded["state"]["text"] == text
     assert accounting.estimate(decoded) >= 4096
+
+
+def test_pinned_tokenizer_counts_common_ballot_state_once(accounting):
+    state_text = 'State witness 🐐 café 中文 e\u0301 "quoted" \\ <|endoftext|>' * 100
+    raw, _ = body_for(accounting, state_text, questions={
+        "": {"type": "noul", "instructions": "Empty question name."},
+        '\r\n"/': {"type": "noul", "instructions": "Escapes and punctuation."},
+        "/123⁴": {"type": "noul", "instructions": "Numbers and slash."},
+        "🐐é質問": {"type": "noul", "instructions": "Unicode name."},
+    })
+    body = json.loads(raw)
+    body["state"]["phase"] = "navigate"
+    complete_questions = replace(accounting, split_question_prefix=False)
+    counted = []
+
+    def count(text):
+        counted.append(text)
+        return accounting.count_tokens(text)
+
+    optimized = replace(accounting, count_tokens=count)
+    assert list(optimized._question_estimates(body)) == list(complete_questions._question_estimates(body))
+    assert sum("State witness" in text for text in counted) == 1
+    assert len(counted) == 1 + len(body["questions"])
+    assert optimized.measure_capacity(body) == complete_questions.measure_capacity(body)
+
+    single = {**body, "questions": {"only": body["questions"]["🐐é質問"]}}
+    counted.clear()
+    assert optimized.question_estimate(single) == complete_questions.question_estimate(single)
+    assert len(counted) == 1
 
 
 def test_full_question_and_full_request_independent_limits():

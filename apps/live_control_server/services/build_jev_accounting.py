@@ -11,6 +11,14 @@ from application_state.agent_conversation.build_decision_context import (
 )
 
 
+def _accounting_json(value: object) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"), allow_nan=False)
+
+
+def _buffered_tokens(count: int) -> int:
+    return 2 * count + 4096
+
+
 class DecisionCapacityError(ValueError):
     """Content-free refusal of a prepared decision at its configured capacity."""
 
@@ -40,6 +48,7 @@ class ExperimentalAccounting:
 
     tokenizer_version: str
     count_tokens: Callable[[str], int] = field(repr=False, compare=False)
+    split_question_prefix: bool = field(default=False, repr=False, compare=False)
 
     def __post_init__(self):
         if (
@@ -67,17 +76,28 @@ class ExperimentalAccounting:
             "context_selection_policy": SELECTION,
         }
 
-    def estimate(self, value: object) -> int:
-        text = json.dumps(
-            value, ensure_ascii=False, separators=(",", ":"), allow_nan=False
-        )
+    def _token_count(self, text: str) -> int:
         count = self.count_tokens(text)
         if type(count) is not int or count < 0:
             raise ValueError("invalid offline tokenizer count")
-        return 2 * count + 4096
+        return count
+
+    def estimate(self, value: object) -> int:
+        return _buffered_tokens(self._token_count(_accounting_json(value)))
 
     def _question_estimates(self, body: dict):
-        for name, question in body["questions"].items():
+        questions = body["questions"]
+        if self.split_question_prefix and len(questions) > 1:
+            shared = _accounting_json({"model": body["model"], "state": body["state"]})
+            # Cut after the fixed letters in questions, before its closing quote.
+            # The pinned o200k regex ends the word there, so no BPE merge can
+            # cross the split. The quote stays with the following punctuation.
+            prefix_tokens = self._token_count(shared[:-1] + ',"questions')
+            for name, question in questions.items():
+                suffix = '":' + _accounting_json({name: question}) + "}"
+                yield _buffered_tokens(prefix_tokens + self._token_count(suffix))
+            return
+        for name, question in questions.items():
             yield self.estimate({"model": body["model"], "state": body["state"],
                 "questions": {name: question}})
 
