@@ -25,7 +25,7 @@ export function PartyLocations({ references, startingReferences = [], progress, 
   const locationName = (id: string | undefined) => id && locations.get(id)?.label;
   const locationOptions = [...locations.values()].map(place => <option key={place.nodeId} value={place.nodeId}>{place.label}</option>);
   const placeLink = (id: string | undefined) => id && locationName(id)
-    ? <button className="party-location-link" type="button" onClick={event => onOpen(id, event.currentTarget)}>{locationName(id)}</button> : <span className="party-location-unset">Location unset</span>;
+    ? <button className="party-location-link" type="button" onClick={event => onOpen(id, event.currentTarget)}>{locationName(id)}</button> : <span className="party-location-unset" title="Location unset">Unset</span>;
 
   function movePerson(id: string, position: Position) {
     onChange({ party_positions: { ...positions, [id]: position } });
