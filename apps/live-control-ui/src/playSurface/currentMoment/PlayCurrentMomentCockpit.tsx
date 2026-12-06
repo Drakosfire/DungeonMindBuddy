@@ -1,3 +1,5 @@
+import { PartyLocations } from "../../worldContext/PartyLocations";
+import type { WorldContextReference } from "../../worldContext/worldContextReferences";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
 import { worldContextReferences } from "../../worldContext/worldContextReferences";
 import {
@@ -212,22 +214,31 @@ function narrowPlayViewport(): boolean {
     && window.matchMedia("(max-width: 60rem)").matches;
 }
 
-function WorldReferenceSceneCard(props: ComponentProps<typeof SceneCard>) {
+type PlaySceneContext = {
+  references: readonly WorldContextReference[];
+  progress: PlayRunProgress;
+  disabled: boolean;
+  onChange: (next: Pick<PlayRunProgress, "party_positions" | "group_locations">) => void;
+};
+
+function WorldReferenceSceneCard({ partyContext, ...props }: ComponentProps<typeof SceneCard> & { partyContext?: PlaySceneContext }) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
   return <>
     <SceneCard {...props} onActivateGraphNode={activateNode} />
-    {references.length > 0 && <WorldContextPanel title="Scene context" references={references} onOpen={activateNode} />}
+    {(references.length > 0 || partyContext) && <WorldContextPanel title="Scene context" references={references} onOpen={activateNode}>
+      {partyContext && <PartyLocations {...partyContext} onOpen={activateNode} />}
+    </WorldContextPanel>}
   </>;
 }
 
-function PlaySceneCard(props: ComponentProps<typeof SceneCard>) {
+function PlaySceneCard({ partyContext, ...props }: ComponentProps<typeof SceneCard> & { partyContext?: PlaySceneContext }) {
   const { worldId, documentId, sceneId } = props.identity;
   if (!worldId) return <SceneCard {...props} />;
   return <WorldPlanGraphReferenceActivationProvider
     worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
   >
-    <WorldReferenceSceneCard {...props} />
+    <WorldReferenceSceneCard {...props} partyContext={partyContext} />
   </WorldPlanGraphReferenceActivationProvider>;
 }
 
@@ -1125,6 +1136,12 @@ export function PlayCurrentMomentCockpit({
               <PlaySceneCard
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
+                partyContext={worldOwnedRun ? {
+                  references: deck.beats.flatMap(beat => beat.scenes.flatMap(scene => worldContextReferences(scene.bodyContent ?? []))),
+                  progress: run.progress,
+                  disabled: !mutationsOpen || saving,
+                  onChange: next => { void replaceProgress({ ...run.progress, ...next }); },
+                } : undefined}
                 choices={playSceneCardChoices(decisions, run.progress.selections)}
                 variant="play-current"
                 kicker=""

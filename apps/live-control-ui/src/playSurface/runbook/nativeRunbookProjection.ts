@@ -207,6 +207,8 @@ export function canonicalizePlayRunProgress(progress: PlayRunProgress): PlayRunP
     notes_by_element_id: { ...progress.notes_by_element_id },
     ...(Object.keys(progress.group_scene_ids ?? {}).length ? { group_scene_ids: { ...progress.group_scene_ids } } : {}),
     ...(progress.active_group ? { active_group: progress.active_group } : {}),
+    ...(Object.keys(progress.party_positions ?? {}).length ? { party_positions: { ...progress.party_positions } } : {}),
+    ...(Object.keys(progress.group_locations ?? {}).length ? { group_locations: { ...progress.group_locations } } : {}),
     ...(progress.session_forks?.length ? { session_forks: progress.session_forks } : {}),
     ...(progress.active_fork_id ? { active_fork_id: progress.active_fork_id } : {}),
   };

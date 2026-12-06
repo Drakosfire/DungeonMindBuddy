@@ -20,6 +20,8 @@ export function playRunProgressIsEmpty(progress: PlayRunProgress): boolean {
     && Object.keys(progress.notes_by_element_id).length === 0
     && !Object.keys(progress.group_scene_ids ?? {}).length
     && progress.active_group == null
+    && !Object.keys(progress.party_positions ?? {}).length
+    && !Object.keys(progress.group_locations ?? {}).length
     && !progress.session_forks?.length
     && progress.active_fork_id == null
   );

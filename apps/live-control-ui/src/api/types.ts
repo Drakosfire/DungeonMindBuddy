@@ -2940,6 +2940,8 @@ export interface PlayRunProgress {
   notes_by_element_id: Record<string, string>;
   group_scene_ids?: Record<string, string>;
   active_group?: string;
+  party_positions?: Record<string, { group: string | null; location: string | null }>;
+  group_locations?: Record<string, string>;
   session_forks?: PlaySessionFork[];
   active_fork_id?: string;
 }
