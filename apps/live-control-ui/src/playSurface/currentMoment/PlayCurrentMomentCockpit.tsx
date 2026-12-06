@@ -1,3 +1,4 @@
+import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
@@ -242,6 +243,7 @@ function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: Con
       <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
     </SurfaceCardLayout>
     {(hasPlanContext || hasSceneContext) && <div className="play-context-rail">
+      <RailResizeHandle label="Resize Play context" owner=".play-context-layout" property="--context-width" edge="left" min={176} />
       {hasPlanContext && planReferences && <WorldContextPanel title="Plan context" references={planReferences}
         onOpen={activateNode} worldId={props.identity.worldId} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"

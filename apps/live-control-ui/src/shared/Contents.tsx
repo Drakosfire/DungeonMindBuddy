@@ -1,3 +1,4 @@
+import { RailResizeHandle } from "./RailResizeHandle";
 import { isReadableBodyContent } from "../markdownReader/ReadOnlyBodyContent";
 import { useEffect, useId, useRef, useState } from "react";
 import type { RefObject } from "react";
@@ -54,7 +55,7 @@ export type ContentsEntry = {
 
 export function Contents({ entries, selectedId, onSelect, visible, expanded: controlledExpanded,
   onInsertOnPath, onOpenFlowScene, flowMemoryKey, showPathsInList = true, onExpandedChange, toggleRef: externalToggleRef,
-  toggleTestId, bodyId, bodyTestId, compact, dismissFocusRef, fallbackDismissFocusRef }: {
+  toggleTestId, bodyId, bodyTestId, compact, resizeOwner, dismissFocusRef, fallbackDismissFocusRef }: {
   entries: readonly ContentsEntry[];
   selectedId: string | null;
   onSelect: (id: string) => void;
@@ -70,6 +71,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
   bodyId?: string;
   bodyTestId?: string;
   compact?: boolean;
+  resizeOwner?: string;
   dismissFocusRef?: RefObject<HTMLButtonElement | null>;
   fallbackDismissFocusRef?: RefObject<HTMLButtonElement | null>;
 }) {
@@ -123,6 +125,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
         event.preventDefault(); event.stopPropagation(); dismiss();
       }
     }}>
+    {expanded && !compact && <RailResizeHandle label="Resize Contents" owner={resizeOwner ?? ".plan-cards-workspace"} property="--contents-width" fraction={resizeOwner ? .22 : .27} track={resizeOwner ? ".play-outline" : undefined} />}
     <div className="surface-contents__toolbar">
       <ContentsToggle buttonRef={toggleRef} expanded={expanded}
         controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />

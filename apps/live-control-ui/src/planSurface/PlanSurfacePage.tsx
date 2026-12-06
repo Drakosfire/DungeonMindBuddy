@@ -1,3 +1,4 @@
+import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
@@ -3130,6 +3131,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           </PlanSurfaceCanvasFrame>
           </div>
           <div className="world-plan-context-rail">
+          {status === "ready" && !sourceEditing && <RailResizeHandle label="Resize Plan context" owner=".world-plan-context-layout"
+            property="--context-width" edge="left" min={176} />}
           {status === "ready" && !sourceEditing && <PlanContextPanel title="Plan context" worldId={worldId}
             content={planContextEntries(cardProjectionDocument.content ?? [])}
             onRemove={editor?.isEditable ? reference => {
