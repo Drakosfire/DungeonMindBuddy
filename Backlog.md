@@ -51,7 +51,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 | [Agent Graph writing](#idea-high-priority--finish-agent-graph-writing) | **High priority.** Prove real Graph writes from ordinary Buddy chat and track regressions. |
 | [Build page Graph visualization](#idea-build-page-graph-visualization) | Draft and review a design for a toggleable view of the open page’s nodes and connections. |
 | [Extend bulk selection and deletion](#idea-extend-bulk-selection-and-deletion-to-other-collections--captured-2026-11-25) | Extend verified conversation-library patterns to other collections. |
-| [Delightful Buddy landing page](#idea-delightful-buddy-landing-page--captured-2026-11-16) | [Home implementation #3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged; assess actual hosted sign-in and any remaining acceptance. |
+| [Delightful Buddy landing page](#idea-delightful-buddy-landing-page--captured-2026-11-16) | [Home implementation #3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged; signed-in return-visit path verified. First-visit acceptance remains. |
 | [Inviting canvases with no graph loaded](#idea-inviting-canvases-with-no-graph-loaded--captured-2026-11-16) | Loaded-empty Graph guidance shipped. Audit setup, unavailable, and optional-Graph states across surfaces. |
 | [Shared page composer residuals](#idea-high-priority--shared-grid-page-constructor) | Manual foundation merged; physical print and ordinary chat-directed layout remain separate acceptance work. |
 | [Shared agent actions across surfaces](#idea-shared-agent-actions-across-surfaces) | Prove one inline text edit in Build and Plan through their native saves; then test a sourced Graph relationship. |
@@ -83,7 +83,7 @@ One row per product idea. These rows are pointers, not separate status records. 
 ## [IDEA] Delightful Buddy landing page — captured 2026-11-16
 
 **Context:** Hosted Buddy sign-in dogfood surfaced the need for a welcoming first view.
-**Action:** [#3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged the first view and entry points, including synthetic local browser witnesses. Actual hosted sign-in and deployment remain unverified; assess those and retain any remaining first-visit or return-visit gap.
+**Action:** [#3965](https://github.com/Drakosfire/DungeonMindBuddy/pull/3965) merged the first view and entry points, including synthetic local browser witnesses. The signed-in hosted Pilot Home showed the selected World and opened Build from the body link. Check actual first sign-in, the blank World experience, and whether the landing page communicates its main next action.
 **Surfaces when:** Revisiting Buddy Home, hosted entry, or onboarding.
 
 ## [IDEA] Inviting canvases with no graph loaded — captured 2026-11-16

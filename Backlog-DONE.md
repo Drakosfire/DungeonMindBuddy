@@ -16,6 +16,28 @@ For current work, consult [the product backlog](Backlog.md), the
 and the owning issues and PRs. Repository operating policy lives in
 [AGENTS.md](AGENTS.md).
 
+## [DONE] Inline World context and verified workspace polish — 2026-12-06
+
+- [#6180](https://github.com/Drakosfire/DungeonMindBuddy/pull/6180)
+  puts World search and direct Add in Build, Plan, and Play context.
+  Hosted Pilot Plan save and reopen retained its reference. A fresh Play
+  session autosaved and reopened its own reference while its source Plan
+  retained its original context.
+- [#6175](https://github.com/Drakosfire/DungeonMindBuddy/pull/6175)
+  keeps the empty Play fork action compact. Hosted Enter focused the form
+  title and Cancel returned focus to the action, including the narrow layout.
+- [#6182](https://github.com/Drakosfire/DungeonMindBuddy/pull/6182)
+  fixes Combat setup text on paper. Hosted Create and Load sample measured
+  at least 11.26:1 across all three presets and fit at 390 px.
+- [#6183](https://github.com/Drakosfire/DungeonMindBuddy/pull/6183)
+  keeps the shared controls together. All seven hosted routes retained their
+  links at 390 px without page overflow and returned focus on account close.
+  Six routes gave back 34 px of header height. Home gained 3 px and the
+  320 px sample still occupied 202 px.
+- [#6184](https://github.com/Drakosfire/DungeonMindBuddy/pull/6184)
+  records the shared action placement and normal-entry review pattern in the
+  [design guide](Docs/Guides/GUIDE-buddy-design-patterns.md).
+
 ## [DONE] Remove the shared Edit and Tools drawers — 2026-12-05
 
 Buddy removed the two edge tabs, drawer UI, keyboard handlers, compatibility
