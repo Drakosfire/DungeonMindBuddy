@@ -1163,7 +1163,9 @@ describe("canonical local guest entry", () => {
     render(<App />);
     const user = userEvent.setup();
     const account = await screen.findByLabelText("Account: Aster Example");
+    expect(account.textContent).toBe("");
     await user.click(account);
+    expect(screen.getByText("Aster Example", { exact: true })).toBeVisible();
     const menu = account.closest("details")!;
     expect(menu).toHaveAttribute("open");
     screen.getByRole("button", { name: "Sign out" }).focus();
