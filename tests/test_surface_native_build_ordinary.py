@@ -507,7 +507,7 @@ def test_ordinary_build_asks_for_placement_before_source_lookup(lane, tmp_path, 
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
 
 
-STAFL_REQUEST = "This page is going to be a timeline of the player character Stafl, retrieve the first several session and summarize Stafl's impact"
+STAFL_REQUEST = "Build a timeline for Stafl. Include his offer to identify items."
 STAFL_QUESTION = ("Where should the Stafl timeline go on this page—which existing paragraph should I use "
                   "as an anchor, and should I insert it before or after that paragraph?")
 STAFL_EDITOR = (
@@ -516,7 +516,8 @@ STAFL_EDITOR = (
     (3, "The people", "Who belongs here? What do they want, and who stands in their way?"),
     (3, "The unexpected", "A secret, a tension, or a choice that could change everything."),
 )
-STAFL_RECAP = ("# Intro\n\nA separate recap section.\n\n# Longmont Session 3\n\nThe party heads back to the Inn. Before heading to sleep Stafl asks "
+STAFL_RECAP = ("# Intro\n\nThe morning market was busy. Traders brought vegetables and cloth to the square.\n\n"
+    "# Longmont Session 3\n\nThe party heads back to the Inn. Before heading to sleep Stafl asks "
     "if anyone else has an item that they would like him to Identify. Caelynn, Kasemine, Baergrom "
     "and Bonogo all have items.\n")
 
@@ -811,6 +812,10 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
 
     body_reads = acquired_body_reads(replay.turn.graph_context_execution)
     full_documents = sum(read.excerpt.selector_policy == "native_full_document_v1" for read in body_reads)
+    assert full_documents == 0
+    reopened_bytes, recap_bytes = citations["content"].encode(), target_recap.encode()
+    assert 0 < len(reopened_bytes) < len(recap_bytes)
+    assert reopened_bytes in recap_bytes
     measurements.update(section_reads=len(body_reads) - full_documents, full_document_reads=full_documents,
                         source_searches=sum(event.kind == "native_body_search_observed_v1" for event in events))
     return SimpleNamespace(
@@ -1275,6 +1280,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
         from tests.test_native_plan_assertions import NOW, GM
         from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+        from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
         from application_state.agent_conversation.authored_graph_references import AuthoredSourceReferenceV1, AuthoredReferencesV2
         from application_state.agent_conversation.native_source_catalog import section_catalog
         human_text=native_source_text or '# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode. 🌿\n'
@@ -1285,11 +1291,15 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             end_byte=len(raw), expected_slice_sha256=sha256(raw[start:]).hexdigest())
         spans = [span]
         if published:
-            from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
-
             span['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
                 payload={'context_type': 'recap_passage', 'planned': False})]
             spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
+        if stafl_target:
+            from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+            spans = _recap_source_spans(human_text, raw, sha256(raw).hexdigest())
+            view_type = type(lane.repo.open_native_source_view(world))
+            install_recap_passage_reader(monkeypatch, view_type, [])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
                           else 'dungeonbuddy.source:worldbuilding')
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
@@ -1297,16 +1307,34 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                 created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
                 visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=spans))
+        if stafl_target:
+            from apps.live_control_server.services import native_source_display
+
+            original_display = native_source_display.source_display_metadata
+            recap_key = (admission.source_artifact_id, admission.source_revision_id, sha256(raw).hexdigest())
+
+            def display(items, world_id):
+                rows = original_display(items, world_id)
+                for item, row in zip(items, rows, strict=True):
+                    key = (item.source_artifact.source_artifact_id, item.source_revision.source_revision_id,
+                           item.source_revision.content_sha256)
+                    if world_id == world and key == recap_key:
+                        row.update(label="Longmont Session 3", campaign_id="fixture-c2", session_id="session-3",
+                                   status="available", origin_matches_current_metadata=True)
+                return rows
+
+            monkeypatch.setattr(native_source_display, "source_display_metadata", display)
         for source_digest, markdown in native_corpus_sources:
             source_raw = markdown.encode()
+            spans = (_recap_source_spans(markdown, source_raw, source_digest) if stafl_target else [
+                dict(client_ref='recap', evidence_role='context', start_byte=0, end_byte=len(source_raw),
+                     expected_slice_sha256=source_digest)])
             publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
                 semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(), request=NativeTextSourceAdmissionV1(
                     space_id=world, admission_id=source_digest, expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
                     created_at=NOW, body_text=markdown, expected_body_sha256=source_digest,
                     source_classification='dungeonbuddy.source:session_recap', authority='primary',
-                    visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']}, spans=[
-                        dict(client_ref='recap', evidence_role='context', start_byte=0, end_byte=len(source_raw),
-                             expected_slice_sha256=source_digest)]))
+                    visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']}, spans=spans))
         if authored_source:
             context=prepare_native_source_context(managed_world_id=world,principal=GM,repository=lane.repo,
                 resolve_identity=lambda _:SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id=None))
@@ -1453,13 +1481,15 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     and candidate['label'] in optional_contents)
             if stafl_target and candidates:
                 sections = {i for i, c in enumerate(candidates)
-                    if c["kind"] in {"Exact source section", "Select passage from inspected source"}
-                    and ("Longmont Session 3" in c["label"] or "Session 3 Recap" in c["label"])}
+                    if c["kind"] == "Exact source section"
+                    and "Longmont Session 3" in c["label"]
+                    and (" · Event: " in c["label"]
+                         or "identify" in c["label"].partition(" · matched terms: ")[2].split(", "))}
                 navigation = {i for i, c in enumerate(candidates)
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
-                excerpt_already_open = any("Longmont Session 3" in row["label"] or "Session 3 Recap" in row["label"]
+                excerpt_already_open = any("Longmont Session 3" in row["label"]
                     for row in body["state"].get("examined_subjects", []))
-                selected = set() if excerpt_already_open else sections or navigation or selected
+                selected = set() if excerpt_already_open else sections or navigation
             if failure == "deferred_graph_citation":
                 objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
                 selected = objects | selected if direct_source == 'mixed' else objects
@@ -1844,7 +1874,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if stafl_target:
                     question = STAFL_QUESTION
                 candidate.update(answer_segments=[], collaboration={
-                    "kind": "questions", "questions": [{"text": question}],
+                    "kind": "questions", "questions": [{"text": question, "options": None}],
                 })
             if image_move in {"discussion", "other_discussion"}:
                 candidate["answer_segments"] = [
