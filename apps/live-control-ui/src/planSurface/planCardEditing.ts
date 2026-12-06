@@ -8,7 +8,7 @@ import { Extension, type Editor } from "@tiptap/core";
 import type { Node as PMNode } from "@tiptap/pm/model";
 import { Plugin, PluginKey, TextSelection } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
-import { closeHistory } from "@tiptap/pm/history";
+import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 
 export type CardScope = { active: boolean; sceneId: string | null };
 export const planCardScopeKey = new PluginKey<CardScope>("planCardScope");
@@ -38,13 +38,31 @@ function anchors(doc: PMNode) {
   });
   return JSON.stringify(result);
 }
-export function planCardChangeAllowed(before: PMNode, after: PMNode, sceneId: string | null) {
+export function planCardChangeAllowed(before: PMNode, after: PMNode, sceneId: string | null, rename = false) {
   const old = planCardRange(before, sceneId), next = planCardRange(after, sceneId);
   return Boolean(old && next
-    && before.slice(0, old.from).eq(after.slice(0, next.from))
+    && before.slice(0, rename ? old.heading : old.from).eq(after.slice(0, rename ? next.heading : next.from))
+    && (!rename || (before.slice(old.from, old.to).eq(after.slice(next.from, next.to))
+      && Boolean(after.nodeAt(next.heading)?.textContent.trim())))
     && before.slice(old.to).eq(after.slice(next.to))
     && anchors(before) === anchors(after));
 }
+const cardTitleEdit = new PluginKey("planCardTitleEdit");
+
+export function renameFocusedPlanCard(editor: Editor, sceneId: string, title: string) {
+  const scope = planCardScopeKey.getState(editor.state);
+  const name = title.trim().replace(/\s+/g, " ");
+  if (!editor.isEditable || editor.isDestroyed || !scope?.active || scope.sceneId !== sceneId
+    || !name || name.length > 120) return false;
+  const range = planCardRange(editor.state.doc, sceneId);
+  if (!range) return false;
+  if (editor.state.doc.nodeAt(range.heading)?.textContent === name) return true;
+  const transaction = editor.state.tr.replaceWith(range.heading + 1, range.from - 1, editor.schema.text(name))
+    .setMeta(cardTitleEdit, true);
+  editor.view.dispatch(closeHistory(transaction));
+  return editor.state.doc.eq(transaction.doc);
+}
+
 export function planCardSelectionAllowed(editor: Editor) {
   const scope = planCardScopeKey.getState(editor.state);
   if (!scope?.active) return true;
@@ -73,6 +91,8 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
         const scope = planCardScopeKey.getState(state);
         if (!tr.docChanged || !scope?.active) return true;
         if (planCardChangeAllowed(state.doc, tr.doc, scope.sceneId)) return true;
+        if ((tr.getMeta(cardTitleEdit) === true || isHistoryTransaction(tr))
+          && planCardChangeAllowed(state.doc, tr.doc, scope.sceneId, true)) return true;
         queueMicrotask(this.options.onBlocked);
         return false;
       },
@@ -151,7 +171,18 @@ export function exportPlanCardMarkdown(
   const next = markers.find(item => item.index > match.index && item.parsed?.status === "canonical" && ["scene", "beat"].includes(item.parsed.identity.kind));
   const end = next?.node.position?.start.offset ?? source.length;
   const body = tiptapJsonToSemanticMarkdown({type:"doc",content:editor.state.doc.slice(range.from,range.to).content.toJSON()});
-  const result = source.slice(0,heading.position.end.offset) + "\n\n" + body.trimEnd() + "\n\n" + source.slice(end);
+  const updatedHeading = editor.state.doc.nodeAt(range.heading)!;
+  const sourceDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc);
+  const sourceRange = planCardRange(sourceDoc, scope.sceneId);
+  const headingChanged = sourceRange && !updatedHeading.eq(sourceDoc.nodeAt(sourceRange.heading)!);
+  const start = heading.position.start.offset;
+  const headingMarkdown = headingChanged
+    ? tiptapJsonToSemanticMarkdown({ type: "doc", content: [updatedHeading.toJSON()] }).split("\n").slice(1).join("\n").trimEnd()
+    : null;
+  const prefix = headingMarkdown != null && start != null
+    ? source.slice(0, start) + headingMarkdown
+    : source.slice(0, heading.position.end.offset);
+  const result = prefix + "\n\n" + body.trimEnd() + "\n\n" + source.slice(end);
   if (tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(result).doc) !== tiptapJsonToSemanticMarkdown(markdownToTiptapDoc(canonical).doc)) throw new Error("The scene edit cannot preserve this document. Open Document.");
   return result;
 }
