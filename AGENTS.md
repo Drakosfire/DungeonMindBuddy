@@ -24,6 +24,8 @@ For UI work, start with the [Buddy design patterns](Docs/Guides/GUIDE-buddy-desi
 
 Review every implemented UI change in the rendered interface. Verify that it works, follows Buddy’s design patterns, and feels usable and delightful in the actual workflow. Look for clear next actions, consistent placement, timely feedback, and unnecessary friction. Check that text is easy to read against its actual background in the affected themes and states, including secondary labels and status messages. Controls and keyboard focus indicators must be easy to distinguish. Record what you observed alongside the functional checks.
 
+Use screen space deliberately. Keep controls sized to their purpose and easy to activate. Review desktop and narrow layouts for oversized buttons, excess gaps, and control groups that wrap awkwardly or push meaningful content down. Keep primary content and actions easy to find, with enough spacing for readable text and comfortable interaction.
+
 ## Local verification standard and hosted pause
 
 Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run full backend contracts, frontend suites or project suites locally. Use owned disposable test data. Preserve branch protections and the [hosted CI rollback gate](Docs/Plans/HANDOFF-CI-local-verification-standard.md).
