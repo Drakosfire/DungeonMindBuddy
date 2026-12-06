@@ -31,3 +31,14 @@
 }
 .plan-card-path-insert label { margin-inline-end: .5rem; }
 .plan-card-path-insert button + button { margin-inline-start: .5rem; }
+
+
+.ProseMirror[contenteditable="false"] .plan-card-start-writing {
+  display: none;
+}
+
+.plan-card-start-writing {
+  background: var(--ui-background-paper, #f7ebd7);
+  color: var(--ui-text-on-paper, #332d25);
+  border: 1px solid var(--ui-border-paper, #c0ad6a);
+}

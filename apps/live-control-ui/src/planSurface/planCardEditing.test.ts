@@ -21,6 +21,22 @@ Beta body.
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
+it("starts writing inside a title-only card without changing neighboring scenes", () => {
+  const ed = setup();
+  const range = planCardRange(ed.state.doc, "scene:a")!;
+  ed.view.dispatch(ed.state.tr.delete(range.from, range.to));
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  const button = ed.view.dom.querySelector<HTMLButtonElement>(".plan-card-start-writing");
+  expect(button?.textContent).toBe("Start writing");
+  button?.click();
+  ed.commands.insertContent("The prologue begins.");
+  const emptySource = source.replace("Alpha body.\n#### Ordinary heading\nMore body.\n", "");
+  const saved = exportPlanCardMarkdown(ed, emptySource, tiptapJsonToSemanticMarkdown(ed.getJSON()));
+  expect(saved).toContain("### Scene A\n\nThe prologue begins.");
+  expect(saved).toContain("### Scene B\nBeta body.");
+  expect(ed.view.dom.querySelector(".plan-card-start-writing")).toBeNull();
+});
+
 it("edits the current scene body while rejecting prefix/suffix, select-all, duplicate markers and multi-step attacks", () => {
   const ed = setup(); setPlanCardScope(ed, {active:true,sceneId:"scene:a"});
   const a = planCardRange(ed.state.doc,"scene:a")!;
