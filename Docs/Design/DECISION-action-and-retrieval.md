@@ -79,10 +79,11 @@ range. Whole recap attachments fail before the body opens. Source Browser
 opens saved text for human inspection, and citation reopening reads the exact
 committed passage. [Attached recap checks](../../tests/test_native_authored_source_references.py)
 
-An attached Graph object spends from the same allowance when its statements
-or assertions read recap support. If another read has used the available
-bytes, settle the affected Graph evidence as unavailable and retain the
-partial observation. [Mixed authored Graph check](../../tests/test_surface_native_authored_references.py)
+An exact passage attachment spends its allowance before support for attached
+Graph objects, regardless of chip order. The durable read keeps the original
+attachment index. If a Graph statement or assertion cannot fit the remaining
+bytes, retain a partial observation with the affected support unavailable.
+[Mixed authored Graph check](../../tests/test_surface_native_authored_references.py)
 
 The shared cap must also prevent near-whole coverage. Measure the union of
 acquired ranges against the substantive recap body under the exact source

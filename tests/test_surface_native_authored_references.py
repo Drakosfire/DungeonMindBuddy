@@ -204,26 +204,42 @@ def append_native(service, turn, method, **values):
 
 
 @pytest.mark.parametrize('support_kind', ['assertion', 'statement'])
+@pytest.mark.parametrize('source_first', [True, False])
 def test_attached_graph_support_spends_from_the_attempt_recap_allowance(
-    application_state_dsn, tmp_path, monkeypatch, support_kind,
+    application_state_dsn, tmp_path, monkeypatch, support_kind, source_first,
 ):
-    from dungeonmind.application.vnext import open_admitted_native_evidence_spans
-    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from application_state.agent_conversation.authored_graph_references import AuthoredReferencesV2, AuthoredSourceReferenceV1
+    from application_state.agent_conversation.native_corpus import published_recap_section_id
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
+        NativeRecapTransferBudget, _recap_span_pin, prepare_native_source_context, reopen_published_recap_passage,
+    )
     from apps.live_control_server.services import native_authored_references, source_statements
     from tests.test_native_direct_source_selection import install_recap_passage_reader
     from tests.test_source_statements import BODY, commit, make_lane
 
     lane = make_lane(tmp_path, monkeypatch, multiple=True,
-        source_classification='dungeonbuddy.source:session_recap')
+        source_classification='dungeonbuddy.source:session_recap', published_recap_passages=True)
     if support_kind == 'statement':
         commit(lane)
     else:
         publish(lane, qualified=True)
-    selected = references(lane)
-    context, service, turn = native_build_case(lane, selected)
-    access = context.pinned[1]
+    graph_ref, = references(lane).references
+    world = lane.world.world_id
+    prepared = prepare_native_source_context(managed_world_id=world, principal=GM, repository=lane.repo,
+        resolve_identity=lambda _: SimpleNamespace(**vars(bound(lane)), provisioning_id=None))
+    access = prepared.access
     root = lane.repo.get_native_source_admission_receipt(lane.world.world_id, lane.selection.source_admission_id)
     second_ref = root.bindings[1].evidence_ref_id
+    evidence = access.parsed.get_evidence(second_ref)
+    source = access.source_view.get_native_text_source(source_artifact_id=evidence.source_artifact_id,
+        source_revision_id=evidence.source_revision_id, span_id=evidence.source_span_ref_id)
+    pin = _recap_span_pin(source.source_artifact, source.source_revision, source.span_proof)
+    source_ref = AuthoredSourceReferenceV1(managed_world_id=world, native_world_id=world, binding_version=1,
+        knowledge_revision=prepared.authority.revision_id, source_artifact_id=pin.source_artifact_id,
+        source_revision_id=pin.source_revision_id, evidence_ref_id=pin.evidence_ref_id, content_sha256=pin.content_sha256,
+        selection_kind='section', section_id=published_recap_section_id(pin), label='Exact second passage')
+    selected = AuthoredReferencesV2(references=(source_ref, graph_ref) if source_first else (graph_ref, source_ref))
+    context, service, turn = native_build_case(lane, selected)
     install_recap_passage_reader(monkeypatch, type(access.source_view), [])
 
     def no_whole_body(*args, **kwargs):
@@ -231,14 +247,12 @@ def test_attached_graph_support_spends_from_the_attempt_recap_allowance(
 
     monkeypatch.setattr(native, 'open_admitted_native_text', no_whole_body)
     monkeypatch.setattr(source_statements, 'open_admitted_native_text', no_whole_body)
-    grant = human_grant(context, selected)
+    grant = human_grant(context, references(lane))
     available = native.read_authored_reference(context, grant, GM,
         reserve_transfer=NativeRecapTransferBudget().reserve)
     assert getattr(available, f'{support_kind}_reads')
 
     budget = NativeRecapTransferBudget()
-    passage, = open_admitted_native_evidence_spans(access, (second_ref,), reserve_transfer=budget.reserve).passages
-    assert passage.text == BODY.splitlines(keepends=True)[1]
     fence = SimpleNamespace(turn=turn)
 
     def append(method, identity_field, identity, **values):
@@ -246,12 +260,17 @@ def test_attached_graph_support_spends_from_the_attempt_recap_allowance(
         return fence.turn, True
 
     fence.append = append
-    adapter = SimpleNamespace(fence=fence, native_query_context=context, reserve_recap_transfer=budget.reserve)
+    adapter = SimpleNamespace(fence=fence, native_query_context=context, native_corpus_context=prepared,
+        reserve_recap_transfer=budget.reserve)
     native_authored_references.capture_input(adapter)
     native_authored_references.acquire(adapter)
     stored = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
     assert stored == fence.turn
-    capture, authorized, observed = stored.graph_context_execution.events
+    capture, passage, authorized, observed = stored.graph_context_execution.events
+    assert passage.reference_index == selected.references.index(source_ref)
+    assert passage.excerpt.text == BODY.splitlines(keepends=True)[1]
+    assert reopen_published_recap_passage(prepared, authority=prepared.authority,
+        catalog=passage.catalog, principal=GM) == passage.excerpt.text
     assert authorized.capture_event_id == capture.event_id and observed.authorization_event_id == authorized.event_id
     assert observed.status == 'partial'
     assert getattr(observed, f'unavailable_{support_kind}_ids')

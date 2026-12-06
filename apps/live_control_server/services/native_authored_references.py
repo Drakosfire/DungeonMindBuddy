@@ -19,7 +19,10 @@ def acquire(adapter):
     from application_state.errors import ApplicationStateValidationError
     from .agent_turn_service import AgentTurnServiceError
     refs = native_references(adapter.fence.turn.graph_context_execution)
-    for index, reference in enumerate(() if refs is None else refs.references):
+    selections = enumerate(() if refs is None else refs.references)
+    # A specific attached passage takes precedence over support for an object.
+    # Keep the original indices so each source read still binds its own input.
+    for index, reference in sorted(selections, key=lambda entry: not isinstance(entry[1], AuthoredSourceReferenceV1)):
         if isinstance(reference, AuthoredSourceReferenceV1):
             try:
                 adapter.turn, _ = adapter.fence.append('observe_native_authored_source', 'event_id', uuid4(),
