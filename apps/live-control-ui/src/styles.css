@@ -300,6 +300,20 @@ code {
   overflow: visible;
 }
 
+.workspace-frame:has(.play-cockpit) {
+  --workspace-inline-gutter: 20px;
+}
+
+.workspace-frame:has(.play-cockpit) > .app-chrome-header {
+  margin-inline: var(--workspace-inline-gutter);
+  margin-bottom: 0;
+}
+
+.workspace-frame .app-wrap:has(.play-cockpit) {
+  max-width: none;
+  padding-inline: var(--workspace-inline-gutter, 20px);
+}
+
 /* The route owns its content below the persistent navigation and context band. */
 .workspace-frame {
   display: flex;
