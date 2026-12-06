@@ -438,19 +438,43 @@ describe("PlayCurrentMomentCockpit", () => {
     catalog.mockRestore();
   });
 
-  it("shows captured Plan context separately from the current Scene context", () => {
+  it("keeps context in a separate rail for both live and inspected scenes", () => {
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     const markdown = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" +
-      MARKDOWN.replace("Tunnel unique body.", "Present: [Lysandra](#dmb-ref:graph-node:ent:lysandra)");
+      MARKDOWN
+        .replace("Tunnel unique body.", "Present: [Lysandra](#dmb-ref:graph-node:ent:lysandra)\n\n"
+          + "Ask [Brin](#dmb-ref:graph-node:ent:brin) about the gate.")
+        .replace("North Gate unique body.", "Location: [Gate](#dmb-ref:graph-node:loc:gate)");
     render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan", markdown)}
       mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
-    const card = within(screen.getByTestId("play-workspace-current"));
-    const plan = within(card.getByRole("complementary", { name: "Plan context" }));
-    const scene = within(card.getByRole("complementary", { name: "Scene context" }));
-    expect(plan.getByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
-    expect(scene.getByRole("button", { name: "Open Lysandra in the World viewer" })).toBeVisible();
-    expect(scene.queryByText("Edge")).not.toBeInTheDocument();
-    expect(plan.queryByText("Lysandra")).not.toBeInTheDocument();
+    const card = screen.getByTestId("play-workspace-current");
+    const rail = card.querySelector(".play-context-rail") as HTMLElement;
+    const paper = card.querySelector(".surface-card-layout") as HTMLElement;
+    expect(rail.parentElement).toBe(paper.parentElement);
+    const plan = within(rail).getByRole("complementary", { name: "Plan context" });
+    const scene = within(rail).getByRole("complementary", { name: "Scene context" });
+    expect(within(plan).getByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
+    expect(within(scene).getByRole("button", { name: "Open Lysandra in the World viewer" })).toBeVisible();
+    expect(within(paper).getByRole("button", { name: "Brin", exact: true })).toBeVisible();
+    expect(paper).not.toHaveTextContent("Lysandra");
+    expect(screen.getByRole("button", { name: "Show scene: Tunnel Breach" })).toHaveTextContent("Ask Brin about the gate.");
+    expect(screen.getByRole("button", { name: "Show scene: Tunnel Breach" })).not.toHaveTextContent("Lysandra");
+
+    fireEvent.click(screen.getByRole("button", { name: "Show scene: North Gate" }));
+    const inspected = screen.getByTestId("play-workspace-inspect");
+    expect(within(inspected).getByRole("button", { name: "Open Gate in the World viewer" })).toBeVisible();
+    expect(inspected.querySelector(".surface-card-layout")).not.toHaveTextContent("Location: Gate");
+    expect(within(inspected).getByRole("button", { name: "Make North Gate current" })).toBeVisible();
+    expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("gives scenes without context the full paper width", () => {
+    const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
+    render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan")}
+      mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    const current = screen.getByTestId("play-workspace-current");
+    expect(current).toHaveTextContent("Tunnel unique body.");
+    expect(current.querySelector(".play-context-rail")).toBeNull();
   });
 
   it("fails closed for unsafe or unknown captured body nodes and keeps legacy plain text readable", () => {

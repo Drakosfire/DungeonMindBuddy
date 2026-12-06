@@ -5,6 +5,7 @@
     "fast": [
       "apps/live-control-ui/src/worldContext/PartyLocations.test.tsx",
       "apps/live-control-ui/src/worldContext/worldContextMedia.test.ts",
+      "apps/live-control-ui/src/worldContext/worldContextReferences.test.ts",
       "apps/live-control-ui/src/api/nativeManualKnowledgeApi.test.ts",
       "apps/live-control-ui/src/buildSurface/BuildGeneratedImageReview.test.tsx",
       "apps/live-control-ui/src/buildSurface/NativeManualKnowledge.test.tsx",

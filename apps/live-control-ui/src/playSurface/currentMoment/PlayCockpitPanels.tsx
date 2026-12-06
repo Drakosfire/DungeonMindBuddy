@@ -1,3 +1,4 @@
+import { sceneProse } from "../../worldContext/worldContextReferences";
 import { Contents } from "../../shared/Contents";
 import type { RefObject } from "react";
 
@@ -50,7 +51,7 @@ export function PlaySceneOutline({
   ]));
   const targetsByOption = new Map(deck.structure.options.map(option => [option.optionId, option.activates]));
   const entries = deck.beats.flatMap(beat => beat.scenes.map((scene, index) => ({
-    ...scene, groupTitle: beat.title, current: scene.id === currentSceneId,
+    ...sceneProse(scene), groupTitle: beat.title, current: scene.id === currentSceneId,
     paths: beat.choices.filter(choice => choice.sceneId === scene.id || (!choice.sceneId && index === 0))
       .flatMap(choice => choice.options.flatMap(option => (targetsByOption.get(option.id) ?? []).flatMap(targetId => {
         const target = destinations.get(targetId);
