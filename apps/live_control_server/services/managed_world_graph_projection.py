@@ -10,13 +10,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from pydantic.alias_generators import to_camel
 from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache
+from application_state.world_catalog.service import StoredWorldBinding
 
 from apps.live_control_server import config
 from apps.live_control_server.services.world_container_registry import (
-    WorldContainerRecord,
     NativeGraphProvisioningRecord,
     WorldContainerRegistryError,
-    get_world_container,
+    get_world_binding,
 )
 from apps.live_control_server.services.world_graph_projection import (
     WorldGraphProjectionServiceError,
@@ -82,9 +82,9 @@ class ManagedWorldSourceIdentity:
     provisioning_id: str | None = None
 
 
-def _verified_managed_record(root: Path, managed_world_id: str) -> WorldContainerRecord:
+def _verified_binding_record(managed_world_id: str) -> StoredWorldBinding:
     try:
-        record = get_world_container(managed_world_id)
+        record = get_world_binding(managed_world_id)
     except WorldContainerRegistryError as exc:
         code = (
             "managed_world_not_found"
@@ -106,7 +106,7 @@ def _verified_managed_record(root: Path, managed_world_id: str) -> WorldContaine
     return record
 
 
-def _active_binding(record: WorldContainerRecord) -> tuple[str, int]:
+def _active_binding(record: StoredWorldBinding) -> tuple[str, int]:
     binding = record.native_graph_binding
     if binding is None:
         raise WorldGraphProjectionServiceError(
@@ -141,8 +141,7 @@ def resolve_managed_world_binding(
 ) -> VerifiedManagedWorldBinding:
     """Resolve the existing verified managed World and active native binding."""
 
-    registry_root = root if root is not None else config.repo_root()
-    record = _verified_managed_record(registry_root, managed_world_id)
+    record = _verified_binding_record(managed_world_id)
     native_world_id, binding_version = _active_binding(record)
     return VerifiedManagedWorldBinding(
         managed_world_id=record.world_id,
@@ -160,8 +159,7 @@ def resolve_managed_source_identity(
     This value grants no Graph read/publication authority. Promotion to an active
     binding requires a separately verified reviewed Graph initialization.
     """
-    registry_root = root if root is not None else config.repo_root()
-    record = _verified_managed_record(registry_root, managed_world_id)
+    record = _verified_binding_record(managed_world_id)
     binding = record.native_graph_binding
     if isinstance(binding, NativeGraphProvisioningRecord):
         return ManagedWorldSourceIdentity(

@@ -25,7 +25,7 @@ from application_state.errors import (
 from application_state.storage_observation import connect_with_observation
 from application_state.unit_of_work import unit_of_work
 from application_state.world_catalog.types import (
-    REGISTRY_SCHEMA, RECORD_SCHEMA, NativeGraphProvisioningRecord,
+    REGISTRY_SCHEMA, RECORD_SCHEMA, NativeGraphBindingRecord, NativeGraphProvisioningRecord,
     WorldAccessGrant, WorldContainerRecord, WorldContainerRegistryDocument, _validate_subject,
 )
 
@@ -36,6 +36,15 @@ _PERMISSIONS = ('read', 'write', 'manage', 'share')
 class StoredWorld:
     record: WorldContainerRecord
     revision: int
+
+
+@dataclass(frozen=True)
+class StoredWorldBinding:
+    """Current World and native identity fields used by the binding resolvers."""
+
+    world_id: str
+    source_root_relpath: str
+    native_graph_binding: NativeGraphBindingRecord | NativeGraphProvisioningRecord | None
 
 
 @dataclass(frozen=True)
@@ -120,6 +129,17 @@ def _validated_record(record: WorldContainerRecord) -> WorldContainerRecord:
     return record
 
 
+def _binding_payload(row):
+    binding = dict(row)
+    binding.pop('world_id')
+    if binding['status'] == 'provisioning':
+        for key in ('validated_at', 'validated_head_revision_id', 'initialization_revision_id'):
+            if binding.pop(key) is not None:
+                raise ValueError('provisioning descriptor has published metadata')
+        binding['schema_version'] = 'dmb_managed_world_native_graph_provisioning_v1'
+    return binding
+
+
 def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[str]] | None = None) -> list[StoredWorld]:
     where = '' if world_id is None else ' WHERE world_id=%s'
     params = () if world_id is None else (world_id,)
@@ -146,14 +166,7 @@ def _records(conn, *, world_id: str | None = None, owner_scope: tuple[str, list[
             revision = data.pop('revision')
             binding = bindings.get(row['world_id'])
             if binding is not None:
-                binding = dict(binding)
-                binding.pop('world_id')
-                if binding['status'] == 'provisioning':
-                    for key in ('validated_at', 'validated_head_revision_id', 'initialization_revision_id'):
-                        if binding.pop(key) is not None:
-                            raise ValueError('provisioning descriptor has published metadata')
-                    binding['schema_version'] = 'dmb_managed_world_native_graph_provisioning_v1'
-                data['native_graph_binding'] = binding
+                data['native_graph_binding'] = _binding_payload(binding)
             data['access_grants'] = grants.get(row['world_id'], [])
             result.append(StoredWorld(_validated_record(WorldContainerRecord.model_validate(data)), revision))
     except (ValueError, ApplicationStateValidationError) as exc:
@@ -212,6 +225,44 @@ def _read_world(conn: psycopg.Connection, world_id: str) -> StoredWorld | None:
     assert_connection_at_head(conn)
     rows = _records(conn, world_id=world_id)
     return rows[0] if rows else None
+
+
+def _read_world_binding(conn, world_id: str):
+    return conn.execute(
+        """SELECT ARRAY(SELECT version_num FROM application_state.schema_migrations LIMIT 2),
+                  world.world_id, world.source_root_relpath, to_jsonb(binding)
+           FROM (VALUES (%s::text)) AS requested(world_id)
+           LEFT JOIN workspace.managed_world AS world USING (world_id)
+           LEFT JOIN workspace.world_native_binding AS binding ON binding.world_id = world.world_id""",
+        (world_id,),
+    ).fetchone()
+
+
+def get_world_binding(world_id: str) -> StoredWorldBinding | None:
+    """Read the current binding and schema stamp from one statement snapshot."""
+    try:
+        open_connection = _world_read_connection.get()
+        if open_connection is None:
+            with connect_with_observation(load_runtime_dsn(), autocommit=True) as conn:
+                row = _read_world_binding(conn, world_id)
+        else:
+            conn = open_connection()
+            with conn.transaction():
+                row = _read_world_binding(conn, world_id)
+    except psycopg.Error as exc:
+        raise ApplicationStateUnavailableError('World binding storage is unavailable.') from exc
+    revisions, stored_id, source_root, raw_binding = row
+    assert_observed_schema_at_head(revisions)
+    if stored_id is None:
+        return None
+    try:
+        binding = None
+        if raw_binding is not None:
+            model = NativeGraphProvisioningRecord if raw_binding['status'] == 'provisioning' else NativeGraphBindingRecord
+            binding = model.model_validate(_binding_payload(raw_binding))
+        return StoredWorldBinding(stored_id, source_root, binding)
+    except (ValueError, KeyError, TypeError) as exc:
+        raise ApplicationStateIntegrityError('stored World binding is invalid') from exc
 
 
 def get_world_owner(world_id: str) -> str | None:

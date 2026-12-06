@@ -708,7 +708,7 @@ def _managed_projection_case(x, monkeypatch, *, second=False):
         if world not in records:
             raise WorldContainerRegistryError("Unknown managed World", status_code=404)
         return records[world]
-    monkeypatch.setattr(managed, "get_world_container", record)
+    monkeypatch.setattr(managed, "get_world_binding", record)
     # Inspection/citation and managed projection resolve the very same typed bindings.
     monkeypatch.setattr(service.native, "binding", lambda world: asdict(managed.resolve_managed_world_binding(world)))
     x.app.include_router(projection_router)
@@ -932,7 +932,7 @@ def test_managed_projection_auth_and_closed_request_refuse_before_binding_or_cor
     def forbidden(*args, **kwargs):
         calls.append((args, kwargs))
         pytest.fail("Denied managed projection reached binding/Core")
-    monkeypatch.setattr(case.managed, "get_world_container", forbidden)
+    monkeypatch.setattr(case.managed, "get_world_binding", forbidden)
     monkeypatch.setattr(case.repo, "get_head", forbidden)
     monkeypatch.setattr(case.repo, "get_revision", forbidden)
     inspection.client.headers.pop("Authorization")
