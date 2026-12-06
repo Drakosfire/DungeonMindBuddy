@@ -5,7 +5,7 @@ import type { AnyExtension, Content, Editor, JSONContent } from "@tiptap/core";
 import { EditorContent, useEditor } from "@tiptap/react";
 import StarterKit from "@tiptap/starter-kit";
 
-import { ReadAloudContextMenu } from "./ReadAloudContextMenu";
+import { EditorBlockContextMenu } from "./EditorBlockContextMenu";
 import { CalloutNode } from "./extensions/CalloutNode";
 import { DECISION_CONSEQUENCE_EXTENSIONS } from "./extensions/DecisionConsequenceNode";
 import { GraphNodeReferenceNode } from "./extensions/GraphNodeReferenceNode";
@@ -49,7 +49,7 @@ export type MarkdownEditorUpdateMeta = {
 export type MarkdownEditorCoreProps = {
   content: Content;
   editable?: boolean;
-  readAloudContextMenu?: boolean;
+  editorBlockContextMenu?: boolean;
   /** Full override of the default StarterKit/callout/reference extension set. */
   baseExtensions?: AnyExtension[];
   /** Additional extensions appended after baseExtensions. */
@@ -71,7 +71,7 @@ export type MarkdownEditorCoreProps = {
 export function MarkdownEditorCore({
   content,
   editable = true,
-  readAloudContextMenu = false,
+  editorBlockContextMenu = false,
   baseExtensions = DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,
   extensions = NO_EXTRA_EXTENSIONS,
   documentKey = "default",
@@ -146,7 +146,7 @@ export function MarkdownEditorCore({
   const contentView = children ? children(editor) : <EditorContent editor={editor} />;
   return (
     <div className={className} data-testid={dataTestId} data-markdown-editor-status="ready">
-      {readAloudContextMenu ? <ReadAloudContextMenu key={documentKey} editor={editor} editable={editable}>{contentView}</ReadAloudContextMenu> : contentView}
+      {editorBlockContextMenu ? <EditorBlockContextMenu key={documentKey} editor={editor} editable={editable}>{contentView}</EditorBlockContextMenu> : contentView}
     </div>
   );
 }

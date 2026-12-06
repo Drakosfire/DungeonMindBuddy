@@ -2,17 +2,19 @@ import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { Editor } from "@tiptap/core";
 import type { Node as EditorDocument } from "@tiptap/pm/model";
-import "./readAloudContextMenu.css";
+import { CALLOUT_KINDS, defaultCalloutLabel } from "./markdown/calloutMarkdown";
+import "./editorBlockContextMenu.css";
 
 type MenuAnchor = { x: number; y: number; position: number; document: EditorDocument };
 
-export function ReadAloudContextMenu({ editor, editable, children }: {
+export function EditorBlockContextMenu({ editor, editable, children }: {
   editor: Editor;
   editable: boolean;
   children: ReactNode;
 }) {
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const open = editable && anchor !== null;
+  const [expanded, setExpanded] = useState(false);
 
   useEffect(() => {
     if (!editable) setAnchor(null);
@@ -32,16 +34,17 @@ export function ReadAloudContextMenu({ editor, editable, children }: {
   }, [open]);
 
   function show(x: number, y: number, position: number) {
+    setExpanded(false);
     setAnchor({
       x: Math.max(4, Math.min(x, window.innerWidth - 220)),
-      y: Math.max(4, Math.min(y, window.innerHeight - 56)),
+      y: Math.max(4, Math.min(y, window.innerHeight - 244)),
       position,
       document: editor.state.doc,
     });
   }
 
   return (
-    <div className="read-aloud-context-target"
+    <div className="editor-block-context-target"
       onContextMenu={event => {
         if (!editable || !editor.isEditable || event.shiftKey || !editor.view.dom.contains(event.target as Node)) return;
         const hit = editor.view.posAtCoords({ left: event.clientX, top: event.clientY });
@@ -60,7 +63,7 @@ export function ReadAloudContextMenu({ editor, editable, children }: {
     >
       {children}
       {open && createPortal(
-        <div role="menu" aria-label="Insert editor block" className="read-aloud-context-menu"
+        <div role="menu" aria-label="Insert editor block" className="editor-block-context-menu"
           style={{ left: anchor.x, top: anchor.y }}
           onPointerDown={event => event.stopPropagation()}
           onBlur={event => {
@@ -73,11 +76,23 @@ export function ReadAloudContextMenu({ editor, editable, children }: {
             setAnchor(null);
             editor.commands.focus();
           }}>
-          <button type="button" role="menuitem" autoFocus onClick={() => {
-            setAnchor(null);
-            if (editor.isDestroyed || !editor.isEditable || !editor.state.doc.eq(anchor.document)) return;
-            editor.chain().setTextSelection(anchor.position).insertCallout({ kind: "read-aloud" }).focus().run();
-          }}>Insert Read Aloud block</button>
+          <button type="button" role="menuitem" aria-expanded={expanded} autoFocus
+            onClick={() => setExpanded(value => !value)}
+            onKeyDown={event => {
+              if (event.key === "ArrowRight") {
+                event.preventDefault();
+                setExpanded(true);
+              }
+            }}>Blocks {expanded ? "▾" : "▸"}</button>
+          {expanded && <div role="group" aria-label="Block types">
+            {CALLOUT_KINDS.map((kind, index) => (
+              <button key={kind} type="button" role="menuitem" autoFocus={index === 0} onClick={() => {
+                setAnchor(null);
+                if (editor.isDestroyed || !editor.isEditable || !editor.state.doc.eq(anchor.document)) return;
+                editor.chain().setTextSelection(anchor.position).insertCallout({ kind }).focus().run();
+              }}>Insert {defaultCalloutLabel(kind)} block</button>
+            ))}
+          </div>}
         </div>,
         document.body,
       )}

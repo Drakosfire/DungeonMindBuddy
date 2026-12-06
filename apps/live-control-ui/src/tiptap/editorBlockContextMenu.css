@@ -1,4 +1,4 @@
-.read-aloud-context-menu {
+.editor-block-context-menu {
   position: fixed;
   z-index: 1000;
   padding: 0.25rem;
@@ -9,7 +9,7 @@
   box-shadow: 0 0.35rem 1rem #0006;
 }
 
-.read-aloud-context-menu > button {
+.editor-block-context-menu button {
   display: block;
   min-height: 2.5rem;
   padding: 0.4rem 0.65rem;
@@ -21,15 +21,15 @@
   cursor: pointer;
 }
 
-.read-aloud-context-menu > button:is(:hover, :focus-visible) {
+.editor-block-context-menu button:is(:hover, :focus-visible) {
   background: #2d3b54;
 }
 
-.read-aloud-context-menu > button:focus-visible {
+.editor-block-context-menu button:focus-visible {
   outline: 2px solid #8db4f5;
   outline-offset: -2px;
 }
 
-.read-aloud-context-target {
+.editor-block-context-target {
   display: contents;
 }

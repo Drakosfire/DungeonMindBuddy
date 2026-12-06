@@ -16,7 +16,7 @@ export function PlaySessionVisualEditor({
 }) {
   return (
     <MarkdownEditorCore
-      readAloudContextMenu
+      editorBlockContextMenu
       content={content}
       editable={editable}
       documentKey={documentKey}
