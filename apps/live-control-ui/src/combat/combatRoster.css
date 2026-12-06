@@ -163,6 +163,15 @@
   border:1px solid #c0ad6a;
   border-radius:var(--ui-radius-md);
 }
+.combat-start-card button {
+  color: var(--ui-text-primary);
+  background: var(--ui-background-chrome);
+  border-color: var(--ui-border-strong);
+}
+.combat-start-card button:focus-visible {
+  outline: 2px solid var(--ui-text-on-paper);
+  outline-offset: 2px;
+}
 .combat-start-card h3, .combat-start-source h3 { margin:0; }
 .combat-start-fields { display:flex; flex-wrap:wrap; gap:.6rem; align-items:end; margin-top:.6rem; }
 .combat-start-fields label, .combat-start-card > label { display:grid; gap:.25rem; min-width:0; }
