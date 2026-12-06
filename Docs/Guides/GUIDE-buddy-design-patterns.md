@@ -51,7 +51,8 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   Keep attached references visible and bound the initial result list.
 - Put item actions beside their target. A saved reference can open its World
   object from its own row. Keep the empty Play fork action compact and reveal
-  the form when the user asks to create a fork.
+  the form when the user asks to create a fork. Show party names and assigned
+  locations at a glance. Reveal move and group controls on the selected row.
 - Reserve menus for occasional actions that have a clear shared purpose.
   Conversation export and diagnostics belong in Conversation options. Use
   anchored panels for inspection and avoid reintroducing generic Edit and Tools

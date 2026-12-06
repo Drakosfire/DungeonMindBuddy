@@ -18,9 +18,18 @@ it("moves a member independently and leaves the group's location intact", () => 
   };
   const onChange = vi.fn();
   render(<PartyLocations references={references} progress={progress} disabled={false} onChange={onChange} onOpen={vi.fn()} />);
+  const person = screen.getByText("Baergrom", { selector: "summary strong" }).closest("details")!;
+  const group = screen.getByText("Salvage", { selector: "summary strong" }).closest("details")!;
+  expect(person).not.toHaveAttribute("open");
+  expect(group).not.toHaveAttribute("open");
+  fireEvent.click(person.querySelector("summary")!);
+  expect(person).toHaveAttribute("open");
+  expect(group).not.toHaveAttribute("open");
+  expect(onChange).not.toHaveBeenCalled();
   fireEvent.change(screen.getByLabelText("Move Baergrom"), { target: { value: "ent:edge" } });
   expect(onChange).toHaveBeenCalledWith({ party_positions: { "ent:baergrom": { group: "Salvage", location: "ent:edge" } } });
   expect(progress.group_locations).toEqual({ Salvage: "ent:exchange" });
+  fireEvent.click(group.querySelector("summary")!);
   fireEvent.change(screen.getByLabelText("Move Salvage"), { target: { value: "ent:edge" } });
   expect(onChange).toHaveBeenLastCalledWith({
     group_locations: { Salvage: "ent:edge" },
