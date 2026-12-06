@@ -555,7 +555,6 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
     if before is None or before[:2] != session_image[:2]:
         raise ApplicationStateIntegrityError("Plan writer admission changed its locked root or provenance")
     prior = dict(before[0])
-    started = database_clock(conn)
     # An exact marker has already proven this private prefix under the root
     # lock. Committed suffix rows are append-only. Bind the writer append to
     # the same marker, and let PostgreSQL assemble the final inline execution.
@@ -588,14 +587,14 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
                 "graph_context_execution) AS execution FROM agent.turn "
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
                 "AND revision=%s AND attempt=%s" + prefix_filter + "), "
-                "expected AS (SELECT jsonb_set(execution, '{events}', "
-                "(execution->'events') || jsonb_build_array(%s::jsonb)) AS execution "
+                "expected AS MATERIALIZED (SELECT jsonb_set(execution, '{events}', "
+                "(execution->'events') || jsonb_build_array(%s::jsonb)) AS execution, clock_timestamp() AS stamp "
                 "FROM prefix" + expected_filter + ") "
                 "UPDATE agent.turn SET graph_context_execution=expected.execution, "
-                "revision=revision+1, updated_at=clock_timestamp() FROM expected "
+                "revision=revision+1, updated_at=expected.stamp FROM expected "
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
                 "AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp() "
-                "RETURNING revision, updated_at, "
+                "RETURNING revision, updated_at, updated_at=expected.stamp AS exact_timestamp, "
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
@@ -608,16 +607,16 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
             # PostgreSQL remains the exact comparison owner for unsupported
             # representations or a digest mismatch. The claim is still locked.
             cursor.execute(
-                "WITH expected AS (SELECT %s::jsonb AS execution) "
+                "WITH expected AS MATERIALIZED (SELECT %s::jsonb AS execution, clock_timestamp() AS stamp) "
                 "UPDATE agent.turn SET graph_context_execution=expected.execution, "
-                "revision=revision+1, updated_at=clock_timestamp() FROM expected "
+                "revision=revision+1, updated_at=expected.stamp FROM expected "
                 "WHERE world_id=%s AND turn_id=%s AND status='running' "
                 "AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp() "
                 "AND pg_catalog.jsonb_send(agent.reconstruct_plan_execution("
                 "turn_id, revision, attempt, graph_context_execution)) = "
                 "pg_catalog.jsonb_send(jsonb_set(expected.execution, '{events}', "
                 "(expected.execution->'events') - (-1))) "
-                "RETURNING revision, updated_at, "
+                "RETURNING revision, updated_at, updated_at=expected.stamp AS exact_timestamp, "
                 "pg_catalog.jsonb_send(graph_context_execution) = "
                 "pg_catalog.jsonb_send(expected.execution) AS exact, "
                 "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
@@ -627,15 +626,15 @@ def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guard
             ack = cursor.fetchone()
     if ack is None:
         return None
-    if ack["revision"] != turn.revision + 1 or ack["exact"] is not True:
+    if (ack["revision"] != turn.revision + 1 or ack["exact"] is not True
+            or ack["exact_timestamp"] is not True):
         raise ApplicationStateIntegrityError("Plan writer settlement differs from its SQL acknowledgement")
     if not _retire_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt):
         raise ApplicationStateIntegrityError("Plan writer settlement lost its checkpoint")
     after = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
     expected = prior | {"revision": ack["revision"], "updated_at": ack["updated_at"],
                         "graph_context_execution": bytes(ack["expected"])}
-    if (after is None or dict(after[0]) != expected or after[1:] != before[1:]
-            or not started <= ack["updated_at"] <= database_clock(conn)):
+    if after is None or dict(after[0]) != expected or after[1:] != before[1:]:
         raise ApplicationStateIntegrityError("Plan writer settlement changed its locked storage image")
     # The writer admission already ran the full prospective execution codec.
     # The final locked image proves all other Turn fields and provenance stayed

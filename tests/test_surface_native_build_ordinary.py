@@ -4060,6 +4060,27 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                 expected_revision=turn.revision, execution=execution,
             )
         assert guarded_checkpoint is not None and guarded_checkpoint.marker_version is not None
+        if interrupt_after is None:
+            with conn.transaction(force_rollback=True):
+                conn.execute("""
+                    CREATE FUNCTION pg_temp.shift_writer_write_time() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN
+                        NEW.updated_at := NEW.updated_at - interval '1 microsecond';
+                        RETURN NEW;
+                    END;
+                    $$
+                """)
+                conn.execute("""
+                    CREATE TRIGGER shift_writer_write_time BEFORE UPDATE OF updated_at ON agent.turn
+                    FOR EACH ROW EXECUTE FUNCTION pg_temp.shift_writer_write_time()
+                """)
+                with conn.transaction(force_rollback=True):
+                    with pytest.raises(ApplicationStateIntegrityError, match="SQL acknowledgement"):
+                        settle_writer(conn, turn, execution, image, guarded_checkpoint=guarded_checkpoint)
+                with monkeypatch.context() as patch, conn.transaction(force_rollback=True):
+                    patch.setattr(repository, "_writer_prefix_digest", lambda _: None)
+                    with pytest.raises(ApplicationStateIntegrityError, match="SQL acknowledgement"):
+                        settle_writer(conn, turn, execution, image)
         with monkeypatch.context() as patch:
             def reject_full_dump(*args, **kwargs):
                 pytest.fail("Writer settlement serialized the committed execution again")
