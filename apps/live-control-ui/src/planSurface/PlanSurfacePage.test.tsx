@@ -906,10 +906,14 @@ it.each([false, true])("inserts, saves, and follows a scene button from Cards (e
   act(() => { editor.commands.redo(); });
   expect(editor.getJSON()).toEqual(authored);
   expect(button.textContent).toBe("Go to the exchange");
+  fireEvent.click(within(card).getByRole("button", { name: "Edit label for Go to the exchange" }));
+  const edit = within(screen.getByRole("form", { name: "Edit scene button label" }));
+  fireEvent.change(edit.getByRole("textbox", { name: "Button label" }), { target: { value: "Enter the exchange" } });
+  fireEvent.click(edit.getByRole("button", { name: "Save label" }));
   await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({
-    markdown: expect.stringMatching(/activates=scene:warehouse -->\n- Go to the exchange/),
+    markdown: expect.stringMatching(/activates=scene:warehouse -->\n- Enter the exchange/),
   })));
-  fireEvent.click(within(card).getByRole("button", { name: "Go to the exchange", exact: true }));
+  fireEvent.click(within(card).getByRole("button", { name: "Enter the exchange", exact: true }));
   expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
 });
 

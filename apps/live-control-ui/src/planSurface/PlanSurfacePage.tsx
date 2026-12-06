@@ -31,7 +31,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addCardSceneButton, addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -2065,8 +2065,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }) : null, [status, saving, fidelityBlocked, recoveryConflict, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
   const focusFollowedScene = useRef<string | null>(null);
+  const editCardSceneButton = useRef<(id: string, label: string) => void>(() => {});
   const followCardScene = useRef<(id: string) => void>(() => {});
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onEditSceneButton: (id, label) => editCardSceneButton.current(id, label), onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
   const documentEditingExtensions = useMemo(
     () => composing ? [SemanticMarkdownPaste, MarkdownLinkTyping, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
@@ -2321,8 +2322,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     focusFollowedScene.current = id;
     navigatePlanScene(id);
   };
-  const [sceneButtonForm, setSceneButtonForm] = useState<{ scope: typeof cardScopeEpoch.current; doc: Editor["state"]["doc"] } | null>(null);
+  const [sceneButtonForm, setSceneButtonForm] = useState<{ scope: typeof cardScopeEpoch.current; doc: Editor["state"]["doc"]; option?: { id: string; label: string } } | null>(null);
   useLayoutEffect(() => { setSceneButtonForm(null); }, [cardScopeKey]);
+  editCardSceneButton.current = (id, label) => {
+    if (focusedCardEditable && editor?.isEditable && isCurrentEditTarget() && !structureProtectionRef.current
+      && !fidelityBlocked && !authoringHoldRef.current) {
+      setSceneButtonForm({ scope: cardScopeEpoch.current, doc: editor.state.doc, option: { id, label } });
+    }
+  };
 
   const openPlanScenePreparation = (sceneId: string, preparation?: "review" | "choice" | "source") => {
     if (!isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
@@ -3001,7 +3008,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </>
           ) : null}
           {sceneButtonForm && focusedCardEditable && navigationSceneId && (
-            <form className="plan-card-path-insert" aria-label="Add scene button" onSubmit={event => {
+            <form key={sceneButtonForm.option?.id ?? "add"} className="plan-card-path-insert" aria-label={sceneButtonForm.option ? "Edit scene button label" : "Add scene button"} onSubmit={event => {
               event.preventDefault();
               const active = editorRef.current;
               if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
@@ -3012,7 +3019,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               }
               const fields = new FormData(event.currentTarget);
               try {
-                addCardSceneButton(active, navigationSceneId, String(fields.get("label") ?? ""), String(fields.get("destination") ?? ""));
+                const label = String(fields.get("label") ?? "");
+                if (sceneButtonForm.option) renameCardSceneButton(active, navigationSceneId, sceneButtonForm.option.id, label);
+                else addCardSceneButton(active, navigationSceneId, label, String(fields.get("destination") ?? ""));
                 setSceneButtonForm(null);
                 setCardEditNotice(null);
                 active.commands.focus();
@@ -3020,14 +3029,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                 setCardEditNotice(error instanceof Error ? error.message : "Could not add the scene button.");
               }
             }}>
-              <label>Button label <input autoFocus name="label" required maxLength={120} /></label>
-              <label>Destination card <select name="destination" defaultValue="" required>
+              <label>Button label <input autoFocus name="label" defaultValue={sceneButtonForm.option?.label ?? ""} required maxLength={120} /></label>
+              {!sceneButtonForm.option && <label>Destination card <select name="destination" defaultValue="" required>
                 <option value="" disabled>Choose a scene</option>
                 {navigationScenes.filter(scene => scene.id !== navigationSceneId).map(scene => (
                   <option key={scene.id} value={scene.id}>{scene.title}</option>
                 ))}
-              </select></label>
-              <button type="submit">Add button</button>
+              </select></label>}
+              <button type="submit">{sceneButtonForm.option ? "Save label" : "Add button"}</button>
               <button type="button" onClick={() => { setSceneButtonForm(null); editor?.commands.focus(); }}>Cancel</button>
             </form>
           )}

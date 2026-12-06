@@ -109,11 +109,12 @@ export function setPlanCardScope(editor: Editor, scope: CardScope) {
   }
   editor.view.dispatch(tr);
 }
-export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId: string | null; onFollowScene: (id: string) => void }>({
+export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId: string | null; onFollowScene: (id: string) => void; onEditSceneButton: (id: string, label: string) => void }>({
   name: "planCardEditing",
-  addOptions: () => ({ onBlocked: () => {}, worldId: null, onFollowScene: () => {} }),
+  addOptions: () => ({ onBlocked: () => {}, worldId: null, onFollowScene: () => {}, onEditSceneButton: () => {} }),
   addProseMirrorPlugins() {
-    const { worldId, onFollowScene } = this.options;
+    const { worldId, onFollowScene, onEditSceneButton } = this.options;
+    const editor = this.editor;
     return [new Plugin<CardScope>({
       key: planCardScopeKey,
       state: { init: () => unscoped, apply: (tr, state) => tr.getMeta(planCardScopeKey) ?? state },
@@ -197,8 +198,17 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
                   button.addEventListener("click", () => onFollowScene(id));
                   group.append(button);
                 });
+                if (plainLabel && view.editable) {
+                  const edit = doc.createElement("button");
+                  edit.type = "button";
+                  edit.className = "plan-card-scene-button";
+                  edit.textContent = "Edit label";
+                  edit.setAttribute("aria-label", `Edit label for ${label}`);
+                  edit.addEventListener("click", () => onEditSceneButton(option.optionId, label));
+                  group.append(edit);
+                }
                 return group;
-              }, { side: -1, key: JSON.stringify([option.optionId, targets, labels]), stopEvent: () => true }));
+              }, { side: -1, key: JSON.stringify([option.optionId, targets, labels, plainLabel, editor.isEditable]), stopEvent: () => true }));
               return false;
             });
           }

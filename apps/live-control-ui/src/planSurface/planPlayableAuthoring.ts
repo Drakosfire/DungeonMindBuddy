@@ -586,6 +586,30 @@ export function addCardSceneButton(editor: Editor, sceneId: string, label: strin
   if (!editor.state.doc.eq(transaction.doc)) throw new Error("The editor refused the new scene button.");
 }
 
+export function renameCardSceneButton(editor: Editor, sceneId: string, optionId: string, label: string) {
+  const scope = planCardScopeKey.getState(editor.state);
+  const range = planCardRange(editor.state.doc, sceneId);
+  const name = label.trim();
+  if (editor.isDestroyed || !editor.isEditable || !scope?.active || scope.sceneId !== sceneId
+    || !range || !name || name.length > 120) throw new Error("Open the intended card and enter a button label.");
+  let target: { from: number; length: number } | null = null;
+  editor.state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+    if (node.type.name !== "listItem" || node.attrs.playableElementId !== optionId) return;
+    const paragraph = node.firstChild;
+    const text = paragraph?.firstChild;
+    if (paragraph?.type.name === "paragraph" && paragraph.childCount === 1 && text?.isText && !text.marks.length) {
+      target = { from: pos + 2, length: text.nodeSize };
+    }
+    return false;
+  });
+  const selection = target as { from: number; length: number } | null;
+  if (!selection) throw new Error("This button label can be edited in the card text.");
+  const transaction = editor.state.tr.insertText(name, selection.from, selection.from + selection.length);
+  verifyRoundtrip(editor, transaction.doc);
+  editor.view.dispatch(closeHistory(transaction));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("The editor refused the button label.");
+}
+
 export type SceneChoiceOutcome = { label: string } & (
   { sceneId: string; sceneTitle?: never; rejoinSceneId?: never }
   | { sceneId?: never; sceneTitle: string; rejoinSceneId?: string }
