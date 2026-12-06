@@ -178,12 +178,15 @@ def _turn_reference_rows(conn, turn_id, *, lock=False, require_inline=False):
 
 
 @storage_phase("locked_load")
-def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, fresh_claim=None):
+def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, fresh_claim=None, after_append=False):
     """Read the locked storage image with a compact inline execution proof.
 
     This is a transaction-local guard input, not an admission receipt. Its caller
     must retain the root lock, validate the initial complete Turn and join fresh
     source/Rules owners before IO. SQL NULL and JSON null remain distinct.
+
+    After an append the transaction still holds the input locks. The caller
+    compares the bounded final image to the previously validated image.
     """
     json_columns = frozenset({"graph_context_receipt", "graph_context_execution",
                               "completion", "play_context_receipt"})
@@ -201,18 +204,20 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, 
             row_version, _ = fresh_claim
             where += " AND tableoid::text=%s AND xmin::text=%s AND ctid::text=%s"
             args += row_version
-        cur.execute(f"SELECT {selected} FROM agent.turn "
-                    f"{where} FOR UPDATE", args)
+        root_lock = "" if after_append else " FOR UPDATE"
+        cur.execute(f"SELECT {selected} FROM agent.turn {where}{root_lock}", args)
         row = cur.fetchone()
         if row is None:
             return None
-        references = _turn_reference_rows(conn, turn_id, lock=True, require_inline=fresh_claim is not None)
-        # Apply the existing provenance bound and structural refusal owner.
-        projected_references = _references_from_rows(references)
-        if fresh_claim is not None:
-            _, provenance = fresh_claim
-            if projected_references != (provenance.primary_work, list(provenance.supporting_work), provenance.selected_object):
-                raise ApplicationStateIntegrityError('Fresh Plan claim provenance changed before intent')
+        references = _turn_reference_rows(conn, turn_id, lock=not after_append, require_inline=fresh_claim is not None)
+        if not after_append:
+            projected_references = _references_from_rows(references)
+            if fresh_claim is not None:
+                _, provenance = fresh_claim
+                if projected_references != (provenance.primary_work, list(provenance.supporting_work), provenance.selected_object):
+                    raise ApplicationStateIntegrityError('Fresh Plan claim provenance changed before intent')
+        # A changed reference row, including the transfer-bound sentinel, is
+        # refused by the exact comparison of the final image after the append.
         # Keep Rules' existing SQL transfer caps before moving either JSON body.
         # Individual columns preserve SQL NULL, JSON null and scalar types.
         cur.execute("SELECT turn_id,product_attempt,revision, "
@@ -223,7 +228,7 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, 
                     "CASE WHEN octet_length(accepted_binding::text)<=40960 "
                     "THEN pg_catalog.jsonb_send(accepted_binding) ELSE NULL END AS accepted_binding, "
                     "accepted_binding_sha256 FROM agent.turn_rules_execution "
-                    "WHERE turn_id=%s AND product_attempt=%s FOR SHARE",
+                    "WHERE turn_id=%s AND product_attempt=%s" + ("" if after_append else " FOR SHARE"),
                     (turn_id, row["attempt"]))
         rules = cur.fetchone()
         if fresh_claim is not None and rules is not None:
@@ -522,7 +527,7 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
         turn_id, prior["revision"] + 1, prior["attempt"], base_count, len(execution.events),
     ):
         raise ApplicationStateIntegrityError("Plan event checkpoint differs from its SQL acknowledgement")
-    after = _lock_plan_session_image(conn, world_id, turn_id)
+    after = _lock_plan_session_image(conn, world_id, turn_id, after_append=True)
     if (after is None or after[1:] != before[1:]
             or dict(after[0]) != prior | {"revision": revision, "updated_at": updated_at}):
         raise ApplicationStateIntegrityError("Plan event acknowledgement changed its locked storage image")

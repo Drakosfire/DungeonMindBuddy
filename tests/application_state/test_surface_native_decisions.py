@@ -182,22 +182,44 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
             assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
                 execution.model_dump(mode="json", by_alias=True)
             )
+        assert before[2] is None
+        # Exercise the byte-exact storage image of a Rules child without
+        # invoking the separate typed Rules admission owner in this test.
+        insert_rules = """INSERT INTO agent.turn_rules_execution(turn_id,product_attempt,revision,payload)
+            SELECT turn_id,attempt,1,jsonb_build_object(
+                'schema','dmb_rules_execution_v1','state','active','events','[]'::jsonb,
+                'supports','{}'::jsonb,'budget_use','{}'::jsonb,
+                'scope',jsonb_build_object('turn_id',turn_id,'product_attempt',attempt))
+            FROM agent.turn WHERE turn_id="""
         with conn.transaction(force_rollback=True):
-            conn.execute("CREATE FUNCTION pg_temp.change_session_timestamp_after_write() RETURNS trigger "
-                         "LANGUAGE plpgsql AS $$ BEGIN UPDATE agent.turn SET updated_at=OLD.updated_at "
-                         "WHERE turn_id=NEW.turn_id; RETURN NULL; END $$")
-            conn.execute("CREATE TRIGGER change_session_timestamp_after_write AFTER UPDATE ON agent.turn "
-                         "FOR EACH ROW WHEN (OLD.revision IS DISTINCT FROM NEW.revision) "
-                         "EXECUTE FUNCTION pg_temp.change_session_timestamp_after_write()")
-            with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed its locked storage image'):
-                with conn.transaction():
-                    repo._append_plan_session_events(
-                        conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
-                    )
-            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
-            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
-                execution.model_dump(mode="json", by_alias=True)
+            conn.execute(insert_rules + '%s', (turn.turn_id,))
+            with_rules = repo.capture_retrieval_checkpoint(conn, turn)
+            assert with_rules is not None and with_rules.storage[2] is not None
+            advanced = repo._append_plan_session_events(
+                conn, **(append_fields | {'before': with_rules.storage}), guarded_image=with_rules,
             )
+            assert advanced is not None and advanced.storage[2] == with_rules.storage[2]
+        for change_after_write in (
+            "UPDATE agent.turn SET updated_at=OLD.updated_at WHERE turn_id=NEW.turn_id",
+            "UPDATE agent.turn_reference SET content_sha256=repeat('f',64) "
+            "WHERE turn_id=NEW.turn_id AND reference_role='primary'",
+            insert_rules + "NEW.turn_id",
+        ):
+            with conn.transaction(force_rollback=True):
+                conn.execute("CREATE FUNCTION pg_temp.change_session_after_write() RETURNS trigger "
+                             f"LANGUAGE plpgsql AS $$ BEGIN {change_after_write}; RETURN NULL; END $$")
+                conn.execute("CREATE TRIGGER change_session_after_write AFTER UPDATE ON agent.turn "
+                             "FOR EACH ROW WHEN (OLD.revision IS DISTINCT FROM NEW.revision) "
+                             "EXECUTE FUNCTION pg_temp.change_session_after_write()")
+                with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed its locked storage image'):
+                    with conn.transaction():
+                        repo._append_plan_session_events(
+                            conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
+                        )
+                assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+                assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
+                    execution.model_dump(mode="json", by_alias=True)
+                )
         with conn.transaction(force_rollback=True):
             conn.execute("CREATE FUNCTION pg_temp.change_session_ack() RETURNS trigger "
                          "LANGUAGE plpgsql AS $$ BEGIN NEW.request_fingerprint := repeat('f',64); "
