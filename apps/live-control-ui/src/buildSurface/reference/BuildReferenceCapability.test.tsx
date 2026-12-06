@@ -1,5 +1,5 @@
 import { PAGE_COMPOSER_EXTENSIONS } from '../../tiptap/pageComposer/PageRow';
-import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Editor } from '@tiptap/core';
 import { EditorContent } from '@tiptap/react';
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../../tiptap/MarkdownEditorCore';
@@ -69,6 +69,49 @@ it('inserts an existing reference, roundtrips Markdown and opens the same native
     fireEvent.click(await screen.findByRole('button', { name: 'Fellinor', exact: true }));
     expect(await screen.findByRole('dialog', { name: 'Object · ent:fellinor' })).toBeInTheDocument();
 });
+it("removes a composed row when its last block is a removed Document Context reference", async () => {
+    const ref = { type: "paragraph", content: [
+      { type: "text", text: "Location: " },
+      { type: "runbookReference", attrs: { kind: "ref", refType: "graph-node", refId: "ent:edge", label: "Edge" } },
+    ] };
+    const neighbor = { type: "paragraph", content: [{ type: "text", text: "Keep this paragraph." }] };
+    current = session("doc-a", "w", makeEditor({ type: "doc", content: [
+      { type: "pageRow", content: [{ type: "pageSlot", content: [ref] }, { type: "pageSlot" }] },
+      neighbor,
+    ] }));
+    render(<Harness />);
+    const context = within(screen.getByRole("complementary", { name: "Document context" }));
+    fireEvent.click(context.getByRole("button", { name: "Remove Edge from location" }));
+    expect(context.queryByRole("alert")).not.toBeInTheDocument();
+    expect(current.editor!.getJSON().content?.map(node => node.type)).toEqual(["paragraph"]);
+    expect(exportMarkdownWithAdapter(current.editor!.getJSON()).trim()).toBe("Keep this paragraph.");
+});
+
+it("adds, opens, reloads, and removes a Document Context reference", async () => {
+    const first = render(<Harness />);
+    const context = within(screen.getByRole("complementary", { name: "Document context" }));
+    fireEvent.click(context.getByRole("button", { name: "Add World reference" }));
+    fireEvent.change(context.getByLabelText("Show under"), { target: { value: "Relevant" } });
+    fireEvent.click(await context.findByRole("button", { name: /Insert link to/ }));
+    expect(context.queryByRole("alert")).not.toBeInTheDocument();
+    expect(context.queryByRole("region", { name: "Choose a World reference" })).not.toBeInTheDocument();
+    let open = await context.findByRole("button", { name: /Open .* in the World viewer/ });
+    fireEvent.click(open);
+    expect(await screen.findByRole("dialog", { name: "Object · ent:fellinor" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close object preview" }));
+    await waitFor(() => expect(open).toHaveFocus());
+    const markdown = exportMarkdownWithAdapter(current.editor!.getJSON());
+    expect(markdown).toContain("#dmb-ref:graph-node:ent:fellinor");
+    first.unmount();
+    current = session("doc-a", "w", makeEditor(importMarkdownWithAdapter(markdown).doc));
+    render(<Harness />);
+    const reopened = within(screen.getByRole("complementary", { name: "Document context" }));
+    open = await reopened.findByRole("button", { name: /Open .* in the World viewer/ });
+    expect(open).toBeVisible();
+    fireEvent.click(reopened.getByRole("button", { name: /Remove .* from relevant/ }));
+    expect(exportMarkdownWithAdapter(current.editor!.getJSON())).not.toContain("ent:fellinor");
+});
+
 it('refuses stale insertion callbacks after document replacement, even when World is unchanged', () => {
     const view = render(<Harness />);
     const old = binding(), oldEditor = current.editor!;

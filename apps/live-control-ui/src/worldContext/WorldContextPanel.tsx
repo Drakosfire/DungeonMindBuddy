@@ -20,7 +20,7 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
           <h4>{role}</h4>
           <ul>
             {entries.map(entry => <li key={entry.nodeId}>
-              <button type="button" onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</button>
+              <button type="button" aria-label={`Open ${entry.label} in the World viewer`} onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</button>
               {onRemove && entry.explicit && <button type="button" aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
                 onClick={() => onRemove(entry)}>Remove</button>}
             </li>)}

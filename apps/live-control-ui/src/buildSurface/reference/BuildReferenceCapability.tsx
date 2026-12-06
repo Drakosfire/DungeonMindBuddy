@@ -1,3 +1,7 @@
+import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
+import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
+import { worldContextReferences } from "../../worldContext/worldContextReferences";
+import { addDocumentWorldReference, removeDocumentWorldReference } from "../../worldContext/documentWorldContext";
 import { LAYOUT_EDITABILITY_EVENT } from '../../tiptap/pageComposer/contextualLayout';
 import { pageComposerActions } from '../../tiptap/pageComposer/PageRow';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -40,6 +44,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     const owner = useMemo(() => ({ documentId: acceptedDocument?.documentId ?? null, worldId, editor: session?.editor ?? null }), [acceptedDocument?.documentId, worldId, session?.editor]);
     const live = useRef<typeof owner | null>(null);
     const request = useRef<AbortController | null>(null);
+    const contextTrigger = useRef<HTMLElement | null>(null);
+    const [contextError, setContextError] = useState<string | null>(null);
     const [preview, setPreview] = useState<AuthoredGraphReferenceV1 | null>(null);
     const [opening, setOpening] = useState<{
         nodeId: string;
@@ -49,6 +55,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
         live.current = owner;
         setPreview(null);
         setOpening(null);
+        setContextError(null);
+        contextTrigger.current = null;
         return () => { live.current = null; request.current?.abort(); };
     }, [owner]);
     const insertionAllowed = Boolean(owner.editor && !owner.editor.isDestroyed && session && isEditorInteractive(session.phase) && worldId);
@@ -114,6 +122,19 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     useStatblockWorkbenchProjection('build');
     useEffect(() => registerProjectionCatalog({ projectionId: BUILD_REFERENCE_SEARCH_PROJECTION_ID, surfaceId: 'build', kind: 'tool', preferredSize: 'wide', requiredBindingIds: [BUILD_REFERENCE_CONTEXT_BINDING_ID], render: ({ bindings }) => <BuildReferenceSearchProjection bindings={bindings}/> }), [registerProjectionCatalog]);
     const runtime = useMemo(() => ({ nodeViews: {}, activeNodeId: preview?.node_id ?? null, onSelectNode: () => undefined, onSelectEditorNode: (nodeId: string, editor: Editor) => { void openNode(nodeId, editor); }, exactGraphScope: null }), [preview?.node_id, openNode]);
+    const contextReferences = owner.editor && !owner.editor.isDestroyed
+        ? worldContextReferences(owner.editor.getJSON().content ?? []) : [];
+    const closeContextObject = () => {
+        request.current?.abort();
+        setOpening(null);
+        setPreview(null);
+        const trigger = contextTrigger.current;
+        contextTrigger.current = null;
+        requestAnimationFrame(() => {
+            if (live.current === owner && trigger?.isConnected) trigger.focus();
+        });
+    };
+    const canEditContext = insertionAllowed && owner.editor?.isEditable;
     return <GraphNodeChipRuntimeProvider value={runtime}>
   {acceptedDocument && layoutActions.length > 0 && <details>
     <summary>Page layout</summary>
@@ -123,7 +144,30 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     </div>
   </details>}
   {children ?? null}
-  {opening && <section aria-label="Document object preview">{opening.error ? <><p role="alert">{opening.error}</p><button type="button" onClick={() => void openNode(opening.nodeId, owner.editor ?? undefined)}>Retry object</button></> : <p role="status">Opening object…</p>}<button type="button" onClick={() => { request.current?.abort(); setOpening(null); }}>Close object</button></section>}
-  {preview && <NativeGraphObjectPreview reference={preview} onClose={() => setPreview(null)}/>}
+  {worldId && acceptedDocument && owner.editor && <WorldContextPanel title="Document context"
+    references={contextReferences} onOpen={(nodeId, trigger) => {
+        contextTrigger.current = trigger;
+        void openNode(nodeId, owner.editor ?? undefined);
+    }}
+    onRemove={canEditContext ? reference => {
+        if (live.current !== owner || !liveInsertionAllowed.current || !owner.editor) return;
+        try {
+            removeDocumentWorldReference(owner.editor, reference);
+            setContextError(null);
+        } catch (cause) {
+            setContextError(cause instanceof Error ? cause.message : "Could not remove this reference.");
+        }
+    } : undefined}
+    controls={canEditContext ? <WorldContextPicker key={documentId} worldId={worldId} onAdd={(pin, nodeId, label, role) => {
+        if (live.current !== owner || !liveInsertionAllowed.current || !owner.editor) {
+            throw new Error("Reopen the intended editable document.");
+        }
+        addDocumentWorldReference(owner.editor, worldId, pin, nodeId, label, role);
+        setContextError(null);
+    }} /> : undefined}>
+    {contextError && <p role="alert">{contextError}</p>}
+  </WorldContextPanel>}
+  {opening && <section aria-label="Document object preview">{opening.error ? <><p role="alert">{opening.error}</p><button type="button" onClick={() => void openNode(opening.nodeId, owner.editor ?? undefined)}>Retry object</button></> : <p role="status">Opening object…</p>}<button type="button" onClick={closeContextObject}>Close object</button></section>}
+  {preview && <NativeGraphObjectPreview reference={preview} onClose={closeContextObject}/>}
  </GraphNodeChipRuntimeProvider>;
 }

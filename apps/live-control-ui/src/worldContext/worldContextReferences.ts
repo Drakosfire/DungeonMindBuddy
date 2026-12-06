@@ -37,10 +37,15 @@ export function worldContextReferences(content: readonly JSONContent[]): WorldCo
     }
     node.content?.forEach(visit);
   }
-  for (const node of content) {
+  function visitEntry(node: JSONContent) {
+    if (node.type === "pageRow" || node.type === "pageSlot") {
+      node.content?.forEach(visitEntry);
+      return;
+    }
     const reference = explicitWorldContextEntry(node);
     if (reference) references.set(`${reference.role}:${reference.nodeId}`, reference);
     else visit(node);
   }
+  content.forEach(visitEntry);
   return [...references.values()];
 }
