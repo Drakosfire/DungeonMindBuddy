@@ -42,3 +42,21 @@
   color: var(--ui-text-on-paper, #332d25);
   border: 1px solid var(--ui-border-paper, #c0ad6a);
 }
+
+.plan-card-scene-option { list-style: none; }
+.plan-card-scene-option--plain > p:first-of-type { display: none; }
+.plan-card-scene-buttons { display: flex; flex-wrap: wrap; gap: .4rem; }
+.plan-card-scene-button {
+  background: var(--ui-background-paper, #f7ebd7);
+  color: var(--ui-text-on-paper, #332d25);
+  border: 1px solid var(--ui-border-paper, #c0ad6a);
+  border-radius: .4rem;
+  cursor: pointer;
+  font: inherit;
+  font-weight: 600;
+  padding: .45rem .75rem;
+}
+.plan-card-scene-button:is(:hover, :focus-visible) {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}

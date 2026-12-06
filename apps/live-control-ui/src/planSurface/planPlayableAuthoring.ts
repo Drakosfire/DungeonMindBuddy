@@ -9,7 +9,7 @@ import { indexPlayableStructure, indexPlayableStructureV2, type PlayableStructur
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { semanticMarkdownSerializationDiagnostics } from '../tiptap/markdown/semanticMarkdownSafety';
-import { planCardRange, planCardScopeKey } from './planCardEditing';
+import { cardSceneButtonEdit, planCardRange, planCardScopeKey } from './planCardEditing';
 import type { InspectionPin } from "../api/nativeGraphInspection";
 import { isValidGraphNodeId, parseAssertionPdfCitationId, parseSavedTextCitationId } from '../tiptap/references/runbookReferences';
 import type { PlaySessionFork } from '../api/types';
@@ -549,6 +549,41 @@ function optionList(editor: Editor, label: string, targetId?: string, id = gener
 function choiceHeading(editor: Editor, id: string, label: string, sceneId: string | null) {
   return editor.schema.nodes.heading.create({level: 3, playableElementKind: 'choice',
     playableElementId: id, playableElementVersion: 'v2', playableSceneId: sceneId}, editor.schema.text(label));
+}
+
+/** Add a single connected option without replacing any existing scene content. */
+export function addCardSceneButton(editor: Editor, sceneId: string, label: string, destination: string) {
+  const scope = planCardScopeKey.getState(editor.state);
+  if (editor.isDestroyed || !editor.isEditable || !scope?.active || scope.sceneId !== sceneId) {
+    throw new Error("Open the intended editable card first.");
+  }
+  const before = indexPlayableStructureV2(editor.getJSON());
+  const name = label.trim();
+  if (!name || name.length > 120 || before.status !== "ready"
+    || !before.index.scenes.some(scene => scene.sceneId === destination && destination !== sceneId)) {
+    throw new Error("Give the button a label and choose another scene in this Plan.");
+  }
+  const range = planCardRange(editor.state.doc, sceneId);
+  if (!range) throw new Error("The source scene could not be found.");
+  const candidates = new Set(before.index.choices.filter(choice => choice.sceneId === sceneId).map(choice => choice.choiceId));
+  let continueChoice: string | undefined;
+  editor.state.doc.forEach((node, pos) => {
+    if (pos >= range.from && pos < range.to && candidates.has(node.attrs.playableElementId)
+      && node.textContent.trim().toLowerCase() === "continue to") continueChoice = node.attrs.playableElementId;
+  });
+  const id = generatePlayableElementId("option");
+  const blocks = continueChoice ? [] : [choiceHeading(editor, generatePlayableElementId("choice"), "Continue to", sceneId)];
+  const transaction = editor.state.tr.insert(decisionInsertionEnd(editor.state, continueChoice ?? sceneId), [
+    ...blocks, optionList(editor, name, destination, id),
+  ]).setMeta(cardSceneButtonEdit, true);
+  const after = indexPlayableStructureV2(transaction.doc.toJSON());
+  const option = after.status === "ready" && after.index.options.find(option => option.optionId === id);
+  if (after.status !== "ready" || !option || !after.index.choices.some(choice => choice.choiceId === option.choiceId && choice.sceneId === sceneId)) {
+    throw new Error("The button could not be connected to this scene.");
+  }
+  verifyRoundtrip(editor, transaction.doc);
+  editor.view.dispatch(closeHistory(transaction));
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("The editor refused the new scene button.");
 }
 
 export type SceneChoiceOutcome = { label: string } & (

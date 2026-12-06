@@ -861,6 +861,58 @@ it("retains the mounted Plan and typed question across Cards, Document and dock 
   expect(postTurn).not.toHaveBeenCalled();
 });
 
+it.each([false, true])("inserts, saves, and follows a scene button from Cards (existing choice: %s)", async existing => {
+  const choice = [
+    "<!-- dmb-playable-element:v2 kind=choice id=choice:arrival scene=scene:arrival -->",
+    "### Continue to",
+    "",
+    "<!-- dmb-playable-element:v2 kind=option id=option:warehouse activates=scene:warehouse -->",
+    "- Follow the lantern",
+    "",
+  ].join("\n");
+  const source = existing ? twoScenePlanMarkdown.replace(
+    "<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->",
+    choice + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->",
+  ) : twoScenePlanMarkdown;
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, source);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}&view=cards`;
+  window.history.replaceState({}, "", location);
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Fixture stops at the Plan writer"));
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const card = await screen.findByRole("region", { name: "Focused Plan scene" });
+  if (existing) {
+    fireEvent.click(within(card).getByRole("button", { name: "Follow the lantern", exact: true }));
+    expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
+    fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
+  }
+  const dom = card.querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
+  const editor = dom.editor;
+  const original = editor.getJSON();
+  vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.selection.from, inside: 0 });
+  const openForm = () => {
+    fireEvent.contextMenu(dom, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByRole("menuitem", { name: "Add scene button" }));
+    return within(screen.getByRole("form", { name: "Add scene button" }));
+  };
+  const form = openForm();
+  fireEvent.change(form.getByRole("textbox", { name: "Button label" }), { target: { value: "Go to the exchange" } });
+  fireEvent.change(form.getByRole("combobox", { name: "Destination card" }), { target: { value: "scene:warehouse" } });
+  fireEvent.click(form.getByRole("button", { name: "Add button", exact: true }));
+  const button = within(card).getByRole("button", { name: "Go to the exchange", exact: true });
+  expect(editor.state.doc.textContent.match(/Continue to/g)).toHaveLength(1);
+  const authored = editor.getJSON();
+  act(() => { editor.commands.undo(); });
+  expect(editor.getJSON()).toEqual(original);
+  act(() => { editor.commands.redo(); });
+  expect(editor.getJSON()).toEqual(authored);
+  expect(button.textContent).toBe("Go to the exchange");
+  await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({
+    markdown: expect.stringMatching(/activates=scene:warehouse -->\n- Go to the exchange/),
+  })));
+  fireEvent.click(within(card).getByRole("button", { name: "Go to the exchange", exact: true }));
+  expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
+});
+
 it("restores Cards from the matching Plan URL after reopen and keeps the local editor draft", async () => {
   const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
   const location = `/plan?world=${worldId}&documentId=${record.document_id}&view=cards`;

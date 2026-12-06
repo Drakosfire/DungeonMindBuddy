@@ -11,11 +11,12 @@ type Submenu = "blocks" | "images";
 
 type MenuAnchor = { x: number; y: number; position: number; document: EditorDocument };
 
-export function EditorBlockContextMenu({ editor, editable, openImage, children }: {
+export function EditorBlockContextMenu({ editor, editable, openImage, addSceneButton, children }: {
   editor: Editor;
   editable: boolean;
   children: ReactNode;
   openImage?: OpenContextImage;
+  addSceneButton?: (position: number) => void;
 }) {
   const [anchor, setAnchor] = useState<MenuAnchor | null>(null);
   const open = editable && anchor !== null;
@@ -124,6 +125,10 @@ export function EditorBlockContextMenu({ editor, editable, openImage, children }
               ))}
             </div>}
           </>}
+          {addSceneButton && <button type="button" role="menuitem" onClick={() => {
+            setAnchor(null);
+            if (!editor.isDestroyed && editor.isEditable && editor.state.doc.eq(anchor.document)) addSceneButton(anchor.position);
+          }}>Add scene button</button>}
         </div>,
         document.body,
       )}

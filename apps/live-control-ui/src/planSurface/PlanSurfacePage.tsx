@@ -31,7 +31,7 @@ import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInv
 import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
-import { addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
+import { addCardSceneButton, addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
@@ -2064,7 +2064,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     ],
   }) : null, [status, saving, fidelityBlocked, recoveryConflict, toolbarModel, layoutActions, editor, isCurrentEditTarget]);
   const [cardEditNotice, setCardEditNotice] = useState<string | null>(null);
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
+  const focusFollowedScene = useRef<string | null>(null);
+  const followCardScene = useRef<(id: string) => void>(() => {});
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
   const documentEditingExtensions = useMemo(
     () => composing ? [SemanticMarkdownPaste, MarkdownLinkTyping, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
@@ -2294,7 +2296,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   if (cardScopeEpoch.current.key !== cardScopeKey) cardScopeEpoch.current = { key: cardScopeKey, generation: cardScopeEpoch.current.generation + 1 };
   const focusedCardEditable = Boolean(!composing && cardsViewActive && editor && planCardRange(editor.state.doc, navigationSceneId));
   useLayoutEffect(() => {
-    if (!composing && editor && !editor.isDestroyed) setPlanCardScope(editor, { active: cardsViewActive, sceneId: navigationSceneId });
+    if (!composing && editor && !editor.isDestroyed) {
+      setPlanCardScope(editor, { active: cardsViewActive, sceneId: navigationSceneId });
+      if (cardsViewActive && focusFollowedScene.current && focusFollowedScene.current === navigationSceneId) {
+        focusFollowedScene.current = null;
+        editor.view.focus();
+      }
+    }
     setCardEditNotice(null);
   }, [editor, cardsViewActive, composing, navigationSceneId, navigationIdentity]);
 
@@ -2308,6 +2316,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
     if (!cardsViewActive && sceneId) setDocumentSceneJump({ identity: editorIdentity, sceneId });
   };
+  followCardScene.current = id => {
+    if (!isCurrentEditTarget(true) || id === navigationSceneId || !navigationScenes.some(scene => scene.id === id)) return;
+    focusFollowedScene.current = id;
+    navigatePlanScene(id);
+  };
+  const [sceneButtonForm, setSceneButtonForm] = useState<{ scope: typeof cardScopeEpoch.current; doc: Editor["state"]["doc"] } | null>(null);
+  useLayoutEffect(() => { setSceneButtonForm(null); }, [cardScopeKey]);
+
   const openPlanScenePreparation = (sceneId: string, preparation?: "review" | "choice" | "source") => {
     if (!isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
     setSourceEditing(false);
@@ -2984,6 +3000,37 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   ? "Recover the Plan before editing its layout." : null} />
             </>
           ) : null}
+          {sceneButtonForm && focusedCardEditable && navigationSceneId && (
+            <form className="plan-card-path-insert" aria-label="Add scene button" onSubmit={event => {
+              event.preventDefault();
+              const active = editorRef.current;
+              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
+                || sceneButtonForm.scope !== cardScopeEpoch.current || !active.state.doc.eq(sceneButtonForm.doc)) {
+                setSceneButtonForm(null);
+                setCardEditNotice("The card changed. Right-click it again to add a button.");
+                return;
+              }
+              const fields = new FormData(event.currentTarget);
+              try {
+                addCardSceneButton(active, navigationSceneId, String(fields.get("label") ?? ""), String(fields.get("destination") ?? ""));
+                setSceneButtonForm(null);
+                setCardEditNotice(null);
+                active.commands.focus();
+              } catch (error) {
+                setCardEditNotice(error instanceof Error ? error.message : "Could not add the scene button.");
+              }
+            }}>
+              <label>Button label <input autoFocus name="label" required maxLength={120} /></label>
+              <label>Destination card <select name="destination" defaultValue="" required>
+                <option value="" disabled>Choose a scene</option>
+                {navigationScenes.filter(scene => scene.id !== navigationSceneId).map(scene => (
+                  <option key={scene.id} value={scene.id}>{scene.title}</option>
+                ))}
+              </select></label>
+              <button type="submit">Add button</button>
+              <button type="button" onClick={() => { setSceneButtonForm(null); editor?.commands.focus(); }}>Cancel</button>
+            </form>
+          )}
           {focusedCardEditable && navigationSceneId && <details key={cardScopeKey}>
             <summary>Rename card</summary>
             <form onSubmit={event => {
@@ -3047,6 +3094,12 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             }}>
             <MarkdownEditorCore
               editorBlockContextMenu
+              addContextSceneButton={focusedCardEditable && playableStructure.status === "ready" && navigationScenes.length > 1
+                && !structureProtectionRef.current && !fidelityBlocked && !authoringHoldRef.current ? position => {
+                  if (editor && isCurrentEditTarget() && planCardSelectionAllowed(editor, position)) {
+                    setSceneButtonForm({ scope: cardScopeEpoch.current, doc: editor.state.doc });
+                  }
+                } : undefined}
               openContextImage={documentId && status === "ready" && !fidelityBlocked && !recoveryConflict && !imageStudio.session
                 ? (view, position) => { imageStudio.open("", view, position); } : undefined}
               content={editorContent}
