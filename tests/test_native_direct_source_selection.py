@@ -602,6 +602,8 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     monkeypatch.setattr(core, 'open_native_corpus_member', inspect_read)
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read_body_group', identify_group)
     if mixed:
+        view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
+        install_recap_passage_reader(monkeypatch, type(view), [])
         # Put the existing unrelated recap between the first Worldbuilding
         # source and the three that can share a scope.
         metadata = core.NativeCorpusContext.admitted_source_metadata.func
