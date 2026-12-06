@@ -73,7 +73,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
       aria-label={`Add ${result.label}${(occurrences.get(result.label) ?? 0) > 1 ? ` (${result.id})` : ""}`}
       onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) onChoose(catalog.scope,result.id,result.label);}}>
       <span title={result.id === result.label ? result.id : undefined}>{result.id === result.label ? "Unnamed object" : result.label}
-       {(occurrences.get(result.label) ?? 0) > 1 && <small>{result.id}</small>}
+       {(result.id === result.label || (occurrences.get(result.label) ?? 0) > 1) && <small>{result.id}</small>}
       </span><span aria-hidden="true">+</span>
      </button>
     </li>)}</ul>

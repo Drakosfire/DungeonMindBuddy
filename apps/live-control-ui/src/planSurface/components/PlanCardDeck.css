@@ -68,6 +68,9 @@
     align-items: start;
     gap: .75rem;
   }
+  .world-plan-context-layout.has-scene-context > .world-plan-visual-editor {
+    display: block;
+  }
   .world-plan-context-layout.has-scene-context > .world-context-panel {
     position: sticky;
     top: .5rem;
