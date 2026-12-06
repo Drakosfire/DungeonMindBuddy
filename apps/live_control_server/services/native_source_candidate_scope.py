@@ -183,7 +183,7 @@ def episode_campaign_source_pairs(focus, displays):
             if trusted(metadata) and metadata.get("campaign_id") not in (None, "", campaign)}
 
 
-def as_of_passage_handles(question, hits, addresses, displays, *, additional_hits=None):
+def as_of_passage_handles(question, hits, addresses, displays, *, excluded_pairs=(), additional_hits=None):
     """Suggest a recent campaign window when the named cutoff is supported."""
     from collections import defaultdict
     from application_state.agent_conversation.corpus_source_search import terms
@@ -198,6 +198,8 @@ def as_of_passage_handles(question, hits, addresses, displays, *, additional_hit
     matched_handles = defaultdict(list)
     def position(handle, words):
         pair = addresses.get(handle)
+        if pair in excluded_pairs:
+            return None
         display = displays.get(pair, {})
         if (display.get("kind") != "recap" or display.get("status") != "available"
                 or display.get("origin_matches_current_metadata") is not True):

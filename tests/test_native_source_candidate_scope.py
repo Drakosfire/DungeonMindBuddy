@@ -477,3 +477,59 @@ def test_opening_navigation_keeps_explicit_source_through_all_heuristic_narrowin
         candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest,section),label=pair[0],kind='Exact source section'))
     offers=nav._scoped_offers(candidates, Row(catalogs=catalogs,matches=matches), view=_NativeSourceView(turn, None))
     assert candidates[1].handle in {row.handle for row in offers}
+
+
+@pytest.mark.parametrize('confirmed_window, additional_scope, named_bound, contextual_rewrite, expected_indexes', [
+    (True, '', False, False, (0, 1, 2, 4)),
+    (False, '', False, False, (2, 4)),
+    (True, ' in Campaign 2', False, False, (2, 4)),
+    (True, ' in Campaign 2', False, True, (2, 4)),
+    (True, ' in Session 5', False, False, (2, 4)),
+    (True, ' in the first two sessions', False, False, (2, 4)),
+    (True, '', True, False, (4,)),
+])
+def test_explicit_session_window_supplements_keyword_choices(
+    confirmed_window, additional_scope, named_bound, contextual_rewrite, expected_indexes, monkeypatch,
+):
+    from types import SimpleNamespace as Row
+    from application_state.agent_conversation import native_corpus
+    from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
+    from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation, _NativeSourceView
+
+    bound = Row(source_artifact_id='artifact-1', source_revision_id='revision-1') if named_bound else None
+    receipt = SurfaceNativeContextReceiptV1.model_construct(native_query=Row(named_recap_bound=bound))
+    turn = Row(graph_context_receipt=receipt,
+        user_text=f'As of session 5, what did the keeper learn about the bridge{additional_scope}?',
+        graph_context_execution=Row(events=()))
+    nav = NativeBodyNavigation.__new__(NativeBodyNavigation)
+    nav._source_display = {}
+    nav._direct_sources = {}
+    nav._source_choices = lambda: {}
+    nav.expansion_handle = lambda _view: 'expand'
+    nav._expanded = lambda _view: False
+    nav._selected_keywords = lambda _view: {'keeper'}
+    monkeypatch.setattr(native_corpus, 'request_source_discovery_enabled', lambda *_: True)
+    if contextual_rewrite:
+        query = 'As of session 5, what did the keeper learn about the bridge?'
+        monkeypatch.setattr(native_corpus, 'contextual_source_request',
+                            lambda *_: Row(query=query, lexical_query=query))
+
+    catalogs, matches, candidates = [], [], []
+    coverage = [('campaign-c1', 3, ('bridge',) if confirmed_window else ('gate',)),
+                ('campaign-c1', 4, ('bridge',)), ('campaign-c1', 5, ('bridge', 'keeper')),
+                ('campaign-c1', 6, ('bridge', 'keeper')), ('campaign-c2', 5, ('keeper',))]
+    for index, (campaign, session, matched_terms) in enumerate(coverage):
+        source, revision, digest = f'artifact-{index}', f'revision-{index}', str(index) * 64
+        section = 'a' * 64
+        nav._source_display[(source, revision)] = display(campaign, f'session-{session}')
+        catalogs.append(Row(catalog_sha256=digest, sections=(Row(section_id=section),),
+            source=Row(artifact=Row(source_artifact_id=source), revision=Row(source_revision_id=revision))))
+        matches.append(Row(catalog_sha256=digest, section_id=section, matched_terms=matched_terms))
+        candidates.append(RetrievalCandidate(handle=native_corpus.native_body_handle(digest, section),
+            label=f'Session {session} passage', kind='Exact source section'))
+    search = Row(catalogs=catalogs, matches=matches)
+    offered = nav._scoped_offers(candidates, search, view=_NativeSourceView(turn, None))
+    assert tuple(row.handle for row in offered if row.handle != 'expand') == tuple(
+        candidates[index].handle for index in expected_indexes
+    )
