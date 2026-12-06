@@ -7,7 +7,7 @@ import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextR
 import "./worldContextPanel.css";
 
 export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId }: {
-  title: "Scene context" | "Document context";
+  title: "Scene context" | "Plan context" | "Document context";
   references: readonly WorldContextReference[];
   onOpen: (nodeId: string, trigger: HTMLElement) => void;
   onRemove?: (reference: WorldContextReference) => void;

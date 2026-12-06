@@ -156,7 +156,7 @@ const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRun
 
 function PlanContextPanel({ title, content, worldId, controls, onRemove }: {
   worldId: string;
-  title: string;
+  title: "Plan context" | "Scene context";
   content: JSONContent[];
   controls?: ReactNode;
   onRemove?: (reference: WorldContextReference) => void;
