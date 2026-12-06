@@ -1,3 +1,4 @@
+import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { sceneStatblockWidget } from "./sceneStatblockWidget";
 import { preserveLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
@@ -49,6 +50,29 @@ export function planCardChangeAllowed(before: PMNode, after: PMNode, sceneId: st
 }
 const cardTitleEdit = new PluginKey("planCardTitleEdit");
 
+export const cardSceneButtonEdit = new PluginKey("cardSceneButtonEdit");
+
+function cardSceneButtonInsertion(before: PMNode, after: PMNode, sceneId: string | null) {
+  const range = planCardRange(before, sceneId);
+  if (!range) return false;
+  const added = after.childCount - before.childCount;
+  if (added < 1 || added > 2) return false;
+  let start = 0;
+  while (start < before.childCount && before.child(start).eq(after.child(start))) start++;
+  const position = after.content.content.slice(0, start).reduce((size, node) => size + node.nodeSize, 0);
+  if (position < range.from || position > range.to) return false;
+  const option = after.child(start + added - 1);
+  if (option.type.name !== "bulletList" || option.childCount !== 1
+    || option.firstChild?.attrs.playableElementKind !== "option") return false;
+  if (added === 2 && after.child(start).attrs.playableElementKind !== "choice") return false;
+  if (!before.content.content.slice(start).every((node, index) => node.eq(after.child(start + added + index)))) return false;
+  const structure = indexPlayableStructureV2(after.toJSON());
+  if (structure.status !== "ready") return false;
+  const addedOption = structure.index.options.find(entry => entry.optionId === option.firstChild?.attrs.playableElementId);
+  return Boolean(addedOption?.activates.length === 1 && !addedOption.suppresses.length
+    && structure.index.choices.some(choice => choice.choiceId === addedOption.choiceId && choice.sceneId === sceneId));
+}
+
 export function renameFocusedPlanCard(editor: Editor, sceneId: string, title: string) {
   const scope = planCardScopeKey.getState(editor.state);
   const name = title.trim().replace(/\s+/g, " ");
@@ -85,11 +109,12 @@ export function setPlanCardScope(editor: Editor, scope: CardScope) {
   }
   editor.view.dispatch(tr);
 }
-export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId: string | null }>({
+export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId: string | null; onFollowScene: (id: string) => void; onEditSceneButton: (id: string, label: string) => void }>({
   name: "planCardEditing",
-  addOptions: () => ({ onBlocked: () => {}, worldId: null }),
+  addOptions: () => ({ onBlocked: () => {}, worldId: null, onFollowScene: () => {}, onEditSceneButton: () => {} }),
   addProseMirrorPlugins() {
-    const worldId = this.options.worldId;
+    const { worldId, onFollowScene, onEditSceneButton } = this.options;
+    const editor = this.editor;
     return [new Plugin<CardScope>({
       key: planCardScopeKey,
       state: { init: () => unscoped, apply: (tr, state) => tr.getMeta(planCardScopeKey) ?? state },
@@ -99,6 +124,9 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
         if (planCardChangeAllowed(state.doc, tr.doc, scope.sceneId)) return true;
         if ((tr.getMeta(cardTitleEdit) === true || isHistoryTransaction(tr))
           && planCardChangeAllowed(state.doc, tr.doc, scope.sceneId, true)) return true;
+        if ((tr.getMeta(cardSceneButtonEdit) === true || isHistoryTransaction(tr))
+          && cardSceneButtonInsertion(state.doc, tr.doc, scope.sceneId)) return true;
+        if (isHistoryTransaction(tr) && cardSceneButtonInsertion(tr.doc, state.doc, scope.sceneId)) return true;
         queueMicrotask(this.options.onBlocked);
         return false;
       },
@@ -126,6 +154,63 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
               });
               return button;
             }, { side: -1, key: `start-writing:${scope.sceneId}`, stopEvent: () => true }));
+          }
+          const structure = indexPlayableStructureV2(state.doc.toJSON());
+          if (range && structure.status === "ready") {
+            const { options, choices, scenes } = structure.index;
+            const destinations = new Map<string, string>();
+            const titles = new Map<string, string>();
+            state.doc.forEach(node => {
+              if (node.type.name === "heading" && node.attrs.playableElementKind === "scene") {
+                titles.set(node.attrs.playableElementId, node.textContent);
+              }
+            });
+            for (const scene of scenes) {
+              destinations.set(scene.sceneId, scene.sceneId);
+              if (!destinations.has(scene.beatId)) destinations.set(scene.beatId, scene.sceneId);
+            }
+            const sceneChoices = new Set(choices.filter(choice => (
+              choice.sceneId ?? destinations.get(choice.beatId)
+            ) === scope.sceneId).map(choice => choice.choiceId));
+            const sceneOptions = new Map(options.filter(option => sceneChoices.has(option.choiceId)).map(option => [option.optionId, option]));
+            state.doc.nodesBetween(range.from, range.to, (node, pos) => {
+              if (node.type.name !== "listItem") return;
+              const option = sceneOptions.get(node.attrs.playableElementId);
+              const label = node.firstChild?.textContent.trim();
+              if (!option || !label) return;
+              const targets = [...new Set(option.activates.flatMap(id => destinations.get(id) ?? []))];
+              if (!targets.length) return;
+              const plainLabel = node.firstChild?.childCount === 1 && node.firstChild.firstChild?.isText
+                && !node.firstChild.firstChild.marks.length;
+              decorations.push(Decoration.node(pos, pos + node.nodeSize, {
+                class: plainLabel ? "plan-card-scene-option plan-card-scene-option--plain" : "plan-card-scene-option",
+              }));
+              const labels = targets.map(id => targets.length === 1 ? label : `${label} → ${titles.get(id) ?? "Scene"}`);
+              decorations.push(Decoration.widget(pos + 1, view => {
+                const doc = view.dom.ownerDocument;
+                const group = doc.createElement("span");
+                group.className = "plan-card-scene-buttons";
+                targets.forEach((id, index) => {
+                  const button = doc.createElement("button");
+                  button.type = "button";
+                  button.className = "plan-card-scene-button";
+                  button.textContent = labels[index];
+                  button.addEventListener("click", () => onFollowScene(id));
+                  group.append(button);
+                });
+                if (plainLabel && view.editable) {
+                  const edit = doc.createElement("button");
+                  edit.type = "button";
+                  edit.className = "plan-card-scene-button";
+                  edit.textContent = "Edit label";
+                  edit.setAttribute("aria-label", `Edit label for ${label}`);
+                  edit.addEventListener("click", () => onEditSceneButton(option.optionId, label));
+                  group.append(edit);
+                }
+                return group;
+              }, { side: -1, key: JSON.stringify([option.optionId, targets, labels, plainLabel, editor.isEditable]), stopEvent: () => true }));
+              return false;
+            });
           }
           state.doc.forEach((node, pos) => {
             if (!range || pos < range.heading || pos >= range.to) {
