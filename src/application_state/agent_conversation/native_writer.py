@@ -16,7 +16,7 @@ from .native_execution import SurfaceNativeExecutionV1, NATIVE_WRITER_TYPES
 from . import native_corpus as bodies
 from . import native_plan_statements as statements
 from . import native_plan_assertions as assertions
-from .source_writer_output import responses_text_frame, strict_json
+from .source_writer_output import responses_text_frame_from_body, strict_json
 
 LEGACY_SCHEMA = "dmb_surface_native_writer_evidence_v1"
 SCHEMA = "dmb_surface_native_writer_evidence_v2"
@@ -338,7 +338,7 @@ def authoring_input(native_context, capability, instruction, operation):
         surface_work=build_work_view(model_work_frame(receipt,execution,**work),execution))
 
 
-def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=None):
+def _input_frames(body,execution,work_schema, *, prose_frame=None, prose_work=None):
     """One actual producer packet, selected by the stored operation."""
     from .native_execution import NativeBuildActionV1
     from .build_intentional_response import placement_question, selected_action
@@ -348,15 +348,15 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
         'prepare_build_image':'dmb_build_image_direction_input_v1'}.get(operation)
     if schema is None:
         from .native_evidence_view import semantic_frame_in_request
-        semantic=semantic_frame_in_request(strict_json(raw),legacy_schemas={LEGACY_SCHEMA,SCHEMA})
+        semantic=semantic_frame_in_request(body,legacy_schemas={LEGACY_SCHEMA,SCHEMA})
         from .plan_jev_graph_packet import NATIVE_WORK_SCHEMA as PLAN_WORK_SCHEMA
         from .native_plan_work_view import frame_in_request
         from .native_play_work import SCHEMA as PLAY_WORK_SCHEMA
         if work_schema == PLAY_WORK_SCHEMA:
             from .native_play_work import frame_in_request as play_frame
-            work = play_frame(strict_json(raw))
+            work = play_frame(body)
         elif work_schema == PLAN_WORK_SCHEMA:
-            work = frame_in_request(strict_json(raw))
+            work = frame_in_request(body)
             from .native_execution import NativePlanActionV2, NativePlanActionV3
             if prose_work is not None:
                 if work is not None:
@@ -366,13 +366,12 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
                 raise ValueError('Current Plan saved-page work requires its semantic producer frame')
         else:
             from .native_build_work_view import frame_in_request as build_frame
-            work = build_frame(strict_json(raw))
+            work = build_frame(body)
         if prose_frame is not None and semantic is not None:
             raise ValueError('Ambiguous Plan writer evidence')
         semantic = prose_frame if prose_frame is not None else semantic
-        return (semantic if semantic is not None else responses_text_frame(raw,schemas={LEGACY_SCHEMA,SCHEMA},label='Native writer'),
-            work if work is not None else responses_text_frame(raw,schemas={work_schema},label='Native surface work'))
-    body=strict_json(raw)
+        return (semantic if semantic is not None else responses_text_frame_from_body(body,schemas={LEGACY_SCHEMA,SCHEMA},label='Native writer'),
+            work if work is not None else responses_text_frame_from_body(body,schemas={work_schema},label='Native surface work'))
     from .build_proposal_input import proposal_packet_text
     packet_text = proposal_packet_text(body) if isinstance(body, dict) else None
     if (not isinstance(body,dict) or packet_text is None or 'messages' in body
@@ -408,10 +407,10 @@ def _input_frames(raw,execution,work_schema, *, prose_frame=None, prose_work=Non
 def verify_input_records(receipt, execution, authorization, raw, **identity):
     """Bind one shared native frame to the exact stored producing SDK request."""
     receipt, execution = _validate_writer_binding(receipt, execution)
-    return _verify_bound_input_records(receipt, execution, authorization, raw, **identity)
+    return _verify_bound_input_records(receipt, execution, authorization, raw, body=strict_json(raw), **identity)
 
 
-def _verify_bound_input_records(receipt, execution, authorization, raw, *, provenance, idempotency_key,
+def _verify_bound_input_records(receipt, execution, authorization, raw, *, body, provenance, idempotency_key,
                                 work_proof, world_id, conversation_id, turn_id, attempt, play_context_receipt=None,
                                 retained_build_proof=False, admitted_prefix=None):
     """Verify the packet using the same pair checked at the execution boundary."""
@@ -433,7 +432,6 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         play_context_receipt=play_context_receipt)
     from .build_proposal_input import proposal_packet_text
     from .native_evidence_view import PLAN_EVIDENCE_HEADING, render_plan_evidence, semantic_frame
-    body = strict_json(raw)
     from .retained_conversation import validate_dialogue_request
     validate_dialogue_request(prefix, body)
     messages = body.get('input')
@@ -465,7 +463,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     if (authorization.compact_plan_editor_prose or authorization.compact_plan_graph_qualifications
             or authorization.deduplicate_plan_recap_prose) and prose_work is None:
         raise ValueError('Plan compact prose markers require native Plan prose')
-    frame,work_frame = _input_frames(raw,prefix,expected_work['schema'],prose_frame=prose_frame, prose_work=prose_work)
+    frame,work_frame = _input_frames(body,prefix,expected_work['schema'],prose_frame=prose_frame, prose_work=prose_work)
     has_image = isinstance(body.get("input"), list) and proposal_packet_text(body) is not None
     from .native_execution import NativeBuildActionV1
     if isinstance(prefix.policy.action, NativeBuildActionV1):

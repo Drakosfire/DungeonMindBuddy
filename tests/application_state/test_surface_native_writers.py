@@ -386,14 +386,18 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
     application_state_dsn, used, prefix_matches, monkeypatch,
 ):
     from application_state.agent_conversation import native_writer, rules_authority_plan_packet, rules_authority_store
+    from application_state.agent_conversation import rules_authority_runtime
     from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
     from application_state.storage_observation import StorageIntervals, observe_storage
 
     case = prepared_case(application_state_dsn, used=used)
     bindings = []
+    packet_matches, sealed_replays = [], []
     verify = rules_authority_plan_packet._verify_bound_native_rules_packet_input
     bind = native_writer._validate_writer_binding
     admit_locked = rules_authority_store.admit_native_writer_input_locked
+    match_packet = rules_authority_plan_packet.packet_input_records
+    replay_packet = rules_authority_runtime._replay
 
     def record_binding(receipt, execution):
         bindings.append(any(type(event) in NATIVE_WRITER_TYPES for event in execution.events))
@@ -409,13 +413,24 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
         with monkeypatch.context() as patch:
             patch.setattr(native_writer, "_validate_writer_binding", record_binding)
             patch.setattr(rules_authority_plan_packet, "_verify_bound_native_rules_packet_input", verify_prefix)
+            patch.setattr(rules_authority_plan_packet, "packet_input_records", record_packet_match)
+            patch.setattr(rules_authority_runtime, "_replay", record_sealed_replay)
             return admit_locked(*args, **kwargs)
+
+    def record_packet_match(*args, **kwargs):
+        packet_matches.append(kwargs["expected_envelope_sha256"])
+        return match_packet(*args, **kwargs)
+
+    def record_sealed_replay(execution, auth, observed):
+        sealed_replays.append(auth.call_id)
+        return replay_packet(execution, auth, observed)
 
     monkeypatch.setattr(rules_authority_store, "admit_native_writer_input_locked", record_locked_admission)
     intervals = StorageIntervals()
     with observe_storage(intervals=intervals):
         run_writer(case)
     assert bindings == ([True] if prefix_matches else [True, False])
+    assert packet_matches == [case.auth.envelope_sha256] and len(sealed_replays) == int(used)
     writer_phases = [(name, failed) for name, _, _, failed in intervals.rows
                      if name.startswith("native_writer_")]
     assert writer_phases == [(name, False) for name in (
@@ -434,8 +449,11 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
     )
     before = snapshot(case)
     bindings.clear()
+    packet_matches.clear()
+    sealed_replays.clear()
     assert not admit(case, case.prepared.body.decode(), case.auth)
     assert bindings == [True, False]
+    assert packet_matches == [case.auth.envelope_sha256] and len(sealed_replays) == int(used)
     assert snapshot(case) == before and len(case.writer_calls) == 1
     assert (
         AgentConversationService().inspect_turn(
@@ -505,6 +523,8 @@ def test_shared_writer_rolls_back_rules_after_trigger_substitution(application_s
         "schema",
         "tools",
         "missing_rules",
+        "duplicate_request_key",
+        "nonfinite_request",
         "rules_revision",
         "turn_revision",
         "attempt",
@@ -553,6 +573,10 @@ def test_shared_writer_failure_leaves_both_ledgers_unchanged(
     elif mutation == "output_allowance_type":
         body["max_output_tokens"] = 4096.0
     raw = json.dumps(body, ensure_ascii=False)
+    if mutation == "duplicate_request_key":
+        raw = raw.replace('{', '{"model":"forged",', 1)
+    elif mutation == "nonfinite_request":
+        raw = raw.replace('{', '{"temperature":NaN,', 1)
     auth = writer_auth(case, raw)
     if mutation in {"input_underreport", "input_overreport"}:
         auth = auth.model_copy(update={"input_tokens": 0 if mutation == "input_underreport" else auth.input_tokens + 1})

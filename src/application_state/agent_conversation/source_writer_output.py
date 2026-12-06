@@ -217,7 +217,10 @@ def strict_json(raw: str):
 
 
 def responses_text_frame(raw, *, schemas, label):
-    body = strict_json(raw)
+    return responses_text_frame_from_body(strict_json(raw), schemas=schemas, label=label)
+
+
+def responses_text_frame_from_body(body, *, schemas, label):
     if (not isinstance(body, dict) or "messages" in body or not isinstance(body.get("input"), list)
             or body.get("tools", []) != [] or body.get("tool_choice") not in (None, "none")):
         raise ValueError(f"{label} requires a tool-free Responses request")

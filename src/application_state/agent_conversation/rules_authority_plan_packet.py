@@ -18,10 +18,11 @@ from .rules_authority_events import (
     RulesExecutionV1, RulesToolAuthorizedV1, RulesBuildToolAuthorizedV1,
     RulesQueryObservedV1, RulesOutputRefV1,
 )
-from .rules_authority_packet import RulesPacketV1, RulesBudgetDiagnosticV1, _unique_object, verify_output_proof
+from .rules_authority_packet import RulesPacketV1, RulesBudgetDiagnosticV1, _unique_object
 from .rules_authority_types import ClosedRulesModel, Digest, Label, RulesSupportRefV1, canonical_bytes
 
 Packet = Annotated[RulesPacketV1 | RulesBudgetDiagnosticV1, Field(discriminator="schema_")]
+_PACKET = TypeAdapter(Packet)
 
 
 class PlanRulesLookupV1(ClosedRulesModel):
@@ -116,17 +117,22 @@ def _sealed_packets(execution, call_ids, *, allow_build=False):
     packets = []
     for call_id in call_ids:
         auth, observed = _observed(execution, call_id, allow_build=allow_build)
+        # Replay proves the byte digest and admitted capsules before returning.
         raw = _replay(execution, auth, observed).raw_output
-        verify_output_proof(execution.scope, observed, execution.supports, raw)
-        packets.append(TypeAdapter(Packet).validate_json(raw))
+        packets.append((_PACKET.validate_json(raw), observed))
     return packets
 
 
 def build_plan_rules_frame(execution: RulesExecutionV1, call_ids: tuple[str, ...], *, allow_build=False) -> PlanRulesEvidenceFrameV1:
     """Project sealed outputs in memory; keep authority bookkeeping outside model text."""
     observed_calls = [event.call_id for event in execution.events if isinstance(event, RulesQueryObservedV1)]
+    packets = _sealed_packets(execution, call_ids, allow_build=allow_build)
+    return _frame_from_packets(execution.scope.ruleset_id, observed_calls, packets)
+
+
+def _frame_from_packets(ruleset, observed_calls, packets):
     lookups, supports = [], {}
-    for packet in _sealed_packets(execution, call_ids, allow_build=allow_build):
+    for packet, _ in packets:
         lookups.append(PlanRulesLookupV1(lookup=observed_calls.index(packet.call_id),
             status=packet.status if isinstance(packet, RulesPacketV1) else "over_budget",
             diagnostic=packet.diagnostic if isinstance(packet, RulesPacketV1) else packet.code))
@@ -137,7 +143,7 @@ def build_plan_rules_frame(execution: RulesExecutionV1, call_ids: tuple[str, ...
                 if support.support_id in supports and supports[support.support_id] != support:
                     raise ValueError("Conflicting exposed Rules support")
                 supports[support.support_id] = support
-    return PlanRulesEvidenceFrameV1(schema="dmb_plan_rules_evidence_v1", ruleset=execution.scope.ruleset_id,
+    return PlanRulesEvidenceFrameV1(schema="dmb_plan_rules_evidence_v1", ruleset=ruleset,
         lookups=tuple(lookups), supports=tuple(supports[key] for key in sorted(supports, key=str)))
 
 
@@ -205,26 +211,31 @@ def packet_input_records(execution, prepared_request_json, *, expected_envelope_
         raise ValueError("Plan Rules envelope differs from the actual request")
     body = json.loads(prepared_request_json, object_pairs_hook=_unique_object,
         parse_constant=lambda _value: (_ for _ in ()).throw(ValueError("Nonfinite Plan request")))
+    if not isinstance(body, dict):
+        raise ValueError("Plan Rules packet requires a Responses request object")
     observed_calls = [event.call_id for event in execution.events if isinstance(event, RulesQueryObservedV1)]
     from .native_evidence_view import PLAN_EVIDENCE_HEADING
     messages = body.get("input")
     last = messages[-1] if isinstance(messages, list) and messages else None
     is_plan_prose = (not allow_build and isinstance(last, dict) and last.get("role") == "user"
         and isinstance(last.get("content"), str) and last["content"].startswith(PLAN_EVIDENCE_HEADING))
-    prose_rules = model_rules_frame(build_plan_rules_frame(execution, tuple(observed_calls))) if is_plan_prose else None
-    frame = _frame_in_actual_request(body, allow_build=allow_build, prose_rules=prose_rules)
-    if any(item.lookup >= len(observed_calls) for item in frame.lookups):
-        raise ValueError("Plan Rules frame names an unread lookup")
-    call_ids = tuple(observed_calls[item.lookup] for item in frame.lookups)
-    expected = build_plan_rules_frame(execution, call_ids, allow_build=allow_build)
-    if isinstance(frame, ModelRulesFrame):
-        expected = model_rules_frame(expected)
-    if canonical_bytes(frame) != canonical_bytes(expected):
-        raise ValueError("Plan Rules evidence differs from sealed outputs")
+    if is_plan_prose:
+        packets = _sealed_packets(execution, observed_calls)
+        expected = model_rules_frame(_frame_from_packets(execution.scope.ruleset_id, observed_calls, packets))
+        _frame_in_actual_request(body, prose_rules=expected)
+    else:
+        frame = _frame_in_actual_request(body, allow_build=allow_build)
+        if any(item.lookup >= len(observed_calls) for item in frame.lookups):
+            raise ValueError("Plan Rules frame names an unread lookup")
+        call_ids = tuple(observed_calls[item.lookup] for item in frame.lookups)
+        packets = _sealed_packets(execution, call_ids, allow_build=allow_build)
+        expected = _frame_from_packets(execution.scope.ruleset_id, observed_calls, packets)
+        if isinstance(frame, ModelRulesFrame):
+            expected = model_rules_frame(expected)
+        if canonical_bytes(frame) != canonical_bytes(expected):
+            raise ValueError("Plan Rules evidence differs from sealed outputs")
     outputs, supports = [], {}
-    for packet in _sealed_packets(execution, call_ids, allow_build=allow_build):
-        _auth, observed = _observed(execution, packet.call_id, allow_build=allow_build)
-        verify_output_proof(execution.scope, observed, execution.supports, canonical_bytes(packet).decode())
+    for packet, observed in packets:
         outputs.append(RulesOutputRefV1(call_id=packet.call_id, packet_sha256=observed.packet_sha256))
         if isinstance(packet, RulesPacketV1):
             # A cached support handle without its capsule in this actual input
@@ -291,19 +302,20 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
     from .native_writer import _validate_writer_binding
 
     receipt, graph_execution = _validate_writer_binding(receipt, graph_execution)
+    execution = RulesExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True))
     return _verify_bound_native_rules_packet_input(
-        execution, receipt, graph_execution, prepared_request_json, **identity)
+        execution, receipt, graph_execution, prepared_request_json, packet_records=None, **identity)
 
 
 def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution, prepared_request_json, *,
                                             provider_attempt_id, expected_envelope_sha256, idempotency_key,
                                             submitted_intent_fingerprint, world_id, conversation_id, turn_id, attempt,
                                             provenance, work_proof, play_context_receipt=None, allow_retained_format=False,
-                                            admitted_prefix=None):
+                                            admitted_prefix=None, packet_records=None):
     """Shared record proof; actual locked consumer identity remains mandatory.
 
-    No synthetic Turn and no new Rules event family. The generic Rules ledger
-    owns admitted capsules and selected output; native reads remain separately owned.
+    Fresh admission may supply the packet proof it just used to build the two
+    Rules events. Independently loaded executions prove their actual bytes here.
     """
     from . import types as t
     from .native_execution import NativeWriterAuthorizedV1, NativeBuildActionV1, NATIVE_WRITER_TYPES
@@ -312,13 +324,18 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
     from .rules_authority_policy import rules_capability, rules_submission_authorization_id
     from .rules_authority_events import ref_map
     from .plan_writer_output_schema import has_native_citable_evidence, native_output_format
-    execution = RulesExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True))
     writers = [e for e in graph_execution.events if type(e) in NATIVE_WRITER_TYPES
         and e.provider_attempt_id == provider_attempt_id]
     if len(writers) != 1:
         raise ValueError('Shared Rules input requires its exact native writer')
     writer = writers[0]
+    if packet_records is None:
+        packet_records = packet_input_records(execution, prepared_request_json,
+            expected_envelope_sha256=expected_envelope_sha256,
+            allow_build=isinstance(graph_execution.policy.action, NativeBuildActionV1))
+    body, frame, outputs, supports = packet_records
     evidence = _verify_bound_input_records(receipt,graph_execution,writer,prepared_request_json,
+        body=body,
         provenance=provenance,idempotency_key=idempotency_key,work_proof=work_proof,
         world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
         play_context_receipt=play_context_receipt, retained_build_proof=allow_retained_format,
@@ -337,8 +354,6 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
             or expected_envelope_sha256 != writer.envelope_sha256):
         raise ValueError('Shared Rules scope differs from its actual native submission')
     auth, included = validate_native_packet_writer(execution,provider_attempt_id)
-    body, frame, outputs, supports = packet_input_records(execution,prepared_request_json,
-        expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1))
     from .build_intentional_response import placement_question, selected_action
     selected=selected_action(graph_execution) if isinstance(action,NativeBuildActionV1) else None
     operation=selected.operation if selected is not None else None
