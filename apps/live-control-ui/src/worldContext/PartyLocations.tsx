@@ -32,8 +32,8 @@ export function PartyLocations({ references, startingReferences = [], progress, 
 
   if (!groups.length && !people.size) return null;
 
-  return <section aria-label="Party locations" className="party-locations">
-    <h4>Party locations</h4>
+  return <details className="party-locations">
+    <summary>Party locations</summary>
     <div className="party-locations__roster">
       {groups.map(name => (
         <details key={name} name={rosterId} className="party-locations__row">
@@ -94,5 +94,5 @@ export function PartyLocations({ references, startingReferences = [], progress, 
         </details>;
       })}
     </div>
-  </section>;
+  </details>;
 }

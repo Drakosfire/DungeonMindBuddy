@@ -18,6 +18,10 @@ it("moves a member independently and leaves the group's location intact", () => 
   };
   const onChange = vi.fn();
   render(<PartyLocations references={references} progress={progress} disabled={false} onChange={onChange} onOpen={vi.fn()} />);
+  const party = screen.getByText("Party locations", { selector: "summary" });
+  expect(party.parentElement).not.toHaveAttribute("open");
+  fireEvent.click(party);
+  expect(party.parentElement).toHaveAttribute("open");
   const person = screen.getByText("Baergrom", { selector: "summary strong" }).closest("details")!;
   const group = screen.getByText("Salvage", { selector: "summary strong" }).closest("details")!;
   expect(person).not.toHaveAttribute("open");
@@ -35,4 +39,6 @@ it("moves a member independently and leaves the group's location intact", () => 
     group_locations: { Salvage: "ent:edge" },
     party_positions: { "ent:baergrom": { group: "Salvage", location: null } },
   });
+  fireEvent.click(party);
+  expect(party.parentElement).not.toHaveAttribute("open");
 });
