@@ -421,7 +421,8 @@ class PlanJevDriver:
                 if is_related:
                     batch = tuple(handles)
                     page_batches[batch[0]] = batch
-            for handle in selected.selected_handles:
+            carried_passages = {}
+            for index, handle in enumerate(selected.selected_handles):
                 if handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
@@ -432,8 +433,16 @@ class PlanJevDriver:
                         raise ValueError('Related saved page cannot be reacquired')
                     self.attempted_related_pages.update(batch)
                     from .build_related_pages import acquire_plan_pages
-                    acquire_plan_pages(self.adapter, tuple(self.related_saved_pages[item] for item in batch),
-                        dispatch.selection_event)
+
+                    end = index + len(batch)
+                    following = (source_batches.get(selected.selected_handles[end], ())
+                                 if end < len(selected.selected_handles) else ())
+                    if any(not item.startswith('native-body:') for item in following):
+                        following = ()
+                    grants = acquire_plan_pages(self.adapter, tuple(self.related_saved_pages[item] for item in batch),
+                        dispatch.selection_event, **({'following_passage_handles': following} if following else {}))
+                    if grants:
+                        carried_passages[following[0]] = grants
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
                         raise ValueError('Saved page block cannot be reacquired')
@@ -448,7 +457,7 @@ class PlanJevDriver:
                     # still owns this metadata-only action and all mixed reads.
                     self.native_sources.expand_selected(handle, parent=dispatch.parent)
                 elif handle in source_batches:
-                    self._select_corpus_batch(source_batches[handle])
+                    self._select_corpus_batch(source_batches[handle], admitted_passages=carried_passages.get(handle, ()))
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
@@ -457,11 +466,14 @@ class PlanJevDriver:
             return
         self._read_new_sources(operations)
 
-    def _select_corpus_batch(self, handles, *, before_graph=False):
+    def _select_corpus_batch(self, handles, *, before_graph=False, admitted_passages=()):
         from application_state.errors import ApplicationStateValidationError
 
         try:
-            self.native_sources.select(handles)
+            if admitted_passages:
+                self.native_sources.select(handles, admitted_passages=admitted_passages)
+            else:
+                self.native_sources.select(handles)
         except (ValueError, ApplicationStateValidationError):
             self.native_sources.unavailable('source_navigation_unavailable')
             if before_graph:

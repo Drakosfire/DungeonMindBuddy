@@ -683,7 +683,7 @@ class NativeBodyNavigation:
             for catalog, excerpt in capture.published_recaps
         }
 
-    def offered(self, *, view=None):
+    def offered(self, *, view=None, admitted_passages=()):
         from application_state.agent_conversation.native_corpus import (
             NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
             native_body_handle, native_full_document_handle,
@@ -714,7 +714,7 @@ class NativeBodyNavigation:
         if ((request_owned or initial_source_discovery_enabled(turn.graph_context_execution))
                 and type(grant) is not expected_grant):
             raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
-        if any(auth.event_id not in reads for auth in auths):
+        if tuple(auth for auth in auths if auth.event_id not in reads) != admitted_passages:
             raise ValueError("Native source read has an unresolved durable grant")
         if grant is not None and search is None:
             raise ValueError("Native source search has an unresolved durable grant")
@@ -942,16 +942,16 @@ class NativeBodyNavigation:
             current_selection_only=current_selection_only,
         ))
 
-    def select(self, handles):
+    def select(self, handles, *, admitted_passages=()):
         # Reuse transports across selected work and publish each grant before I/O.
         from application_state.agent_conversation.service import reuse_source_append_connection
 
         measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
         with (measure("native_source_selection"), reuse_source_append_connection(),
               closing(ExitStack()) as source_session):
-            return self._select_with_read_session(handles, source_session)
+            return self._select_with_read_session(handles, source_session, admitted_passages)
 
-    def _select_with_read_session(self, handles, source_session):
+    def _select_with_read_session(self, handles, source_session, admitted_passages):
         from application_state.agent_conversation.native_corpus import (
             NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
         )
@@ -970,7 +970,14 @@ class NativeBodyNavigation:
             if not _navigation_source_context_matches(view.turn, context, view.authority):
                 raise ValueError("Native navigation requires its original trusted source context")
             reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
-            offered = {row.handle for row in self.offered(view=view)}
+            offers = (self.offered(view=view, admitted_passages=admitted_passages)
+                      if admitted_passages else self.offered(view=view))
+            offered = {row.handle for row in offers}
+            if admitted_passages:
+                granted = {self._handle(grant) for grant in admitted_passages}
+                if not granted <= set(handles) or any(not handle.startswith('native-body:') for handle in handles):
+                    raise ValueError('Native source selection differs from its preissued passage grants')
+                offered.update(granted)
             if (not handles or len(set(handles)) != len(handles)
                     or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
                 raise ValueError("Native source selection differs from its offered current catalog")
@@ -985,7 +992,7 @@ class NativeBodyNavigation:
         from .native_retrieval_activity import announce_source_search, observed_native_source_reads
         completed_handles = set()
         next_search_grant = None
-        next_passage_grants = ()
+        next_passage_grants = admitted_passages
         for index, handle in enumerate(handles):
             if handle in completed_handles or handle not in offered:
                 continue  # Its exact text was already read in this selected batch.

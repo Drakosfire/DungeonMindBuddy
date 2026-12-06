@@ -256,15 +256,23 @@ def open_page(service, world_id, turn_id, read_id, *, segment_index=None):
     }
 
 
-def acquire_plan_pages(adapter, pointers, selection):
+def acquire_plan_pages(adapter, pointers, selection, *, following_passage_handles=()):
     """Advance the runtime to the acknowledged prefix before reporting a failed read."""
     from .agent_turn_service import _require_fresh_execution_append
 
+    requests = tuple((pointer.document_id, uuid4(), uuid4()) for pointer in pointers)
     updated, fresh, failure = adapter.fence.append(
         'read_plan_saved_pages', 'selection_event_id', selection.event_id,
-        requests=tuple((pointer.document_id, uuid4(), uuid4()) for pointer in pointers),
+        requests=requests, following_passage_handles=following_passage_handles,
     )
     if failure is not None:
         adapter.turn = updated
         raise failure
     adapter.turn = _require_fresh_execution_append((updated, fresh))
+    if not following_passage_handles:
+        return ()
+    from application_state.agent_conversation.native_reads import following_passage_grants
+
+    events = updated.graph_context_execution.events
+    last = next(event for event in reversed(events) if event.event_id == requests[-1][1])
+    return following_passage_grants(events, last)

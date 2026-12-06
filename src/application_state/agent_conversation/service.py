@@ -2728,7 +2728,7 @@ class AgentConversationService:
                         count = len(native_source_materializer.arguments['reads'])
                         group, grants = event[:count], event[count:]
                         if (len(group) != count or any(type(grant) is not NativeBodyReadAuthorizedV1
-                                or grant.event_id != _following_passage_grant_id(group[-1].event_id, index)
+                                or grant.event_id != _following_passage_grant_id(group[-1], index)
                                 for index, grant in enumerate(grants))):
                             raise ApplicationStateValidationError('Native observation group changed its following passage grants')
                     if type(event) is not tuple or not group or family is None or any(type(item) is not family for item in group):
@@ -3696,7 +3696,8 @@ class AgentConversationService:
             duplicate_key="event_id",related_page_proof=producer_proof,related_page_materializer=materializer)
 
     def read_plan_saved_pages(self, world_id, conversation_id, turn_id, *,
-                              expected_revision, expected_attempt, selection_event_id, requests):
+                              expected_revision, expected_attempt, selection_event_id, requests,
+                              following_passage_handles=()):
         """Read one eligible Plan ballot group and acknowledge its ordered prefix."""
         from application_state.content.pages import read_selected_page_body_in_transaction
         from .build_related_pages import (
@@ -3710,6 +3711,9 @@ class AgentConversationService:
         if (type(selection_event_id) is not UUID or type(requests) is not tuple or not requests
                 or any(type(row) is not tuple or len(row) != 3 or any(type(value) is not UUID for value in row)
                        for row in requests)
+                or type(following_passage_handles) is not tuple
+                or any(type(handle) is not str or not handle.startswith('native-body:')
+                       for handle in following_passage_handles)
                 or any(len(set(column)) != len(requests) for column in zip(*requests))):
             raise ApplicationStateValidationError("Plan saved pages require exact selection and read identities")
 
@@ -3750,6 +3754,9 @@ class AgentConversationService:
             start = selected.index(handles[0])
             if selected[start:start + len(handles)] != handles:
                 raise ApplicationStateValidationError("Plan saved pages require their selected ballot order")
+            end = start + len(handles)
+            if tuple(selected[end:end + len(following_passage_handles)]) != following_passage_handles:
+                raise ApplicationStateValidationError("Passage grants must immediately follow their saved pages in the same selection")
 
             prior_reads = records(execution)
             read_documents = {read.page.document_id for read in prior_reads}
@@ -3781,8 +3788,17 @@ class AgentConversationService:
             if not reads:
                 return turn, False, failure
             try:
+                grants = ()
+                if failure is None and following_passage_handles:
+                    from .build_pending_native import read_source_authority
+                    from .native_corpus import NativeCorpusAuthorityV1
+                    from .native_reads import authorize_following_passages
+
+                    if not isinstance(read_source_authority(turn.graph_context_receipt, execution), NativeCorpusAuthorityV1):
+                        raise ValueError('Following passages require their frozen source authority')
+                    grants = authorize_following_passages(execution, selection, following_passage_handles, reads)
                 bound = self._bind_execution_append(turn.graph_context_receipt,
-                    execution.model_copy(update={"events": [*execution.events, *reads]}))
+                    execution.model_copy(update={"events": [*execution.events, *reads, *grants]}))
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,

@@ -878,8 +878,11 @@ def following_lexical_grant_id(last_observation_id):
     return uuid5(last_observation_id, 'buddy-native-lexical-after-direct')
 
 
-def _following_passage_grant_id(last_observation_id, index):
-    return uuid5(last_observation_id, f'buddy-native-passage-after-direct-{index}')
+def _following_passage_grant_id(last_observation, index):
+    from .build_related_pages import RelatedPageRead
+
+    source = 'page' if type(last_observation) is RelatedPageRead else 'direct'
+    return uuid5(last_observation.event_id, f'buddy-native-passage-after-{source}-{index}')
 
 
 def following_passage_grants(events, last_observation):
@@ -888,13 +891,13 @@ def following_passage_grants(events, last_observation):
     for sequence in range(last_observation.sequence + 1, len(events)):
         grant = events[sequence]
         if (type(grant) is not NativeBodyReadAuthorizedV1
-                or grant.event_id != _following_passage_grant_id(last_observation.event_id, len(grants))):
+                or grant.event_id != _following_passage_grant_id(last_observation, len(grants))):
             break
         grants.append(grant)
     return tuple(grants)
 
 
-def _authorize_following_passages(execution, selection, following_handles, outcomes, replay):
+def authorize_following_passages(execution, selection, following_handles, outcomes, *, replay=False):
     from functools import partial
     from .native_execution import NativePlanActionV2, NativePlanActionV3
 
@@ -918,7 +921,7 @@ def _authorize_following_passages(execution, selection, following_handles, outco
         raise ValueError('Following passage grants require their observed search catalog')
     _, extents, _ = selected_body_extents(following_handles[index:], selection.selected_handles, covered,
         set(following_handles))
-    grants = tuple(dict(event_id=_following_passage_grant_id(outcomes[-1].event_id, index),
+    grants = tuple(dict(event_id=_following_passage_grant_id(outcomes[-1], index),
         search_event_id=search.event_id, catalog_sha256=digest, retrieval_kind='section', section_id=section)
         for index, (_, digest, section) in enumerate(extents))
     proposed = _authorize_body_reads(prefix, selection, grants)
@@ -1003,7 +1006,8 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
             raise ValueError('Passage grants must immediately follow the direct group in the same selection')
         if replay and following_lexical_grant_id(outcomes[-1].event_id) in events:
             raise ValueError('Combined direct observation replay requires its lexical grant')
-        return (*outcomes, *_authorize_following_passages(execution, selection, following_passage_handles, outcomes, replay))
+        return (*outcomes, *authorize_following_passages(execution, selection,
+            following_passage_handles, outcomes, replay=replay))
 
     search = _authorize_body_search(turn, receipt, execution, authority, following_lexical_grant_id(event_ids[-1]))
     next_sequence = first_sequence + len(outcomes)

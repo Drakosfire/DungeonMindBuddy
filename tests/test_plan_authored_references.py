@@ -138,9 +138,27 @@ def test_ordinary_plan_selects_two_saved_pages_in_one_wave(
 @pytest.mark.parametrize('source_on_second_ballot', [False, True], ids=['same-ballot', 'second-hop'])
 def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
         lane, tmp_path, monkeypatch, native_read_admission_probes, source_on_second_ballot):
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.build_related_pages import RelatedPageRead
     from apps.live_control_server.services import agent_turn_trace
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 
-    traces = []
+    traces, issued_with_pages = [], []
+    select = NativeBodyNavigation.select
+
+    def inspect_granted_passages(navigator, handles, *, admitted_passages=()):
+        if admitted_passages:
+            turn = navigator.adapter.fence.turn
+            stored = AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+            assert stored.revision == turn.revision
+            events = stored.graph_context_execution.events
+            assert tuple(events[-len(admitted_passages):]) == admitted_passages
+            final_page = events[-len(admitted_passages) - 1]
+            assert type(final_page) is RelatedPageRead
+            issued_with_pages.extend(admitted_passages)
+        return select(navigator, handles, admitted_passages=admitted_passages)
+
+    monkeypatch.setattr(NativeBodyNavigation, 'select', inspect_granted_passages)
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
         lambda row: traces.append(agent_turn_trace.retained_trace_payload(row)))
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
@@ -148,6 +166,15 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
         source_on_second_ballot=source_on_second_ballot)
     scope, = [row for trace in traces for row in trace.get('app_storage', ()) if row['operation'] == 'read_plan_saved_pages']
     assert scope['metrics']['commit']['count'] == 1
+    grants = [row for trace in traces for row in trace.get('app_storage', ())
+              if row['operation'] == 'authorize_native_body_reads']
+    assert len(grants) == int(source_on_second_ballot)
+    assert len(issued_with_pages) == int(not source_on_second_ballot)
+
+
+def test_plan_page_failure_does_not_grant_following_passages(lane, tmp_path, monkeypatch, native_read_admission_probes):
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, 'second_page_unavailable', False,
+        native_read_admission_probes, related_page=True, two_saved_pages=True)
 
 
 def test_ordinary_plan_finds_different_saved_source_after_discussion(

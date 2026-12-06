@@ -1310,10 +1310,12 @@ def _ordinary_native_case(
         assert len(reads) == 1 and reads[0].page.document_id == saved_pages[page_reads[0]].page.work_object_id
         selection = next(e for e in failed.graph_context_execution.events
             if isinstance(e, NativeRetrievalSelectedV1) and e.event_id == reads[0].selection_event_id)
-        assert selection.selected_handles == [
+        assert [handle for handle in selection.selected_handles if handle.startswith('saved-authored-page:')] == [
             f'saved-authored-page:{saved_pages[title].page.work_object_id}' for title in page_reads]
         assert reads[0].markdown == next(record['body'] for record in records if record['title'] == page_reads[0])
-        assert not any(type(e) is NativeWriterAuthorizedV1 for e in failed.graph_context_execution.events)
+        from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+        assert not any(type(e) in (NativeWriterAuthorizedV1, NativeBodyReadAuthorizedV1)
+                       for e in failed.graph_context_execution.events)
         replay = client.post('/api/live/agent/turn', json=wire_request)
         assert replay.status_code == 409, replay.text
         reopened = AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id)
