@@ -2,12 +2,13 @@ import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
+import { useAgentInteraction } from "../../agentInteraction/useAgentInteraction";
 import { createPortal } from "react-dom";
 import { playInlineSceneBody } from "./playInlineSceneBody";
 import { markdownToTiptapDoc } from "../../tiptap/markdown/markdownToTiptap";
 import { tiptapJsonToSemanticMarkdown } from "../../tiptap/markdown/calloutMarkdown";
 import { semanticMarkdownSerializationDiagnostics } from "../../tiptap/markdown/semanticMarkdownSafety";
-import { SurfaceContextAction, SurfaceContextStatus } from "../../surfaceInteraction/contextHost";
+import { SurfaceContextStatus } from "../../surfaceInteraction/contextHost";
 import { buildSurfaceInteractionIdentity } from "../../surfaceInteraction/surfaceIdentity";
 import { PlaySurfaceContext } from "../components/PlaySurfaceContext";
 import { usePlayRunContentController } from "./usePlayRunContentController";
@@ -24,6 +25,7 @@ export function PlaySessionContentEditor({
   currentSceneId,
   displayedSceneId,
   bodyTarget,
+  imagesSlot,
   onAcceptedContent,
   onUnsubmittedChange,
   runRevision,
@@ -37,6 +39,7 @@ export function PlaySessionContentEditor({
   currentSceneId: string | null;
   displayedSceneId: string | null;
   bodyTarget: HTMLDivElement | null;
+  imagesSlot: HTMLDivElement | null;
   onAcceptedContent: (content: PlayRunContent) => void;
   onUnsubmittedChange: (hasUnsubmitted: boolean) => void;
 }) {
@@ -76,6 +79,7 @@ export function PlaySessionContentEditor({
 
   const mediaIdentity = `${identityKey}:${displayedSceneId ?? "none"}`;
   const [mediaTarget, setMediaTarget] = useState<string | null>(null);
+  const { close: closeToolbox } = useAgentInteraction();
   useEffect(() => { setMediaTarget(null); }, [mediaIdentity]);
   const mediaVersion = `${controller.state.accepted.edition_revision_id ?? "pinned"}:${controller.state.draftGeneration}:${controller.state.editorRevision}:${runRevision ?? content.observed_run_revision}`;
   const canRender = bodyTarget && bodyTarget.dataset.sceneId === displayedSceneId && imported
@@ -144,10 +148,17 @@ export function PlaySessionContentEditor({
   return (
     <>
     <PlaySurfaceContext id="play-editor-context" order={30} identity={surfaceIdentity}>
-      {canRender && <SurfaceContextAction type="button" aria-label="Open Image Studio" aria-expanded={mediaTarget === mediaIdentity}
-        disabled={!mediaCanEdit} onClick={() => { setActiveBody(bodyTarget); setMediaTarget(mediaIdentity); }}>Images</SurfaceContextAction>}
       <SurfaceContextStatus data-testid="play-canvas-save-status" tone={controller.state.saveState === "saved" ? "neutral" : "warning"}><span tabIndex={0} title={savedLabel}>{controller.state.saveState === "saved" ? "Saved" : savedLabel}</span></SurfaceContextStatus>
     </PlaySurfaceContext>
+    {imagesSlot && createPortal(
+      <section aria-label="Play images">
+        {!mediaCanEdit && <p>Open an editable scene and resolve any pending save or roll to add images.</p>}
+        <button type="button" disabled={!mediaCanEdit} onClick={() => {
+          setActiveBody(bodyTarget);
+          setMediaTarget(mediaIdentity);
+          closeToolbox();
+        }}>Open Image Studio</button>
+      </section>, imagesSlot)}
     {mediaTarget === mediaIdentity && visualEditor ? (
         <PlaySessionImageStudio key={mediaIdentity} editor={visualEditor} identity={mediaIdentity} version={mediaVersion}
           canEdit={mediaCanEdit} onClose={() => setMediaTarget(null)} />

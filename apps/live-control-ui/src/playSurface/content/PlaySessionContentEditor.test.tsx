@@ -9,6 +9,7 @@ import type { PlayRunContent } from "../playRunContentTypes";
 import { writePlayRunContentJournal } from "./playRunContentJournal";
 import { PlaySessionContentEditor } from "./PlaySessionContentEditor";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
+import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import * as liveApi from "../../api/liveApi";
 
 const mediaWizardCapture = vi.hoisted(() => ({ props: null as any }));
@@ -16,7 +17,7 @@ vi.mock("../../media/MediaImageWizard", () => ({ MediaImageWizard: (props: any) 
 afterEach(() => vi.restoreAllMocks());
 
 function render(ui: ReactElement, options?: Omit<RenderOptions, "wrapper">) {
-  return rtlRender(ui, { ...options, wrapper: ({ children }) => <SurfaceContextProvider><SurfaceContextHost />{children}</SurfaceContextProvider> });
+  return rtlRender(ui, { ...options, wrapper: ({ children }) => <AgentInteractionProvider><SurfaceContextProvider><SurfaceContextHost />{children}</SurfaceContextProvider></AgentInteractionProvider> });
 }
 
 vi.mock("../../api/playRunContentApi", () => ({ getWorldPlayRunContent: vi.fn(), getWorldPlayRunContentCommand: vi.fn(), putWorldPlayRunContentCommand: vi.fn() }));
@@ -39,11 +40,13 @@ beforeEach(async () => {
 
 function InlineEditor({ content, sceneId = "scene:gate" }: { content: PlayRunContent; sceneId?: string }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const [imagesSlot, setImagesSlot] = useState<HTMLDivElement | null>(null);
   return <>
+    <div ref={setImagesSlot} />
     <div data-scene-id={sceneId} ref={setTarget} />
     <div className="play-inline-scene-reader">Read scene</div>
     <PlaySessionContentEditor content={content} currentSceneId={sceneId} displayedSceneId={sceneId}
-      bodyTarget={target} onAcceptedContent={vi.fn()} onUnsubmittedChange={vi.fn()} />
+      bodyTarget={target} imagesSlot={imagesSlot} onAcceptedContent={vi.fn()} onUnsubmittedChange={vi.fn()} />
   </>;
 }
 
@@ -115,7 +118,7 @@ describe("Inline Play card editor", () => {
   });
 });
 
-it("places a library image from the Play navbar only through its session-copy writer", async () => {
+it("places a library image from the Play Toolbox only through its session-copy writer", async () => {
   const assetId = "ac6c15cc-8c68-4732-8ae2-d9f3f051393a";
   vi.spyOn(liveApi, "authenticatedApiFetch").mockResolvedValue({ response: Response.json({ asset_id: assetId, state: "ready" }), csrf: null, requestEpoch: 0 });
   const planWriter = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
