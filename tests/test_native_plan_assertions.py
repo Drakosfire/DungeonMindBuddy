@@ -1260,13 +1260,16 @@ def _ordinary_native_case(
             return
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
-        if failure == 'graph_opening_pointer_changed':
+        if failure in {'graph_query_pointer_changed', 'graph_opening_pointer_changed'}:
             from application_state.agent_conversation.native_plan_graph_need import (
-                NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1,
+                NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryStartedV1,
             )
 
             assert len(decision_requests) == 2 and not wire.calls and not opened_with_grant
-            graph_outcome = NativePlanGraphQuerySettledV1 if graph_choice == 'require_graph' else NativePlanGraphQueryClosedV1
+            if failure == 'graph_query_pointer_changed':
+                graph_outcome = NativePlanGraphQueryStartedV1
+            else:
+                graph_outcome = NativePlanGraphQuerySettledV1 if graph_choice == 'require_graph' else NativePlanGraphQueryClosedV1
             assert type(failed.graph_context_execution.events[-1]) is graph_outcome
             return failed
         if failure == 'opening_timeout':
@@ -1801,27 +1804,42 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     assert len(requested) >= 2
 
 
-@pytest.mark.parametrize('graph_choice', ['require_graph', 'no_graph'])
-def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeypatch, graph_choice):
+@pytest.mark.parametrize(('graph_choice', 'before_settlement'), [
+    ('require_graph', False), ('no_graph', False), ('require_graph', True),
+])
+def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeypatch, graph_choice, before_settlement):
     from uuid import uuid4
     from apps.live_control_server.services import build_related_pages
     from application_state.agent_conversation import AgentConversationService, types as t
 
     replacement = []
 
-    def switch_conversation(request):
-        world = request.owner_scope.world_id
+    def switch_conversation(world):
         service = AgentConversationService()
         pointer = service.get_world_pointer(world)
         replacement.append(service.new_conversation(t.ConversationCommand(
             world_id=world, command_id=uuid4(), expected_pointer_revision=pointer.revision,
             expected_active_conversation_id=pointer.active_conversation_id,
         )).conversation_id)
-        return []
+    if before_settlement:
+        transition = AgentConversationService._transition_plan_graph_need
 
-    monkeypatch.setattr(build_related_pages, 'discover', switch_conversation)
+        def move_before_settle(self, world_id, *args, **kwargs):
+            if kwargs['action'] == 'settle':
+                assert kwargs['checkpoint_handoff'].committed is not None
+                switch_conversation(world_id)
+            return transition(self, world_id, *args, **kwargs)
+
+        monkeypatch.setattr(AgentConversationService, '_transition_plan_graph_need', move_before_settle)
+    else:
+        def move_before_catalog(request):
+            switch_conversation(request.owner_scope.world_id)
+            return []
+
+        monkeypatch.setattr(build_related_pages, 'discover', move_before_catalog)
     failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
-        None, 'graph_opening_pointer_changed', False, (), graph_choice=graph_choice)
+        None, 'graph_query_pointer_changed' if before_settlement else 'graph_opening_pointer_changed',
+        False, (), graph_choice=graph_choice)
     [active] = replacement
     assert active != failed.conversation_id
     assert AgentConversationService().get_world_pointer(failed.world_id).active_conversation_id == active

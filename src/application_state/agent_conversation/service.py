@@ -2169,14 +2169,33 @@ class AgentConversationService:
             expected_revision, expected_attempt, action, event_id, query=None, reason=None, source_authority=None,
             grant_event_id=None, checkpoint_handoff=None, runtime_view=None):
         """Commit the pending Graph transition under the live claim."""
+        from .native_plan_graph_need import NativePlanGraphQueryStartedV1
         from .native_plan_graph_producer import query_transition
+        from .native_plan_session import eligible_opening
         world_id = _world_id(world_id)
+        can_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff and type(runtime_view) is Turn
+        owned = None
+        if can_handoff and action in {'settle', 'fail'}:
+            checkpoint = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision,
+                expected_attempt, final_event_types=(NativePlanGraphQueryStartedV1,))
+            if checkpoint is not None and runtime_view is not checkpoint[0] and runtime_view == checkpoint[0]:
+                owned = checkpoint
         committed = None
         with _execution_append_transaction(lambda _name: nullcontext(),
                 validate_transaction=self._validate_transaction) as conn:
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=False)
-            turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
+            guarded_image = None
+            if owned is not None:
+                pointer = repo.lock_world_state(conn, world_id)
+                conversation = repo.lock_conversation(conn, world_id, conversation_id)
+                if (pointer is None or pointer.active_conversation_id != conversation_id
+                        or conversation is None or conversation.status != 'active'):
+                    raise ApplicationStateConflictError('Graph transition lost its active conversation')
+                turn, guarded_image = owned
+                repo.guard_retrieval_checkpoint(conn, turn, guarded_image)
+            else:
+                turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
             if turn is None or turn.conversation_id != conversation_id:
                 raise ApplicationStateNotFoundError('turn not found in verified World conversation')
             if turn.status != 'running' or turn.revision != expected_revision or turn.attempt != expected_attempt:
@@ -2190,14 +2209,18 @@ class AgentConversationService:
                     grant_event_id=grant_event_id)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            from .native_plan_session import eligible_opening
-
-            if (action in {'settle', 'close'} and type(checkpoint_handoff) is NativeCheckpointHandoff
-                    and type(runtime_view) is Turn and runtime_view is not turn and runtime_view == turn
-                    and eligible_opening(turn.model_copy(update={'graph_context_execution': prospective}))):
+            matched_view = can_handoff and runtime_view is not turn and runtime_view == turn
+            start_checkpoint = (action in {'start', 'settle', 'close'} and matched_view
+                and eligible_opening(turn.model_copy(update={'graph_context_execution': prospective}),
+                                     graph_started=action == 'start'))
+            if guarded_image is None and not start_checkpoint and action in {'settle', 'fail'}:
+                # Recovery can finish a durable start without its in-process handoff.
+                guarded_image = repo.capture_retrieval_checkpoint(conn, turn)
+            if guarded_image is not None or start_checkpoint:
                 updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
-                    conn, turn, prospective, start_checkpoint=True)
-                if updated is not None:
+                    conn, turn, prospective, start_checkpoint=start_checkpoint and guarded_image is None,
+                    guarded_image=guarded_image)
+                if updated is not None and matched_view:
                     if checkpoint is None:
                         raise ApplicationStateIntegrityError('Plan opening has no committed Graph checkpoint')
                     committed = updated, checkpoint
