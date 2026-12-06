@@ -2104,6 +2104,9 @@ class _PolicyExecutionAdapter:
     def recap_transfer_budget(self):
         from ..integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
 
+        prepared = getattr(getattr(self, 'work', None), 'play_authored_sources', None)
+        if prepared is not None and prepared.recap_transfer_budget is not None:
+            return prepared.recap_transfer_budget
         return NativeRecapTransferBudget()
 
     @property

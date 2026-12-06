@@ -7,7 +7,7 @@ vi.mock('../api/liveApi',()=>({getNativeSourceCatalog:vi.fn(),readNativeSource:v
 vi.mock('../planSurface/components/WorldPlanAgentAnswer',()=>({WorldPlanAgentAnswer:({answer}:{answer:string})=><p>{answer}</p>}));
 const scope={managed_world_id:'w',native_world_id:'n',binding_version:1,revision_id:'r1',scope_mode:'world' as const,campaign_id:null};
 function item(n=8,campaign='c1',kind:'recap'|'worldbuilding'='recap'):NativeSourceMetadata{return {
- source_artifact:{source_artifact_id:`s${campaign}${n}${kind==='worldbuilding'?'-worldbuilding':''}`,source_classification:'dungeonbuddy.source:session_recap'},
+ source_artifact:{source_artifact_id:`s${campaign}${n}${kind==='worldbuilding'?'-worldbuilding':''}`,source_classification:kind==='recap'?'dungeonbuddy.source:session_recap':'dungeonbuddy.source:worldbuilding'},
  source_revision:{source_revision_id:`sr${campaign}${n}${kind==='worldbuilding'?'-worldbuilding':''}`,content_sha256:'a'.repeat(64)},evidence_ref_ids:[`e${campaign}${n}`],origin:null,
  navigation:{label:kind==='recap'?`Session ${n} recap`:`Worldbuilding ${n}`,kind,campaign_id:campaign,session_id:`session-${n}`,status:'available',metadata_revision:'m1',origin_matches_current_metadata:true}};}
 function catalog(sources=[item()]):NativeSourceCatalog{return {schema:'dmb_native_source_catalog_v1',scope,catalogue:{space_id:'n',revision_id:'r1',source_authority_epoch:1,sources,complete:true},navigation_complete:true};}
@@ -146,14 +146,15 @@ it('uses native line boundaries for all splitlines separators, not just LF',asyn
  expect(screen.getByText('def\u2028ghi\x1c',{exact:true,normalizer:v=>v})).toBeVisible();
 });
 
-it('includes the exact opened source or native section as unread author input',async()=>{
- const packet=passageBody(),choose=vi.fn();vi.mocked(readNativeSource).mockResolvedValue(packet);
- render(<NativeSourceInspection worldId="w" onChoose={choose}/>);fireEvent.click(await screen.findByRole('button',{name:/Session 8 recap/}));
+it('includes an exact non-recap source or native section as unread author input',async()=>{
+ const source=item(8,'c1','worldbuilding'),packet=passageBody(source),choose=vi.fn();
+ vi.mocked(getNativeSourceCatalog).mockResolvedValue(catalog([source]));vi.mocked(readNativeSource).mockResolvedValue(packet);
+ render(<NativeSourceInspection worldId="w" onChoose={choose}/>);fireEvent.click(await screen.findByRole('button',{name:/Worldbuilding 8/}));
  fireEvent.click(await screen.findByRole('button',{name:'Include source'}));
- expect(choose).toHaveBeenLastCalledWith({schema:'dmb_authored_source_reference_v1',managed_world_id:'w',native_world_id:'n',binding_version:1,knowledge_revision:'r1',source_artifact_id:'sc18',source_revision_id:'src18',evidence_ref_id:'ec18',content_sha256:'a'.repeat(64),selection_kind:'full_document',section_id:null,label:'Session 8 recap'});
+ expect(choose).toHaveBeenLastCalledWith({schema:'dmb_authored_source_reference_v1',managed_world_id:'w',native_world_id:'n',binding_version:1,knowledge_revision:'r1',source_artifact_id:'sc18-worldbuilding',source_revision_id:'src18-worldbuilding',evidence_ref_id:'ec18',content_sha256:'a'.repeat(64),selection_kind:'full_document',section_id:null,label:'Worldbuilding 8'});
  fireEvent.change(screen.getByRole('combobox',{name:'Read passage'}),{target:{value:'b'.repeat(64)}});
  fireEvent.click(screen.getByRole('button',{name:'Include passage'}));
- expect(choose).toHaveBeenLastCalledWith(expect.objectContaining({selection_kind:'section',section_id:'b'.repeat(64),source_revision_id:'src18'}));
+ expect(choose).toHaveBeenLastCalledWith(expect.objectContaining({selection_kind:'section',section_id:'b'.repeat(64),source_revision_id:'src18-worldbuilding'}));
  expect(readNativeSource).toHaveBeenCalledTimes(1);
 });
 

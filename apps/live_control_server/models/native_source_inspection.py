@@ -12,6 +12,7 @@ class NativeSourceRead(Closed):
     source_artifact_id: Text
     source_revision_id: Text
     evidence_ref_id: Text
+    include_recap_passages: bool = False
 
 
 class PublishedRecapRead(Closed):

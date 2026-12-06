@@ -72,6 +72,13 @@ The [restoration sequence](../Roadmaps/ROADMAP-shared-retrieval.md#2-restore-pas
 
 Ordinary Buddy retrieval in Build, Plan and Play uses exact, bounded passages from recaps. Source names, match terms and Graph links can nominate those passages. A whole recap is ineligible at offer, grant, acquisition and writer admission, including direct-source shortcuts, lexical fallbacks, and authored recap references. A read batch can combine selected spans under one verified authority. Enforce limits on individual passages, cumulative bytes per recap and total packet bytes. Apply the per-recap limit across batches so adjacent selections cannot reconstruct the recap.
 
+The shared reference picker attaches a published recap passage by exact Core
+evidence ID and section digest. Send checks current access and charges the
+same attempt allowance as selected source and Graph reads before opening the
+range. Whole recap attachments fail before the body opens. Source Browser
+opens saved text for human inspection, and citation reopening reads the exact
+committed passage. [Attached recap checks](../../tests/test_native_authored_source_references.py)
+
 The shared cap must also prevent near-whole coverage. Measure the union of
 acquired ranges against the substantive recap body under the exact source
 revision. Source passage and Graph support paths share that allowance before

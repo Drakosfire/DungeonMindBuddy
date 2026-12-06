@@ -11,7 +11,8 @@ export type NativeSourceMetadata={
 export type NativeSourceCatalog={schema:'dmb_native_source_catalog_v1';scope:InspectionPin;
  catalogue:{space_id:string;revision_id:string;source_authority_epoch:number;
  sources:NativeSourceMetadata[];complete:boolean};navigation_complete:boolean};
-export type NativeSourceSelection={source_artifact_id:string;source_revision_id:string;evidence_ref_id:string};
+export type NativeSourceSelection={source_artifact_id:string;source_revision_id:string;evidence_ref_id:string;include_recap_passages?:boolean};
+export type AuthoredRecapPassage={evidence_ref_id:string;section_id:string;byte_start:number;byte_end:number};
 export type NativeSourceSection={section_id:string;label:string;line_start:number;line_end:number;char_start:number;char_end:number};
 export type NativeSourceSections={selector_policy:'markdown_sections_v1';sections:NativeSourceSection[]};
 /** The existing native selector uses code-point offsets; never UTF-16 indices. */
@@ -35,6 +36,7 @@ export function isNativeSourceSections(value:unknown,body:string):value is Nativ
  return char===Array.from(body).length;
 }
 export type NativeSourceBody={section_catalog:NativeSourceSections|null;schema:'dmb_native_source_body_v1';scope:InspectionPin;
+ authored_recap_passages?:AuthoredRecapPassage[];
  source:{status:'available';source_artifact_id:string;source_revision_id:string;
  body_text:string;body_sha256:string;evidence_ref_id:string;source_authority_epoch:number}};
 

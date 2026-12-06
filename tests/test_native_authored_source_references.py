@@ -2,6 +2,7 @@
 from dataclasses import replace
 from hashlib import sha256
 from types import SimpleNamespace
+from uuid import uuid4
 
 import pytest
 from dungeonmind.application.vnext import list_admitted_native_text_sources
@@ -88,6 +89,83 @@ def test_source_origin_stays_exact_after_later_admission(source_case):
     assert catalog.authority.revision_id == current.authority.revision_id != original.authority.revision_id
     assert catalog.source.revision.source_revision_id == ref.source_revision_id
     assert 'source-local episode' in excerpt.text and 'different later' not in excerpt.text
+
+
+def test_attached_recap_uses_the_published_pin_and_attempt_allowance(source_case, monkeypatch):
+    from application_state.agent_conversation.authored_graph_references import validate_selected_source_read
+    from application_state.agent_conversation.native_corpus import NativeAuthoredSourceReadV1, NativePublishedRecapCatalogV1
+    from application_state.agent_conversation.play_authored_sources import PlayAuthoredSourceContextV1
+    from apps.live_control_server.services.native_play_graph_owner import prepare_authored_sources
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+    fragment = ('# Episode\n' + '🌿 The party crossed the old bridge.\n' * 600).encode()
+    prefix = ('# Opening\n' + 'Earlier facts.\n' * 1400).encode()
+    body = prefix + fragment
+    start = len(prefix)
+    tags = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+        payload={'context_type': 'recap_passage', 'planned': False})]
+    admit(source_case, body=body.decode(), recap=True, spans=[
+        dict(client_ref='whole-recap', evidence_role='context', start_byte=0, end_byte=len(body),
+            expected_slice_sha256=sha256(body).hexdigest(), domain_metadata=tags),
+        dict(client_ref='recap-passage', evidence_role='context', start_byte=start, end_byte=len(body),
+            expected_slice_sha256=sha256(fragment).hexdigest(), domain_metadata=tags),
+    ])
+    context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
+    source, = list_admitted_native_text_sources(context.access).sources
+    evidence_ref = source.evidence_ref_ids[0]
+    preview = owner.open_admitted_native_text(context.access, evidence_ref)
+    view_type = type(context.access.source_view)
+    requested = []
+    install_recap_passage_reader(monkeypatch, view_type, requested)
+
+    def proof_metadata(view, keys):
+        records = []
+        for artifact, revision, span in keys:
+            source = view.get_native_text_source(source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+            records.append(SimpleNamespace(artifact=source.source_artifact, revision=source.source_revision,
+                proof=source.span_proof, body_size=len(source.body_bytes)))
+        return tuple(records)
+
+    monkeypatch.setattr(view_type, 'get_native_span_metadata', proof_metadata, raising=False)
+    choice, = owner.authored_recap_choices(context, preview)
+    assert (choice['byte_start'], choice['byte_end']) == (start, start + len(fragment))
+    ref = AuthoredSourceReferenceV1(managed_world_id='managed', native_world_id='world:test', binding_version=1,
+        knowledge_revision=context.authority.revision_id, source_artifact_id=preview.source_artifact_id,
+        source_revision_id=preview.source_revision_id, content_sha256=preview.body_sha256,
+        evidence_ref_id=choice['evidence_ref_id'], section_id=choice['section_id'], selection_kind='section', label='Recap')
+    monkeypatch.setattr(owner, 'open_admitted_native_text', lambda *_: pytest.fail('Attached recap opened its whole body'))
+    budget = owner.NativeRecapTransferBudget()
+    wrong = ref.model_copy(update={'section_id': '0' * 64})
+    whole = ref.model_copy(update={'selection_kind': 'full_document', 'section_id': None})
+    with pytest.raises(ValueError, match='Choose an exact published recap passage'):
+        owner.read_authored_source(context, whole, reserve_transfer=budget.reserve)
+    assert not requested
+    with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
+        owner.read_authored_source(context, wrong,
+            reserve_transfer=lambda *_: pytest.fail('Wrong selector reached transfer reservation'))
+
+    catalog, excerpt = owner.read_authored_source(context, ref, reserve_transfer=budget.reserve)
+    assert isinstance(catalog, NativePublishedRecapCatalogV1)
+    assert excerpt.text.encode() == fragment
+    assert len(requested) == 2
+    validate_selected_source_read(ref, catalog, excerpt,
+        authority_sha256=sha256(owner.canonical(context.authority).encode()).hexdigest())
+    assert owner.reopen_published_recap_passage(context, authority=context.authority, catalog=catalog, principal=GM) == excerpt.text
+    with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
+        owner.read_authored_source(context, ref, reserve_transfer=budget.reserve)
+
+    retained = NativeAuthoredSourceReadV1(event_id=uuid4(), capture_event_id=uuid4(), sequence=1,
+        reference_index=0, catalog=catalog, excerpt=excerpt)
+    refs = AuthoredReferencesV2(references=(ref,))
+    frozen = PlayAuthoredSourceContextV1(authority=context.authority, references=refs)
+    turn = SimpleNamespace(graph_context_receipt=SimpleNamespace(authored_source_context=frozen),
+        graph_context_execution=SimpleNamespace(events=(retained,)))
+    request = SimpleNamespace(surface=SimpleNamespace(surface_id='play'), authored_references=refs)
+    resumed = prepare_authored_sources(request, GM, existing_turn=turn, prepared=context)
+    assert resumed.reads[0].excerpt == excerpt
+    with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
+        owner.read_authored_source(context, ref, reserve_transfer=resumed.recap_transfer_budget.reserve)
 
 
 def test_generic_bundle_retains_distinct_source_extents_and_refuses_conflicting_snapshots(source_case):

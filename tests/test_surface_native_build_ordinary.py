@@ -1212,11 +1212,20 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         from application_state.agent_conversation.native_source_catalog import section_catalog
         human_text=native_source_text or '# Opening\nA proposed note.\n# Episode\nThe source describes a source-local episode. 🌿\n'
         raw=human_text.encode()
+        published = authored_source == 'published_recap'
+        start = raw.index(b'# Episode') if published else 0
+        span = dict(client_ref='opening', evidence_role='context', start_byte=start,
+            end_byte=len(raw), expected_slice_sha256=sha256(raw[start:]).hexdigest())
+        if published:
+            span['domain_metadata'] = [dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                payload={'context_type': 'recap_passage', 'planned': False})]
+        classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
+                          else 'dungeonbuddy.source:worldbuilding')
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
                 space_id=world,admission_id='human-selected-source',expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
-                created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification='dungeonbuddy.source:session_recap',authority='primary',
-                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[dict(client_ref='opening',evidence_role='context',start_byte=0,end_byte=len(raw),expected_slice_sha256=sha256(raw).hexdigest())]))
+                created_at=NOW,body_text=human_text,expected_body_sha256=sha256(raw).hexdigest(),source_classification=classification,authority='primary',
+                visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},spans=[span]))
         for source_digest, markdown in native_corpus_sources:
             raw = markdown.encode()
             publish_native_text_source_evidence(repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
@@ -1232,9 +1241,22 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 resolve_identity=lambda _:SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id=None))
             meta=next(row for row in list_admitted_native_text_sources(context.access).sources if row.source_artifact.source_artifact_id==admission.source_artifact_id)
             sections=section_catalog(human_text,source_artifact_id=admission.source_artifact_id,native_source_revision_id=admission.source_revision_id,content_sha256=sha256(raw).hexdigest())
+            section_id = None if authored_source == 'full_document' else sections[1].section_id
+            if published:
+                from apps.live_control_server.integrations.dungeonmind.native_corpus_source import _recap_span_pin
+                from application_state.agent_conversation.native_corpus import published_recap_section_id
+                from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+                view = context.access.source_view
+                proof = context.access.parsed.get_evidence(meta.evidence_ref_ids[0])
+                stored = view.get_native_text_source(source_artifact_id=admission.source_artifact_id,
+                    source_revision_id=admission.source_revision_id, span_id=proof.source_span_ref_id)
+                section_id = published_recap_section_id(_recap_span_pin(meta.source_artifact,
+                    meta.source_revision, stored.span_proof))
+                install_recap_passage_reader(monkeypatch, type(view), [])
             source_ref=AuthoredSourceReferenceV1(managed_world_id=world,native_world_id=world,binding_version=1,knowledge_revision=context.authority.revision_id,
                 source_artifact_id=admission.source_artifact_id,source_revision_id=admission.source_revision_id,evidence_ref_id=meta.evidence_ref_ids[0],content_sha256=sha256(raw).hexdigest(),
-                selection_kind='full_document' if authored_source=='full_document' else 'section',section_id=None if authored_source=='full_document' else sections[1].section_id,label='DISPLAY ONLY source label')
+                selection_kind='full_document' if authored_source=='full_document' else 'section',section_id=section_id,label='DISPLAY ONLY source label')
             selected=AuthoredReferencesV2(references=(() if authored_source=='source_only' else selected.references)+(source_ref,))
     admit_unrelated(lane, 'after-human-pick-before-http')
     current_revision = lane.repo.get_head(world).head_revision_id
@@ -4283,7 +4305,7 @@ def test_native_writer_selector_uses_its_verified_long_context_at_app_boundary(l
         t.validate_provider_envelope_accounting(assembled,prefix,unbound)
 
 
-@pytest.mark.parametrize('selection',['section','full_document','source_only'])
+@pytest.mark.parametrize('selection',['section','full_document','source_only','published_recap'])
 def test_ordinary_build_human_source_reaches_writer_and_reopens_exact_citation(lane,tmp_path,monkeypatch,selection):
     _fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,authored_source=selection)
 

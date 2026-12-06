@@ -28,7 +28,7 @@ from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityEr
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache, NativeTextSourceMetadata
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
-    MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES,
+    MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES, NativeTextSpanPin,
 )
 from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
 from dungeonmind.infrastructure.postgres.vnext_knowledge import VerifiedKnowledgeRevisionCache
@@ -39,6 +39,7 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusExcerptV1,
     NativeCorpusMemberV1,
     NativePublishedRecapCatalogV1,
+    published_recap_section_id,
     verify_native_source_body,
 )
 from application_state.world_catalog.service import reuse_world_read_connection
@@ -263,7 +264,54 @@ def _captured_member(prepared, artifact, revision, *, evidence_ref_id, span_id, 
         presentation_name=name, session_scope=session, registered_campaign_id=campaign)
 
 
-def read_authored_source(prepared, reference):
+def _recap_span_pin(artifact, revision, proof):
+    return NativeTextSpanPin(evidence_ref_id=proof.evidence_ref_id, span_id=proof.span_id,
+        source_artifact_id=artifact.source_artifact_id, source_revision_id=revision.source_revision_id,
+        content_sha256=revision.content_sha256, start_byte=proof.start_byte, end_byte=proof.end_byte,
+        slice_sha256=proof.slice_sha256)
+
+
+def authored_recap_choices(prepared, opened):
+    """List published selector identities for the already-open human preview."""
+    access = prepared.access
+    keys = {
+        (evidence.source_artifact_id, evidence.source_revision_id, evidence.source_span_ref_id): ref
+        for ref, evidence in access.parsed.evidence_by_id.items()
+        if (evidence.source_artifact_id, evidence.source_revision_id) == (
+            opened.source_artifact_id, opened.source_revision_id)
+        and evidence.source_span_ref_id is not None and 'recap_passage' in _recap_context_types(access, ref)
+    }
+    if not keys:
+        return ()
+    admitted = list_admitted_native_text_sources(access, evidence_ref_ids=tuple(keys.values()))
+    if not admitted.complete or len(admitted.sources) != 1:
+        return ()
+    source, = admitted.sources
+    if not is_recap_artifact(source.source_artifact) or source.source_revision.content_sha256 != opened.body_sha256:
+        return ()
+    allowed_refs = set(source.evidence_ref_ids)
+    selected_keys = tuple(key for key, ref in keys.items() if ref in allowed_refs)
+    body_bytes = len(opened.body_text.encode())
+    choices = []
+    for key, record in zip(selected_keys, access.source_view.get_native_span_metadata(selected_keys), strict=True):
+        if record is None or record.proof.evidence_ref_id != keys[key]:
+            continue
+        if (record.artifact.source_artifact_id, record.revision.source_revision_id, record.revision.content_sha256) != (
+                opened.source_artifact_id, opened.source_revision_id, opened.body_sha256):
+            raise ValueError('Published recap choice differs from the opened preview')
+        proof = record.proof
+        if record.body_size != body_bytes or not 0 <= proof.start_byte < proof.end_byte <= body_bytes:
+            raise ValueError('Published recap choice exceeds the opened preview')
+        width = proof.end_byte - proof.start_byte
+        if width >= body_bytes or width > MAX_NATIVE_TEXT_PASSAGE_BYTES:
+            continue
+        pin = _recap_span_pin(record.artifact, record.revision, proof)
+        choices.append(dict(evidence_ref_id=pin.evidence_ref_id, section_id=published_recap_section_id(pin),
+            byte_start=pin.start_byte, byte_end=pin.end_byte))
+    return tuple(sorted(choices, key=lambda row: (row['byte_start'], row['byte_end'], row['evidence_ref_id'])))
+
+
+def read_authored_source(prepared, reference, *, reserve_transfer=None):
     """Current human input names an exact original selector; Core admits the read."""
     from dungeonmind.application.vnext import list_admitted_native_text_sources
     from application_state.agent_conversation.native_corpus import (
@@ -273,16 +321,29 @@ def read_authored_source(prepared, reference):
     if (reference.managed_world_id, reference.native_world_id, reference.binding_version) != (
             authority.managed_world_id, authority.native_world_id, authority.binding_version):
         raise ValueError("Selected source World binding changed; choose it again")
-    original = prepare_native_source_context(managed_world_id=authority.managed_world_id,
-        principal=prepared.principal, revision_id=reference.knowledge_revision,
-        repository=prepared.repository, resolve_identity=prepared.resolve_identity)
-    eligible = [row for row in list_admitted_native_text_sources(original.access).sources
+    original = prepared
+    if reference.knowledge_revision != authority.revision_id:
+        original = prepare_native_source_context(managed_world_id=authority.managed_world_id,
+            principal=prepared.principal, revision_id=reference.knowledge_revision,
+            repository=prepared.repository, resolve_identity=prepared.resolve_identity)
+    eligible = [row for row in list_admitted_native_text_sources(
+        original.access, evidence_ref_ids=(reference.evidence_ref_id,),
+    ).sources
         if row.source_artifact.source_artifact_id == reference.source_artifact_id
         and row.source_revision.source_revision_id == reference.source_revision_id
         and row.source_revision.content_sha256 == reference.content_sha256
         and reference.evidence_ref_id in row.evidence_ref_ids]
     if len(eligible) != 1:
         raise ValueError("Selected source is absent from its original revision; choose it again")
+    source, = eligible
+    is_recap = is_recap_artifact(source.source_artifact)
+    if is_recap and (reference.selection_kind != 'section'
+            or 'recap_passage' not in _recap_context_types(original.access, reference.evidence_ref_id)):
+        raise ValueError('Choose an exact published recap passage')
+    if is_recap:
+        with ExitStack() as scope:
+            fresh = _refresh_native_context(prepared, authority=authority, principal=prepared.principal, scope=scope)
+            return _read_authored_recap_passage(prepared, fresh, source, reference, reserve_transfer)
     fresh = prepare_native_source_context(managed_world_id=authority.managed_world_id,
         principal=prepared.principal, revision_id=authority.revision_id,
         repository=prepared.repository, resolve_identity=prepared.resolve_identity)
@@ -301,6 +362,28 @@ def read_authored_source(prepared, reference):
                else select_native_body_excerpt(catalog, text, reference.section_id))
     _guest_access(prepared.principal, authority.managed_world_id)
     return catalog, excerpt
+
+
+def _read_authored_recap_passage(prepared, fresh, source, reference, reserve_transfer):
+    def reserve(artifact, revision, proof, body_size):
+        pin = _recap_span_pin(artifact, revision, proof)
+        return (pin.evidence_ref_id == reference.evidence_ref_id
+            and pin.content_sha256 == reference.content_sha256
+            and published_recap_section_id(pin) == reference.section_id
+            and reserve_transfer(artifact, revision, proof, body_size))
+
+    if reserve_transfer is None:
+        raise ValueError('Attached recap passage requires the attempt transfer allowance')
+    batch = open_admitted_native_evidence_spans(fresh.access, (reference.evidence_ref_id,),
+        reserve_transfer=reserve)
+    passage, = batch.passages
+    if (passage is None or passage.pin.evidence_ref_id != reference.evidence_ref_id
+            or published_recap_section_id(passage.pin) != reference.section_id):
+        raise ValueError('The exact published recap passage is unavailable')
+    if fresh.resolve_identity(fresh.authority.managed_world_id) != fresh.binding:
+        raise ValueError('Native source ownership changed during passage opening')
+    _guest_access(fresh.principal, fresh.authority.managed_world_id)
+    return _registered_recap_passage(prepared, source, passage)
 
 
 def _capture_event_passages(prepared, sources, source_order=()):

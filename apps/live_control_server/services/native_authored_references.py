@@ -23,7 +23,8 @@ def acquire(adapter):
         if isinstance(reference, AuthoredSourceReferenceV1):
             try:
                 adapter.turn, _ = adapter.fence.append('observe_native_authored_source', 'event_id', uuid4(),
-                    reference_index=index, materialize=lambda selected: read_authored_source(adapter.native_corpus_context, selected))
+                    reference_index=index, materialize=lambda selected: read_authored_source(
+                        adapter.native_corpus_context, selected, reserve_transfer=adapter.reserve_recap_transfer))
             except (ValueError, ApplicationStateValidationError) as exc:
                 raise AgentTurnServiceError('The exact selected source or passage could not be read. Your request is retained; choose it again. No newer source was substituted.',
                     code='authored_source_unavailable', status_code=409, provider_dispatched=None) from exc
