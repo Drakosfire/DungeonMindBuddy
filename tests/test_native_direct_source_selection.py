@@ -1576,7 +1576,7 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
 
 
 @pytest.mark.parametrize('outcome', [
-    'complete', 'unavailable', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
+    'complete', 'unavailable', 'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
     'integrity-error', 'nomination-error',
 ])
 def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
@@ -1679,6 +1679,17 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                            and e.authorization_event_id in {g.event_id for g in grants}
                            for e in turn.graph_context_execution.events)
             passage_batches.append(tuple(evidence_ids))
+            if outcome == 'byte-limit-refusal':
+                reserve_actual = kwargs['reserve_transfer']
+
+                def charge_before_first(artifact, revision, proof, body_size):
+                    if proof.evidence_ref_id == evidence_ids[0]:
+                        remaining = proof.end_byte - proof.start_byte
+                        prior = SimpleNamespace(start_byte=0, end_byte=body_size - remaining)
+                        assert adapter.recap_transfer_budget.reserve(artifact, revision, prior, body_size)
+                    return reserve_actual(artifact, revision, proof, body_size)
+
+                kwargs['reserve_transfer'] = charge_before_first
             if outcome == 'revoked-after-defer':
                 selected_grants.extend(grants)
                 reserve_actual = kwargs['reserve_transfer']
@@ -1707,6 +1718,8 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                 advance_epoch = True
             if outcome in {'wide-passage', 'revoked-after-defer'}:
                 assert opened.passages == (None, None)
+            if outcome == 'byte-limit-refusal':
+                assert opened.passages[0] is None and opened.passages[1] is not None
             if outcome == 'unavailable':
                 return replace(opened, passages=(opened.passages[0], None), complete=False)
         return opened
@@ -1761,13 +1774,13 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
         assert case.turn.status == 'interrupted' and case.turn.completion is None
         return
     assert [e.authorization_event_id for e in observed] == [g.event_id for g in grants]
-    assert [e.excerpt is not None for e in observed] == [
-        True, outcome not in {'unavailable', 'revoked-after-defer'},
-    ]
+    expected_availability = (outcome != 'byte-limit-refusal', outcome not in {'unavailable', 'revoked-after-defer'})
+    assert tuple(e.excerpt is not None for e in observed) == expected_availability
     available = [e for e in observed if e.excerpt is not None]
     if outcome == 'wide-passage':
         assert all(2 * len(e.excerpt.text.encode()) >= e.catalog.body_bytes for e in available)
-    assert passage_batches[0][:len(available)] == tuple(e.catalog.span_pin.evidence_ref_id for e in available)
+    assert tuple(ref for ref, ok in zip(passage_batches[0], expected_availability, strict=True) if ok) == tuple(
+        e.catalog.span_pin.evidence_ref_id for e in available)
     assert case.turn.status == 'completed'
     citations = case.turn.completion.native_body_citations
     for observed_read in available:
