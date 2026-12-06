@@ -361,7 +361,12 @@ function PlaySurfacePublisher({
   usePreparedTablesProjection();
   usePublishAgentSurfaceContext(agentContext);
   const [toolboxOpen, setToolboxOpen] = useState(false);
+  const toolboxTrigger = useRef<HTMLButtonElement>(null);
   const {activateProjectionTool,setPaneOpen}=useAgentInteraction();
+  const openToolboxTool = async (tool: string) => {
+    toolboxTrigger.current?.focus();
+    if (await activateProjectionTool(tool)) setToolboxOpen(false);
+  };
   const navigationRun=admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).target:null;
   useTourNavigationOwner(navigationRun?{role:'panel',worldId:navigationRun.worldId,surface:'play',objectId:navigationRun.objectId,parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:[
     ...([{step:'combat',tool:'combat',label:'Open scene encounter'},{step:'roll',tool:'prepared-tables',label:'Open prepared tables'}] as const).map(({step,tool,label})=>({id:`play-${tool}`,step,label,target:navigationRun,impact:'projection' as const,perform:async(request:import('../guidedTour/Navigation').InspectionRequest)=>{if(request.isCurrent()&&!await activateProjectionTool(tool))throw new Error('These controls are not available for the current Run.');}})),
@@ -374,16 +379,10 @@ function PlaySurfacePublisher({
           onClick={() => void activateProjectionTool(COMBAT_TOOL.id)}>{COMBAT_TOOL.label}</button>}
       <SurfaceContextPopover open={toolboxOpen} onOpenChange={setToolboxOpen}
         title="Play toolbox" className="play-toolbox" align="end"
-        trigger={<SurfaceContextAction type="button" aria-haspopup="dialog" aria-expanded={toolboxOpen}
-          onClick={() => setToolboxOpen(open => !open)}>Toolbox</SurfaceContextAction>}>
-        {preparedTables && <SurfaceContextAction type="button" onClick={() => {
-          setToolboxOpen(false);
-          void activateProjectionTool(TABLE_TOOL.id);
-        }}>{TABLE_TOOL.label}</SurfaceContextAction>}
-        <SurfaceContextAction type="button" onClick={() => {
-          setToolboxOpen(false);
-          void activateProjectionTool(RULES_LOOKUP_TOOL.id);
-        }}>{RULES_LOOKUP_TOOL.label}</SurfaceContextAction>
+        trigger={<button ref={toolboxTrigger} className="surface-context-action" type="button" aria-haspopup="dialog" aria-expanded={toolboxOpen}
+          onClick={() => setToolboxOpen(open => !open)}>Toolbox</button>}>
+        {preparedTables && <SurfaceContextAction type="button" onClick={() => void openToolboxTool(TABLE_TOOL.id)}>{TABLE_TOOL.label}</SurfaceContextAction>}
+        <SurfaceContextAction type="button" onClick={() => void openToolboxTool(RULES_LOOKUP_TOOL.id)}>{RULES_LOOKUP_TOOL.label}</SurfaceContextAction>
       </SurfaceContextPopover>
     </PlaySurfaceContext>
   );

@@ -837,6 +837,31 @@ describe("PlayCurrentMomentCockpit", () => {
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
   });
 
+  it("leaves toolbar focus alone if Party is dismissed during a save", async () => {
+    const user = userEvent.setup();
+    const run = worldRunRecord({ progress: progress({
+      current_scene_id: "scene:tunnel",
+      group_scene_ids: { Exchange: "scene:tunnel", Bath: "scene:courtyard" },
+      active_group: "Exchange",
+    }) });
+    let complete!: () => void;
+    vi.mocked(liveApi.putWorldPlayRunProgress).mockImplementationOnce(async (_id, _world, request) => {
+      await new Promise<void>(resolve => { complete = resolve; });
+      return { ...run, run_revision: run.run_revision + 1, progress: request.progress };
+    });
+    render(<WorldHarness initialRun={run} />);
+    await user.click(screen.getByRole("button", { name: "Party groups · Exchange" }));
+    await user.click(screen.getByRole("button", { name: "Resume Bath" }));
+    await waitFor(() => expect(complete).toBeTypeOf("function"));
+    await user.keyboard("{Escape}");
+    const more = screen.getByRole("button", { name: "More Play controls" });
+    more.focus();
+    complete();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Party groups · Bath" })).toBeVisible());
+    expect(more).toHaveFocus();
+    expect(screen.queryByRole("dialog", { name: "Party groups" })).not.toBeInTheDocument();
+  });
+
   it("saves a session fork for later, enters it, reopens it, and rejoins the prepared scene", async () => {
     const user = userEvent.setup();
     const initialRun = worldRunRecord({progress:progress({current_scene_id:"scene:tunnel"})});

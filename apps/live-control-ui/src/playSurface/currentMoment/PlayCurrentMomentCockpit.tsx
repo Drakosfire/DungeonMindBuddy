@@ -839,6 +839,8 @@ export function PlayCurrentMomentCockpit({
   const groupCheckpoints = Object.entries(run.progress.group_scene_ids ?? {});
   const switchGroup = (name: string, scene: NativeRunbookSceneV2) => {
     if (!mutationsOpen || mutationStatus === "saving" || activeFork) return;
+    const trigger = partyTrigger.current;
+    const panel = trigger?.parentElement?.querySelector('[role="dialog"]');
     const saved = { ...run.progress.group_scene_ids };
     if (run.progress.active_group && currentScene) saved[run.progress.active_group] = currentScene.id;
     void replaceProgress({
@@ -847,7 +849,12 @@ export function PlayCurrentMomentCockpit({
       active_group: name,
       current_beat_id: scene.beatId,
       current_scene_id: scene.id,
-    }, { onSaved: () => { setPartyOpen(false); partyTrigger.current?.focus(); } });
+    }, { onSaved: () => {
+      if (!panel?.isConnected) return;
+      const focused = panel.ownerDocument.activeElement;
+      if (panel.contains(focused) || focused === panel.ownerDocument.body) trigger?.focus();
+      setPartyOpen(false);
+    } });
   };
 
   const makeSceneCurrent = (scene: NativeRunbookSceneV2, focusAfterSave = false) => {
