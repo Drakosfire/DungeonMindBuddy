@@ -1332,6 +1332,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert len(authorizations) == expected_decisions
         assert all(row['metrics']['turn_decode_validation']['count'] == 1
                    and row['metrics']['commit']['count'] == 1 for row in authorizations)
+        outcomes = [row['metrics'] for row in logged['app_storage']
+                    if row['operation'] == 'record_provider_outcome']
+        selections = [row['metrics'] for row in logged['app_storage']
+                      if row['operation'] == 'record_plan_jev_retrieval_selection']
+        assert len(outcomes) >= 2 * expected_decisions
+        assert len(selections) == expected_decisions
+        assert all('turn_decode_validation' not in metrics and metrics['commit']['count'] == 1
+                   for metrics in [*outcomes[:2 * expected_decisions], *selections])
     openings=[json.loads(call.content) for call in decisions.calls
               if 'requested_work' in json.loads(call.content)['questions']]
     assert len(openings) == 1
@@ -1437,20 +1445,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if mode == "automatic":
         conclusion, = [event for event in stored.graph_context_execution.events
                        if event.kind == "native_read_batch_concluded_v1"]
-        assert appended.count("native_retrieval_authorized_v1") == 1
+        assert appended.count("native_retrieval_authorized_v1") == 2
         assert [event.play_intent_opening for event in stored.graph_context_execution.events
                 if event.kind == "native_retrieval_authorized_v1"] == [True, None]
-        outcomes = [row for row in logged['app_storage'] if row['operation'] == 'record_provider_outcome']
-        # The first ballot is inline. The acquisition ballot follows the
-        # durable source preparation and owns a checkpoint through transport.
-        assert len(outcomes) >= 4
-        assert all('turn_decode_validation' not in row['metrics']
-                   and row['metrics']['commit']['count'] == 1 for row in outcomes[2:4])
-        selections = [row['metrics'] for row in logged['app_storage']
-                      if row['operation'] == 'record_plan_jev_retrieval_selection']
-        assert [metrics.get('turn_decode_validation', {}).get('count', 0)
-                for metrics in selections] == [1, 0]
-        assert all(metrics['commit']['count'] == 1 for metrics in selections)
         assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
         assert "native_direct_source_authorized_v1" in appended
         assert "native_direct_source_observed_v1" in appended
@@ -1472,7 +1469,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             open_native_body_excerpt(principal=SimpleNamespace(role="player"), **arguments)
         assert denied.value.status_code == 403
     if mode in {"work", "clarify"}:
-        assert not appended
+        assert "native_play_intent_selected_v1" in appended
+        assert "native_play_source_started_v1" not in appended
     if mode in {"selected", "mixed"}:
         events = stored.graph_context_execution.events
         choice = next(event.sequence for event in events if event.kind == "native_play_intent_selected_v1")
@@ -1494,9 +1492,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 provenance=stored.provenance.model_dump(mode='json',by_alias=True)),ensure_ascii=False,indent=2)+'\n')
 
 
-@pytest.mark.parametrize("drift", ["marker", "expiry"])
+@pytest.mark.parametrize(("ballot", "drift"), [
+    ("opening", "marker"), ("opening", "expiry"), ("acquisition", "marker"), ("acquisition", "expiry"),
+])
 def test_play_checkpoint_fences_the_next_jev_before_sdk_entry(
-    application_state_dsn, monkeypatch, tmp_path, source_case, request, drift,
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, ballot, drift,
 ):
     from application_state.agent_conversation import AgentConversationService, repository
     from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
@@ -1508,7 +1508,9 @@ def test_play_checkpoint_fences_the_next_jev_before_sdk_entry(
 
     def inject_drift(conn, turn, image):
         authorization = turn.graph_context_execution.events[-1]
-        assert type(authorization) is NativeRetrievalAuthorizedV1 and not authorization.play_intent_opening
+        if (type(authorization) is not NativeRetrievalAuthorizedV1
+                or bool(authorization.play_intent_opening) != (ballot == "opening")):
+            return guard(conn, turn, image)
         refused.append((turn.world_id, turn.turn_id, authorization.provider_attempt_id))
         if drift == "marker":
             with conn.transaction(force_rollback=True):

@@ -2247,19 +2247,26 @@ class AgentConversationService:
         world_id = _world_id(world_id)
         from .plan_authoring import lock_authoring_writer,validate_authoring_writer
         from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
-        from .native_execution import NATIVE_PLAN_WORK_SELECTION_TYPES
+        from .native_execution import NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
         from .native_plan_opening import NativePlanAuthorScopeObservedV1
-        from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES
+        from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES, NativeRetrievalAuthorizedV1
 
         native_selection = type(event) in (
             *NATIVE_RETRIEVAL_SELECTION_TYPES, *NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlanAuthorScopeObservedV1,
         )
-        start_plan_session = False
+        start_jev_checkpoint = False
         if (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
-                and type(_runtime_view) is Turn and type(event) in NATIVE_PLAN_WORK_SELECTION_TYPES):
-            from .native_plan_session import eligible_after_selection
+                and type(_runtime_view) is Turn):
+            if type(event) in NATIVE_PLAN_WORK_SELECTION_TYPES:
+                from .native_plan_session import eligible_after_selection
 
-            start_plan_session = eligible_after_selection(_runtime_view, event)
+                start_jev_checkpoint = eligible_after_selection(_runtime_view, event)
+            elif type(event) is NativeRetrievalAuthorizedV1 and event.play_intent_opening is True:
+                runtime_execution = _runtime_view.graph_context_execution
+                start_jev_checkpoint = (
+                    type(runtime_execution) is SurfaceNativeExecutionV1
+                    and type(runtime_execution.policy.action) is NativePlayActionV1
+                )
         opening_checkpoint = None
         jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
@@ -2291,7 +2298,7 @@ class AgentConversationService:
             action=(lock_authoring_writer(conn,plan_authoring_reservation,world_id=world_id,
                 conversation_id=conversation_id,turn_id=turn_id) if plan_authoring_reservation is not None else None)
             with measure("first_jev_send_locked_turn_read"):
-                if jev_checkpoint is not None or start_plan_session:
+                if jev_checkpoint is not None or start_jev_checkpoint:
                     pointer = repo.lock_world_state(conn, world_id)
                     conversation = repo.lock_conversation(conn, world_id, conversation_id)
                     if (pointer.active_conversation_id != conversation_id
@@ -2325,7 +2332,7 @@ class AgentConversationService:
                     BuildPriorBodyEvidenceAdmittedV1, BuildWriterEvidenceSelectionV1, BuildAppCoverageDecidedV1,
                     PlanJevRetrievalSelectionV1))):
                 raise ApplicationStateValidationError('Pending Build dispatch/acquisition requires its exact prepared-input admission owner')
-            from .native_execution import SurfaceNativeExecutionV1, NativePlanActionV1, NATIVE_PLAN_ACTION_TYPES, NativeBuildActionV1, NativePlayActionV1, NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
+            from .native_execution import NativePlanActionV1, NATIVE_PLAN_ACTION_TYPES, NativeBuildActionV1, NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
             from .types import PlanJevProviderAuthorizedV1, ProviderAttemptAuthorizedEventV5
             native_plan_decision = (
                 type(turn.graph_context_execution) is SurfaceNativeExecutionV1
@@ -2342,7 +2349,6 @@ class AgentConversationService:
                 and type(turn.graph_context_execution.policy.action) is NativeBuildActionV1
                 and type(event) is ProviderAttemptAuthorizedEventV5
                 and isinstance(prepared_decision_json, str))
-            from .native_retrieval import NativeRetrievalAuthorizedV1
             native_surface_retrieval = (
                 type(turn.graph_context_execution) is SurfaceNativeExecutionV1
                 and type(turn.graph_context_execution.policy.action) in (NativeBuildActionV1,NativePlayActionV1)
@@ -2956,16 +2962,16 @@ class AgentConversationService:
                     if retain_work_checkpoint and work_checkpoint is None:
                         work_checkpoint = repo.capture_retrieval_checkpoint(conn, turn)
                 guarded_image = jev_checkpoint[1] if jev_checkpoint is not None else work_checkpoint
-                # The candidate only opens a session if its detached prefix
+                # Start a checkpoint only when the detached prefix
                 # still matches the actual locked and validated Turn.
-                start_plan_session = start_plan_session and _runtime_view is not turn and _runtime_view == turn
-                if guarded_image is not None or start_plan_session:
+                start_jev_checkpoint = start_jev_checkpoint and _runtime_view is not turn and _runtime_view == turn
+                if guarded_image is not None or start_jev_checkpoint:
                     updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
                         conn, turn, updated_execution, guarded_image=guarded_image,
-                        start_checkpoint=start_plan_session)
-                    if start_plan_session and updated is None:
-                        raise ApplicationStateConflictError('Plan selection lost its claim before session admission')
-                    if updated is not None and (start_plan_session or jev_checkpoint is not None or retain_work_checkpoint):
+                        start_checkpoint=start_jev_checkpoint)
+                    if start_jev_checkpoint and updated is None:
+                        raise ApplicationStateConflictError('Jev append lost its claim before checkpoint admission')
+                    if updated is not None and (start_jev_checkpoint or jev_checkpoint is not None or retain_work_checkpoint):
                         if checkpoint is None:
                             raise ApplicationStateIntegrityError('Retrieval append has no committed checkpoint image')
                         committed = (updated, checkpoint)

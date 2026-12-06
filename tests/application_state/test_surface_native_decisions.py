@@ -412,7 +412,7 @@ def test_plan_selection_rolls_back_the_session_checkpoint_before_publication(app
         expected = pytest.raises(RuntimeError, match='interrupt Plan selection before commit')
     else:
         monkeypatch.setattr(repository, '_lock_plan_checkpoint', expire_after_checkpoint)
-        expected = pytest.raises(ApplicationStateConflictError, match='lost its claim before session admission')
+        expected = pytest.raises(ApplicationStateConflictError, match='lost its claim before checkpoint admission')
     try:
         with expected:
             sdk_case(application_state_dsn, native='current', readonly_session=True, fence_factory=fence_factory)
