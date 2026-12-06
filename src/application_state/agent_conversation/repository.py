@@ -1846,11 +1846,26 @@ def insert_turn(
     assistant_text: str | None = None,
     failure_code: str | None = None,
     attempt: int = 0,
+    reuse_native_submission: bool = False,
 ) -> Turn:
+    from .native_context import SurfaceNativeContextReceiptV1
+    from .native_execution import SurfaceNativeExecutionV1
+    from .types import TurnSubmission
+
     provenance: TurnProvenance = submission.provenance
     graph_context_receipt = getattr(submission, "graph_context_receipt", None)
     graph_context_execution = getattr(submission, "graph_context_execution", None)
     play_context_receipt = getattr(submission, "play_context_receipt", None)
+    native_ack = (reuse_native_submission and type(submission) is TurnSubmission
+        and type(graph_context_receipt) is SurfaceNativeContextReceiptV1
+        and type(graph_context_execution) is SurfaceNativeExecutionV1
+        and not graph_context_execution.events and status == 'accepted' and attempt == 0
+        and assistant_text is None and failure_code is None)
+    payloads = {
+        field: value.model_dump(mode="json", by_alias=True) if value is not None else None
+        for field, value in (("graph_context_receipt", graph_context_receipt),
+            ("graph_context_execution", graph_context_execution), ("play_context_receipt", play_context_receipt))
+    }
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -1889,23 +1904,10 @@ def insert_turn(
                 submitted_intent_fingerprint_v1,
                 submitted_intent_fingerprint_v2,
                 ("dmb_play_rules_intent_v1" if isinstance(submission.submitted_intent_v1, PlayRulesIntentV1) else None),
-                (
-                    None
-                    if graph_context_receipt is None
-                    else Jsonb(
-                        graph_context_receipt.model_dump(mode="json", by_alias=True)
-                    )
-                ),
+                Jsonb(payloads["graph_context_receipt"]) if graph_context_receipt is not None else None,
                 None,
-                (
-                    None
-                    if graph_context_execution is None
-                    else Jsonb(graph_context_execution.model_dump(mode="json", by_alias=True))
-                ),
-                (
-                    None if play_context_receipt is None else
-                    Jsonb(play_context_receipt.model_dump(mode="json", by_alias=True))
-                ),
+                Jsonb(payloads["graph_context_execution"]) if graph_context_execution is not None else None,
+                Jsonb(payloads["play_context_receipt"]) if play_context_receipt is not None else None,
                 attempt,
                 now,
                 now if status in {"completed", "failed", "interrupted"} else None,
@@ -1919,6 +1921,33 @@ def insert_turn(
     _insert_turn_reference(conn, turn_id, "selected", 0, provenance.selected_object)
     if row is None:
         raise ApplicationStateIntegrityError("turn insert did not persist")
+    if native_ack:
+        # The ordinary acceptance owner has a private validated submission.
+        # The deployed turn and reference write guards do not rewrite these
+        # inserted rows. Reuse their typed values after checking the returned
+        # root against the exact payload already serialized for persistence.
+        with storage_phase("turn_admission_acknowledgement"):
+            expected = dict(
+                turn_id=turn_id, conversation_id=submission.conversation_id, world_id=submission.world_id,
+                idempotency_key=submission.idempotency_key, sequence=sequence, revision=1, status='accepted',
+                user_text=submission.user_text, assistant_text=None, failure_code=None,
+                surface_resolution=provenance.surface_resolution, surface_id=provenance.surface_id,
+                surface_instance_id=provenance.surface_instance_id, attempt=0,
+                submitted_intent_fingerprint_v1=submitted_intent_fingerprint_v1,
+                submitted_intent_fingerprint_v2=submitted_intent_fingerprint_v2,
+                completion=None, claim_expires_at=None, accepted_at=now, completed_at=None, updated_at=now,
+                answer_composition_kind='base', rules_summary=None, **payloads,
+            )
+            if row != expected:
+                raise ApplicationStateIntegrityError("Fresh native Turn differs from its admitted submission")
+            fields = {name: row[name] for name in Turn.model_fields if name != "provenance"}
+            fields.update(provenance=provenance, graph_context_receipt=graph_context_receipt,
+                          graph_context_execution=graph_context_execution, play_context_receipt=play_context_receipt)
+            turn = Turn.model_construct(**fields)
+            try:
+                return turn.validate_claim_expiry()
+            except ValueError as exc:
+                raise ApplicationStateIntegrityError("Fresh native Turn failed its admission join") from exc
     return _turn_from_row(conn, row)
 
 

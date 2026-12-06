@@ -10,6 +10,7 @@ import psycopg
 STORAGE_METRIC_NAMES = frozenset({
     "connection", "sql_select", "sql_mutation", "sql_other", "sql_batch",
     "commit", "rollback", "transaction_unconfirmed", "locked_load", "turn_decode_validation",
+    "turn_admission_acknowledgement",
     "execution_validation", "write_readback", "source_materialization",
     "native_graph_event", "native_graph_access", "native_graph_handoff_view_check",
     "native_source_event", "native_source_access", "native_source_event_owner",

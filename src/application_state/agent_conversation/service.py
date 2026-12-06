@@ -1407,6 +1407,7 @@ class AgentConversationService:
                 submission=submission,
                 sequence=sequence,
                 now=now,
+                reuse_native_submission=self._authorize_new_turn is None,
             )
             from .work_plan import retain_bound_intent
             retain_bound_intent(conn, admitted, submitted_intent_v2)

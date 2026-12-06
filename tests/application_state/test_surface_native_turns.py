@@ -27,8 +27,8 @@ from tests.test_surface_native_turn_records import submission
 HEAD = "20261101_0103"
 
 
-def accept(surface="build"):
-    service = AgentConversationService()
+def accept(surface="build", *, service=None):
+    service = service or AgentConversationService()
     sub = submission(surface)
     first = controller(surface, sub.graph_context_execution.policy)
     data = sub.graph_context_receipt.model_dump(mode="json", by_alias=True)
@@ -57,7 +57,10 @@ def accept(surface="build"):
 def test_actual_shared_native_accept_claim_replay_and_generic_dispatch_refusal(
     application_state_dsn, surface
 ):
-    service, sub, accepted = accept(surface)
+    with observe_storage() as admission_storage:
+        service, sub, accepted = accept(surface)
+    assert "turn_decode_validation" not in admission_storage
+    assert admission_storage["turn_admission_acknowledgement"].count == 1
     assert service.accept_turn(sub) == accepted
     assert AgentConversationService().list_turns(sub.world_id, sub.conversation_id) == [
         accepted
@@ -120,6 +123,34 @@ def test_actual_shared_native_accept_claim_replay_and_generic_dispatch_refusal(
     assert reclaim_storage['turn_decode_validation'].count == 2
     assert reclaimed.disposition == "claimed" and reclaimed.turn.attempt == 2
     assert reclaimed.turn.graph_context_receipt == sub.graph_context_receipt
+
+
+def test_fresh_native_accept_refuses_changed_insert_acknowledgement(application_state_dsn):
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute("""
+            CREATE FUNCTION agent.change_turn_insert_ack() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                NEW.updated_at := NEW.updated_at + interval '1 millisecond';
+                RETURN NEW;
+            END
+            $$;
+            CREATE TRIGGER change_turn_insert_ack BEFORE INSERT ON agent.turn
+                FOR EACH ROW EXECUTE FUNCTION agent.change_turn_insert_ack()
+        """)
+    with pytest.raises(ApplicationStateIntegrityError, match="differs from its admitted submission"):
+        accept()
+    with psycopg.connect(application_state_dsn) as conn:
+        assert conn.execute("SELECT count(*) FROM agent.turn").fetchone() == (0,)
+        assert conn.execute("SELECT next_turn_sequence FROM agent.conversation").fetchone() == (1,)
+
+
+def test_native_accept_with_open_authorization_uses_durable_readback(application_state_dsn):
+    service = AgentConversationService(authorize_new_turn=lambda *_: None)
+    with observe_storage() as storage:
+        _, sub, accepted = accept(service=service)
+    assert storage["turn_decode_validation"].count == 1
+    assert "turn_admission_acknowledgement" not in storage
+    assert service.accept_turn(sub) == accepted
 
 
 def test_first_turn_claim_acknowledgement_loss_reopens_the_same_live_claim(application_state_dsn, monkeypatch):
