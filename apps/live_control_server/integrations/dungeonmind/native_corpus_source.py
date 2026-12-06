@@ -495,7 +495,8 @@ def capture_native_sources(*, managed_world_id, principal, revision_id=None,
                 if published_sources:
                     passages, incomplete = _search_published_recaps(
                         prepared, scoped_access, published_sources, user_text,
-                        source_scope_text=selection_text, reserve_transfer=reserve_transfer,
+                        source_scope_text=selection_text, recap_session_cutoff=recap_session_cutoff,
+                        reserve_transfer=reserve_transfer,
                     )
                     published_recaps += passages
                     published_recaps_incomplete |= incomplete
@@ -683,7 +684,7 @@ class NativeRecapTransferBudget:
                 extents[pair] = extent
         return extents
 
-    def _reservation(self, key, ranges, *, body_size=None, transfer=True):
+    def _reservation(self, key, ranges, *, body_size=None, transfer=True, prior=None):
         extent = self._extents.get(key[:2])
         if extent is None or extent[0] != key[2]:
             return None
@@ -693,13 +694,13 @@ class NativeRecapTransferBudget:
         limit = recap_coverage_limit(size - substantive_start)
         if any(not substantive_start <= start < end <= size or end - start > limit for start, end in ranges):
             return None
-        charged = self._charged.get(key, 0)
+        charged, covered = prior if prior is not None else (self._charged.get(key, 0), self._covered.get(key, ()))
         if transfer:
             charged += sum(end - start for start, end in ranges)
             if charged >= size:
                 return None
         union = []
-        for low, high in sorted((*self._covered.get(key, ()), *ranges)):
+        for low, high in sorted((*covered, *ranges)):
             if union and low <= union[-1][1]:
                 union[-1] = union[-1][0], max(high, union[-1][1])
             else:
@@ -820,6 +821,68 @@ class NativeRecapTransferBudget:
                     ordered[index] = pin
         return tuple(ordered)
 
+    def refill_shortlist(self, ordered, alternatives, *, priority=(), matched_terms=None):
+        """Fill a slot that would be refused with a neighboring proof from its source."""
+        from collections import Counter
+
+        def source_key(pin):
+            return pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+
+        projected, refused = {}, []
+        with self._lock:
+            for pin in ordered:
+                key = source_key(pin)
+                extent = ((pin.start_byte, pin.end_byte),)
+                reservation = self._reservation(key, extent, prior=projected.get(key))
+                if reservation is None:
+                    refused.append(pin)
+                else:
+                    projected[key] = reservation
+            if not refused:
+                return ordered
+
+            by_source = {source_key(pin): [] for pin in refused}
+            for pin in alternatives:
+                matches = by_source.get(source_key(pin))
+                if matches is not None:
+                    matches.append(pin)
+            refused_refs = {pin.evidence_ref_id for pin in refused}
+            represented = {key: Counter() for key in by_source} if matched_terms is not None else {}
+            for pin in ordered:
+                counts = represented.get(source_key(pin))
+                if counts is not None and pin.evidence_ref_id not in refused_refs:
+                    counts.update(matched_terms[pin.evidence_ref_id])
+            for key, pins in by_source.items():
+                if matched_terms is None:
+                    pins.sort(key=lambda pin: pin.end_byte - pin.start_byte)
+                else:
+                    counts = represented[key]
+                    pins.sort(key=lambda pin: (min(counts[term] for term in matched_terms[pin.evidence_ref_id]),
+                                               pin.end_byte - pin.start_byte))
+
+            replaced, replacements = set(), []
+            for pin in refused:
+                key = source_key(pin)
+                prior = projected.get(key)
+                covered = prior[1] if prior is not None else self._covered.get(key, ())
+                tier = pin.evidence_ref_id in priority
+                for candidate in by_source[key]:
+                    if (candidate.evidence_ref_id in priority) != tier:
+                        continue
+                    start, end = candidate.start_byte, candidate.end_byte
+                    if (not any(start == high or end == low for low, high in covered)
+                            or any(low < end and start < high for low, high in covered)):
+                        continue
+                    reservation = self._reservation(key, ((start, end),), prior=prior)
+                    if reservation is not None:
+                        projected[key] = reservation
+                        replaced.add(pin.evidence_ref_id)
+                        replacements.append(candidate)
+                        break
+        if not replacements:
+            return ordered
+        return tuple(pin for pin in ordered if pin.evidence_ref_id not in replaced) + tuple(replacements)
+
     def reserve(self, artifact, revision, proof, body_size) -> bool:
         return self._reserve(artifact, revision, proof, body_size, allow_replay=False) is True
 
@@ -883,9 +946,12 @@ def _recap_search_sources(prepared, pairs, user_text):
     return recaps, {pair: sources[pair] for pair in sorted(named)}, published
 
 
-def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None, reserve_transfer=None):
+def _search_published_recaps(prepared, scoped_access, sources, user_text, *, source_scope_text=None,
+                             recap_session_cutoff=None, reserve_transfer=None):
     """Choose proper recap ranges using Core term hits before acquiring any text."""
+    from collections import defaultdict
     from itertools import zip_longest
+    from math import fsum
     from dungeonmind.contracts.vnext.native_source import (
         MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_MATCHES,
         MAX_NATIVE_SPAN_SEARCH_TERMS, MAX_NATIVE_TEXT_PASSAGE_WAVES,
@@ -929,14 +995,29 @@ def _search_published_recaps(prepared, scoped_access, sources, user_text, *, sou
         prioritized = sorted(eligible, key=lambda match: (
             -len(match.matched_terms), match.pin.evidence_ref_id not in priority,
         ))
+        priority = ()
     else:
         if not priority and over_limit:
             priority = rare_named_section_handles(user_text, hits)
+            if not explicit_route and recap_session_cutoff is None:
+                # Count a literal once per source revision so finer publication
+                # does not make that source's terms seem more common.
+                sources_by_term = defaultdict(set)
+                for ref, literal_matches in hits.items():
+                    for term in literal_matches:
+                        sources_by_term[term].add(addresses[ref])
+                weights = {term: 1 / len(revisions) for term, revisions in sources_by_term.items()}
+                eligible = sorted(eligible, key=lambda match: -fsum(weights[term] for term in match.matched_terms))
         prioritized = (sorted(eligible, key=lambda match: match.pin.evidence_ref_id not in priority)
                        if priority else eligible)
     shortlist = tuple(match.pin for match in prioritized[:MAX_NATIVE_SPAN_SEARCH_MATCHES])
     if budget:
         shortlist = budget.prioritize_shortlist(shortlist, priority=priority, matched_terms=hits)
+        if over_limit:
+            selected_refs = {pin.evidence_ref_id for pin in shortlist}
+            shortlist = budget.refill_shortlist(shortlist,
+                (match.pin for match in prioritized if match.pin.evidence_ref_id not in selected_refs),
+                priority=priority, matched_terms=hits if recap_session_cutoff is not None else None)
     selected = tuple(pin.evidence_ref_id for pin in shortlist)
     incomplete |= not result.complete or len(selected) != len(result.matches)
     if not selected:

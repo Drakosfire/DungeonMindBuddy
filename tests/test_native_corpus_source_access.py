@@ -982,3 +982,153 @@ def test_corpus_rejects_missing_batched_provenance(lane, monkeypatch):
         lambda *args, **kwargs: SimpleNamespace(get_artifact=lambda _: None, get_revision=lambda _: None))
     with pytest.raises(ValueError, match="Authorized native corpus provenance is unavailable"):
         capture(lane, prepared=prepared)
+
+
+@pytest.mark.parametrize('session_cutoff, expect_rare', [(None, True), (14, False)])
+def test_published_recap_search_keeps_literal_rank_with_explicit_session_cutoff(
+    monkeypatch, session_cutoff, expect_rare,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    refs = [f'a{i:02d}' for i in range(33)]
+    sources = {}
+    matches = []
+    for ref in refs:
+        pair = (ref, 'revision')
+        source = SimpleNamespace(source_revision=SimpleNamespace(content_sha256=ref))
+        sources[pair] = source, (ref,), True
+        matches.append(SimpleNamespace(
+            pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=ref, source_revision_id=pair[1]),
+            matched_terms=('bridge',) if ref == refs[-1] else ('ruins', 'tracks'),
+        ))
+    monkeypatch.setattr(core, 'search_admitted_native_spans',
+        lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    monkeypatch.setattr(core, '_open_recap_passages',
+        lambda _prepared, _access, _by_ref, order, **_kwargs: (order, True))
+
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), sources,
+        'what happened at the ruins and tracks near the bridge?',
+        recap_session_cutoff=session_cutoff,
+    )
+
+    expected = (refs[-1], *refs[:31]) if expect_rare else tuple(refs[:32])
+    assert opened == expected
+    assert incomplete
+
+
+@pytest.mark.parametrize('count', [31, 32, 33])
+@pytest.mark.parametrize('core_complete', [True, False], ids=['complete-index', 'partial-index'])
+def test_published_recap_search_counts_rarity_per_revision_only_when_truncated(monkeypatch, count, core_complete):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+
+    sources = {}
+    common = []
+    rare = []
+    for index in range(count):
+        revision = f'revision-{index % 4}'
+        pair = ('artifact', revision)
+        _, refs, _ = sources.setdefault(pair, (
+            SimpleNamespace(source_revision=SimpleNamespace(content_sha256=revision)), [], True,
+        ))
+        ref = f'passage-{index}'
+        refs.append(ref)
+        has_rare_term = index in (20, 24, 28)
+        match = SimpleNamespace(
+            pin=SimpleNamespace(evidence_ref_id=ref, source_artifact_id=pair[0], source_revision_id=pair[1]),
+            matched_terms=('signal',) if has_rare_term else ('watch', 'tower'),
+        )
+        (rare if has_rare_term else common).append(match)
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *_args, **_kwargs:
+        SimpleNamespace(matches=tuple(common + rare), complete=core_complete))
+    monkeypatch.setattr(core, '_open_recap_passages', lambda _prepared, _access, _sources, order, **_kwargs:
+        (order, True))
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), sources, 'What signal reached the watch tower?',
+    )
+
+    matches = rare + common if count > 32 else common + rare
+    assert opened == tuple(match.pin.evidence_ref_id for match in matches[:32])
+    assert incomplete is (count > 32 or not core_complete)
+
+
+@pytest.mark.parametrize(
+    'route_priority, replacement_available, cutoff',
+    [(False, True, None), (False, False, None), (True, True, None), (False, True, 10)],
+    ids=['adjacent-refill', 'replacement-unavailable', 'priority-tier-preserved', 'less-covered-term-after-cutoff'],
+)
+def test_published_recap_search_refills_only_a_refused_slot(
+    monkeypatch, route_priority, replacement_available, cutoff,
+):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from apps.live_control_server.services import native_source_candidate_scope
+
+    candidates = [
+        ('refused', 'recap', 3800, 5604),
+        ('opened-1', 'recap', 250, 1113),
+        ('opened-2', 'recap', 1113, 2014),
+        ('opened-3', 'recap', 2014, 2965),
+        *((f'other-{i}', f'source-{i}', 250, 350) for i in range(28)),
+        ('overlaps', 'recap', 2850, 3000),
+        ('disjoint', 'recap', 3650, 3800),
+        ('other-revision', 'different-revision', 2965, 3065),
+        ('longer-adjacent', 'recap', 2965, 3715),
+        ('adjacent', 'recap', 2965, 3600),
+    ]
+    pins = {ref: SimpleNamespace(evidence_ref_id=ref, source_artifact_id='artifact',
+        source_revision_id=revision, content_sha256=revision + '-digest', start_byte=lo, end_byte=hi)
+        for ref, revision, lo, hi in candidates}
+    sources = {}
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {}
+    for pin in pins.values():
+        key = (pin.source_artifact_id, pin.source_revision_id)
+        member = SimpleNamespace(source_revision=SimpleNamespace(content_sha256=pin.content_sha256))
+        sources.setdefault(key, (member, [], True))[1].append(pin.evidence_ref_id)
+        budget._extents[key] = (pin.content_sha256, 6294, 250)
+    matches = tuple(SimpleNamespace(pin=pin,
+        matched_terms=('ferry',) if cutoff is not None and ref == 'longer-adjacent' else ('tower',))
+        for ref, pin in pins.items())
+    transfers = []
+    original_opened = ('opened-1', 'opened-2', 'opened-3', *(f'other-{i}' for i in range(28)))
+
+    def open_passages(_prepared, _access, _by_ref, order, *, reserve_transfer):
+        assert not budget._charged
+        transfers.append(order)
+        opened = []
+        for ref in order:
+            if ref == 'adjacent' and not replacement_available:
+                continue
+            pin = pins[ref]
+            artifact = SimpleNamespace(source_artifact_id=pin.source_artifact_id,
+                source_classification='dungeonbuddy.source:session_recap')
+            revision = SimpleNamespace(source_revision_id=pin.source_revision_id,
+                content_sha256=pin.content_sha256)
+            if reserve_transfer(artifact, revision, pin, 6294):
+                opened.append(ref)
+        return tuple(opened), len(opened) == len(order)
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans',
+                        lambda *_args, **_kwargs: SimpleNamespace(matches=matches, complete=True))
+    if route_priority:
+        monkeypatch.setattr(native_source_candidate_scope, 'chronological_passage_handles',
+            lambda *_: ({'refused', 'opened-1', 'opened-2', 'opened-3'}, True))
+    monkeypatch.setattr(core, '_open_recap_passages', open_passages)
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation={}), object(), sources, 'what happened at the tower and ferry?',
+        reserve_transfer=budget, recap_session_cutoff=cutoff,
+    )
+    replacement = 'longer-adjacent' if cutoff is not None else 'adjacent'
+    expected_order = ((*original_opened[:3], 'refused', *original_opened[3:]) if route_priority
+                      else (*original_opened, replacement))
+    assert transfers == [expected_order]
+    with_refill = replacement_available and not route_priority
+    assert opened == ((*original_opened, replacement) if with_refill else original_opened)
+    expected_bytes = 2715 + (pins[replacement].end_byte - pins[replacement].start_byte if with_refill else 0)
+    assert budget._charged[('artifact', 'recap', 'recap-digest')] == expected_bytes
+    assert incomplete
+    later_artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    later_revision = SimpleNamespace(source_revision_id='recap', content_sha256='recap-digest')
+    later_proof = SimpleNamespace(start_byte=4300, end_byte=5200)
+    assert budget.reserve(later_artifact, later_revision, later_proof, 6294) is not with_refill
