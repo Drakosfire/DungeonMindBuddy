@@ -1635,6 +1635,72 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
 
 
+@pytest.mark.parametrize("fault", ["checkpoint_count", "retirement"])
+def test_writer_checkpoint_completion_rolls_back_rules_and_suffix_on_failure(
+    lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn, fault,
+):
+    import psycopg
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+
+    complete = AgentConversationService._complete_mixed_turn
+    write = repository.complete_mixed_claimed_turn
+    checked = []
+
+    def snapshot(turn_id):
+        with psycopg.connect(application_state_dsn) as conn:
+            return conn.execute(
+                """SELECT t.status, t.revision, c.event_count, c.xmin::text, c.ctid::text,
+                          r.revision, r.payload, r.accepted_binding
+                   FROM agent.turn t JOIN agent.plan_execution_checkpoint c USING (turn_id)
+                   JOIN agent.turn_rules_execution r ON (r.turn_id, r.product_attempt)=(t.turn_id, t.attempt)
+                   WHERE t.turn_id=%s""",
+                (turn_id,),
+            ).fetchone()
+
+    def refuse_retirement(conn, turn_id, revision, attempt):
+        assert conn.execute(
+            """SELECT t.status, r.accepted_binding IS NOT NULL
+               FROM agent.turn t JOIN agent.turn_rules_execution r
+                 ON (r.turn_id, r.product_attempt)=(t.turn_id, t.attempt)
+               WHERE t.turn_id=%s""",
+            (turn_id,),
+        ).fetchone() == ("completed", True)
+        return False
+
+    def move_count(conn, **fields):
+        assert conn.execute(
+            """UPDATE agent.plan_execution_checkpoint SET event_count=event_count+1
+               WHERE turn_id=%s""",
+            (fields["turn_id"],),
+        ).rowcount == 1
+        return write(conn, **fields)
+
+    def exercise_completion(self, result, **kwargs):
+        turn_id = result.scope.turn_id
+        before = snapshot(turn_id)
+        assert before is not None and before[0] == "running" and before[-1] is None
+        with monkeypatch.context() as patch:
+            if fault == "checkpoint_count":
+                patch.setattr(repository, "complete_mixed_claimed_turn", move_count)
+                error, message = ApplicationStateConflictError, "lost its turn claim fence"
+            else:
+                patch.setattr(repository, "_retire_plan_checkpoint", refuse_retirement)
+                error, message = ApplicationStateIntegrityError, "lost its exact execution or checkpoint"
+            with pytest.raises(error, match=message):
+                complete(self, result, **kwargs)
+        assert snapshot(turn_id) == before
+        checked.append(turn_id)
+        return complete(self, result, **kwargs)
+
+    monkeypatch.setattr(AgentConversationService, "_complete_mixed_turn", exercise_completion)
+    turn = _ordinary_native_case(
+        lane, tmp_path, monkeypatch, False, False, None, None, True, native_read_admission_probes,
+    )
+    assert checked == [turn.turn_id] and turn.status == "completed"
+    assert snapshot(turn.turn_id) is None
+
+
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
 def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
         lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
