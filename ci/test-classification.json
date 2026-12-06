@@ -191,6 +191,7 @@
       "apps/live-control-ui/src/graphLens/GraphLoadPanel.test.tsx",
       "apps/live-control-ui/src/graphLens/LoadedWorldGraphExplorer.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeGraphInspection.test.tsx",
+      "apps/live-control-ui/src/graphLens/MatchingBuildPageLink.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeGraphObjectPreview.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeObjectStatblock.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeSourceInspection.test.tsx",

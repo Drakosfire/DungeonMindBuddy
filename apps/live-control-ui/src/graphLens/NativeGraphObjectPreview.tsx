@@ -46,10 +46,10 @@ export function NativeGraphObjectPreview({reference:ref,pending,onClose,inlineHo
  return createPortal(<dialog ref={dialog} className="saved-statblock-dialog native-graph-object-preview" aria-label={ref?`Object · ${ref.label}`:"World Graph object"} onClose={event=>{if(!event.currentTarget.open)onClose();}} onKeyDown={event=>{if(event.key==='Escape')event.stopPropagation();}}>
   <div className="saved-statblock-dialog__body">
   <GraphNodeViewer dialog label={label} kind={kind || undefined} partial={detail?.entity.completeness.status === "partial"} controls={<button type="button" autoFocus aria-label={ref?"Close object preview":"Close object"} onClick={onClose}>×</button>}>
-   {error?<><p role="alert">{error}</p><button type="button" onClick={retryRead}>Retry object</button></>:!detail?<p role="status">{pending?"Opening object…":"Loading selected object…"}</p>:dossier && ref ? <>
+   {error?<><p role="alert">{error}</p><button type="button" onClick={retryRead}>{pending ? "Retry object" : "Retry object preview"}</button></>:!detail?<p role="status">{pending?"Opening object…":"Loading selected object…"}</p>:dossier && ref ? <>
     {ref.label !== ref.node_id && <MatchingBuildPageLink worldId={ref.managed_world_id} label={ref.label} onOpen={onClose} />}
     <NodeDossier model={dossier} detail={detail} entityId={ref.node_id} labels={labels}
-      showStatblocks={kind !== "event"} inlineHost={inlineHost} onInlineOpened={onClose} compactPreview />
+      showStatblocks={kind !== "event"} inlineHost={inlineHost} onInlineOpened={onClose} eagerStatblocks compactPreview />
    </> : <p>This object is unavailable in the selected revision.</p>}
   </GraphNodeViewer>
   </div>
