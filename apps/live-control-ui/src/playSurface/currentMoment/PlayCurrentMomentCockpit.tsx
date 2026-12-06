@@ -1,7 +1,7 @@
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
-import { planContextEntries, worldContextReferences } from "../../worldContext/worldContextReferences";
+import { planContextEntries, sceneProse, worldContextReferences } from "../../worldContext/worldContextReferences";
 import {
   useWorldPlanGraphReferenceActivation,
   WorldPlanGraphReferenceActivationProvider,
@@ -229,15 +229,20 @@ type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
 function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
-  return <>
-    <SceneCard {...props} onActivateGraphNode={activateNode} />
-    {planReferences && <WorldContextPanel title="Plan context" references={planReferences}
-      onOpen={activateNode} worldId={props.identity.worldId} />}
-    {(references.length > 0 || partyContext || props.scene.bodyContent?.length) && <WorldContextPanel title="Scene context"
-      references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
-      {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
-    </WorldContextPanel>}
-  </>;
+  const hasSceneContext = references.length > 0 || partyContext || props.scene.bodyContent?.length;
+  return <div className="play-context-layout">
+    <SurfaceCardLayout>
+      <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
+    </SurfaceCardLayout>
+    {(planReferences || hasSceneContext) && <div className="play-context-rail">
+      {planReferences && <WorldContextPanel title="Plan context" references={planReferences}
+        onOpen={activateNode} worldId={props.identity.worldId} />}
+      {hasSceneContext ? <WorldContextPanel title="Scene context"
+        references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
+        {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
+      </WorldContextPanel> : null}
+    </div>}
+  </div>;
 }
 
 function PlaySceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
@@ -1113,6 +1118,7 @@ export function PlayCurrentMomentCockpit({
         data-glance-collapsed={glanceCollapsed ? "true" : "false"}
       >
         <SurfaceCardLayout
+          active={!(worldOwnedRun && (workspaceKind === "scene-inspect" || activeFork || currentScene))}
           className="play-cockpit-center"
           data-testid="play-central-workspace"
           data-workspace={workspaceKind}
@@ -1161,9 +1167,7 @@ export function PlayCurrentMomentCockpit({
                 headingRef={workspaceHeadingRef}
 
                 choiceActions={choiceActions(decisions, true)}
-
-              />
-              {worldOwnedRun ? <SessionForkControls key={currentScene.id} currentScene={currentScene}
+                footer={worldOwnedRun ? <SessionForkControls key={currentScene.id} currentScene={currentScene}
                 forks={run.progress.session_forks ?? []} scenes={preparedScenes}
                 disabled={!mutationsOpen || saving || Boolean(activeSceneNoteDraft)}
                 keepHref={planSource ? fork=>keepSessionForkHref(run.world_id, run.playable_artifact_id, run.run_id, fork.fork_id) : undefined}
@@ -1176,6 +1180,7 @@ export function PlayCurrentMomentCockpit({
                   session_forks: run.progress.session_forks?.map(entry =>
                     entry.fork_id === fork.fork_id ? {...entry, visited:true} : entry),
                 })} /> : null}
+              />
             </article>
           ) : null}
 

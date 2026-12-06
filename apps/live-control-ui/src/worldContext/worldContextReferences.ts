@@ -55,3 +55,11 @@ export function planContextEntries(content: readonly JSONContent[]): JSONContent
   const firstOther = content.findIndex(node => !explicitWorldContextEntry(node));
   return content.slice(0, firstOther < 0 ? content.length : firstOther);
 }
+
+/** Keep context rows in the panel and preserve authored prose and inline links. */
+export function sceneProse<T extends { bodyContent?: JSONContent[]; bodyText: string }>(scene: T): T {
+  const bodyContent = scene.bodyContent?.filter(node => !explicitWorldContextEntry(node));
+  if (!bodyContent || bodyContent.length === scene.bodyContent?.length) return scene;
+  // The flattened text still contains the removed rows and must not be used as fallback.
+  return { ...scene, bodyContent, bodyText: "" };
+}

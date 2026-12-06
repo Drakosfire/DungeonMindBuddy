@@ -627,6 +627,45 @@
   grid-area: center;
 }
 
+/* Keep the scene on paper and its World tools on the workspace background. */
+.play-context-layout {
+  display: grid;
+  align-items: start;
+  gap: .75rem;
+  min-width: 0;
+}
+
+.play-context-rail {
+  display: grid;
+  gap: .5rem;
+  min-width: 0;
+  font: .85rem/1.4 var(--ui-font-body, system-ui, sans-serif);
+}
+
+.play-context-rail .world-context-panel { margin: 0; padding: .65rem; }
+.play-cockpit-center .play-context-rail :is(h3, h4) { margin: 0; }
+.play-context-rail .world-context-panel__group { margin-top: .4rem; }
+.play-context-rail :is(select, button) { max-width: 100%; }
+.play-context-rail .world-context-panel__group > label {
+  display: flex;
+  flex-wrap: wrap;
+  gap: .15rem .3rem;
+  margin-block: .2rem;
+}
+
+@media (min-width: 65rem) {
+  .play-context-layout:has(> .play-context-rail) {
+    grid-template-columns: minmax(0, 1fr) minmax(12rem, 27%);
+  }
+  .play-context-rail {
+    position: sticky;
+    top: calc(var(--app-chrome-top, 0px) + .5rem);
+    max-height: calc(100dvh - var(--app-chrome-top, 0px) - 1rem);
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+}
+
 .play-recorded-outcomes {
   grid-area: outcomes;
 }
