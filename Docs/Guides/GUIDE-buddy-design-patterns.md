@@ -46,8 +46,9 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
 ## Context and progressive disclosure
 
 - Put common actions where the work happens. In Plan and Play context, show
-  search, results, and a direct Add action when the panel appears. Keep attached
-  references visible and bound the initial result list so the panel stays useful.
+  a direct Add action even when the panel is empty. In Play, **+ Add** opens
+  search and results inside the corresponding Plan or Scene context panel.
+  Keep attached references visible and bound the initial result list.
 - Put item actions beside their target. A saved reference can open its World
   object from its own row. Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork.

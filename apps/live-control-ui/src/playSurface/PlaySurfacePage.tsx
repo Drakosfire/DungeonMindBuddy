@@ -1170,6 +1170,7 @@ function PlayRuntimePage() {
     setInspected(activeRunId && sceneId ? { runId: activeRunId, sceneId } : null);
   }, [activeRunId]);
   const [imagesSlot, setImagesSlot] = useState<HTMLDivElement | null>(null);
+  const [sceneContextTarget, setSceneContextTarget] = useState<HTMLDivElement | null>(null);
   const [planContextTarget, setPlanContextTarget] = useState<HTMLDivElement | null>(null);
   const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
@@ -1239,6 +1240,7 @@ function PlayRuntimePage() {
             displayedSceneId={inspectedSceneId ?? v2Deck.currentSceneId}
             bodyTarget={sceneBodyTarget}
             planContextTarget={planContextTarget}
+            sceneContextTarget={sceneContextTarget}
             imagesSlot={imagesSlot}
             onAcceptedContent={onAcceptedSessionContent}
             onUnsubmittedChange={onSessionDraftStateChange}
@@ -1254,6 +1256,7 @@ function PlayRuntimePage() {
             onInspectedSceneChange={onInspectedSceneChange}
             onSceneBodyTarget={v2Deck.effectiveContent ? setSceneBodyTarget : undefined}
             onPlanContextTarget={v2Deck.effectiveContent ? setPlanContextTarget : undefined}
+            onSceneContextTarget={v2Deck.effectiveContent ? setSceneContextTarget : undefined}
             key={v2Deck.run.run_id}
             deck={v2Deck}
             externalMutationBlocked={tableHeld}

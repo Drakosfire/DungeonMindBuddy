@@ -60,6 +60,7 @@ export interface PlayCurrentMomentCockpitProps {
   onMutationStatus: (status: RunbookMutationStatus) => void;
   onAuthoritativeRun: (run: AnyPlayRunRecord, tourDispatch?:TourDispatchScope|null) => void;
   onNoteUnsubmittedChange?: (hasUnsubmitted: boolean) => void;
+  onSceneContextTarget?: (target: HTMLDivElement | null) => void;
   onPlanContextTarget?: (target: HTMLDivElement | null) => void;
   onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
@@ -228,10 +229,11 @@ type PlaySceneContext = {
 type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
   partyContext?: PlaySceneContext;
   planReferences?: WorldContextReference[];
+  sceneContextTarget?: (target: HTMLDivElement | null) => void;
   planContextTarget?: (target: HTMLDivElement | null) => void;
 };
 
-function WorldReferenceSceneCard({ partyContext, planReferences, planContextTarget, ...props }: ContextSceneCardProps) {
+function WorldReferenceSceneCard({ partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
   const { maps, sources } = worldContextMaterial(props.scene.bodyContent ?? []);
@@ -240,7 +242,7 @@ function WorldReferenceSceneCard({ partyContext, planReferences, planContextTarg
     Object.keys(partyContext.progress.group_scene_ids ?? {}).length
     || partyContext.references.some(reference => reference.role === "Present" && reference.nodeId.length <= 200)
   ));
-  const hasSceneContext = Boolean(references.length || maps.length || sources.length || hasPartyTools);
+  const hasSceneContext = Boolean(sceneContextTarget || references.length || maps.length || sources.length || hasPartyTools);
   return <div className="play-context-layout">
     <SurfaceCardLayout>
       <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
@@ -251,7 +253,9 @@ function WorldReferenceSceneCard({ partyContext, planReferences, planContextTarg
         onOpen={activateNode} worldId={props.identity.worldId}
         controls={planContextTarget && <div ref={planContextTarget} className="world-context-panel__controls-slot" />} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"
-        references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
+        references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}
+        controls={sceneContextTarget && <div ref={sceneContextTarget} data-scene-id={props.scene.id}
+          className="world-context-panel__controls-slot" />}>
         {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
       </WorldContextPanel> : null}
       {!hasPlanContext && !hasSceneContext && (
@@ -264,13 +268,13 @@ function WorldReferenceSceneCard({ partyContext, planReferences, planContextTarg
   </div>;
 }
 
-function PlaySceneCard({ partyContext, planReferences, planContextTarget, ...props }: ContextSceneCardProps) {
+function PlaySceneCard({ partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
   const { worldId, documentId, sceneId } = props.identity;
   if (!worldId) return <SceneCard {...props} />;
   return <WorldPlanGraphReferenceActivationProvider
     worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
   >
-    <WorldReferenceSceneCard {...props} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} />
+    <WorldReferenceSceneCard {...props} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} sceneContextTarget={sceneContextTarget} />
   </WorldPlanGraphReferenceActivationProvider>;
 }
 
@@ -458,6 +462,7 @@ export function PlayCurrentMomentCockpit({
   onInspectedSceneChange,
   onSceneBodyTarget,
   onPlanContextTarget,
+  onSceneContextTarget,
 }: PlayCurrentMomentCockpitProps) {
   const guidance=useGuidedTour();
   const run = deck.run;
@@ -1192,6 +1197,7 @@ export function PlayCurrentMomentCockpit({
               <PlaySceneCard
                 planReferences={planReferences}
                 planContextTarget={onPlanContextTarget}
+                sceneContextTarget={onSceneContextTarget}
                 identity={sceneCardIdentity(currentScene.id)} rollRunId={run.run_id}
                 scene={currentScene}
                 bodyTarget={onSceneBodyTarget}
@@ -1280,6 +1286,7 @@ export function PlayCurrentMomentCockpit({
               <PlaySceneCard
                 planReferences={planReferences}
                 planContextTarget={onPlanContextTarget}
+                sceneContextTarget={onSceneContextTarget}
                 identity={sceneCardIdentity(inspectedScene.id)} rollRunId={run.run_id}
                 scene={inspectedScene}
                 bodyTarget={onSceneBodyTarget}

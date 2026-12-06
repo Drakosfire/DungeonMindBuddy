@@ -1,4 +1,4 @@
-import { addPlayPlanContext } from "./addPlayPlanContext";
+import { addPlayWorldContext } from "./addPlayWorldContext";
 import { webcrypto } from "node:crypto";
 import { act, fireEvent, render as rtlRender, screen, waitFor, type RenderOptions } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -63,7 +63,7 @@ function InlineEditor({ content, sceneId = "scene:gate" }: { content: PlayRunCon
 describe("Inline Play card editor", () => {
   it("treats an existing Plan context reference as a no-op", () => {
     const markdown = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + content.markdown;
-    expect(addPlayPlanContext(markdown, { nodeId: "loc:edge", label: "Edge", role: "Location" })).toBe(markdown);
+    expect(addPlayWorldContext(markdown, { nodeId: "loc:edge", label: "Edge", role: "Location" })).toBe(markdown);
   });
 
   it("adds Plan context through the session writer and rejects another World", async () => {
@@ -73,7 +73,7 @@ describe("Inline Play card editor", () => {
     const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
     vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
     render(<InlineEditor content={rich} />);
-    expect(screen.getByRole("button", { name: "Choose Edge" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Add World reference" }));
     await user.click(screen.getByRole("button", { name: "Other World" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose an object from this session’s World.");
     expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
