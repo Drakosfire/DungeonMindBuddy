@@ -187,6 +187,15 @@
   flex-basis: 100%;
 }
 
+.build-extraction-entry {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 0.25rem;
+}
+
+.build-extraction-entry > .build-extraction-menu[open] { flex-basis: 100%; }
+
 .build-extraction-menu > summary {
   cursor: pointer;
   color: var(--ui-text-secondary);
