@@ -14,7 +14,7 @@ export function RailResizeHandle({ label, owner, property, edge = "right", min =
   const drag = useRef<{ x: number; width: number } | null>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const [measurement, setMeasurement] = useState({ width: min, limit: max });
-  const limit = (layout: HTMLElement) => Math.min(max, Math.max(min, Math.floor(layout.clientWidth * fraction) || max));
+  const limit = (layout: HTMLElement) => Math.min(max, Math.floor(layout.clientWidth * fraction) || max);
   const direction = edge === "right" ? 1 : -1;
   const trackElement = (handle: HTMLElement) => track ? handle.closest<HTMLElement>(track) : handle.parentElement;
   const currentWidth = (handle: HTMLElement) => trackElement(handle)?.getBoundingClientRect().width ?? min;
@@ -22,7 +22,7 @@ export function RailResizeHandle({ label, owner, property, edge = "right", min =
     const layout = handle.closest<HTMLElement>(owner);
     if (!layout) return;
     const available = limit(layout);
-    const next = Math.round(Math.min(available, Math.max(min, requested)));
+    const next = Math.round(Math.min(available, Math.max(Math.min(min, available), requested)));
     layout.style.setProperty(property, `${next}px`);
     setMeasurement({ width: next, limit: available });
   };
@@ -40,7 +40,7 @@ export function RailResizeHandle({ label, owner, property, edge = "right", min =
   }, [owner, min, max, fraction, track]);
   return <div ref={handleRef} className="rail-resize-handle" data-edge={edge}
     role="separator" aria-orientation="vertical" aria-label={label}
-    aria-valuemin={min} aria-valuemax={measurement.limit} aria-valuenow={measurement.width} tabIndex={0}
+    aria-valuemin={Math.min(min, measurement.limit)} aria-valuemax={measurement.limit} aria-valuenow={measurement.width} tabIndex={0}
     onPointerDown={event => {
       if (event.button !== 0) return;
       event.preventDefault();
