@@ -1294,6 +1294,41 @@ order within the retained inputs. Qualify any port with Q03, Q09 and Q06
 under fixed selections before a live cohort. Preserve prior evidence
 items and treat unoffered Q06 evidence separately from denied transfers.
 
+### Replaying lexical search before Graph under the cap
+
+An isolated replay used the recorded first mixed Build ballot at Buddy
+`66fc64e9530`, Core `88c56794a85a`, Graph
+`rev:5c052d7d5bd8e97bfa06fcf161278905`, and source epoch `388`. The control
+reproduced each case's complete ordered range identities and lexical ranges.
+Core term nomination considered the same 498 proofs and returned the same
+matches in each arm. The candidate applied the substantive cap and brought
+forward the contested lexical shortlist and split route-window rules.
+
+| Case | Captured physical coverage and ranges | Candidate, Graph first | Candidate, lexical first |
+| --- | ---: | ---: | ---: |
+| Q03 | 5/5, 246 | 2/5, 225 | 5/5, 217 |
+| Q06 | 2/8, 235 | 5/8, 220 | 6/8, 219 |
+| Q09 | 7/8, 74 | 8/8, 75 | 8/8, 68 |
+
+Q03 had 196 exact Graph ranges before the first lexical search. Those ranges
+and three direct-source ranges were on the same ballot as the search. With
+that search first, all previously acquired items survived across the three
+cases. The replay re-ran lexical nomination and exact passage opening, used
+the captured Graph and direct-source requests for the surrounding transfers,
+and kept later selections fixed. It establishes physical witness coverage,
+with four additional Q06 items and one additional Q09 item. Q06 still lacks
+two items. Writer packets, new Jev selections, and dispatch-to-ready latency
+require ordinary writer-off checks. Gold stayed local and the replay used
+zero provider calls.
+
+The order restores [the held mixed-ballot change](https://github.com/Drakosfire/DungeonMindBuddy/commit/6fc48e916c280bda9e3e1f6185f7ea96cc199809)
+at the shared Graph grant boundary. A selected lexical search can now run
+ahead of a direct-source batch that used to co-grant it. All three recorded
+ballots placed a direct source immediately before the search. Count the
+affected grant commits and dispatch-to-ready time on the ordinary path.
+Direct-source and lexical selections without a fresh Graph grant still use
+the existing co-grant path.
+
 ### The held keyword-window change did not repair the newer misses
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
