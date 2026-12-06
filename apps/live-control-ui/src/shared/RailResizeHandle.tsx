@@ -1,7 +1,7 @@
 import { useLayoutEffect, useRef, useState } from "react";
 import "./railResizeHandle.css";
 
-export function RailResizeHandle({ label, owner, property, edge = "right", min = 144, max = 360, fraction = .32 }: {
+export function RailResizeHandle({ label, owner, property, edge = "right", min = 144, max = 360, fraction = .32, track }: {
   label: string;
   owner: string;
   property: string;
@@ -9,13 +9,15 @@ export function RailResizeHandle({ label, owner, property, edge = "right", min =
   min?: number;
   max?: number;
   fraction?: number;
+  track?: string;
 }) {
   const drag = useRef<{ x: number; width: number } | null>(null);
   const handleRef = useRef<HTMLDivElement>(null);
   const [measurement, setMeasurement] = useState({ width: min, limit: max });
   const limit = (layout: HTMLElement) => Math.min(max, Math.max(min, Math.floor(layout.clientWidth * fraction) || max));
   const direction = edge === "right" ? 1 : -1;
-  const currentWidth = (handle: HTMLElement) => handle.parentElement?.getBoundingClientRect().width ?? min;
+  const trackElement = (handle: HTMLElement) => track ? handle.closest<HTMLElement>(track) : handle.parentElement;
+  const currentWidth = (handle: HTMLElement) => trackElement(handle)?.getBoundingClientRect().width ?? min;
   const resize = (handle: HTMLElement, requested: number) => {
     const layout = handle.closest<HTMLElement>(owner);
     if (!layout) return;
@@ -32,9 +34,10 @@ export function RailResizeHandle({ label, owner, property, edge = "right", min =
     measure();
     const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
     observer?.observe(layout);
-    observer?.observe(handle.parentElement);
+    const rail = trackElement(handle);
+    if (rail) observer?.observe(rail);
     return () => observer?.disconnect();
-  }, [owner, min, max, fraction]);
+  }, [owner, min, max, fraction, track]);
   return <div ref={handleRef} className="rail-resize-handle" data-edge={edge}
     role="separator" aria-orientation="vertical" aria-label={label}
     aria-valuemin={min} aria-valuemax={measurement.limit} aria-valuenow={measurement.width} tabIndex={0}
