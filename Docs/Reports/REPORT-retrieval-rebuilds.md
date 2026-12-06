@@ -1623,6 +1623,55 @@ Production still needs the exact-World publication receipt for the
 extents and bounded primary, adjacent, and section-tail proofs. The
 receipts underlying this cohort are isolated.
 
+### Exact-head cohort reached 72/72 at 5.101 seconds median
+
+The ordinary writer-off Build cohort at `80a5e9daf38` produced **15/15
+packets**, **72/72 evidence items**, and **3,526 exact citation reopens**
+on Core `88c56794a85a`, Graph
+`rev:5c052d7d5bd8e97bfa06fcf161278905`, and source epoch 388. Median
+dispatch to writer-ready was **5.101 s**. Q02 was slowest at **9.839 s**.
+Q15 ran first, followed by the other 14 registered cases in a fresh App
+clone against the same stable Core fixture and exact runtime tree. The
+fixed replay changed only Q15's lexical opens from 30 to 29 by coalescing
+the 760- and 863-byte children into the exact 1,623-byte proof. The
+focused failure tests recovered the original donors in order within
+the existing transfer cap.
+
+| Case | Evidence | Exact reopens | Writer bytes | Jev calls | Source grant groups | App commit tags | First Jev from dispatch | Writer-ready from dispatch |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q01 | 1/1 | 31 | 43,432 | 3 | 3 | 47 | 305 ms | 4.420 s |
+| Q02 | 2/2 | 405 | 247,581 | 7 | 8 | 101 | 232 ms | 9.839 s |
+| Q03 | 5/5 | 291 | 136,078 | 3 | 4 | 49 | 231 ms | 4.698 s |
+| Q04 | 4/4 | 469 | 183,104 | 3 | 4 | 49 | 234 ms | 5.101 s |
+| Q05 | 4/4 | 435 | 194,524 | 3 | 3 | 47 | 237 ms | 5.117 s |
+| Q06 | 8/8 | 447 | 246,038 | 5 | 5 | 72 | 237 ms | 6.695 s |
+| Q07 | 4/4 | 29 | 81,942 | 3 | 3 | 49 | 232 ms | 3.180 s |
+| Q08 | 5/5 | 484 | 251,898 | 7 | 6 | 94 | 235 ms | 9.710 s |
+| Q09 | 8/8 | 56 | 68,878 | 3 | 4 | 52 | 236 ms | 4.105 s |
+| Q10 | 6/6 | 38 | 74,933 | 3 | 4 | 50 | 228 ms | 3.833 s |
+| Q12 | 4/4 | 9 | 40,081 | 3 | 3 | 48 | 234 ms | 3.535 s |
+| Q13 | 3/3 | 52 | 79,585 | 3 | 4 | 52 | 233 ms | 3.612 s |
+| Q14 | 4/4 | 255 | 118,778 | 5 | 3 | 68 | 238 ms | 5.515 s |
+| Q15 | 9/9 | 488 | 198,385 | 4 | 4 | 61 | 311 ms | 6.752 s |
+| Q16 | 5/5 | 37 | 87,051 | 5 | 5 | 70 | 232 ms | 5.203 s |
+
+The run made 2,031 bounded recap transfers, with zero whole recap reads
+and zero cap violations. Jev reported 643,652 input and 156,202 output
+tokens over 60 calls. The writer stopped at local transport. The two
+App clones, Core fixture, and all 15 dedicated test conversations were
+removed. The publisher produced the expected nine section-tail proofs
+and verified their exact nominations without reindexing them.
+
+A read-only production check at Buddy `1449d609b28` found App schema
+`20261205_0227`. The candidate uses that schema. Elderwyld Graph
+`rev:023924ad1b1ca601496e7fdf7ee58ef5`, epoch 1379, had 48 extent
+proofs and 498 primary passages. Its exact head had no selective
+activation. The bounded and adjacent plans qualified nine section-tail
+and 160 adjacent additions respectively. The bounded plan also reported
+two unresolved registered passages. Publishing on that exact basis,
+activating the resulting Graph, and checking the signed-in routes are
+separate release steps.
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
