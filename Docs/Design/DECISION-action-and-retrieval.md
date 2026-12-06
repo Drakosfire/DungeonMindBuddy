@@ -637,6 +637,19 @@ The ordinary shared writer computes the Build work digest while composing the pa
 
 With an 89,836-byte fixed Build packet, writer authorization stopped reconstructing the host work frame. Composition and the App verifier still each projected work once. The commitment span went from 4.287 ms to 0.007 ms and work-frame composition went from 4.156 ms to 4.390 ms. The exact writer and Jev bytes, source batch, App work counts, and anchored preparation skip matched. Each arm's work digest was checked against its own locked record because the fixtures generate host-only IDs. The separate Stafl proposal replay kept its exact citation and authoring proof. On deployed #5804 the source commitment scope fell from 580.8 ms to 0.1 ms, and the source turn had longer total foreground wait. [Production receipts and interval partition](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-composed-writer-work)
 
+### Forward settled passages within the writer budget
+
+For a settled source discussion with an acquired published recap passage,
+test the exact writer packet against the existing input and output allowance.
+If an acquisition opened a whole Worldbuilding document, forward its selected
+bounded passages through the existing passage projection. Exclude the whole
+body and keep the settled Graph support. Composition, locked admission and
+saved citation reopening use the same passage projection. Keep the writer
+selection vote when the projected packet exceeds the allowance or another
+eligibility check fails.
+[Ordinary mixed-source check](../../tests/test_native_direct_source_selection.py)
+· [Retained writer omission](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7452244167)
+
 ### Carry the final writer selection into locked App admission
 
 Pending Build publishes the final writer selection and its acknowledged checkpoint to the existing one-shot slot after the transaction commits. The same slot carries the earlier controller response to retrieval selection. Each consumer requires its own terminal event and the current World, conversation, Turn, revision and attempt. An intervening append or unguarded lease renewal discards the retained image and uses the normal durable load. With the same claim, the locked root and exact checkpoint marker must match. A changed root, rewritten marker, or stray suffix fails admission. Failed and uncertain commits publish no reusable image.
