@@ -667,13 +667,15 @@ def test_pending_work_closes_controller_phase_but_keeps_preselection_retries():
     assert execution.events[-1].work_event_id == selected.event_id
 
 
-@pytest.mark.parametrize("scope,acknowledged,expected", [
-    ("anchored", True, True),
-    ("anchored", False, False),
-    ("source_lookup", True, False),
+@pytest.mark.parametrize("scope,acknowledged,offered,expected", [
+    ("anchored", True, True, True),
+    ("anchored", False, True, False),
+    ("source_lookup", True, True, False),
+    ("source_lookup", True, False, True),
+    ("source_lookup", False, False, False),
 ])
-def test_pending_image_direction_terminal_requires_acknowledged_anchored_preparation(
-        scope, acknowledged, expected):
+def test_pending_image_direction_terminal_requires_acknowledged_preparation_or_barrier(
+        scope, acknowledged, offered, expected):
     from dataclasses import replace
     from hashlib import sha256
     from uuid import uuid4
@@ -693,15 +695,16 @@ def test_pending_image_direction_terminal_requires_acknowledged_anchored_prepara
             content_sha256=basis.content_sha256, visibility=basis.visibility,
             draft_sha256=sha256(draft.encode()).hexdigest(), editor_sha256="b"*64,
             caret=0, draft_generation=0, selection_generation=0), draft_markdown=draft)
-    action = action.model_copy(update={
-        "write_capability": capability,
-        "intent": action.intent.model_copy(update={
-            "build_write_capability_sha256": semantics.digest(capability.model_dump(mode="json")),
-        }),
-        "capabilities": replace(action.capabilities, operations=(
-            "answer_from_sources", "propose_build_insertion", "prepare_build_image")),
-    })
-    policy = policy.model_copy(update={"action": action})
+    if offered:
+        action = action.model_copy(update={
+            "write_capability": capability,
+            "intent": action.intent.model_copy(update={
+                "build_write_capability_sha256": semantics.digest(capability.model_dump(mode="json")),
+            }),
+            "capabilities": replace(action.capabilities, operations=(
+                "answer_from_sources", "propose_build_insertion", "prepare_build_image")),
+        })
+        policy = policy.model_copy(update={"action": action})
     first = controller("build", policy)
     resolved = build_resolution(policy, first, 3, requested="prepare_image")
     resolved = resolved.model_copy(update={
