@@ -70,7 +70,8 @@ decision before opening a source. [Ordinary decision controls](../../evals/right
 
 The shared preparation, reads, and checkpoint repository are in use. Runtime
 ownership of the admitted Turn still varies by route. Close the remaining
-handoffs within these owners. [Current execution priorities](../Roadmaps/ROADMAP-shared-retrieval.md#restore-the-admitted-turn-and-remove-redundant-app-work)
+handoffs within these owners. The [prepared slice ledger](../Roadmaps/ROADMAP-shared-retrieval.md#prepared-slices-and-release-order)
+records the draft changes separately from the serving ownership map below.
 
 | Boundary | Ordinary owner and reason | Regression check |
 | --- | --- | --- |

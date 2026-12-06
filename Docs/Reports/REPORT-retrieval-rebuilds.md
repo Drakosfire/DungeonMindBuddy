@@ -1619,9 +1619,9 @@ is unavailable. That is the remaining candidate change for Q15.
 [Held coalescing](https://github.com/Drakosfire/DungeonMindBuddy/commit/eb7d8338636)
 and [donor recovery](https://github.com/Drakosfire/DungeonMindBuddy/commit/4812a21ed3f).
 
-Production still needs the exact-World publication receipt for the
-extents and bounded primary, adjacent, and section-tail proofs. The
-receipts underlying this cohort are isolated.
+These receipts describe isolated fixtures. The subsequent #6161 release
+records the exact Elderwyld publication and citation reopens on the ordinary
+production routes. [Production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7459896272)
 
 ### Exact-head cohort reached 72/72 at 5.101 seconds median
 
@@ -1668,9 +1668,11 @@ A read-only production check at Buddy `1449d609b28` found App schema
 proofs and 498 primary passages. Its exact head had no selective
 activation. The bounded and adjacent plans qualified nine section-tail
 and 160 adjacent additions respectively. The bounded plan also reported
-two unresolved registered passages. Publishing on that exact basis,
-activating the resulting Graph, and checking the signed-in routes are
-separate release steps.
+two unresolved registered passages. #6161 subsequently deployed after
+qualifying the publication on Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912`
+at epoch 1434. The release receipt records the published extents, primary,
+adjacent, and section-tail passages and the separate signed-in route checks.
+[Publication and deployment receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7459896272)
 
 ### Locating the private evidence
 
