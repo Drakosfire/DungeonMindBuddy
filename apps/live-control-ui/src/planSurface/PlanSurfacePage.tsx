@@ -2772,7 +2772,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
-            data-guided-control={offerPlayPreparation ? undefined : "plan start-play"}
+            data-guided-control={offerPlayPreparation ? undefined : "start-play"}
             aria-describedby={offerPlayPreparation && playPreparationNeedsEditor ? "world-plan-prepare-play-reason"
               : !offerPlayPreparation && status === "ready" && !canStartPlayFromSavedPlan && !startingPlay && documentId ? "world-plan-start-play-reason" : undefined}
             title={offerPlayPreparation ? playPreparationNeedsEditor ? "Return to the editor to prepare the whole Plan."
