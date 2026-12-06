@@ -721,3 +721,32 @@
 .build-surface-editor .md-dc-pane {
   --md-dc-pane-bg: color-mix(in srgb, var(--md-dc-pane-border, var(--border)) 12%, transparent);
 }
+
+.build-document-context-layout {
+  display: flex;
+  flex-direction: column;
+  flex: 1 1 auto;
+  min-height: 0;
+  min-width: 0;
+  overflow: auto;
+}
+.build-document-context-main { display: flex; flex-direction: column; min-width: 0; }
+.build-document-context-rail { min-width: 0; position: relative; }
+.build-document-context-rail[hidden] { display: none; }
+.build-document-context-rail .world-context-panel { margin: 0; padding: .65rem; }
+.build-document-context-rail .rail-resize-handle { display: none; }
+
+@media (min-width: 61rem) {
+  .build-document-context-layout {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    overflow: hidden;
+  }
+  .build-document-context-layout:has(> .build-document-context-rail:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr) min(var(--context-width, max(12rem, 27%)), 32%);
+    gap: .75rem;
+  }
+  .build-document-context-main { min-height: 0; }
+  .build-document-context-rail { overflow: auto; padding-inline: .25rem; }
+  .build-document-context-rail .rail-resize-handle { display: block; left: 0; }
+}

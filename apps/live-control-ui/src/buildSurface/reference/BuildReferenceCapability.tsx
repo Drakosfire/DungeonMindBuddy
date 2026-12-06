@@ -1,10 +1,13 @@
+import { WorldContextRailToggle } from "../../worldContext/WorldContextRailToggle";
+import { RailResizeHandle } from "../../shared/RailResizeHandle";
+import { useSurfaceContextContribution } from "../../surfaceInteraction/contextHost";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { worldContextReferences } from "../../worldContext/worldContextReferences";
 import { addDocumentWorldReference, removeDocumentWorldReference } from "../../worldContext/documentWorldContext";
 import { LAYOUT_EDITABILITY_EVENT } from '../../tiptap/pageComposer/contextualLayout';
 import { pageComposerActions } from '../../tiptap/pageComposer/PageRow';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { Editor } from '@tiptap/core';
 import { useAgentInteraction } from '../../agentInteraction/AgentInteractionProvider';
 import { usePublishSurfaceInteraction } from '../../agentInteraction/usePublishSurfaceInteraction';
@@ -134,8 +137,19 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
             if (live.current === owner && trigger?.isConnected) trigger.focus();
         });
     };
+    const contextRailId = useId();
+    const [contextExpanded, setContextExpanded] = useState(true);
+    const showContext = Boolean(worldId && acceptedDocument && owner.editor);
+    const contextToolbar = useMemo(() => showContext ? <WorldContextRailToggle expanded={contextExpanded}
+        controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} /> : null,
+    [showContext, contextExpanded, contextRailId]);
+    useSurfaceContextContribution({
+        id: "build-document-context", order: 20, surfaceIdentity: publication.identity, content: contextToolbar,
+    });
     const canEditContext = insertionAllowed && owner.editor?.isEditable;
     return <GraphNodeChipRuntimeProvider value={runtime}>
+  <div className="build-document-context-layout">
+  <div className="build-document-context-main">
   {acceptedDocument && layoutActions.length > 0 && <details>
     <summary>Page layout</summary>
     <div role="group" aria-label="Create page layout">
@@ -144,7 +158,11 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     </div>
   </details>}
   {children ?? null}
-  {worldId && acceptedDocument && owner.editor && <WorldContextPanel title="Document context"
+  </div>
+  {worldId && acceptedDocument && owner.editor && <div id={contextRailId} className="build-document-context-rail" hidden={!contextExpanded}>
+    <RailResizeHandle label="Resize Document context" owner=".build-document-context-layout"
+      property="--context-width" edge="left" min={176} />
+    <WorldContextPanel title="Document context"
     references={contextReferences} content={contextContent} worldId={worldId} onOpen={(nodeId, trigger) => {
         contextTrigger.current = trigger;
         void openNode(nodeId, owner.editor ?? undefined);
@@ -158,7 +176,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
             setContextError(cause instanceof Error ? cause.message : "Could not remove this reference.");
         }
     } : undefined}
-    controls={canEditContext ? <WorldContextPicker key={documentId} worldId={worldId} onAdd={(pin, nodeId, label, role) => {
+    controls={canEditContext ? <WorldContextPicker key={documentId} worldId={worldId} collapsible onAdd={(pin, nodeId, label, role) => {
         if (live.current !== owner || !liveInsertionAllowed.current || !owner.editor) {
             throw new Error("Reopen the intended editable document.");
         }
@@ -166,7 +184,8 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
         setContextError(null);
     }} /> : undefined}>
     {contextError && <p role="alert">{contextError}</p>}
-  </WorldContextPanel>}
+  </WorldContextPanel></div>}
+  </div>
   {opening && <section aria-label="Document object preview">{opening.error ? <><p role="alert">{opening.error}</p><button type="button" onClick={() => void openNode(opening.nodeId, owner.editor ?? undefined)}>Retry object</button></> : <p role="status">Opening object…</p>}<button type="button" onClick={closeContextObject}>Close object</button></section>}
   {preview && <NativeGraphObjectPreview reference={preview} onClose={closeContextObject}/>}
  </GraphNodeChipRuntimeProvider>;
