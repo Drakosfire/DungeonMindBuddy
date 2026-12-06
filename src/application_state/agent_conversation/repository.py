@@ -380,14 +380,14 @@ def _retire_plan_checkpoint(conn, turn_id, revision, attempt):
     return removed is not None
 
 
-def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt):
+def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt) -> bool:
     """Restore the canonical inline execution under the caller's root lock."""
     # Rows with no checkpoint need no reconstruction or rewrite.
     if conn.execute(
         "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
         (row["turn_id"],),
     ).fetchone() is None:
-        return
+        return False
     execution = _read_plan_checkpoint(conn, row["turn_id"], prior_revision, prior_attempt)
     world_id = row["world_id"]
     before = _lock_plan_session_image(conn, world_id, row["turn_id"], execution_digest=False)
@@ -408,6 +408,7 @@ def _settle_plan_checkpoint(conn, row, *, prior_revision, prior_attempt):
     if not _retire_plan_checkpoint(conn, row["turn_id"], prior_revision, prior_attempt):
         raise ApplicationStateIntegrityError("Plan settlement lost its checkpoint")
     row["graph_context_execution"] = execution
+    return True
 
 
 def finish_retrieval_checkpoint(conn, turn):
@@ -1955,7 +1956,21 @@ def claim_turn(
     turn_id: UUID,
     expected_revision: int,
     lease_seconds: int,
+    locked_turn: Turn | None = None,
 ) -> Turn | None:
+    from .native_execution import SurfaceNativeExecutionV1
+
+    # A fresh native prefix has no attempt-owned events to rebind. It was
+    # fully decoded under this transaction's root lock by the claim owner.
+    reuse = (
+        type(locked_turn) is Turn
+        and (locked_turn.world_id, locked_turn.turn_id, locked_turn.revision, locked_turn.status, locked_turn.attempt)
+        == (world_id, turn_id, expected_revision, 'accepted', 0)
+        and type(locked_turn.graph_context_execution) is SurfaceNativeExecutionV1
+        and not locked_turn.graph_context_execution.events
+    )
+    columns = ('world_id, turn_id, revision, status, attempt, assistant_text, failure_code, '
+               'completed_at, updated_at, claim_expires_at') if reuse else _TURN_COLS
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -1973,14 +1988,28 @@ def claim_turn(
                         AND (claim_expires_at IS NULL OR claim_expires_at <= clock_timestamp())
                     )
               )
-            RETURNING {_TURN_COLS}
+            RETURNING {columns}
             """,
             (lease_seconds, world_id, turn_id, expected_revision),
         )
         row = cur.fetchone()
-    if row is not None:
-        _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=row["attempt"] - 1)
-    return None if row is None else _turn_from_row(conn, row)
+    if row is None:
+        return None
+    if reuse and ((row['world_id'], row['turn_id'], row['revision'], row['status'], row['attempt'])
+            != (world_id, turn_id, expected_revision + 1, 'running', 1)
+            or any(row[name] is not None for name in ('assistant_text', 'failure_code', 'completed_at'))
+            or row['claim_expires_at'] is None or row['claim_expires_at'] <= row['updated_at']):
+        raise ApplicationStateIntegrityError('Fresh Turn claim differs from its storage acknowledgement')
+    settled = _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=row["attempt"] - 1)
+    if not reuse:
+        return _turn_from_row(conn, row)
+    if settled:
+        # The compact result cannot carry an execution changed by settlement.
+        claimed = get_turn(conn, world_id, turn_id)
+        if type(claimed) is not Turn:
+            raise ApplicationStateIntegrityError('Fresh Turn claim lost its settled row')
+        return claimed
+    return locked_turn.model_copy(update=row)
 
 
 @storage_phase("locked_load")

@@ -1946,6 +1946,7 @@ class AgentConversationService:
                     turn_id=turn_id,
                     expected_revision=expected_revision,
                     lease_seconds=lease_seconds,
+                    locked_turn=turn,
                 )
                 if claimed is None:
                     raise ApplicationStateConflictError(
