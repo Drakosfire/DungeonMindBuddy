@@ -1400,7 +1400,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
-            if direct_source == 'lexical-then-direct':
+            if direct_source in {'lexical-then-direct', 'lexical-then-direct-with-body'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
                 scanned = any(c['kind'].startswith('Navigation scan:')
@@ -1408,6 +1408,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if scanned:
                     selected = {i for i, c in enumerate(candidates) if c['kind'] == DIRECT_RECAP_PASSAGE_KIND
                                 and 'Session 9 recap' in c['label']}
+                    if direct_source == 'lexical-then-direct-with-body':
+                        selected.update(i for i, c in enumerate(candidates) if c['kind'] == 'Exact source section')
                 else:
                     selected = {i for i, c in enumerate(candidates)
                                 if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}

@@ -1055,6 +1055,10 @@ class NativeBodyNavigation:
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                             transfer_budget=getattr(a, 'recap_transfer_budget', None),
                             captured_passages=self._captured_recap_passages,
+                            pending_section_handles=frozenset(
+                                h for h in handles[index + len(direct_group):]
+                                if h.startswith('native-body:') and h in offered and h not in completed_handles
+                            ),
                         )
                         def source_key(row):
                             grant = row[1]

@@ -45,6 +45,7 @@ from graph_memory.vnext.domain_runtime import GM_LABEL, resolve_dungeonbuddy_des
 
 CLASSIFICATION = "dungeonbuddy.source:session_recap"
 SUBSTANTIVE_EXTENT = "recap_substantive_extent_v1"
+ADJACENT_RECAP_PASSAGE = "recap_adjacent_passage"
 MAX_PARAGRAPH_GROUP_BYTES = 1024
 
 

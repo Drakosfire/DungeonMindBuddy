@@ -37,6 +37,78 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     monkeypatch.setattr(view_type, 'get_native_text_span', reopen, raising=False)
 
 
+@pytest.mark.parametrize('mode', ['fallback', 'no-pending', 'parent-fits', 'geometry-mismatch', 'unavailable'])
+def test_direct_adjacent_passage_uses_only_a_budget_refused_nomination(monkeypatch, mode):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+    from application_state.agent_conversation.native_corpus import native_body_handle
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    cached, allocated = pin('cached', 250, 650), pin('graph', 2584, 2800)
+    parent, shorter = pin('parent', 2000, 2584), pin('shorter', 2097, 2635)
+    tail = pin('tail', 3100, 5950 if mode == 'parent-fits' else 6067)
+    for record in (cached, allocated, tail):
+        assert budget.reserve(artifact, revision, record, 6500)
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision,
+                             evidence_ref_ids=('shorter', 'parent', 'cached'))
+    catalog = SimpleNamespace(span_pin=cached, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256='cached-catalog', sections=(SimpleNamespace(section_id=cached.span_id),),
+        body_bytes=6500, authority=authority)
+    captured = {'cached': (catalog, '')}
+    pending = () if mode == 'no-pending' else (native_body_handle(catalog.catalog_sha256, cached.span_id),)
+    records = {p.evidence_ref_id: p for p in (cached, parent, shorter)}
+    calls = []
+
+    def search(_access, refs, tokens, *, max_matches):
+        calls.append(tuple(refs))
+        return SimpleNamespace(matches=tuple(SimpleNamespace(
+            pin=records[ref], matched_terms=('gate', 'wall') if ref == 'cached' else ('gate',),
+        ) for ref in refs))
+
+    def open_span(_access, refs, *, reserve_transfer):
+        ref, = refs
+        calls.append(ref)
+        proof = records[ref]
+        assert reserve_transfer(artifact, revision, proof, 6500)
+        return SimpleNamespace(passages=(None if mode == 'unavailable' else SimpleNamespace(pin=proof),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda _, ref: {
+        core.ADJACENT_RECAP_PASSAGE if ref == 'shorter' else 'recap_passage'})
+    monkeypatch.setattr(core, '_recap_annotations', lambda *_: ({
+        'context_type': core.ADJACENT_RECAP_PASSAGE,
+        'parent_start_byte': parent.start_byte, 'parent_end_byte': parent.end_byte,
+        'start_byte': shorter.start_byte, 'end_byte': shorter.end_byte + (mode == 'geometry-mismatch'),
+    },))
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_span)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    def read():
+        return core._read_recap_passage(fresh, source, 'what happened at the gate wall?',
+            reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending)
+
+    if mode == 'geometry-mismatch':
+        with pytest.raises(ValueError, match='differs from its published geometry'):
+            read()
+        assert calls == [('cached', 'parent'), ('shorter',)]
+    elif mode in {'fallback', 'unavailable'}:
+        assert read() == ('cached' if mode == 'unavailable' else 'shorter')
+        assert calls == [('cached', 'parent'), ('shorter',), 'shorter']
+    else:
+        assert read() == 'cached'
+        assert calls == [('cached', 'parent')]
+
+
 @pytest.mark.parametrize('match', [True, False], ids=['published-support', 'no-match'])
 @pytest.mark.parametrize('registered', [True, False])
 def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, match, registered):
@@ -156,8 +228,8 @@ def test_direct_recap_group_reuses_only_current_admitted_exact_passages(lane, mo
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
     budget = core.NativeRecapTransferBudget(lambda: context.access)
     north = context.direct_source_index[keys[0]]
-    published, _ = core._direct_recap_refs(context, north)
-    nominated = core._nominate_direct_recap(context, north, {'drawbridge', 'raised'}, published)
+    published, _, _ = core._direct_recap_refs(context, north)
+    nominated = core._nominate_direct_recap(context, north, {'drawbridge', 'raised'}, published).pin
     reference = nominated.evidence_ref_id
     ((catalog, excerpt),), complete = core._open_recap_passages(
         context, context.access, {reference: north}, (reference,), reserve_transfer=budget.reserve,
@@ -595,6 +667,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('broad-after-direct-oversized', False, id='broad-after-direct-oversized'),
     pytest.param('broad-with-attachment', False, id='broad-with-attachment'),
     pytest.param('lexical-then-direct', False, id='lexical-then-direct'),
+    pytest.param('lexical-then-direct-with-body', False, id='lexical-then-direct-with-body'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
@@ -620,7 +693,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
-    lexical_then_direct = route == 'lexical-then-direct'
+    lexical_then_direct = route.startswith('lexical-then-direct')
+    prefix_case = route == 'lexical-then-direct-with-body'
     after_direct = route.startswith('broad-after-direct')
     mixed_hint = route == 'direct-published-hint'
     published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
@@ -634,15 +708,17 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             return 128_000
 
         monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', exceed_forwarding_bound)
+    lead = 'The ferryman lowered the bridge before sunrise.\n\n' if prefix_case else ''
     body = (('---\ntitle: Fixture recap\n---\n\n' if published_geometry else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
-            + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
+            + lead + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
     additional = '# Travel notes\n\nThe ferryman sold a brass bell.\n'
     additional_digest = sha256(additional.encode()).hexdigest()
     recap_digest = sha256(body.encode()).hexdigest()
     recap_admission = recap_digest if authored_full else 'human-selected-source'
     fragment = ('Éphanna repaired the bridge.\n' + ('\n' if published_geometry else '')).encode()
     second = ('The guard inspected the bridge.\n' + ('\n' if published_geometry else '')).encode()
+    prefix = lead.encode() + second
     start = body.encode().index(fragment)
     published = []
     original_publish = vnext.publish_native_text_source_evidence
@@ -658,6 +734,16 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
                      expected_slice_sha256=sha256(part).hexdigest())
                 for i, part in enumerate((fragment, second) if lexical else (fragment,))
             ])
+            if prefix_case:
+                from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
+
+                position = body.encode().index(prefix)
+                spans = (*spans, NativeTextEvidenceSpanRequestV1(
+                    client_ref='earlier-prefix', evidence_role='context', start_byte=position,
+                    end_byte=position + len(prefix), expected_slice_sha256=sha256(prefix).hexdigest(),
+                    domain_metadata=[dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                        payload={'context_type': 'recap_passage', 'planned': False})],
+                ))
             request = type(request).model_validate(request.model_dump() | {
                 'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
                            'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'},
@@ -731,6 +817,12 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     original_search = core.search_admitted_native_spans
     def nominate(access, evidence_ids, tokens, **kwargs):
         result = original_search(access, evidence_ids, tokens, **kwargs)
+        if prefix_case and 'transfer_waves' in kwargs:
+            from dataclasses import replace
+
+            covered_digests = {sha256(lead.encode()).hexdigest(), sha256(prefix).hexdigest()}
+            result = replace(result, complete=False, matches=tuple(
+                match for match in result.matches if match.pin.slice_sha256 not in covered_digests))
         nominations.append((tuple(evidence_ids), result))
         return result
     monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
@@ -750,7 +842,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             raise ValueError('Synthetic interruption after the first selected read')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
-    selection = ('direct-then-passages' if after_direct else 'lexical-then-direct' if lexical_then_direct
+    selection = ('direct-then-passages' if after_direct else route if lexical_then_direct
                  else 'lexical-sections' if lexical
                  else 'session-9-recap' if mixed_hint else True)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
@@ -846,7 +938,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert len(nominations) == (2 if lexical_then_direct else 1)
         evidence_ids, result = nominations[0]
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
-        assert result.complete and result.scanned_spans == (4 if lexical else 3)
+        if prefix_case:
+            assert not result.complete
+        else:
+            assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
     else:
         assert not nominations
@@ -855,9 +950,16 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         grant, = (e for e in execution.events if isinstance(e, NativeDirectSourceAuthorizedV1))
         read, = (e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1))
         assert search.sequence < grant.sequence < read.sequence
-        assert read.authorization_event_id == grant.event_id and read.catalog in search.catalogs
-        assert read.excerpt.text.encode() in {fragment, second}
-        assert len(requested) == 1 and len(requested[0]) == 2
+        assert read.authorization_event_id == grant.event_id
+        if prefix_case:
+            assert read.catalog not in search.catalogs and read.excerpt.text.encode() == prefix
+            assert {e.excerpt.text.encode() for e in execution.events
+                    if type(e) is t.NativeBodyReadObservedV1} == {fragment, second}
+            assert [len(batch) for batch in requested] == [2, 1]
+            assert all(not physical_batches for _, physical_batches in selected_batches)
+        else:
+            assert read.catalog in search.catalogs and read.excerpt.text.encode() in {fragment, second}
+            assert len(requested) == 1 and len(requested[0]) == 2
     elif lexical:
         events = case.turn.graph_context_execution.events
         searches = [e for e in events if e.kind == 'native_body_search_observed_v1']
@@ -871,14 +973,19 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert len(catalogs) == 2 and not physical_batches
         assert {c.span_pin.start_byte for c in catalogs} == {start, body.encode().index(second)}
     citations = case.turn.completion.native_body_citations
-    index, citation = next((i, c) for i, c in enumerate(citations)
-                           if c.source_artifact_id == published[0].source_artifact_id)
-    opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
-    assert opened.status_code == 200, opened.text
-    expected = {sha256(part).hexdigest(): part for part in ((fragment, second) if lexical else (fragment,))}
-    assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
-    assert citation.selector_policy == 'native_published_recap_passage_v1'
-    assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
+    expected_parts = (fragment, second, prefix) if prefix_case else (fragment, second) if lexical else (fragment,)
+    expected = {sha256(part).hexdigest(): part for part in expected_parts}
+    recap_citations = [(i, c) for i, c in enumerate(citations)
+                       if c.source_artifact_id == published[0].source_artifact_id]
+    assert recap_citations
+    if prefix_case:
+        assert {c.excerpt_sha256 for _, c in recap_citations} == set(expected)
+    for index, citation in recap_citations if prefix_case else recap_citations[:1]:
+        opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
+        assert opened.status_code == 200, opened.text
+        assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
+        assert citation.selector_policy == 'native_published_recap_passage_v1'
+        assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
 
     if authored_full:
         request = json.loads(case.writer.calls[0].content)
@@ -1815,6 +1922,14 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
 
     monkeypatch.setattr(core, '_nominate_direct_recap', nominate)
 
+    def charge_prior_transfers(artifact, revision, proof, body_size, *, final_room):
+        # Prior exact bounded reads can overlap, but they still charge
+        # physical bytes. Keep the verified source size intact.
+        for offset in range(0, body_size - final_room, proof.end_byte - proof.start_byte):
+            prior = SimpleNamespace(start_byte=proof.start_byte,
+                end_byte=min(proof.end_byte, proof.start_byte + body_size - final_room - offset))
+            assert adapters[-1].recap_transfer_budget.reserve(artifact, revision, prior, body_size)
+
     def open_spans(access, evidence_ids, **kwargs):
         nonlocal advance_epoch
         if len(evidence_ids) == len(bodies):
@@ -1836,9 +1951,8 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
 
                 def charge_before_first(artifact, revision, proof, body_size):
                     if proof.evidence_ref_id == evidence_ids[0]:
-                        remaining = proof.end_byte - proof.start_byte
-                        prior = SimpleNamespace(start_byte=0, end_byte=body_size - remaining)
-                        assert adapter.recap_transfer_budget.reserve(artifact, revision, prior, body_size)
+                        charge_prior_transfers(artifact, revision, proof, body_size,
+                            final_room=proof.end_byte - proof.start_byte)
                     return reserve_actual(artifact, revision, proof, body_size)
 
                 kwargs['reserve_transfer'] = charge_before_first
@@ -1849,7 +1963,8 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
 
                 def defer_one(artifact, revision, proof, body_size):
                     if proof.evidence_ref_id == deferred_ref:
-                        body_size = 2 * (proof.end_byte - proof.start_byte)
+                        charge_prior_transfers(artifact, revision, proof, body_size,
+                            final_room=2 * (proof.end_byte - proof.start_byte))
                     return reserve_actual(artifact, revision, proof, body_size)
 
                 kwargs['reserve_transfer'] = defer_one

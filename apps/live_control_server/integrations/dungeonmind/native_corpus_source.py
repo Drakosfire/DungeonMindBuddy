@@ -39,6 +39,7 @@ from application_state.agent_conversation.native_corpus import (
     NativeCorpusExcerptV1,
     NativeCorpusMemberV1,
     NativePublishedRecapCatalogV1,
+    native_body_handle,
     published_recap_section_id,
     verify_native_source_body,
 )
@@ -46,7 +47,7 @@ from application_state.agent_conversation.native_source_catalog import recap_cov
 from application_state.world_catalog.service import reuse_world_read_connection
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 from . import native_registry_source as native
-from .native_recap_source_admission import SUBSTANTIVE_EXTENT
+from .native_recap_source_admission import ADJACENT_RECAP_PASSAGE, SUBSTANTIVE_EXTENT
 
 
 # One exact immutable proof and parsed revision per worker. The source view is request-owned.
@@ -715,6 +716,22 @@ class NativeRecapTransferBudget:
         with self._lock:
             return any(low <= pin.start_byte < pin.end_byte <= high for low, high in self._covered.get(key, ()))
 
+    def mostly_uncovered_prefix(self, pin):
+        key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+        with self._lock:
+            return self._mostly_uncovered_prefix(key, pin.start_byte, pin.end_byte)
+
+    def allows_adjacent_prefix(self, key, start, end):
+        with self._lock:
+            return (self._mostly_uncovered_prefix(key, start, end)
+                    and self._reservation(key, ((start, end),)) is not None)
+
+    def _mostly_uncovered_prefix(self, key, start, end):
+        for low, high in self._covered.get(key, ()):
+            if high > start:
+                return low < end and 2 * (low - start) >= end - start
+        return False
+
     def restore_checkpoint(self, execution):
         """Carry committed coverage across a reclaimed Turn without charging old transfers."""
         from application_state.agent_conversation.native_corpus import acquired_body_catalogs
@@ -1025,33 +1042,84 @@ def _recap_context_types(access, evidence_ref_id):
 
 def _recap_passage_planning(access, pin):
     for metadata in _recap_annotations(access, pin.evidence_ref_id):
-        if metadata.get('context_type') == 'recap_passage' and isinstance(metadata.get('planned'), bool):
+        if (metadata.get('context_type') in ('recap_passage', ADJACENT_RECAP_PASSAGE)
+                and isinstance(metadata.get('planned'), bool)):
             return 'planned' if metadata['planned'] else 'outside_planning_section'
     return 'unknown'
 
 
 def _direct_recap_refs(fresh, source):
-    published, legacy = [], []
+    published, legacy, adjacent = [], [], []
     for ref in sorted(source.evidence_ref_ids):
         kinds = _recap_context_types(fresh.access, ref)
         if SUBSTANTIVE_EXTENT in kinds:
             continue
+        if ADJACENT_RECAP_PASSAGE in kinds:
+            adjacent.append(ref)
+            continue
         if 'recap_passage' in kinds:
             published.append(ref)
         legacy.append(ref)
-    return published, legacy
+    return published, legacy, adjacent
 
 
-def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None):
+def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token_batches, budget):
+    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES
+
+    candidates = {}
+    for ref in adjacent:
+        for tag in _recap_annotations(access, ref):
+            if tag.get('context_type') != ADJACENT_RECAP_PASSAGE:
+                continue
+            parent = tag.get('parent_start_byte'), tag.get('parent_end_byte')
+            start, end = tag.get('start_byte'), tag.get('end_byte')
+            if (all(type(value) is int for value in (*parent, start, end)) and parent in refused
+                    and budget.allows_adjacent_prefix(source_key, start, end)):
+                candidates[ref] = start, end
+                break
+    refs = tuple(candidates)[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    if not refs:
+        return None
+    best = None
+    for tokens in token_batches:
+        for match in search_admitted_native_spans(access, refs, tokens, max_matches=len(refs)).matches:
+            pin = match.pin
+            if (candidates.get(pin.evidence_ref_id) != (pin.start_byte, pin.end_byte)
+                    or (pin.source_artifact_id, pin.source_revision_id, pin.content_sha256) != source_key):
+                raise ValueError('Adjacent recap nomination differs from its published geometry')
+            rank = pin.end_byte - pin.start_byte, pin.start_byte, pin.evidence_ref_id
+            if match.matched_terms and (best is None or rank < best[0]):
+                best = rank, pin
+    return None if best is None else best[1]
+
+
+@dataclass(frozen=True)
+class _DirectRecapNomination:
+    pin: NativeTextSpanPin
+    captured: NativeTextPassage | None
+
+    def reusable_passage(self):
+        if self.captured is not None and self.captured.pin == self.pin:
+            return self.captured
+        return None
+
+    def resolve(self, opened):
+        if opened is None:
+            return self.captured
+        if opened.pin != self.pin:
+            raise ValueError('Direct recap passage differs from its exact nomination')
+        return opened
+
+
+def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None,
+                           pending_section_handles=frozenset(), adjacent=()):
     from collections import Counter
     from itertools import batched
     from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
 
     revision = source.source_revision
-    _, session, _ = fresh.source_presentation.get(
-        (source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256),
-        ('', 'unestablished', None),
-    )
+    source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+    _, session, _ = fresh.source_presentation.get(source_key, ('', 'unestablished', None))
     locator_terms = {'session', 'recap'}
     if isinstance(session, int):
         locator_terms.add(str(session))
@@ -1070,12 +1138,37 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
             if pins.setdefault(key, match.pin) != match.pin:
                 raise ValueError('Direct recap nomination changed between term batches')
             scores[key] += len(match.matched_terms)
-    eligible = (key for key in scores if budget is None or budget.allows_pin(pins[key])
+    eligible = dict.fromkeys(key for key in scores if budget is None or budget.allows_pin(pins[key])
         or (budget.covers_pin(pins[key]) and _captured_direct_recap_passage(fresh, pins[key], captured_passages) is not None))
-    winner = max(eligible, key=lambda key: (
-        scores[key], pins[key].end_byte - pins[key].start_byte, -pins[key].start_byte,
-    ), default=None)
-    return None if winner is None else pins[winner]
+
+    def rank(key):
+        pin = pins[key]
+        return scores[key], pin.end_byte - pin.start_byte, -pin.start_byte
+
+    winner = max(eligible, key=rank, default=None)
+    if winner is None:
+        return None
+    incumbent = pins[winner]
+    captured = _captured_direct_recap_passage(fresh, incumbent, captured_passages)
+    if captured is not None and budget is not None:
+        if not budget.covers_pin(incumbent):
+            captured = None
+        elif pending_section_handles:
+            catalog, _ = captured_passages[winner]
+            section, = catalog.sections
+            if native_body_handle(catalog.catalog_sha256, section.section_id) in pending_section_handles:
+                # The ballot still owns the exact incumbent section as a
+                # separate read. Use this direct slot for a missing lead-in.
+                winner = max((key for key in eligible if budget.mostly_uncovered_prefix(pins[key])),
+                             key=rank, default=winner)
+                if pins[winner] == incumbent and adjacent:
+                    refused = {(pin.start_byte, pin.end_byte) for key, pin in pins.items() if key not in eligible}
+                    if refused:
+                        prefix = _nominate_adjacent_recap_prefix(fresh.access, adjacent, source_key,
+                            refused, batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS), budget)
+                        if prefix is not None:
+                            return _DirectRecapNomination(prefix, captured)
+    return _DirectRecapNomination(pins[winner], captured)
 
 
 def _captured_direct_recap_passage(fresh, pin, captured_passages):
@@ -1090,7 +1183,8 @@ def _captured_direct_recap_passage(fresh, pin, captured_passages):
     return NativeTextPassage(pin, text, catalog.source.proof_epoch, catalog.body_bytes)
 
 
-def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None):
+def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, captured_passages=None,
+                        pending_section_handles=frozenset()):
     from collections import Counter
     import re
     from application_state.agent_conversation.corpus_source_search import terms
@@ -1099,24 +1193,21 @@ def _read_recap_passage(fresh, source, user_text, *, reserve_transfer=None, capt
     query = set(terms(user_text))
     if not query:
         return None
-    published, legacy = _direct_recap_refs(fresh, source)
+    published, legacy, adjacent = _direct_recap_refs(fresh, source)
     if published:
         budget = reserve_transfer if isinstance(reserve_transfer, NativeRecapTransferBudget) else None
-        pin = _nominate_direct_recap(fresh, source, query, published,
-            budget=budget, captured_passages=captured_passages)
-        if pin is None:
+        nomination = _nominate_direct_recap(fresh, source, query, published, budget=budget,
+            captured_passages=captured_passages, pending_section_handles=pending_section_handles, adjacent=adjacent)
+        if nomination is None:
             return None
-        passage = _captured_direct_recap_passage(fresh, pin, captured_passages)
-        if passage is not None and budget is not None and not budget.covers_pin(pin):
-            passage = None
+        passage = nomination.reusable_passage()
         if passage is None:
-            passage, = open_admitted_native_evidence_spans(
-                fresh.access, (pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
+            opened, = open_admitted_native_evidence_spans(
+                fresh.access, (nomination.pin.evidence_ref_id,), reserve_transfer=reserve_transfer,
             ).passages
+            passage = nomination.resolve(opened)
         if passage is None:
             return None
-        if passage.pin != pin:
-            raise ValueError('Direct recap passage differs from its exact nomination')
         return _registered_recap_passage(fresh, source, passage)
 
     batch = open_admitted_native_evidence_spans(
@@ -1173,12 +1264,13 @@ class DirectNativeSourceBatch:
                                 MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES // MAX_NATIVE_TEXT_PASSAGE_BYTES)
 
     def __init__(self, prepared, authority, scope, *, reserve_transfer=None, transfer_budget=None,
-                 captured_passages=None):
+                 captured_passages=None, pending_section_handles=frozenset()):
         self.prepared = prepared
         self.authority = authority
         self.reserve_transfer = reserve_transfer
         self.transfer_budget = transfer_budget
         self.captured_passages = captured_passages
+        self.pending_section_handles = pending_section_handles
         reuse_connection = getattr(prepared.repository, "reuse_native_source_read_connection", None)
         if reuse_connection is not None:
             scope.enter_context(reuse_connection())
@@ -1240,24 +1332,23 @@ class DirectNativeSourceBatch:
                 if not is_registered_recap(source):
                     return None
                 selected_context = replace(fresh, _selected_metadata=source)
-                published, _ = _direct_recap_refs(selected_context, source)
+                published, _, adjacent = _direct_recap_refs(selected_context, source)
                 if not published:
                     return None  # Preserve the single-source legacy nomination.
-                pin = _nominate_direct_recap(selected_context, source, query, published,
-                    budget=self.transfer_budget, captured_passages=self.captured_passages)
-                if pin is not None:
-                    passage = _captured_direct_recap_passage(fresh, pin, self.captured_passages)
-                    if passage is not None and self.transfer_budget is not None and not self.transfer_budget.covers_pin(pin):
-                        passage = None
+                nomination = _nominate_direct_recap(selected_context, source, query, published,
+                    budget=self.transfer_budget, captured_passages=self.captured_passages,
+                    pending_section_handles=self.pending_section_handles, adjacent=adjacent)
+                if nomination is not None:
+                    passage = nomination.reusable_passage()
                     if passage is None:
-                        selected.append((index, source, selected_context, pin))
+                        selected.append((index, source, selected_context, nomination))
                     else:
                         result[index] = _registered_recap_passage(selected_context, source, passage)
-            refs = tuple(pin.evidence_ref_id for _, _, _, pin in selected)
+            refs = tuple(row.pin.evidence_ref_id for _, _, _, row in selected)
             if len(set(refs)) != len(refs):
                 return None
             if refs:
-                positions = {pin.evidence_ref_id: index for index, _, _, pin in selected}
+                positions = {row.pin.evidence_ref_id: index for index, _, _, row in selected}
 
                 def reserve_replayable(artifact, revision, proof, body_size):
                     reserved = self.transfer_budget.reserve_with_replay(artifact, revision, proof, body_size)
@@ -1269,10 +1360,10 @@ class DirectNativeSourceBatch:
                     fresh.access, refs,
                     reserve_transfer=reserve_replayable if self.transfer_budget is not None else None,
                 ).passages
-                for (index, source, selected_context, pin), passage in zip(selected, passages, strict=True):
-                    if passage is not None:
-                        if passage.pin != pin:
-                            raise ValueError('Direct recap passage differs from its exact nomination')
+                for (index, source, selected_context, nomination), opened in zip(selected, passages, strict=True):
+                    if index in deferred_slots:
+                        continue
+                    if (passage := nomination.resolve(opened)) is not None:
                         result[index] = _registered_recap_passage(selected_context, source, passage)
         # A single fresh epoch brackets the whole group. Never settle a result
         # produced across a binding or authority change.
@@ -1303,7 +1394,8 @@ class DirectNativeSourceBatch:
         fresh = replace(fresh, _selected_metadata=eligible)
         if is_recap_artifact(eligible.source_artifact):
             result = _read_recap_passage(fresh, eligible, user_text, reserve_transfer=self.reserve_transfer,
-                                        captured_passages=self.captured_passages)
+                                        captured_passages=self.captured_passages,
+                                        pending_section_handles=self.pending_section_handles)
             if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
                 raise ValueError('Native source ownership changed during the selected recap read')
             _guest_access(self.prepared.principal, self.authority.managed_world_id)
