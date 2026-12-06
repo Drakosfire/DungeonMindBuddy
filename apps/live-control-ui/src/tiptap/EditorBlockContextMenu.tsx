@@ -70,20 +70,30 @@ export function EditorBlockContextMenu({ editor, editable, children }: {
             if (!event.currentTarget.contains(event.relatedTarget)) setAnchor(null);
           }}
           onKeyDown={event => {
-            if (event.key !== "Escape") return;
-            event.preventDefault();
-            event.stopPropagation();
-            setAnchor(null);
-            editor.commands.focus();
+            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
+            const trigger = items[0];
+            if (event.key === "Escape") {
+              event.preventDefault();
+              event.stopPropagation();
+              setAnchor(null);
+              editor.commands.focus();
+            } else if (event.key === "ArrowLeft" && expanded) {
+              event.preventDefault();
+              setExpanded(false);
+              trigger?.focus();
+            } else if (event.key === "ArrowRight" && event.target === trigger) {
+              event.preventDefault();
+              if (expanded) items[1]?.focus();
+              else setExpanded(true);
+            } else if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+              event.preventDefault();
+              const direction = event.key === "ArrowDown" ? 1 : -1;
+              const index = items.findIndex(item => item === event.target);
+              items[(index + direction + items.length) % items.length]?.focus();
+            }
           }}>
           <button type="button" role="menuitem" aria-expanded={expanded} autoFocus
-            onClick={() => setExpanded(value => !value)}
-            onKeyDown={event => {
-              if (event.key === "ArrowRight") {
-                event.preventDefault();
-                setExpanded(true);
-              }
-            }}>Blocks {expanded ? "▾" : "▸"}</button>
+            onClick={() => setExpanded(value => !value)}>Blocks {expanded ? "▾" : "▸"}</button>
           {expanded && <div role="group" aria-label="Block types">
             {CALLOUT_KINDS.map((kind, index) => (
               <button key={kind} type="button" role="menuitem" autoFocus={index === 0} onClick={() => {

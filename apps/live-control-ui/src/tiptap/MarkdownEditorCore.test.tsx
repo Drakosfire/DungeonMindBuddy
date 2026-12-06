@@ -34,7 +34,17 @@ describe("MarkdownEditorCore", () => {
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ left: 30, right: 30, top: 20, bottom: 40 });
     fireEvent.keyDown(target, { key: "F10", shiftKey: true });
-    expect(screen.getByRole("menuitem")).toHaveFocus();
+    const blocks = screen.getByRole("menuitem", { name: /Blocks/ });
+    expect(blocks).toHaveFocus();
+    fireEvent.keyDown(blocks, { key: "ArrowRight" });
+    const readAloud = screen.getByRole("menuitem", { name: /Insert read aloud block/i });
+    expect(readAloud).toHaveFocus();
+    fireEvent.keyDown(readAloud, { key: "ArrowDown" });
+    const gmNote = screen.getByRole("menuitem", { name: /Insert GM note block/i });
+    expect(gmNote).toHaveFocus();
+    fireEvent.keyDown(gmNote, { key: "ArrowLeft" });
+    expect(blocks).toHaveFocus();
+    expect(screen.queryByRole("group", { name: "Block types" })).not.toBeInTheDocument();
     fireEvent.pointerDown(document.body);
     expect(screen.queryByRole("menu")).not.toBeInTheDocument();
     rightClick();
