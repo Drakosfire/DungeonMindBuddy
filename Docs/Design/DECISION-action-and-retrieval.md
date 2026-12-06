@@ -743,6 +743,20 @@ Pending Build publishes the final writer selection and its acknowledged checkpoi
 
 App guards the checkpoint before using the typed Turn and hands the guarded image to the existing writer settlement. Only the closed World access adapter can reuse this Turn. App still checks current access and expiry, joins protected capture, reads current Rules independently, and proves the exact packet. The atomic writer and Rules commit still owns the next dispatch and recovery point. Plan's guarded session and Play's ordinary settlement use the same checkpoint repository.
 
+Ordinary Plan passes its already locked checkpoint marker to the same writer
+settlement. App writes the new writer event against that marker and verifies the
+final storage image, including current Rules and provenance. PostgreSQL still
+assembles the canonical execution for durable readback. The host serializes
+only the new writer event at this boundary. A marker replaced between the
+session guard and the settlement write refuses admission.
+
+Two alternating writer-off Plan pairs removed the host serialization and hash
+of the full 24-event prefix. All four Jev inputs, ordered Graph evidence,
+exact citation reopens and the 3,991-byte writer packet matched. Settlement
+took **51.630 → 50.902 ms** and **53.702 → 49.825 ms**. One total
+dispatch-to-writer-ready comparison was slightly slower. The pairs prove the
+removed serialization and hash. [Ordinary Plan frontier and recovery checks](../../tests/test_native_plan_assertions.py)
+
 The pending Build path carries the same typed prefix from an explicit retrieval finish or automatic read-batch closure through writer evidence-selection authorization, SDK entry, response capture and selection settlement. Each step verifies the exact committed predecessor and current claim under lock and publishes the next checkpoint after commit acknowledgment. Jev runs outside the transaction. Recovery uses the durable events when the running attempt loses its checkpoint. The guarded path performs no full Turn reload or copy across these four operations.
 
 In the fixed 89,836-byte Build pair, writer admission removed one full Turn decode and three SELECT tags, with the same packet, five Jev requests, source batch, mutations and 69 commit tags. SELECT result payload fell from 131,489 to 13,392 bytes, excluding PostgreSQL framing. The guard took 1.069 ms, final selection kept 21 SELECT tags, and the combined selection and admission scopes went from 96.3 to 90.9 ms in that pair. Dispatch to writer-ready went from 870.6 to 877.7 ms. The anchored pair skipped acquisition, the Stafl replay reopened the same citation, and a lease advancement restored the ordinary decode with exact packet parity. Signed-in #5807 confirmed guarded source and saved-page admission and the lease fallback. [Production traces and comparison limits](../Reports/REPORT-send-to-saved-reply-observability.md#after-guarding-the-committed-writer-selection)
