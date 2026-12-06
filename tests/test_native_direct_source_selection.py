@@ -105,7 +105,7 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     with ExitStack() as scope:
         batch = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=reservation)
         assert batch.read(user_text='Who repaired the bridge?', **selection) is None
-    captured = {catalog.catalog_sha256: (catalog, excerpt.text)}
+    captured = {catalog.source.evidence_ref_id: (catalog, excerpt.text)}
     before = len(requested)
     reopen = dict(authority=context.authority, catalogs=(catalog,), principal=GM,
                   reserve_transfer=reservation, captured_passages=captured)
@@ -133,6 +133,66 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
 def prepared(lane):
     return core.prepare_native_source_context(managed_world_id=lane.bound.managed_world_id,
         principal=GM, repository=lane.repo, resolve_identity=lambda _: lane.bound)
+
+
+def test_direct_recap_group_reuses_only_current_admitted_exact_passages(lane, monkeypatch):
+    from hashlib import sha256
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
+
+    bodies = [f'Drawbridge {name} was raised.\n\nThe following day brought heavy rain and the festival was postponed.\n'
+              for name in ('north', 'south')]
+    keys = []
+    for index, body in enumerate(bodies):
+        raw = body.encode()
+        digest = sha256(raw).hexdigest()
+        receipt = admit(lane, f'bridge-{index}', body=body, recap=True,
+            origin={'namespace': 'dungeonbuddy.app-recap-source.v1', 'object_id': f'bridge-{index}', 'revision_id': '1'},
+            spans=_recap_source_spans(body, raw, digest))
+        keys.append((receipt.source_artifact_id, receipt.source_revision_id, digest))
+    context = prepared(lane)
+    requested = []
+    install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
+    budget = core.NativeRecapTransferBudget()
+    north = context.direct_source_index[keys[0]]
+    published, _ = core._direct_recap_refs(context, north)
+    nominated = core._nominate_direct_recap(context, north, {'drawbridge', 'raised'}, published)
+    reference = nominated.evidence_ref_id
+    ((catalog, excerpt),), complete = core._open_recap_passages(
+        context, context.access, {reference: north}, (reference,), reserve_transfer=budget.reserve,
+    )
+    assert complete
+    width = nominated.end_byte - nominated.start_byte
+    prior = SimpleNamespace(start_byte=0, end_byte=catalog.body_bytes - 2 * width)
+    assert prior.end_byte > 0
+    assert budget.reserve(north.source_artifact, north.source_revision, prior, catalog.body_bytes)
+    captured = {reference: (catalog, excerpt.text)}
+
+    requested.clear()
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope,
+            reserve_transfer=budget.reserve, transfer_budget=budget, captured_passages=captured)
+        group = batch.read_published_group(tuple(keys), user_text='Drawbridge raised?')
+        assert group.deferred_slots == frozenset()
+        assert group.results[0] == (catalog, excerpt)
+        assert group.results[1][1].text.startswith('Drawbridge south')
+        assert len(requested) == 1 and [key[0] for key in requested[0]] == [keys[1][0]]
+
+    admit(lane, 'advance-source-authority')
+    requested.clear()
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope, captured_passages=captured)
+        group = batch.read_published_group(tuple(keys), user_text='Drawbridge raised?')
+        assert group.epoch > catalog.authority.acquisition_epoch
+        assert group.results[0][0].span_pin == catalog.span_pin
+        assert group.results[0][1].text == excerpt.text
+        assert len(requested) == 1 and [key[0] for key in requested[0]] == [key[0] for key in keys]
+
+        lane.repo.withdraw_native_source(space_id=lane.bound.native_world_id,
+            source_artifact_id=keys[0][0], source_revision_id=keys[0][1])
+        requested.clear()
+        group = batch.read_published_group(tuple(keys), user_text='Drawbridge raised?')
+        assert group.results[0] is None and group.results[1] is not None
+        assert len(requested) == 1 and [key[0] for key in requested[0]] == [keys[1][0]]
 
 
 @pytest.mark.parametrize('query', [
@@ -530,6 +590,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
     pytest.param('broad-after-direct', False, id='broad-after-direct'),
+    pytest.param('lexical-then-direct', False, id='lexical-then-direct'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
@@ -553,9 +614,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
+    lexical_then_direct = route == 'lexical-then-direct'
     after_direct = route == 'broad-after-direct'
     mixed_hint = route == 'direct-published-hint'
-    published_geometry = route.startswith(('direct-published', 'broad'))
+    published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
     oversized = route == 'broad-oversized'
     if oversized:
         estimate = plan_jev_writer._estimate_native_writer_input
@@ -680,7 +742,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             raise ValueError('Synthetic interruption after the first selected read')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
-    selection = ('direct-then-passages' if after_direct else 'lexical-sections' if lexical
+    selection = ('direct-then-passages' if after_direct else 'lexical-then-direct' if lexical_then_direct
+                 else 'lexical-sections' if lexical
                  else 'session-9-recap' if mixed_hint else True)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
@@ -755,13 +818,22 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         with pytest.raises(ValueError, match='Pending writer'):
             validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
     if published_geometry:
-        (evidence_ids, result), = nominations
+        assert len(nominations) == (2 if lexical_then_direct else 1)
+        evidence_ids, result = nominations[0]
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
         assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
     else:
         assert not nominations
-    if lexical:
+    if lexical_then_direct:
+        search, = (e for e in execution.events if e.kind == 'native_body_search_observed_v1')
+        grant, = (e for e in execution.events if isinstance(e, NativeDirectSourceAuthorizedV1))
+        read, = (e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1))
+        assert search.sequence < grant.sequence < read.sequence
+        assert read.authorization_event_id == grant.event_id and read.catalog in search.catalogs
+        assert read.excerpt.text.encode() in {fragment, second}
+        assert len(requested) == 1 and len(requested[0]) == 2
+    elif lexical:
         events = case.turn.graph_context_execution.events
         searches = [e for e in events if e.kind == 'native_body_search_observed_v1']
         grants = [e for e in events if e.kind == 'native_body_read_authorized_v1']
