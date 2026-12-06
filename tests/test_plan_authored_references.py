@@ -100,6 +100,37 @@ def test_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
                          ids=['both-reopen', 'second-unavailable'])
 def test_ordinary_plan_selects_two_saved_pages_in_one_wave(
         lane, tmp_path, monkeypatch, native_read_admission_probes, failure):
+    from uuid import uuid4
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+    from apps.live_control_server.services import build_related_pages
+
+    acquire = build_related_pages.acquire_plan_pages
+
+    def check_admission(adapter, pointers, selection):
+        current = adapter.fence.turn
+        requests = tuple((pointer.document_id, uuid4(), uuid4()) for pointer in pointers)
+        service = AgentConversationService()
+        args = (current.world_id, current.conversation_id, current.turn_id)
+        fence = dict(expected_revision=current.revision, expected_attempt=current.attempt,
+                     selection_event_id=selection.event_id, requests=requests)
+        with monkeypatch.context() as blocked:
+            blocked.setattr(pages, 'read_selected_page_body_in_transaction',
+                lambda *_args, **_kwargs: pytest.fail('Rejected page admission reached Content'))
+            for change, error in (
+                ({'expected_revision': current.revision - 1}, ApplicationStateConflictError),
+                ({'selection_event_id': uuid4()}, ApplicationStateValidationError),
+                ({'requests': requests[::-1]}, ApplicationStateValidationError),
+                ({'requests': (requests[0], (uuid4(), uuid4(), uuid4()))}, ApplicationStateValidationError),
+                ({'requests': (requests[0], requests[0])}, ApplicationStateValidationError),
+            ):
+                with pytest.raises(error):
+                    service.read_plan_saved_pages(*args, **(fence | change))
+        acquire(adapter, pointers, selection)
+
+    if failure is None:
+        monkeypatch.setattr(build_related_pages, 'acquire_plan_pages', check_admission)
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, failure, False,
         native_read_admission_probes, related_page=True, saved_page_only=True, two_saved_pages=True)
 

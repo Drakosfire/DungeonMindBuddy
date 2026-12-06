@@ -3720,7 +3720,7 @@ class AgentConversationService:
             pointer = repo.lock_world_state(conn, world_id)
             conversation = repo.lock_conversation(conn, world_id, conversation_id)
             turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
-            if (pointer is None or pointer.active_conversation_id != conversation_id
+            if (pointer.active_conversation_id != conversation_id
                     or conversation is None or conversation.status != "active"
                     or turn is None or turn.conversation_id != conversation_id
                     or turn.status != "running" or turn.revision != expected_revision
@@ -3751,24 +3751,17 @@ class AgentConversationService:
             if selected[start:start + len(handles)] != handles:
                 raise ApplicationStateValidationError("Plan saved pages require their selected ballot order")
 
-            prior_reads = {read.page.document_id: read for read in records(execution)}
+            prior_reads = records(execution)
+            read_documents = {read.page.document_id for read in prior_reads}
+            read_ids = {read.read_id for read in prior_reads}
             event_ids = {event.event_id for event in execution.events}
-            read_ids = {read.read_id for read in prior_reads.values()}
-            pending = []
-            for page, (_, event_id, read_id) in zip(pages, requests, strict=True):
-                prior = prior_reads.get(page.document_id)
-                if prior is not None:
-                    if (pending or (prior.event_id, prior.read_id, prior.selection_event_id)
-                            != (event_id, read_id, selection_event_id)):
-                        raise ApplicationStateConflictError("Plan saved page read identity moved or was reused")
-                    continue
-                if event_id in event_ids or read_id in read_ids:
-                    raise ApplicationStateConflictError("Plan saved page read identity is already in use")
-                pending.append((page, event_id, read_id))
+            if any(document_id in read_documents or event_id in event_ids or read_id in read_ids
+                   for document_id, event_id, read_id in requests):
+                raise ApplicationStateConflictError("Plan saved page or read identity was already used")
 
             reads = []
             failure = None
-            for page, event_id, read_id in pending:
+            for page, (_, event_id, read_id) in zip(pages, requests, strict=True):
                 try:
                     actual = read_selected_page_body_in_transaction(
                         conn, page.document_id, world_id=world_id, object_revision=page.registry_revision,
