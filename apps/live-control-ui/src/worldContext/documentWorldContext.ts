@@ -18,18 +18,27 @@ export function addDocumentWorldReference(editor: Editor, worldId: string, pin: 
   const paragraph = schema.nodes.paragraph.create(null, [schema.text(`${role}: `), reference]);
   const transaction = editor.state.tr.insert(doc.content.size, paragraph);
   editor.view.dispatch(transaction);
-  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not add the reference to this document.");
+  if (!worldContextReferences(editor.getJSON().content ?? [])
+    .some(entry => entry.explicit && entry.nodeId === nodeId && entry.role === role)) {
+    throw new Error("Could not add the reference to this document.");
+  }
 }
 
 export function removeDocumentWorldReference(editor: Editor, reference: WorldContextReference) {
   if (editor.isDestroyed || !editor.isEditable) throw new Error("Reopen the editable document.");
   const transaction = editor.state.tr;
-  editor.state.doc.forEach((node, position) => {
+  editor.state.doc.descendants((node, position, parent) => {
+    if (node.type.name === "pageRow" || node.type.name === "pageSlot") return true;
+    if (parent?.type.name !== "doc" && parent?.type.name !== "pageSlot") return false;
     const entry = explicitWorldContextEntry(node.toJSON());
-    if (entry?.nodeId !== reference.nodeId || entry.role !== reference.role) return;
+    if (entry?.nodeId !== reference.nodeId || entry.role !== reference.role) return false;
     transaction.delete(transaction.mapping.map(position), transaction.mapping.map(position + node.nodeSize));
+    return false;
   });
   if (!transaction.docChanged) throw new Error("That reference is no longer in this document.");
   editor.view.dispatch(transaction);
-  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not remove the reference from this document.");
+  if (worldContextReferences(editor.getJSON().content ?? [])
+    .some(entry => entry.explicit && entry.nodeId === reference.nodeId && entry.role === reference.role)) {
+    throw new Error("Could not remove the reference from this document.");
+  }
 }

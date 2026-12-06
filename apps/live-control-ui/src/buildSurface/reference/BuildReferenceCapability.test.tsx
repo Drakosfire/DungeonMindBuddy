@@ -75,9 +75,13 @@ it("adds, opens, reloads, and removes a Document Context reference", async () =>
     fireEvent.click(context.getByRole("button", { name: "Add World reference" }));
     fireEvent.change(context.getByLabelText("Show under"), { target: { value: "Relevant" } });
     fireEvent.click(await context.findByRole("button", { name: /Insert link to/ }));
+    expect(context.queryByRole("alert")).not.toBeInTheDocument();
+    expect(context.queryByRole("region", { name: "Choose a World reference" })).not.toBeInTheDocument();
     let open = await context.findByRole("button", { name: /Open .* in the World viewer/ });
     fireEvent.click(open);
     expect(await screen.findByRole("dialog", { name: "Object · ent:fellinor" })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Close object preview" }));
+    await waitFor(() => expect(open).toHaveFocus());
     const markdown = exportMarkdownWithAdapter(current.editor!.getJSON());
     expect(markdown).toContain("#dmb-ref:graph-node:ent:fellinor");
     first.unmount();

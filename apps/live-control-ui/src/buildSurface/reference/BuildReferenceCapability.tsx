@@ -128,8 +128,11 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
         request.current?.abort();
         setOpening(null);
         setPreview(null);
-        if (contextTrigger.current?.isConnected) contextTrigger.current.focus();
+        const trigger = contextTrigger.current;
         contextTrigger.current = null;
+        requestAnimationFrame(() => {
+            if (live.current === owner && trigger?.isConnected) trigger.focus();
+        });
     };
     const canEditContext = insertionAllowed && owner.editor?.isEditable;
     return <GraphNodeChipRuntimeProvider value={runtime}>
