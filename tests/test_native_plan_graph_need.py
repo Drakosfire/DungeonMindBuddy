@@ -987,27 +987,27 @@ def test_settled_authored_core_read_keeps_nonempty_support_and_rejects_substitut
 def test_sdk_observation_construction_requires_acknowledged_exact_result():
     from uuid import uuid4
     from generationengine.types import DecisionResult
-    from application_state.agent_conversation.native_plan_graph_producer import observed_from_sdk_result
+    from application_state.agent_conversation.native_plan_graph_producer import execution_with_sdk_result
     from tests.test_surface_native_execution import execution
     context, record, auth, lifecycle, observed = actual_need_execution()
     prefix = execution(context.context_receipt_sha256, record.policy, [auth, *lifecycle])
     typed = DecisionResult.model_validate_json(observed.result_json)
-    produced = observed_from_sdk_result(context, prefix, event_id=observed.event_id, result=typed)
-    assert produced == observed
+    produced = execution_with_sdk_result(context, prefix, event_id=observed.event_id, result=typed)
+    assert produced.events == [*prefix.events, observed]
     with pytest.raises(ValueError, match='typed SDK result'):
-        observed_from_sdk_result(context, prefix, event_id=uuid4(), result=typed.model_dump())
+        execution_with_sdk_result(context, prefix, event_id=uuid4(), result=typed.model_dump())
     incomplete = execution(context.context_receipt_sha256, record.policy, [auth, lifecycle[0]])
     with pytest.raises(ValueError, match='unique settled SDK response'):
-        observed_from_sdk_result(context, incomplete, event_id=uuid4(), result=typed)
+        execution_with_sdk_result(context, incomplete, event_id=uuid4(), result=typed)
     complete = execution(context.context_receipt_sha256, record.policy, [auth, *lifecycle, observed])
     with pytest.raises(ValueError, match='unresolved authorization'):
-        observed_from_sdk_result(context, complete, event_id=uuid4(), result=typed)
+        execution_with_sdk_result(context, complete, event_id=uuid4(), result=typed)
 
 
 @pytest.mark.parametrize('source_adapter', [{'unique_world': True, 'sources': [('first', '# Synthetic\n')]}], indirect=True)
 def test_sdk_result_owner_fences_and_reopens_actual_app_turn(source_adapter, monkeypatch, application_state_dsn):
     from uuid import uuid4
-    from application_state.agent_conversation import types as t
+    from application_state.agent_conversation import native_execution, types as t
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedInputV1, canonical_wire
     from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
@@ -1060,9 +1060,20 @@ def test_sdk_result_owner_fences_and_reopens_actual_app_turn(source_adapter, mon
     with pytest.raises(ApplicationStateValidationError, match='typed SDK result'):
         service._record_plan_graph_need_result(turn.world_id, turn.conversation_id, turn.turn_id,
             expected_revision=turn.revision, expected_attempt=turn.attempt, event_id=uuid4(), sdk_result=typed.model_dump())
-    updated, fresh = service._record_plan_graph_need_result(turn.world_id, turn.conversation_id, turn.turn_id,
-        expected_revision=turn.revision, expected_attempt=turn.attempt, event_id=uuid4(), sdk_result=typed)
+    validate = native_execution.validate_context_binding
+    validated_counts = []
+
+    def count_bindings(receipt, candidate):
+        validated_counts.append(len(candidate.events))
+        return validate(receipt, candidate)
+
+    with monkeypatch.context() as observed:
+        observed.setattr(native_execution, 'validate_context_binding', count_bindings)
+        updated, fresh = service._record_plan_graph_need_result(turn.world_id, turn.conversation_id, turn.turn_id,
+            expected_revision=turn.revision, expected_attempt=turn.attempt, event_id=uuid4(), sdk_result=typed)
     assert fresh
+    prefix_count = len(turn.graph_context_execution.events)
+    assert validated_counts == [prefix_count, prefix_count + 1]
     reopened = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
     assert reopened.graph_context_execution == updated.graph_context_execution
     assert reopened.graph_context_execution.events[-1].choice == 'no_graph'
