@@ -1006,7 +1006,12 @@ describe("World session-copy projection", () => {
     const view = render(<PlaySurfacePage />);
     const inspectHall = () => user.click(screen.getByRole("button", { name: "Show scene: Hall", exact: true }));
     await screen.findByTestId("play-workspace-current");
-    if (scope === "Scene") await inspectHall();
+    if (scope === "Scene") {
+      const currentPanel = await screen.findByRole("complementary", { name: "Scene context" });
+      await user.click(within(currentPanel).getByRole("button", { name: "Add World reference" }));
+      expect(within(currentPanel).getByRole("button", { name: "Choose Edge" })).toBeVisible();
+      await inspectHall();
+    }
     const panel = await screen.findByRole("complementary", { name: `${scope} context` });
     expect(within(panel).queryByRole("button", { name: "Choose Edge" })).not.toBeInTheDocument();
     await user.click(within(panel).getByRole("button", { name: "Add World reference" }));

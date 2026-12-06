@@ -12,7 +12,7 @@ function insertion(markdown: string, sceneId?: string) {
     if (!scene) throw new Error("Open an authored scene to add context.");
     return {
       offset: scene.contextStart,
-      entries: markdownToTiptapDoc(markdown.slice(scene.contextStart, scene.start)).doc.content ?? [],
+      entries: markdownToTiptapDoc(markdown.slice(scene.contextStart, scene.end)).doc.content ?? [],
       separator: "\n\n",
     };
   }
@@ -29,7 +29,7 @@ export function addPlayWorldContext(markdown: string, { nodeId, label, role }: W
     throw new Error("Choose a valid World reference.");
   }
   const target = insertion(markdown, sceneId);
-  const matches = (entry: WorldContextReference) => entry.nodeId === nodeId && entry.role === role;
+  const matches = (entry: WorldContextReference) => entry.explicit && entry.nodeId === nodeId && entry.role === role;
   if (worldContextReferences(target.entries).some(matches)) return markdown;
   const row = tiptapJsonToSemanticMarkdown({ type: "doc", content: [{
     type: "paragraph", content: [{ type: "text", text: `${role}: ` }, {

@@ -172,7 +172,7 @@ export function PlaySessionContentEditor({
     </PlaySurfaceContext>
     {planContextTarget && createPortal(contextPicker(), planContextTarget)}
     {sceneContextTarget && displayedSceneId && sceneContextTarget.dataset.sceneId === displayedSceneId &&
-      createPortal(contextPicker(displayedSceneId), sceneContextTarget)}
+      createPortal(contextPicker(displayedSceneId), sceneContextTarget, displayedSceneId)}
     {imagesSlot && createPortal(
       <section aria-label="Play images">
         {!mediaCanEdit && <p>Open an editable scene and resolve any pending save or roll to add images.</p>}

@@ -66,6 +66,11 @@ describe("Inline Play card editor", () => {
     expect(addPlayWorldContext(markdown, { nodeId: "loc:edge", label: "Edge", role: "Location" })).toBe(markdown);
   });
 
+  it("deduplicates explicit Scene context even when it follows prose", () => {
+    const markdown = content.markdown + "\nLocation: [Edge](#dmb-ref:graph-node:loc:edge)\n";
+    expect(addPlayWorldContext(markdown, { nodeId: "loc:edge", label: "Edge", role: "Location" }, "scene:gate")).toBe(markdown);
+  });
+
   it("adds Plan context through the session writer and rejects another World", async () => {
     const user = userEvent.setup();
     const markdown = "---\ntitle: Session\n---\n" + content.markdown;
