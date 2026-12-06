@@ -1,0 +1,127 @@
+# Buddy design patterns
+
+Use these patterns when designing or changing Buddy UI. Follow the linked examples
+for implementation and the owning contracts for surface behavior. The
+[interaction architecture](../Design/ARCHITECTURE-surface-interaction-layer.md)
+owns shared behavior. The [surface contributor map](GUIDE-surface-contributor-map.md)
+locates its entry points.
+
+## Shared navigation and page identity
+
+- Keep the workspace navigation in the shared shell. Show the same destinations
+  in the same order across surfaces, make the active destination recognizable,
+  and keep navigation visible by default. The compass collapses it. Carry the
+  selected World through navigation and preserve ordinary link behavior,
+  including opening another tab and browser Back.
+- Put World, account, and Appearance controls in shared chrome. Put page
+  identity and primary document actions in the surface toolbar. Build and Plan
+  are the examples for keeping a saved title and Save near the top while leaving
+  the first authored heading in the document.
+- Use shared in-app navigation for document switches. Keep surrounding controls
+  steady while the new content loads. At narrow widths, preserve reading and tab
+  order and keep primary actions reachable.
+
+Follow [AppChrome](../../apps/live-control-ui/src/chrome/AppChrome.tsx),
+[WorkspacePrimaryNavigation](../../apps/live-control-ui/src/chrome/WorkspacePrimaryNavigation.tsx),
+and [Plan's document controls](../../apps/live-control-ui/src/planSurface/components/PlanDocumentNavbarControls.tsx).
+See the [navigation readiness report](../Reports/REPORT-navigation-readiness-2026-12-02.md)
+for verified desktop and narrow behavior.
+
+## Writable canvas and semantic content
+
+- Give the authored content the space and visual hierarchy. A blank document
+  should offer a writable canvas. Keep infrastructure messages, secondary
+  controls, and page metadata out of the authored body.
+- Accept familiar Markdown while the user writes in the document. Keep the
+  document editor as the ordinary writing path. Plan demonstrates direct
+  formatting and a repair path for content that cannot safely round-trip.
+- Use typed blocks when they carry meaning or behavior. Read Aloud marks prose
+  the GM can speak. GM Note marks material for the GM. Roll tables retain their
+  data and roll behavior. Verify these blocks through save and reopen, including
+  edits to nearby content.
+
+Follow the [callout node](../../apps/live-control-ui/src/tiptap/extensions/CalloutNode.ts)
+and [prepared table node](../../apps/live-control-ui/src/preparedTables/PreparedTableNode.ts).
+
+## Context and progressive disclosure
+
+- Put secondary actions beside the item or workflow they act on. Reveal the
+  relevant choices when the user needs them. Use shared context surfaces for
+  inspection and references. Keep generic Edit and Tools drawers retired.
+- Keep the primary workspace visible and recognizable while inspecting a
+  reference or object. Let users dismiss the inspection and return focus to
+  where they opened it. Make an explicit action advance Play or commit a
+  reviewed change. Browsing the underlying material is its own action.
+- Give Graph the canvas and its immediate controls. Keep node detail and
+  chronology in companion views. In Play, give the current scene and its
+  decisions priority, with notes and encounter controls nearby. Plan and Play
+  use the same authored content.
+
+Follow [ProjectionHost](../../apps/live-control-ui/src/surfaceInteraction/projection/ProjectionHost.tsx),
+[document references](../../apps/live-control-ui/src/documentReference/DocumentReferenceSurfaceHost.tsx),
+the [Plan and Play navigation design](../Design/DESIGN-plan-play-cards-navigation.md),
+and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
+
+## Conversation and evidence
+
+- Use the shared conversation dock and a text-first composer. Let ordinary
+  requests refer to the current page, selection, or saved artwork by description.
+  Ask the user to choose a target when context leaves a meaningful ambiguity.
+- Stream real answer text as it arrives. Keep progress, failures, and recovery
+  legible without reshaping the composer or bouncing an open Details panel.
+  Preserve the draft or saved turn and offer an explicit recovery action when
+  the outcome is uncertain.
+- Put citations and execution details behind disclosure. Organize the trace by
+  meaningful operations. Show the composed prompt and call configuration
+  together when inspecting a model call. Keep credentials out of diagnostics.
+
+Follow the [shared conversation dock](../../apps/live-control-ui/src/ui/ConversationDock.tsx)
+and [conversation experience contract](../Design/DESIGN-conversation-experience.md).
+
+## Empty, loading, and durable states
+
+- Distinguish a blank workspace, a World with no content, loading, a failed
+  read, and insufficient access. Offer the next useful action for that state.
+  A failed Graph read should be identifiable even when it leaves an empty canvas.
+- Place save state near Save and derive success from the durable result. Keep
+  authored work visible when related reads fail. Make recoverable removal and
+  permanent deletion distinct actions with clear outcomes.
+- In Ingest and Graph review, show the source, affected World, and consequence of
+  publication. Keep provenance available where it helps the user inspect a
+  decision. Use plain workflow language on the main surface.
+
+Follow [WorkspaceStart](../../apps/live-control-ui/src/ui/WorkspaceStart.tsx),
+[DurableSaveStatus](../../apps/live-control-ui/src/components/DurableSaveStatus.tsx),
+the [blank-to-Graph design](../Design/DESIGN-blank-surface-to-world-graph-canvas.md),
+and the [source-to-World authoring contract](../Design/DESIGN-source-to-world-authoring-interaction-contract.md).
+
+## Appearance and accessible interaction
+
+- Use shared components and semantic tokens for interface roles. Keep one
+  component implementation across presets. A preset can supply a different
+  glyph, palette, or typeface while the control keeps its accessible name and
+  behavior.
+- Keep interface appearance independent of page style and saved content.
+  Follow the shared preview, apply, cancel, and reset behavior. Restore the
+  selected values before first paint.
+- Use visible keyboard focus, descriptive names, and clear selected and
+  disabled states. Verify keyboard use, focus return, and contrast in the
+  affected presets.
+
+Follow the [appearance and authored-content contract](../Design/ARCHITECTURE-surface-interaction-layer.md#appearance-and-authored-content),
+[semantic tokens](../../apps/live-control-ui/src/ui/tokens.css),
+and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.md).
+
+## Before handing off a UI change
+
+1. Identify the applicable pattern and reuse its shared owner. Put a new shared
+   decision in its owning contract and link it here when it applies across
+   surfaces.
+2. Exercise the actual interaction at desktop and narrow widths. Check keyboard
+   use and the relevant blank, saved, loading, or failed states. For saved
+   content, reopen it through the normal picker.
+3. Check the neighboring surface when changing shared chrome, references,
+   conversation, or appearance. Use the
+   [focused visual checks](../../apps/live-control-ui/README.md#concurrent-visual-verification)
+   to record proof. For performance claims, measure to usable content and keep
+   cold entry, warm navigation, and saved-document opens distinct.
