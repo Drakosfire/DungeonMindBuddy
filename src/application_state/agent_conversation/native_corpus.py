@@ -201,7 +201,7 @@ class NativePublishedRecapCatalogV1(Strict):
         if ((section.line_start, section.char_start) != (1, 0)
                 or (section.byte_start, section.byte_end) != (pin.start_byte, pin.end_byte)
                 or pin.end_byte > self.body_bytes or pin.end_byte - pin.start_byte >= self.body_bytes
-                or section.section_id != sha256(canonical(pin).encode()).hexdigest()):
+                or section.section_id != published_recap_section_id(pin)):
             raise ValueError("Published recap passage differs from its exact partial span")
         payload = self.model_dump(mode="json", exclude={"catalog_sha256"})
         if sha256(canonical(payload).encode()).hexdigest() != self.catalog_sha256:
@@ -251,10 +251,14 @@ class NativeCorpusExcerptV1(Strict):
         return self
 
 
+def published_recap_section_id(pin: NativeTextSpanPin) -> str:
+    return sha256(canonical(pin).encode()).hexdigest()
+
+
 def build_published_recap_passage(authority, source, passage, *, planning):
     """Project the exact Core passage into the existing writer and citation owner."""
     pin, text = passage.pin, passage.text
-    section = dict(section_id=sha256(canonical(pin).encode()).hexdigest(), label="Published recap passage",
+    section = dict(section_id=published_recap_section_id(pin), label="Published recap passage",
         line_start=1, line_end=len(text.splitlines(keepends=True)), char_start=0, char_end=len(text),
         byte_start=pin.start_byte, byte_end=pin.end_byte)
     payload = dict(schema_version="dmb_native_published_recap_catalog_v1",
@@ -711,7 +715,7 @@ class NativeAuthoredSourceReadV1(NativeBodyEvent):
     kind: Literal['native_authored_source_read_v1'] = 'native_authored_source_read_v1'
     capture_event_id: UUID
     reference_index: int = Field(ge=0, strict=True)
-    catalog: NativeCorpusCatalogV1
+    catalog: NativeBodyCatalog
     excerpt: NativeCorpusExcerptV1
 
 

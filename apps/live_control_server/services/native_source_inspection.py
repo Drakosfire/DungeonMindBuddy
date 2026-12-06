@@ -6,6 +6,7 @@ from dungeonmind.application.vnext import (
     open_admitted_native_text,
 )
 from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
+    authored_recap_choices,
     prepare_native_source_context,
     turn_parsed_revision_cache,
     turn_source_repository,
@@ -92,15 +93,16 @@ def inspect(request, principal):
         opened.body_text, source_artifact_id=opened.source_artifact_id,
         native_source_revision_id=opened.source_revision_id,
         content_sha256=opened.body_sha256,
-    ) if opened.body_text.strip() else None
+    ) if not request.include_recap_passages and opened.body_text.strip() else None
     # Core verifies the body and original evidence span; this is not an assertion claim.
+    choices = {"authored_recap_passages": authored_recap_choices(context, opened)} if request.include_recap_passages else {}
     return _response(
         context,
         pin,
         schema="dmb_native_source_body_v1",
         source=opened.model_dump(mode="json"),
         section_catalog=None if sections is None else {"selector_policy": SELECTOR,
-                         "sections": [row.model_dump(mode="json") for row in sections]},
+                         "sections": [row.model_dump(mode="json") for row in sections]}, **choices,
     )
 
 def published_recap(request, principal):

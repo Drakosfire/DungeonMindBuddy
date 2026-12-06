@@ -26,6 +26,7 @@ class PreparedPlaySourceRead:
 class PreparedPlayAuthoredSources:
     context: Any
     reads: tuple[PreparedPlaySourceRead, ...]
+    recap_transfer_budget: Any = None
 
     def model_frame(self):
         from application_state.agent_conversation.native_corpus import model_body_frame_rows
@@ -38,7 +39,9 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
     """Core opens exact human selections; this creates no APP/model read grant."""
     from application_state.agent_conversation.play_authored_sources import PlayAuthoredSourceContextV1, reads
     from application_state.agent_conversation.authored_graph_references import validate_selected_source_read
-    from ..integrations.dungeonmind.native_corpus_source import prepare_native_source_context, read_authored_source
+    from ..integrations.dungeonmind.native_corpus_source import (
+        NativeRecapTransferBudget, prepare_native_source_context, read_authored_source,
+    )
     refs = request.authored_references
     if refs is None:
         return None
@@ -54,15 +57,25 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
             raise ValueError('The interrupted source read is retained; submit a new request to acquire it again')
         # Reuse the original source identities and read events, while Core
         # refreshes current access to those exact original-revision members.
-        from ..integrations.dungeonmind.native_corpus_source import read_native_corpus_member
+        from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
+        from ..integrations.dungeonmind.native_corpus_source import (
+            is_recap_artifact, read_native_corpus_member, reopen_published_recap_passage,
+        )
         if prepared is None:
             prepared=prepare_native_source_context(managed_world_id=frozen.authority.managed_world_id,
                 principal=principal,revision_id=frozen.authority.revision_id)
         for row in captured:
-            body=read_native_corpus_member(authority=frozen.authority,member=row.catalog.source,
-                principal=principal,prepared=prepared)
-            extent=row.excerpt.section
-            if body is None or body[extent.char_start:extent.char_end]!=row.excerpt.text:
+            if isinstance(row.catalog, NativePublishedRecapCatalogV1):
+                text = reopen_published_recap_passage(prepared, authority=frozen.authority,
+                    catalog=row.catalog, principal=principal)
+            else:
+                if is_recap_artifact(row.catalog.source.artifact):
+                    raise ValueError('Choose an exact published recap passage')
+                body = read_native_corpus_member(authority=frozen.authority, member=row.catalog.source,
+                    principal=principal, prepared=prepared)
+                extent = row.excerpt.section
+                text = None if body is None else body[extent.char_start:extent.char_end]
+            if text != row.excerpt.text:
                 raise ValueError('Retained Play source is no longer readable at its original extent')
         return PreparedPlayAuthoredSources(frozen, tuple(PreparedPlaySourceRead(
             row.reference_index, row.catalog, row.excerpt) for row in captured))
@@ -70,12 +83,13 @@ def prepare_authored_sources(request, principal, *, existing_turn=None, prepared
         prepared = prepare_native_source_context(managed_world_id=request.owner_scope.world_id,
             principal=principal)
     ctx = PlayAuthoredSourceContextV1(authority=prepared.authority, references=refs)
+    budget = NativeRecapTransferBudget()
     rows = []
     for index, ref in enumerate(refs.references):
-        catalog, excerpt = read_authored_source(prepared, ref)
+        catalog, excerpt = read_authored_source(prepared, ref, reserve_transfer=budget.reserve)
         validate_selected_source_read(ref, catalog, excerpt, authority_sha256=ctx.authority_sha256)
         rows.append(PreparedPlaySourceRead(index, catalog, excerpt))
-    return PreparedPlayAuthoredSources(ctx, tuple(rows))
+    return PreparedPlayAuthoredSources(ctx, tuple(rows), budget)
 
 
 def acquire_authored_sources(adapter):

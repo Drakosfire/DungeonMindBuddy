@@ -1172,7 +1172,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert not logged.get('jev_transport')
         return
     if mode=='source_failure':
-        def missing(*_args):raise ValueError('The exact selected source is unavailable')
+        def missing(*_args, **_kwargs):raise ValueError('The exact selected source is unavailable')
         monkeypatch.setattr('apps.live_control_server.services.native_authored_references.read_authored_source',missing)
     if mode=='forged_work':
         original=plan_source_turn.play_work_proof

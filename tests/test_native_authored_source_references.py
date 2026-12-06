@@ -90,6 +90,63 @@ def test_source_origin_stays_exact_after_later_admission(source_case):
     assert 'source-local episode' in excerpt.text and 'different later' not in excerpt.text
 
 
+def test_attached_recap_uses_the_published_pin_and_attempt_allowance(source_case, monkeypatch):
+    from application_state.agent_conversation.authored_graph_references import validate_selected_source_read
+    from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+
+    fragment = BODY[BODY.index('# Episode'):].encode()
+    start = BODY.encode().index(fragment)
+    admit(source_case, body=BODY, recap=True, spans=[dict(client_ref='recap-passage', evidence_role='context',
+        start_byte=start, end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest(),
+        domain_metadata=[dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+            payload={'context_type': 'recap_passage', 'planned': False})])])
+    context = owner.prepare_native_source_context(managed_world_id='managed', principal=GM,
+        repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
+    source, = list_admitted_native_text_sources(context.access).sources
+    evidence_ref, = source.evidence_ref_ids
+    preview = owner.open_admitted_native_text(context.access, evidence_ref)
+    view_type = type(context.access.source_view)
+    requested = []
+    install_recap_passage_reader(monkeypatch, view_type, requested)
+
+    def proof_metadata(view, keys):
+        records = []
+        for artifact, revision, span in keys:
+            source = view.get_native_text_source(source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+            records.append(SimpleNamespace(artifact=source.source_artifact, revision=source.source_revision,
+                proof=source.span_proof, body_size=len(source.body_bytes)))
+        return tuple(records)
+
+    monkeypatch.setattr(view_type, 'get_native_span_metadata', proof_metadata, raising=False)
+    choice, = owner.authored_recap_choices(context, preview)
+    assert (choice['byte_start'], choice['byte_end']) == (start, start + len(fragment))
+    ref = AuthoredSourceReferenceV1(managed_world_id='managed', native_world_id='world:test', binding_version=1,
+        knowledge_revision=context.authority.revision_id, source_artifact_id=preview.source_artifact_id,
+        source_revision_id=preview.source_revision_id, content_sha256=preview.body_sha256,
+        evidence_ref_id=choice['evidence_ref_id'], section_id=choice['section_id'], selection_kind='section', label='Recap')
+    monkeypatch.setattr(owner, 'open_admitted_native_text', lambda *_: pytest.fail('Attached recap opened its whole body'))
+    budget = owner.NativeRecapTransferBudget()
+    wrong = ref.model_copy(update={'section_id': '0' * 64})
+    whole = ref.model_copy(update={'selection_kind': 'full_document', 'section_id': None})
+    with pytest.raises(ValueError, match='Choose an exact published recap passage'):
+        owner.read_authored_source(context, whole, reserve_transfer=budget.reserve)
+    assert not requested
+    with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
+        owner.read_authored_source(context, wrong,
+            reserve_transfer=lambda *_: pytest.fail('Wrong selector reached transfer reservation'))
+
+    catalog, excerpt = owner.read_authored_source(context, ref, reserve_transfer=budget.reserve)
+    assert isinstance(catalog, NativePublishedRecapCatalogV1)
+    assert excerpt.text.encode() == fragment
+    assert len(requested) == 2
+    validate_selected_source_read(ref, catalog, excerpt,
+        authority_sha256=sha256(owner.canonical(context.authority).encode()).hexdigest())
+    assert owner.reopen_published_recap_passage(context, authority=context.authority, catalog=catalog, principal=GM) == excerpt.text
+    with pytest.raises(ValueError, match='exact published recap passage is unavailable'):
+        owner.read_authored_source(context, ref, reserve_transfer=budget.reserve)
+
+
 def test_generic_bundle_retains_distinct_source_extents_and_refuses_conflicting_snapshots(source_case):
     _, ref, _ = selected(source_case)
     object_ref = AuthoredGraphReferenceV1(managed_world_id='managed',native_world_id='world:test',

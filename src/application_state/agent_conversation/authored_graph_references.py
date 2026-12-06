@@ -394,7 +394,7 @@ def validate_selected_source_read(ref, catalog, excerpt, *, authority_sha256):
     The caller owns source admission and the immutable authority commitment. This
     check neither obtains that authority nor creates a model-issued read grant.
     """
-    from .native_corpus import full_document_section
+    from .native_corpus import NativePublishedRecapCatalogV1, full_document_section, verify_published_recap_excerpt
     if not isinstance(ref, AuthoredSourceReferenceV1):
         raise ValueError('Human source read requires its actual source selection')
     authority, member = catalog.authority, catalog.source
@@ -406,6 +406,11 @@ def validate_selected_source_read(ref, catalog, excerpt, *, authority_sha256):
                 member.revision.content_sha256, member.evidence_ref_id)):
         raise ValueError('Human source acquisition changed its frozen scope or selected source')
     full = ref.selection_kind == 'full_document'
+    if isinstance(catalog, NativePublishedRecapCatalogV1):
+        if full or catalog.sections[0].section_id != ref.section_id:
+            raise ValueError('Human recap acquisition requires its explicitly selected published passage')
+        verify_published_recap_excerpt(catalog, excerpt)
+        return
     section = full_document_section(catalog) if full else next(
         (row for row in catalog.sections if row.section_id == ref.section_id), None)
     if (section is None or excerpt.catalog_sha256 != catalog.catalog_sha256

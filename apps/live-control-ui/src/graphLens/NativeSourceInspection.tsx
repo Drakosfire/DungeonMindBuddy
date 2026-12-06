@@ -3,7 +3,7 @@ import {getNativeSourceCatalog,readNativeSource} from '../api/liveApi';
 import {sameInspectionPin} from '../api/nativeGraphInspection';
 import {isNativeSourceSections,type NativeSourceSection} from '../api/nativeSourceInspection';
 import type {AuthoredSourceReferenceV1} from '../api/types';
-import type {NativeSourceCatalog,NativeSourceMetadata} from '../api/nativeSourceInspection';
+import type {AuthoredRecapPassage,NativeSourceCatalog,NativeSourceMetadata} from '../api/nativeSourceInspection';
 import {WorldPlanAgentAnswer} from '../planSurface/components/WorldPlanAgentAnswer';
 
 const identity=(s:NativeSourceMetadata)=>`${s.source_artifact.source_artifact_id}:${s.source_revision.source_revision_id}`;
@@ -17,7 +17,9 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
  const [refresh,setRefresh]=useState(0),[query,setQuery]=useState(''),[kind,setKind]=useState<string>(initialKind),[campaign,setCampaign]=useState(''),[session,setSession]=useState('');
  const [readAttempt,setReadAttempt]=useState(0);
  const [sections,setSections]=useState<NativeSourceSection[]>([]),[passage,setPassage]=useState('');
+ const [recapPassages,setRecapPassages]=useState<AuthoredRecapPassage[]>([]);
  const [selected,setSelected]=useState<NativeSourceMetadata|null>(null),[body,setBody]=useState<string|null>(null),[readFailure,setReadFailure]=useState<string|null>(null);
+ const attachingRecap=Boolean(onChoose)&&selected?.source_artifact.source_classification==='dungeonbuddy.source:session_recap';
  useEffect(()=>{
   const epoch=++generation.current,abort=new AbortController();
   setCatalog(null);setFailure(null);setSelected(null);setBody(null);setReadFailure(null);
@@ -32,23 +34,28 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
  },[worldId,refresh,initialKind]);
  const current=catalog?.scope.managed_world_id===worldId?catalog:null;
  useEffect(()=>{
-  setBody(null);setReadFailure(null);setSections([]);setPassage('');
+  setBody(null);setReadFailure(null);setSections([]);setPassage('');setRecapPassages([]);
   if(!current||!selected)return;
   let active=true;const abort=new AbortController();
   const evidence=selected.evidence_ref_ids[0];
   if(!evidence){setReadFailure('This exact source has no available opening.');return;}
-  readNativeSource(current.scope,{source_artifact_id:selected.source_artifact.source_artifact_id,source_revision_id:selected.source_revision.source_revision_id,evidence_ref_id:evidence},abort.signal)
+  readNativeSource(current.scope,{source_artifact_id:selected.source_artifact.source_artifact_id,source_revision_id:selected.source_revision.source_revision_id,evidence_ref_id:evidence,
+   ...(attachingRecap?{include_recap_passages:true}:{})},abort.signal)
    .then(packet=>{if(!active)return;
     if(packet.schema!=='dmb_native_source_body_v1'||!sameInspectionPin(packet.scope,current.scope)||packet.source.status!=='available'||typeof packet.source.body_text!=='string'||packet.source.source_artifact_id!==selected.source_artifact.source_artifact_id||packet.source.source_revision_id!==selected.source_revision.source_revision_id||packet.source.body_sha256!==selected.source_revision.content_sha256||packet.source.evidence_ref_id!==evidence)throw new Error('The exact source is unavailable. Refresh sources and choose it again.');
     if(packet.section_catalog!==null&&!isNativeSourceSections(packet.section_catalog,packet.source.body_text))throw new Error('The exact source passages are unavailable. Refresh sources and choose it again.');
+    if(attachingRecap)setRecapPassages(packet.authored_recap_passages??[]);
     setSections(packet.section_catalog?.sections??[]);setBody(packet.source.body_text);
    }).catch(e=>{if(active&&!abort.signal.aborted)setReadFailure(failureText(e));});
   return()=>{active=false;abort.abort();};
- },[current,selected,readAttempt]);
+ },[current,selected,readAttempt,attachingRecap]);
  const characters=useMemo(()=>body===null?[]:Array.from(body),[body]);
  const selectedSection=sections.find(section=>section.section_id===passage);
  const passages=sections.filter(section=>section.char_start!==0||section.char_end!==characters.length);
- const visibleBody=selectedSection?characters.slice(selectedSection.char_start,selectedSection.char_end).join(''):body;
+ const selectedRecapPassage=recapPassages.find(section=>section.section_id===passage);
+ const visibleBody=selectedRecapPassage&&body!==null
+  ?new TextDecoder('utf-8',{ignoreBOM:true}).decode(new TextEncoder().encode(body).subarray(selectedRecapPassage.byte_start,selectedRecapPassage.byte_end))
+  :selectedSection?characters.slice(selectedSection.char_start,selectedSection.char_end).join(''):body;
  const sources=current?.catalogue.sources??[];
  const campaigns=[...new Set(sources.flatMap(s=>s.navigation.campaign_id?[s.navigation.campaign_id]:[]))].sort();
  const sessions=[...new Set(sources.filter(s=>!campaign||s.navigation.campaign_id===campaign).flatMap(s=>s.navigation.session_id?[s.navigation.session_id]:[]))].sort((a,b)=>a.localeCompare(b,undefined,{numeric:true}));
@@ -70,10 +77,12 @@ export function NativeSourceInspection({worldId,onChoose,disabled=false,initialK
      {!selected?<p>Choose a source to read its saved text.</p>:<><h3>{label(selected)}</h3>
       {selected.navigation.origin_matches_current_metadata===false&&<p>Current page name; the text below is the selected saved source version.</p>}
       {readFailure?<p role="alert">{readFailure}</p>:body===null?<p role="status">Opening exact source…</p>:<>
-       <label htmlFor={`${id}-passage`}>Read passage<select id={`${id}-passage`} value={passage} onChange={e=>setPassage(e.target.value)}><option value="">Whole source</option>{passages.map(section=><option key={section.section_id} value={section.section_id}>{section.label} · lines {section.line_start}–{section.line_end}</option>)}</select></label>
+       <label htmlFor={`${id}-passage`}>Read passage<select id={`${id}-passage`} value={passage} onChange={e=>setPassage(e.target.value)}><option value="">Whole source</option>{attachingRecap
+        ?recapPassages.map((section,index)=><option key={section.section_id} value={section.section_id}>Published passage {index+1}</option>)
+        :passages.map(section=><option key={section.section_id} value={section.section_id}>{section.label} · lines {section.line_start}–{section.line_end}</option>)}</select></label>
        {selectedSection&&<p role="status">Lines {selectedSection.line_start}–{selectedSection.line_end} of this saved source.</p>}
-       {!passages.length&&<p>This source has no smaller sections.</p>}
-       {onChoose&&<button type="button" disabled={disabled} onClick={()=>onChoose({schema:'dmb_authored_source_reference_v1',managed_world_id:worldId,native_world_id:current.scope.native_world_id,binding_version:current.scope.binding_version,knowledge_revision:current.scope.revision_id,source_artifact_id:selected.source_artifact.source_artifact_id,source_revision_id:selected.source_revision.source_revision_id,evidence_ref_id:selected.evidence_ref_ids[0],content_sha256:selected.source_revision.content_sha256,selection_kind:selectedSection?'section':'full_document',section_id:selectedSection?.section_id??null,label:label(selected)})}>{selectedSection?'Include passage':'Include source'}</button>}
+       {!(attachingRecap?recapPassages:passages).length&&<p>{attachingRecap?'This recap has no published passages to include.':'This source has no smaller sections.'}</p>}
+       {onChoose&&(!attachingRecap||selectedRecapPassage)&&<button type="button" disabled={disabled} onClick={()=>onChoose({schema:'dmb_authored_source_reference_v1',managed_world_id:worldId,native_world_id:current.scope.native_world_id,binding_version:current.scope.binding_version,knowledge_revision:current.scope.revision_id,source_artifact_id:selected.source_artifact.source_artifact_id,source_revision_id:selected.source_revision.source_revision_id,evidence_ref_id:selectedRecapPassage?.evidence_ref_id??selected.evidence_ref_ids[0],content_sha256:selected.source_revision.content_sha256,selection_kind:selectedRecapPassage||selectedSection?'section':'full_document',section_id:selectedRecapPassage?.section_id??selectedSection?.section_id??null,label:label(selected)})}>{selectedRecapPassage||selectedSection?'Include passage':'Include source'}</button>}
        <WorldPlanAgentAnswer answer={visibleBody!}/>
       </>}
       <details><summary>Source version</summary><p>{selected.source_artifact.source_artifact_id}</p><p>{selected.source_revision.source_revision_id}</p><p>Body SHA-256: {selected.source_revision.content_sha256}</p><p>Knowledge revision: {current.scope.revision_id}</p>{selectedSection&&<><p>Passage selector: markdown_sections_v1</p><p>Section: {selectedSection.section_id}</p><p>Lines: {selectedSection.line_start}–{selectedSection.line_end}</p></>}</details>
