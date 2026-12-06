@@ -93,7 +93,7 @@ export function SceneCardChoices({ choices, variant, actions = {}, onActivateGra
           <section key={choice.id} className={`shared-scene-choice${play ? ` play-decision${selected ? " is-resolved" : ""}` : ""}`}
             data-testid={play ? "play-decision" : undefined} data-element-id={choice.id} data-element-kind="choice" data-choice-id={choice.id}>
             <header className={`shared-scene-choice__header${play ? " play-decision-header" : ""}`}>
-              <p className={play ? "play-decision-kicker" : "shared-scene-card__kicker"}>Decision</p>
+              {!play && <p className="shared-scene-card__kicker">Decision</p>}
               <Title element={choice} level={3} className="shared-scene-choice__title" headingId={titleId} testId={play ? "play-decision-prompt" : undefined}
                 onActivateGraphNode={onActivateGraphNode} unsupportedMessage={unsupportedMessage} />
               {!play && choice.associatedSceneId ? <p className="shared-scene-choice__association">Associated scene: <code>{choice.associatedSceneId}</code></p> : null}

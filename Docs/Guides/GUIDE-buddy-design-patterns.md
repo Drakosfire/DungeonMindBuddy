@@ -122,6 +122,9 @@ and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.
   of scene content. Keep the entry action compact near the relevant scene
   controls. Give the fork editor and saved forks space when there is something
   to edit or read. Check the empty, editing, and populated states.
+- **Play decisions.** A decision heading should sit directly above the choices.
+  Keep the readable title and full button labels in a compact group that wraps
+  at narrow widths. Reserve extra space for authored framing and consequences.
 - **Plan at an intermediate window width.** When the account button wraps
   onto a row by itself, the shared header consumes another row and pushes the
   plan down while leaving most of that row empty. Check widths around the

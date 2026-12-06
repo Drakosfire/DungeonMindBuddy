@@ -872,6 +872,11 @@ describe("PlayCurrentMomentCockpit", () => {
       return saved;
     });
     const view = render(<WorldHarness initialRun={initialRun}/>);
+    expect(screen.queryByRole("heading", { name: "Session forks" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("button",{name:"Add session fork"}));
+    expect(screen.getByRole("heading", { name: "Session forks" })).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    expect(screen.getByRole("button", { name: "Add session fork" })).toHaveFocus();
     await user.click(screen.getByRole("button",{name:"Add session fork"}));
     await user.type(screen.getByRole("textbox",{name:"Fork title"}),"Follow the runner");
     await user.type(screen.getByRole("textbox",{name:"GM cue"}),"A runner drops the key.");

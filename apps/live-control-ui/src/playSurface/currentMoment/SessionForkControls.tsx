@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId, useRef, useState } from "react";
 import type { PlaySessionFork } from "../../api/types";
 import type { NativeRunbookSceneV2 } from "../runbook/nativeRunbookProjection";
 import { interceptPrimaryNavigationClick } from "../../chrome/appNavigation";
@@ -13,12 +13,14 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
   keepHref?: (fork: PlaySessionFork) => string;
 }) {
   const heading = useId();
+  const returnFocus = useRef(false);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [cue, setCue] = useState("");
   const [rejoin, setRejoin] = useState("");
   const canSave = !disabled && title.trim() && (!rejoin || scenes.some(scene => scene.id === rejoin));
   const close = () => {
+    returnFocus.current = true;
     setCreating(false);
     setTitle("");
     setCue("");
@@ -41,6 +43,17 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
   const keepLink = (fork: PlaySessionFork) => keepHref
     ? <a href={keepHref(fork)} onClick={interceptPrimaryNavigationClick}
       aria-label={`Keep ${fork.title} in adventure`}>Keep in adventure</a> : null;
+  const addFork = <button type="button" className="play-add-session-fork"
+    ref={button => {
+      if (button && returnFocus.current) {
+        returnFocus.current = false;
+        button.focus();
+      }
+    }}
+    disabled={disabled || forks.length >= 64}
+    onClick={() => setCreating(true)}>Add session fork</button>;
+  if (!creating && !available.length && (disabled || !returned.length)) return addFork;
+
   return <section aria-labelledby={heading} className="play-session-forks">
     <h3 id={heading}>Session forks</h3>
     {available.map(fork => <section key={fork.fork_id}>
@@ -55,7 +68,7 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
       <p><strong>{fork.title}</strong> · Visited</p>
       {keepLink(fork)}
     </section>) : null}
-    {!creating ? <button type="button" disabled={disabled || forks.length >= 64} onClick={() => setCreating(true)}>Add session fork</button> : <>
+    {!creating ? addFork : <>
       <label>Fork title<input value={title} onChange={event => setTitle(event.target.value)} maxLength={120} disabled={disabled} autoFocus /></label>
       <label>GM cue<textarea value={cue} onChange={event => setCue(event.target.value)} maxLength={8000} disabled={disabled} /></label>
       <label>Rejoin prepared scene<select value={rejoin} onChange={event => setRejoin(event.target.value)} disabled={disabled}>

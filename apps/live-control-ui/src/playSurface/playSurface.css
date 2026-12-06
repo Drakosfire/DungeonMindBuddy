@@ -463,12 +463,14 @@
 }
 
 /* Fork controls sit on the paper card but use dark button surfaces. */
-.play-session-forks button {
+.play-session-forks button,
+.play-add-session-fork {
   background: var(--play-surface-raised);
   color: var(--play-text);
 }
 
-.play-session-forks button:hover:not(:disabled) {
+.play-session-forks button:hover:not(:disabled),
+.play-add-session-fork:hover:not(:disabled) {
   background: var(--play-surface-active);
   color: var(--play-text);
 }
@@ -1004,6 +1006,45 @@
 
 .play-cockpit-center .play-body > :last-child {
   margin-block-end: 0;
+}
+
+.play-scene-board .shared-scene-card__content {
+  gap: 0.6rem;
+}
+
+.play-scene-board .shared-scene-choice {
+  padding: 0.5rem 0.65rem;
+}
+
+.play-scene-board :is(.play-decision-header, .play-session-forks) h3 {
+  margin: 0;
+  line-height: 1.3;
+}
+
+.play-scene-board .play-decision-options {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: 0.35rem;
+  margin-top: 0.4rem;
+}
+
+.play-scene-board .play-decision-option {
+  min-height: 2.25rem;
+  padding: 0.32rem 0.55rem;
+  font-size: 0.95rem;
+}
+
+.play-scene-board .play-session-forks {
+  margin: 0;
+  padding: 0.6rem;
+}
+
+.play-scene-board .play-add-session-fork {
+  justify-self: start;
+  min-height: 2rem;
+  padding: 0.3rem 0.55rem;
+  font-size: 0.9rem;
+  border: 1px solid var(--play-border);
+  border-radius: 0.35rem;
 }
 
 .play-scene-board .play-kicker {
