@@ -190,11 +190,11 @@ export function PlaySessionContentEditor({
       createPortal(<p className="play-inline-scene-notice">Edit the source document to change this card’s structure or content.</p>, bodyTarget)}
     {canRender && editing && createPortal(
       <ComponentLoadBoundary key={`${mediaIdentity}:${editorEpoch}`} label="scene editor" retry={() => setEditorEpoch(value => value + 1)}>
-      <PlaySessionVisualEditor
-      content={imported.doc}
-      editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
-      documentKey={`${mediaIdentity}:${controller.state.editorRevision}:${editorEpoch}`}
-      onUpdate={updateFromVisual} onEditorChange={setVisualEditor} />
+        <PlaySessionVisualEditor
+          content={imported.doc}
+          editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
+          documentKey={`${mediaIdentity}:${controller.state.editorRevision}:${editorEpoch}`}
+          onUpdate={updateFromVisual} onEditorChange={setVisualEditor} />
       </ComponentLoadBoundary>, bodyTarget)}
     <section className="play-session-content" data-save-state={controller.state.saveState} aria-label="Play session copy">
 
