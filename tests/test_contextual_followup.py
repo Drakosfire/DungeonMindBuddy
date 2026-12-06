@@ -492,3 +492,35 @@ def test_contextual_opening_authenticates_the_vote_before_selecting_read_only_wo
         tampered["state"]["interaction"].update(context_change)
         with pytest.raises(ValueError, match="eligible transcript-only"):
             verify_build_intent_opening(tampered, response, menu_digest=menu)
+
+
+@pytest.mark.parametrize(("selected", "weights", "expected"), [
+    ("prepare_image", {"prepare_image": 0.5, "discuss": 0.5}, "clarify_request"),
+    ("write_current_page", {"prepare_image": 0.5, "discuss": 0.5}, None),
+    ("prepare_image", {"prepare_image": 0.6, "discuss": 0.6}, None),
+])
+def test_build_opening_clarifies_a_valid_tied_work_vote(selected, weights, expected):
+    from generationengine.types import ChoiceDecisionAnswer, DecisionResult, InferenceObservation
+    from application_state.agent_conversation.build_intentional_response import (
+        SCOPED_BUILD_MENU_DIGEST, opening_work_question, verify_build_intent_opening,
+    )
+
+    menu = SCOPED_BUILD_MENU_DIGEST
+    question = opening_work_question(menu)
+    wire = {
+        "model": "jev-1.14.0",
+        "state": {"user_question": "Let's design an interior map.", "interaction": {"surface": "build"}},
+        "questions": {"requested_work": question},
+    }
+    response = DecisionResult(
+        answers={"requested_work": ChoiceDecisionAnswer(selected=selected,
+            probabilities={label: weights.get(label, 0) for label in question["criteria"]})},
+        observation=InferenceObservation(provider="typesafe", resolved_model="jev-1.14.0",
+            response_model="jev-1.14.0", latency_ms=1, retry_count=0, state="completed",
+            provider_attempt_count=1),
+    ).model_dump(mode="json")
+    if expected is None:
+        with pytest.raises(ValueError, match="Invalid actual semantic selection"):
+            verify_build_intent_opening(wire, response, menu_digest=menu)
+    else:
+        assert verify_build_intent_opening(wire, response, menu_digest=menu) == expected
