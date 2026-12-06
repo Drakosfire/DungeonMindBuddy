@@ -3605,8 +3605,17 @@ def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_pag
 def test_pending_writer_dispatch_binds_actual_sdk_bytes_and_rules_then_grants_entry_once(monkeypatch, renewed):
     from datetime import timedelta
     from types import SimpleNamespace
+    from application_state.agent_conversation import rules_authority_store
     from application_state.agent_conversation.native_writer import verify_input_records
     with pending_writer_dispatch_case(monkeypatch) as (state, adapter, rules, writer, prepared):
+        admit = rules_authority_store.admit_native_writer_input_locked
+        prefixes = []
+
+        def record_admission(*args, **kwargs):
+            prefixes.append(kwargs["admitted_prefix"])
+            return admit(*args, **kwargs)
+
+        monkeypatch.setattr(rules_authority_store, "admit_native_writer_input_locked", record_admission)
         if renewed:
             state.turn = state.turn.model_copy(deep=True, update={
                 'revision': state.turn.revision + 1,
@@ -3614,6 +3623,7 @@ def test_pending_writer_dispatch_binds_actual_sdk_bytes_and_rules_then_grants_en
             })
             adapter.fence.renewer.update_turn(state.turn)
         assert writer.authorize(prepared)
+        assert prefixes == [None]  # This fixture's open access callback receives the mutable Turn.
         assert state.rules_revision == 2 and state.persisted == 3
         events = state.rules_payload['events']
         assert [event['kind'] for event in events] == ['provider_authorized', 'provider_included']

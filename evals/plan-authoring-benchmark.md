@@ -25,6 +25,8 @@ The [source append transaction check](../tests/application_state/test_surface_na
 
 The [writer selection prefix check](../Docs/Design/DECISION-action-and-retrieval.md#reuse-the-locked-prefix-for-writer-selection) compares the authorization and closure suffixes against the full codec and refuses mutation by an open callback after the exact selection proof.
 
+The [writer admission check](../tests/application_state/test_surface_native_writers.py) verifies one full execution binding when the detached slice exactly matches the locked prefix. A changed prefix or replay verifies the sliced prefix separately. Check the exact writer request, Rules inclusion and one-shot send in both paths.
+
 The [ordinary published recap checks](../tests/test_native_direct_source_selection.py) verify that an eligible passage packet goes directly to writer authorization after retrieval, including when Build carries a working draft. Check that the exact draft reaches the writer once, the extra Jev call and its selection receipt disappear, exact citations reopen, and replay sends no provider requests. Check that a packet over the bound or with a whole-document read still uses the relevance decision.
 
 The [opening checkpoint check](../Docs/Design/DECISION-action-and-retrieval.md#use-the-shared-checkpoint-from-ordinary-builds-opening-authorization) verifies that ordinary Build stores the initial provider authorization and SDK entry in its shared suffix, with exact prompt capture and downstream recovery.

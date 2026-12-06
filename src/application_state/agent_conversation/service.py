@@ -2327,7 +2327,7 @@ class AgentConversationService:
                     prospective,fresh = admit_native_writer_input_locked(conn,turn,prospective,event,
                         expected_revision=native_writer_proof["expected_rules_revision"],
                         prepared_request_json=native_writer_proof["prepared_request_json"],
-                        work_proof=native_writer_proof["work_proof"])
+                        work_proof=native_writer_proof["work_proof"], admitted_prefix=execution)
                 except (ValueError,KeyError,TypeError,AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 if not fresh:
@@ -3132,11 +3132,12 @@ class AgentConversationService:
             execution = turn.graph_context_execution
             if authorization.sequence != len(execution.events):
                 raise ApplicationStateConflictError('Pending writer authorization has a stale sequence')
+            locked_turn = _locked_pending_append_input(turn, authorize_current_access)
             try:
                 prospective = execution.model_copy(update={'events': [*execution.events, authorization]})
                 prospective, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
-                    work_proof=work_proof)
+                    work_proof=work_proof, admitted_prefix=execution if locked_turn is not None else None)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if fresh is not True:
@@ -3152,7 +3153,7 @@ class AgentConversationService:
                 else:
                     updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
                         expected_revision=expected_revision, execution=prospective,
-                        locked_turn=_locked_pending_append_input(turn, authorize_current_access))
+                        locked_turn=locked_turn)
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
             return updated, True
