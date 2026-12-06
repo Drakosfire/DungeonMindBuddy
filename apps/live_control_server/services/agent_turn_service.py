@@ -2003,6 +2003,7 @@ class _ClaimFence:
                             "authorize_native_body_search", "observe_native_body_search",
                             "authorize_pending_native_read", "observe_pending_native_read",
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
+                            "authorize_pending_build_opening_with_prompt",
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                             "record_pending_build_writer_selection", "read_pending_app_pages",
                             "observe_pending_build_app_catalog", "settle_pending_build_source",

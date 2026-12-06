@@ -138,11 +138,54 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert trace.native_assertion_steps is None
 
 
-def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(lane, tmp_path, monkeypatch):
-    from apps.live_control_server.services import plan_source_turn
+@pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry"])
+def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
+        lane, tmp_path, monkeypatch, entry_refusal):
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
+
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
 
     def unexpected_preparation(*args, **kwargs):
         pytest.fail("An anchored Build discussion attempted preparation")
+
+    if entry_refusal == "checkpoint":
+        guard = repository.guard_retrieval_checkpoint
+
+        def replace_opening_checkpoint(conn, turn, image):
+            preceding = turn.graph_context_execution.events[-1]
+            assert type(preceding) is t.ProviderAttemptAuthorizedEventV5
+            assert preceding.context_phase == "select"
+            with conn.transaction(force_rollback=True):
+                assert conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
+                    "WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
+                guard(conn, turn, image)
+
+        monkeypatch.setattr(repository, "guard_retrieval_checkpoint", replace_opening_checkpoint)
+
+    if entry_refusal in {"request", "access", "expiry"}:
+        enter = AgentConversationService.enter_pending_app_page_sdk
+        reached_entry = []
+
+        def reject_opening_entry(service, *args, **kwargs):
+            turn, _ = kwargs["checkpoint_handoff"].committed
+            preceding = turn.graph_context_execution.events[-1]
+            assert type(preceding) is t.ProviderAttemptAuthorizedEventV5
+            assert preceding.context_phase == "select"
+            reached_entry.append(preceding.provider_attempt_id)
+            with monkeypatch.context() as patch:
+                if entry_refusal == "request":
+                    kwargs["prepared_request_json"] += " "
+                elif entry_refusal == "access":
+                    patch.setattr(PendingBuildWorldAccess, "__call__", lambda *_: False)
+                else:
+                    patch.setattr(repository, "database_clock", lambda _: turn.claim_expires_at)
+                return enter(service, *args, **kwargs)
+
+        monkeypatch.setattr(AgentConversationService, "enter_pending_app_page_sdk", reject_opening_entry)
 
     def send(client, _world, body, _decisions):
         body["build_authored_references"] = None
@@ -152,6 +195,14 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(lane,
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
         message="Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
+    if entry_refusal is not None:
+        assert case.response.status_code >= 400, case.response.text
+        assert not case.decisions.calls and not case.writer.calls
+        assert not any(type(event) is t.ProviderOutcomeEventV1 and event.outcome == "sdk_entered"
+                       for event in case.turn.graph_context_execution.events)
+        if entry_refusal != "checkpoint":
+            assert len(reached_entry) == 1
+        return
     assert case.response.status_code == 200, case.response.text
     opening, = case.decisions.calls
     assert set(json.loads(opening.content)["questions"]) == {"requested_work", "source_need"}
@@ -161,6 +212,10 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(lane,
     assert intent.controller_attempt_id == resolution.controller_attempt_id
     assert intent.discussion_scope == "anchored"
     assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
+    (trace,) = [row for row in traces if row.get("jev_transport")]
+    entry = next(row for row in trace["app_storage"] if row["operation"] == "enter_pending_app_page_sdk")
+    assert "turn_decode_validation" not in entry["metrics"]
+    assert entry["metrics"]["commit"]["count"] == 1
 
 
 @pytest.mark.parametrize('mode', ['legacy', 'pending', 'recover', 'cited-recover'])
@@ -4234,7 +4289,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                for row in writer_steps)
     for method in ('enter_pending_app_page_sdk', 'record_pending_app_controller_outcome'):
         ballot_rows = [row for row in storage[:writer_start] if row['operation'] == method]
-        assert sum('turn_decode_validation' not in row['metrics'] for row in ballot_rows) == len(selections)
+        opening_reuse = int(method == 'enter_pending_app_page_sdk')
+        assert sum('turn_decode_validation' not in row['metrics'] for row in ballot_rows) == len(selections) + opening_reuse
     assert len(guarded_writers) == 1
     assert len(guarded_sources) == len(locked_source_observations) == 1
     [direct_observation] = [row for row in trace['app_storage'] if row['operation'] == 'observe_native_direct_sources']
