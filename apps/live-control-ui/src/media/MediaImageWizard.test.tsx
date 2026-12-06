@@ -57,6 +57,7 @@ describe('MediaImageWizard', () => {
     selectedWorld.worldId = 'elderwyld';
     render(<MediaImageWizard onClose={() => {}} initialView="library" port={api} />);
     expect(screen.getByRole('region', { name: 'Image library' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to studio' })).toHaveFocus();
     await waitFor(() => expect(api.list).toHaveBeenCalledExactlyOnceWith('', 'elderwyld'));
     expect(api.generate).not.toHaveBeenCalled();
   });

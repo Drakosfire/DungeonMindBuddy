@@ -262,7 +262,7 @@ function WorldImageWizard({ worldId, onClose, onChoose, initialPrompt = '', init
       <p className="media-image-wizard__phase" role="status" title={phase}>{phase}</p>
       <div className="media-image-wizard__actions">
         {placing && <button type="button" onClick={cancelPlacement}>Cancel placement</button>}
-        {libraryOpen && <button type="button" onClick={showCreate}>Back to studio</button>}
+        {libraryOpen && <button type="button" autoFocus={initialView === "library"} onClick={showCreate}>Back to studio</button>}
       {completion && (collapsed || libraryOpen || !result?.images.some(image => image.asset_id === completion.asset_id)) && <button type="button" disabled={placing || saving !== null} onClick={() => { setCollapsed(false); void reopen(completion.asset_id); }} aria-label="Open generated image in library">View generated image</button>}
       {!collapsed && !libraryOpen && <>
         <button type="button" disabled={pending || placing || saving !== null || !configured || !libraryReady || !model || !prompt.trim()} onClick={submit} aria-label={pending ? 'Generating your image…' : result ? 'Generate another image' : 'Generate image'} title={result ? 'Generate another image' : 'Generate image'}>{pending ? 'Generating…' : result ? 'Regenerate' : 'Generate'}</button>

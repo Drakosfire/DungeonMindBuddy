@@ -2550,13 +2550,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     {id:'plan-generation',label:'Open Statblocks',step:'generation',target:navigationPlan,impact:'projection',unavailable:!navigationPlan?'Select and verify the saved Plan first.':undefined,perform:async request=>{if(request.isCurrent()&&!await openSceneEncounterTool('statblock-workbench'))throw new Error('Statblocks is not available.');}},
     {id:'plan-images',label:'Open Image Studio',step:'image',target:navigationPlan,impact:'projection',perform:request=>{if(request.isCurrent()&&!imageStudio.open())throw new Error('Image Studio is not available.');}},
   ]});
-  const mediaState = useRef<DocumentMediaState | null>(null);
-  mediaState.current = editor ? { editor, identity: mediaIdentity,
+  const mediaState = useRef<((position?: number) => DocumentMediaState | null) | null>(null);
+  mediaState.current = position => editor && !editor.isDestroyed ? { editor, identity: mediaIdentity,
     version: `${revisionRef.current}:${editGenerationRef.current}:${editorIdentity}:${cardScopeEpoch.current.generation}`,
-    canEdit: Boolean(documentId) && !composing && !sourceEditing && (!cardsViewActive || focusedCardEditable) && planCardSelectionAllowed(editor) && !fidelityBlocked && !recoveryConflict
+    canEdit: Boolean(documentId) && !composing && !sourceEditing && (!cardsViewActive || focusedCardEditable) && planCardSelectionAllowed(editor, position) && !fidelityBlocked && !recoveryConflict
       && pendingWriteRef.current === null && isCurrentEditTarget(),
   } : null;
-  const mediaBridge = useMemo(() => createDocumentMediaBridge(() => mediaState.current), [mediaIdentity]);
+  const mediaBridge = useMemo(() => createDocumentMediaBridge(position => mediaState.current?.(position) ?? null), [mediaIdentity]);
 
   const focusTitle = (() => {
     if (!selectedPlayableTarget || savedCardProjection?.status !== "ready") return null;

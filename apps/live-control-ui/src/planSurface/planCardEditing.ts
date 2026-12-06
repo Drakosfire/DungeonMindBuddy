@@ -63,11 +63,17 @@ export function renameFocusedPlanCard(editor: Editor, sceneId: string, title: st
   return editor.state.doc.eq(transaction.doc);
 }
 
-export function planCardSelectionAllowed(editor: Editor) {
+export function planCardSelectionAllowed(editor: Editor, placementPosition?: number) {
   const scope = planCardScopeKey.getState(editor.state);
   if (!scope?.active) return true;
   const range = planCardRange(editor.state.doc, scope.sceneId);
-  return Boolean(range && editor.state.selection.from >= range.from && editor.state.selection.to <= range.to);
+  if (!range) return false;
+  if (placementPosition !== undefined) {
+    const point = editor.state.doc.resolve(placementPosition);
+    const after = point.depth ? point.after(1) : placementPosition;
+    return placementPosition >= range.heading && after >= range.from && after <= range.to;
+  }
+  return editor.state.selection.from >= range.from && editor.state.selection.to <= range.to;
 }
 export function setPlanCardScope(editor: Editor, scope: CardScope) {
   const old = planCardScopeKey.getState(editor.state);

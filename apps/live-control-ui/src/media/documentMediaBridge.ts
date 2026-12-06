@@ -12,17 +12,17 @@ export type DocumentMediaBridge = {
 };
 
 /** No document/store semantics here: the mounted host owns its writer and version. */
-export function createDocumentMediaBridge(getCurrent: () => DocumentMediaState | null): DocumentMediaBridge {
+export function createDocumentMediaBridge(getCurrent: (position?: number) => DocumentMediaState | null): DocumentMediaBridge {
   const applied = new WeakSet<DocumentMediaCapture>();
-  function same(start: DocumentMediaState) {
-    const now = getCurrent();
+  function same(start: DocumentMediaState, position?: number) {
+    const now = getCurrent(position);
     return !!now?.canEdit && !now.editor.isDestroyed && now.editor.isEditable && now.editor === start.editor
       && now.identity === start.identity && now.version === start.version;
   }
   return {
     captureAt(position) {
-      const start = getCurrent();
-      if (!start || !same(start)) throw new Error('Open the editable document before placing this image.');
+      const start = getCurrent(position);
+      if (!start || !same(start, position)) throw new Error('Open the editable document before placing this image.');
       return { ...start, fixed: true, caret: position, editorJson: JSON.stringify(start.editor.getJSON()) };
     },
     async pickInsertion(options) {
@@ -36,7 +36,7 @@ export function createDocumentMediaBridge(getCurrent: () => DocumentMediaState |
     },
     insert(capture, assetId, alt) {
       if (applied.has(capture)) throw new Error('This image has already been placed.');
-      if (!same({ ...capture, canEdit: true }) || !MEDIA_ASSET_ID.test(assetId)) throw new Error('The document changed. Place the image again.');
+      if (!same({ ...capture, canEdit: true }, capture.fixed ? capture.caret : undefined) || !MEDIA_ASSET_ID.test(assetId)) throw new Error('The document changed. Place the image again.');
       const admitted = admitMarkdownInsertion(mediaMarkdown(assetId, alt));
       if (!capture.fixed && (!capture.editor.state.selection.empty || capture.editor.state.selection.from !== capture.caret)) {
         throw new Error('The page or insertion point changed. Place the image again.');
