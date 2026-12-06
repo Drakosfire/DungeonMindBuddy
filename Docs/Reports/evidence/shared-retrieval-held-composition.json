@@ -394,6 +394,34 @@
       "fixture_passed": true,
       "owned_app_cleaned_up": true,
       "limits": "The probes warm the session and other database caches and run inside the fixture critical path. The instrumented wall time is excluded from the fixed pair. No fresh-session counterfactual or production latency claim. An initial instrumentation attempt recursed into EXPLAIN, failed transaction nesting, and produced no measurement. The corrected probe matches only the original UPDATE."
+    },
+    "guard_shape_trial": {
+      "method": "For each savepoint, replace the function with the exact current definition or one ordered CASE over the same four predicates. Reinstall both shapes to invalidate the existing guard plan. Run EXPLAIN ANALYZE of the same writer UPDATE and roll back before the next arm and the real write.",
+      "sequence": [
+        {
+          "arm": "original",
+          "statement_execution_ms": 46.832,
+          "trigger_ms": 45.503
+        },
+        {
+          "arm": "combined",
+          "statement_execution_ms": 45.545,
+          "trigger_ms": 44.601
+        },
+        {
+          "arm": "combined",
+          "statement_execution_ms": 44.174,
+          "trigger_ms": 43.413
+        },
+        {
+          "arm": "original",
+          "statement_execution_ms": 39.23,
+          "trigger_ms": 38.474
+        }
+      ],
+      "fixture_passed": true,
+      "owned_app_cleaned_up": true,
+      "disposition": "One alternating sequence with overlapping guard times. No evidence for changing the guard shape. The fixture reached writer-ready with the same four Jev hashes, ordered evidence hash and writer packet. No serving or causal latency estimate."
     }
   }
 }
