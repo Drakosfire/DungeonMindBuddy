@@ -507,7 +507,7 @@ def test_ordinary_build_asks_for_placement_before_source_lookup(lane, tmp_path, 
     assert not BuildProposalService().list(case.world, case.turn.conversation_id)
 
 
-STAFL_REQUEST = "Build a timeline for Stafl. Include his offer to identify items."
+STAFL_REQUEST = "Build a timeline of Stafl's impact in the early sessions."
 STAFL_QUESTION = ("Where should the Stafl timeline go on this page—which existing paragraph should I use "
                   "as an anchor, and should I insert it before or after that paragraph?")
 STAFL_EDITOR = (
@@ -689,7 +689,7 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
         continuation.update(turn_id=str(uuid4()), message=(
             "Continue my original Build request using my answers below.\n\n"
             f"Original request:\n{STAFL_REQUEST}\n\n"
-            f"My answers to your clarifying questions:\n\nQuestion: {STAFL_QUESTION}\nMy answer: {answer}"
+            f"My answer: {answer}"
         ))
         revision = AgentConversationService().get_world_pointer(world).revision
         continuation["build_draft_context"]["expected_pointer_revision"] = revision
@@ -1480,16 +1480,22 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if candidate['kind'] == 'Saved authored Worldbuilding page'
                     and candidate['label'] in optional_contents)
             if stafl_target and candidates:
-                sections = {i for i, c in enumerate(candidates)
+                from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
+
+                section = next((i for i, c in enumerate(candidates)
                     if c["kind"] == "Exact source section"
                     and "Longmont Session 3" in c["label"]
                     and (" · Event: " in c["label"]
-                         or "identify" in c["label"].partition(" · matched terms: ")[2].split(", "))}
+                         or "stafl" in c["label"].partition(" · matched terms: ")[2].split(", "))), None)
                 navigation = {i for i, c in enumerate(candidates)
                     if c["kind"] == "Source lexical navigation; not evidence or semantic completeness"}
+                direct_recap = {i for i, c in enumerate(candidates)
+                    if c["kind"] == DIRECT_RECAP_PASSAGE_KIND and "Longmont Session 3" in c["label"]}
                 excerpt_already_open = any("Longmont Session 3" in row["label"]
                     for row in body["state"].get("examined_subjects", []))
-                selected = set() if excerpt_already_open else sections or navigation
+                selected = set()
+                if not excerpt_already_open:
+                    selected = {section} if section is not None else navigation or direct_recap
             if failure == "deferred_graph_citation":
                 objects = {i for i, c in enumerate(candidates) if "Native Graph object;" in c["kind"]}
                 selected = objects | selected if direct_source == 'mixed' else objects
