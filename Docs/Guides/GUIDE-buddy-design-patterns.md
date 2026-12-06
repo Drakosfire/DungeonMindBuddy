@@ -115,6 +115,24 @@ Follow the [appearance and authored-content contract](../Design/ARCHITECTURE-sur
 [semantic tokens](../../apps/live-control-ui/src/ui/tokens.css),
 and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.md).
 
+## Layout counterexamples from Play and Plan
+
+- **Play with no session forks.** A full-width card with a heading, generous
+  padding, and one Add session fork button gives an optional action the weight
+  of scene content. Keep the entry action compact near the relevant scene
+  controls. Give the fork editor and saved forks space when there is something
+  to edit or read. Check the empty, editing, and populated states.
+- **Plan at an intermediate window width.** When the account button wraps
+  onto a row by itself, the shared header consumes another row and pushes the
+  plan down while leaving most of that row empty. Check widths around the
+  actual wrap point. Keep related controls together and let secondary actions
+  use an existing disclosure when space runs short. Preserve visible and
+  reachable navigation, World selection, plan title, and Save.
+
+In both cases, judge the space a control takes in the surrounding workflow.
+Check what remains visible before scrolling and keep control targets easy to
+activate.
+
 ## Before handing off a UI change
 
 1. Identify the applicable pattern and reuse its shared owner. Put a new shared
