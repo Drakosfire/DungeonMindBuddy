@@ -1,5 +1,6 @@
 """Real APP admission/claim/read fence. No providers or retained product state."""
 
+from contextlib import contextmanager
 from importlib import import_module
 import json
 
@@ -17,6 +18,7 @@ from application_state.errors import (
     ApplicationStateMigrationError,
     ApplicationStateValidationError,
 )
+from application_state.storage_observation import observe_storage
 from tests.application_state.test_agent_conversation_postgres import _new
 from tests.test_surface_native_execution import controller, execution, native_writer
 from tests.test_surface_native_context import seal
@@ -60,12 +62,14 @@ def test_actual_shared_native_accept_claim_replay_and_generic_dispatch_refusal(
     assert AgentConversationService().list_turns(sub.world_id, sub.conversation_id) == [
         accepted
     ]
-    claim = service.claim_turn(
-        sub.world_id,
-        sub.conversation_id,
-        accepted.turn_id,
-        expected_revision=accepted.revision,
-    )
+    with observe_storage() as fresh_storage:
+        claim = service.claim_turn(
+            sub.world_id,
+            sub.conversation_id,
+            accepted.turn_id,
+            expected_revision=accepted.revision,
+        )
+    assert fresh_storage['turn_decode_validation'].count == 1
     turn = claim.turn
     assert claim.disposition == "claimed" and turn.attempt == 1
     assert (
@@ -109,11 +113,34 @@ def test_actual_shared_native_accept_claim_replay_and_generic_dispatch_refusal(
             "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' WHERE turn_id=%s",
             (turn.turn_id,),
         )
-    reclaimed = service.claim_turn(
-        sub.world_id, sub.conversation_id, turn.turn_id, expected_revision=turn.revision
-    )
+    with observe_storage() as reclaim_storage:
+        reclaimed = service.claim_turn(
+            sub.world_id, sub.conversation_id, turn.turn_id, expected_revision=turn.revision
+        )
+    assert reclaim_storage['turn_decode_validation'].count == 2
     assert reclaimed.disposition == "claimed" and reclaimed.turn.attempt == 2
     assert reclaimed.turn.graph_context_receipt == sub.graph_context_receipt
+
+
+def test_first_turn_claim_acknowledgement_loss_reopens_the_same_live_claim(application_state_dsn, monkeypatch):
+    service, sub, accepted = accept('build')
+    transaction = service._transaction
+
+    @contextmanager
+    def lose_ack(*args, **kwargs):
+        with transaction(*args, **kwargs) as conn:
+            yield conn
+        raise RuntimeError('Lost claim acknowledgement')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(service, '_transaction', lose_ack)
+        with pytest.raises(RuntimeError, match='Lost claim acknowledgement'):
+            service.claim_turn(sub.world_id, sub.conversation_id, accepted.turn_id, expected_revision=accepted.revision)
+    replay = service.claim_turn(sub.world_id, sub.conversation_id, accepted.turn_id, expected_revision=accepted.revision)
+    assert replay.disposition == 'pending' and replay.turn.attempt == 1
+    assert replay.turn.revision == accepted.revision + 1
+    assert replay.turn.graph_context_execution == accepted.graph_context_execution
+    assert service.inspect_turn(world_id=sub.world_id, turn_id=accepted.turn_id) == replay.turn
 
 
 def test_shared_retained_authorization_is_nonreclaimable_and_keeps_telemetry(

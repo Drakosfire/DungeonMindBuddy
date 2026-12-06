@@ -1282,6 +1282,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         admission, = [row for row in logged['retrieval_work']
                       if row['operation'] == 'turn_admission_receipt_preparation']
         acceptance, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_accept']
+        claim, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_claim']
+        assert claim['metrics']['turn_decode_validation']['count'] == 1
         assert not admission['failed']
         assert 0 <= admission['start_offset_ms'] <= admission['end_offset_ms'] <= acceptance['start_offset_ms']
         assert acceptance['end_offset_ms'] <= logged['jev_transport'][0]['dispatch_offset_ms']
