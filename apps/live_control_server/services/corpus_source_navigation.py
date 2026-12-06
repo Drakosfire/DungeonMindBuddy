@@ -544,7 +544,7 @@ class NativeBodyNavigation:
                 from .native_source_candidate_scope import (
                     chronological_passage_handles, preceding_recap_passage_handles, rare_named_section_handles,
                 )
-                chronology = chronological_passage_handles(
+                chronology, _ = chronological_passage_handles(
                     scope_text, {row.handle: hits[row.handle] for row in sections},
                     addresses, self._source_display)
                 if chronology:

@@ -57,7 +57,7 @@ The [selected body batch check](../tests/test_surface_native_build_ordinary.py) 
 
 Published recap geometry uses bounded term nomination in the default ordinary source search. The [unnamed recap check](../tests/test_native_direct_source_selection.py) exercises the existing search and read actions with exact citation reopening and refuses full-body discovery for that recap. Older unnamed recaps need publication coverage before their legacy search path can retire.
 
-The [published recap shortlist check](../tests/test_native_corpus_source_access.py) preserves rare explicit name matches before text acquisition on a truncated search. Chronological and complete shortlists retain their order. Verify one nomination and one bounded open with the same transfer authority and explicit partial coverage.
+The [published recap shortlist check](../tests/test_native_corpus_source_access.py) preserves rare name matches and explicit route priority. On a truncated search, inferred chronology breaks ties between passages with equal matched-term counts. Verify one nomination and one bounded open with the same transfer authority and explicit partial coverage.
 
 The [ordinary Plan ballot check](../tests/test_agent_native_corpus_sources.py) keeps a bounded published passage alongside stronger legacy lexical matches. It exercises selection through the actual opening Jev request, one authorized passage read, and exact citation reopening.
 
