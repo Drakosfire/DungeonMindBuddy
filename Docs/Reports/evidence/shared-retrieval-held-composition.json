@@ -116,5 +116,181 @@
       "graph_settlement": -1,
       "writer_authorization": -2
     }
+  },
+  "saved_page_settlement_composition": {
+    "main": "f48bc4352523050e9577afe7f2af238340df200c",
+    "previous_composition": {
+      "commit": "22a5d2f9c298f2f4ab214a4a21a85eef4bb7834d",
+      "tree": "03633b25bbbe31a13300b24e9fb8d26d5afc611e"
+    },
+    "input_pr_heads": {
+      "6234": "cbaf1ed1eb6dac0b8f430c941cc6a1ba631827c5",
+      "6235": "795fedd8d2fac6b04d1c23260aca30a85225c9ae",
+      "6236": "fba597dea031a7d771a0cd1c18c5e7b6615cd412",
+      "6237": "f8175f9544decb4cb3f0bdaa4210620be8464f19"
+    },
+    "suffix_readback_executable_overlay": {
+      "local_commit": "4b70bc62a3fdf04d5405ab05c869c6416053665d",
+      "pr_commit": "8d4f9d68cda2c38cfac0d8d4416bbc5d6b9e89aa",
+      "stable_patch_id": "b4a0a000515868ffa08383301bf73de6c5f144f1"
+    },
+    "commit": "917b72ca04d6f493d9a105cfc49147356bd493d9",
+    "tree": "bc9d8b6a212cbee3fd364d55bf82b1ce883a4992",
+    "core_fixture_commit": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+    "recap_cap": "Shipped #6161. The older #5924 mixed-order draft is outside this composition.",
+    "focused_checks": {
+      "passed": 20,
+      "failed": 0,
+      "app_clone_removed": true,
+      "nodes": [
+        "tests/test_surface_native_build_ordinary.py::test_ordinary_anchored_discussion_uses_one_opening_without_preparation[None]",
+        "tests/test_surface_native_build_ordinary.py::test_broad_lookup_puts_saved_page_on_shared_ballot[True]",
+        "tests/test_surface_native_build_ordinary.py::test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails[True]",
+        "tests/test_surface_native_build_ordinary.py::test_saved_page_ballot_refuses_replaced_checkpoint_before_io",
+        "tests/test_surface_native_build_ordinary.py::test_stafl_restarts_after_final_observation_and_reaches_writer",
+        "tests/test_native_plan_assertions.py::test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation[anchored]",
+        "tests/test_plan_authored_references.py::test_ordinary_plan_batches_pages_selected_with_graph_and_source[same-ballot]",
+        "tests/test_plan_authored_references.py::test_ordinary_plan_batches_pages_selected_with_graph_and_source[second-hop]",
+        "tests/test_plan_authored_references.py::test_ordinary_plan_selects_two_saved_pages_in_one_wave[second-unavailable]",
+        "tests/test_plan_authored_references.py::test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening",
+        "tests/test_native_plan_assertions.py::test_plan_reclaims_the_committed_graph_opening_checkpoint",
+        "tests/test_play_authored_source_references.py::test_play_ordinary_selective_preparation_follows_admitted_intent[work]",
+        "tests/test_play_authored_source_references.py::test_play_ordinary_selective_preparation_follows_admitted_intent[graph]",
+        "tests/test_play_authored_source_references.py::test_play_checkpoint_reopens_unknown_acquisition_without_reposting",
+        "tests/test_native_direct_source_selection.py::test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order[mixed]",
+        "tests/test_native_direct_source_selection.py::test_ordinary_direct_recaps_share_passage_read_and_reopen_citations[byte-limit-refusal]",
+        "tests/test_surface_native_authored_references.py::test_attached_graph_support_spends_from_the_attempt_recap_allowance"
+      ]
+    },
+    "mixed_plan_writer_off_pair": {
+      "standalone": {
+        "page_and_grant": [
+          {
+            "operation": "read_plan_saved_pages",
+            "elapsed_ms": 7.300000000000068,
+            "commit": 1,
+            "sql_select": 15,
+            "sql_mutation": 2,
+            "turn_decode_validation": 0
+          },
+          {
+            "operation": "authorize_native_body_reads",
+            "elapsed_ms": 6.600000000000023,
+            "commit": 1,
+            "sql_select": 12,
+            "sql_mutation": 2,
+            "turn_decode_validation": 0
+          }
+        ],
+        "dispatch_to_writer_ready_ms": 908.544
+      },
+      "combined": {
+        "page_and_grant": [
+          {
+            "operation": "read_plan_saved_pages",
+            "elapsed_ms": 7.7000000000000455,
+            "commit": 1,
+            "sql_select": 15,
+            "sql_mutation": 2,
+            "turn_decode_validation": 0
+          }
+        ],
+        "dispatch_to_writer_ready_ms": 751.412
+      },
+      "matched": {
+        "jev_sha256": [
+          "54354550adea1332ea9fde1ccda917e6ddb79ce37efdde96cd5e8ed9c12eb89a",
+          "bdacac9fe3bbecaca4f9e9392b6d9332ace3b35edd9e7462e1fb6f9aa8168602",
+          "efb4b326f5c6117b0d9e8717ff8f90a5c72d04b2c9cb7bb32c75e835859d707a",
+          "c6e226a60ea86df337212dc022b2ec2957f1f09b7d2405eb30e7e3f6051e3019"
+        ],
+        "writer_bytes": 5213,
+        "writer_sha256": "214478577c9252dddd3074c36b87427ce79444e8ddd00c21097e350daeea4338",
+        "ordered_evidence": [
+          {
+            "kind": "page",
+            "sha256": "fdcf1a06d1f0a4326aae98b1145c79b445467ec37bcb79ee26a7071bfed95092"
+          },
+          {
+            "kind": "page",
+            "sha256": "dbe6b932f20f36b2222f7416502965404f12132de46267a24ee4272bbd9e98e6"
+          },
+          {
+            "kind": "body",
+            "sha256": "ec0eb2bc34a478ef7ed9704f07b41847cf105b6ab90f01713ae66f154bb522b9"
+          }
+        ]
+      },
+      "limits": "The Graph scopes include negative admission probes. The page-and-grant scopes are separate. Fixed responses and fixture Core leave serving latency unverified."
+    },
+    "clean_mixed_plan_trace": {
+      "dispatch_to_writer_ready_ms": 765.518,
+      "matched_pair_wire_and_evidence": true,
+      "full_turn_decodes_through_writer_authorization": [
+        {
+          "operation": "durable_turn_claim",
+          "count": 1
+        }
+      ],
+      "full_turn_decodes_after_writer_authorization": [
+        {
+          "operation": "record_provider_outcome",
+          "count": 2
+        },
+        {
+          "operation": "interrupt_policy_delivery",
+          "count": 2
+        }
+      ],
+      "selected_scopes": [
+        {
+          "operation": "durable_turn_claim",
+          "ms": 66.0,
+          "commit": 1,
+          "sql_select": 7,
+          "turn_decode_validation": 1
+        },
+        {
+          "operation": "authorize_native_read",
+          "ms": 6.6,
+          "commit": 1,
+          "sql_select": 12,
+          "turn_decode_validation": 0
+        },
+        {
+          "operation": "observe_native_read",
+          "ms": 6.8,
+          "commit": 1,
+          "sql_select": 12,
+          "turn_decode_validation": 0
+        },
+        {
+          "operation": "read_plan_saved_pages",
+          "ms": 7.3,
+          "commit": 1,
+          "sql_select": 15,
+          "turn_decode_validation": 0
+        },
+        {
+          "operation": "observe_native_body_reads",
+          "ms": 6.5,
+          "commit": 1,
+          "sql_select": 12,
+          "turn_decode_validation": 0
+        },
+        {
+          "operation": "authorize_native_writer",
+          "ms": 60.63,
+          "commit": 1,
+          "sql_select": 15,
+          "turn_decode_validation": 0
+        }
+      ],
+      "fixture_only_graph_decodes_in_pair": {
+        "authorize_native_read": 8,
+        "observe_native_read": 13
+      },
+      "limits": "One clean fixed-response replay with writer transport stopped locally. Full Turn copies were outside this instrumentation. The final production cohort remains open."
+    }
   }
 }
