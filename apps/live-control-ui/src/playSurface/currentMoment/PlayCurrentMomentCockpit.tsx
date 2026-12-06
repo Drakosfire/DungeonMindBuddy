@@ -28,7 +28,8 @@ import type { AnyPlayRunRecord, PlayRunProgress, WorldPlayRunRecordV2 } from "..
 import { ReadOnlyBodyContent } from "../../markdownReader/ReadOnlyBodyContent";
 import { FloatingSceneNotes } from "./FloatingSceneNotes";
 import { SessionForkControls, SessionForkRejoin } from "./SessionForkControls";
-import { keepSessionForkHref } from "../playRunbookAuthoringHref";
+import { interceptPrimaryNavigationClick } from "../../chrome/appNavigation";
+import { keepSessionForkHref, playRunbookAuthoringHref } from "../playRunbookAuthoringHref";
 import { SceneCard, type SceneCardChoice, type SceneCardChoiceActions, type SceneCardIdentity } from "../../shared/SceneCard";
 import {
   canonicalizePlayRunProgress,
@@ -243,7 +244,7 @@ function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: Con
     <SurfaceCardLayout>
       <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
     </SurfaceCardLayout>
-    {(hasPlanContext || hasSceneContext) && <div className="play-context-rail">
+    <div className="play-context-rail">
       <RailResizeHandle label="Resize Play context" owner=".play-context-layout" property="--context-width" edge="left" min={176} />
       {hasPlanContext && planReferences && <WorldContextPanel title="Plan context" references={planReferences}
         onOpen={activateNode} worldId={props.identity.worldId} />}
@@ -251,7 +252,17 @@ function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: Con
         references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
         {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
       </WorldContextPanel> : null}
-    </div>}
+      {!hasPlanContext && !hasSceneContext && (
+        <aside className="world-context-panel play-context-empty" aria-label="Scene context">
+          <h3>Scene context</h3>
+          <p>No linked context in this session copy.</p>
+          {planReferences && props.identity.worldId && props.identity.documentId && (
+            <a href={playRunbookAuthoringHref(props.identity.documentId, `?world=${encodeURIComponent(props.identity.worldId)}`)}
+              onClick={interceptPrimaryNavigationClick}>Open source Plan</a>
+          )}
+        </aside>
+      )}
+    </div>
   </div>;
 }
 
