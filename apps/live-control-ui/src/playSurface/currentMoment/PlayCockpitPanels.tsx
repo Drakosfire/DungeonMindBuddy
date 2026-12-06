@@ -1,3 +1,4 @@
+import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { sceneProse } from "../../worldContext/worldContextReferences";
 import { Contents } from "../../shared/Contents";
 import type { RefObject } from "react";
@@ -61,7 +62,7 @@ export function PlaySceneOutline({
   const owner = "world_id" in deck.run ? deck.run.world_id : "local";
   return <aside className={`play-cockpit-rail play-outline${collapsed ? " is-collapsed" : ""}`}
     data-testid="play-beat-context">
-    <Contents showPathsInList={false} flowMemoryKey={`adventure-flow:${owner}:${deck.run.playable_artifact_id}`} entries={entries} selectedId={inspectedSceneId ?? currentSceneId}
+    <Contents resizeOwner=".play-cockpit-shell" showPathsInList={false} flowMemoryKey={`adventure-flow:${owner}:${deck.run.playable_artifact_id}`} entries={entries} selectedId={inspectedSceneId ?? currentSceneId}
       visible={!collapsed} expanded={!collapsed} onExpandedChange={() => onToggle()}
       toggleRef={toggleRef} toggleTestId="play-beat-context-toggle"
       bodyId="play-outline-body" bodyTestId="play-outline-body" compact={compact}
@@ -97,6 +98,7 @@ export function PlayRecordedOutcomes({
       className={`play-cockpit-rail play-recorded-outcomes${collapsed ? " is-collapsed" : ""}`}
       data-testid="play-at-a-glance"
     >
+      {!collapsed && <RailResizeHandle label="Resize Run record" owner=".play-cockpit-shell" property="--run-record-width" edge="left" />}
       <button
         type="button"
         className="play-rail-toggle"

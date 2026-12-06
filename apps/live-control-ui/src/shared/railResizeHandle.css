@@ -1,0 +1,23 @@
+.rail-resize-handle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 2;
+  width: .65rem;
+  cursor: col-resize;
+  touch-action: none;
+}
+.rail-resize-handle[data-edge="right"] { right: -.4rem; }
+.rail-resize-handle[data-edge="left"] { left: -.4rem; }
+.rail-resize-handle::after {
+  position: absolute;
+  inset: .5rem calc(50% - 1px);
+  border-radius: 2px;
+  background: #68798f;
+  opacity: .45;
+  content: "";
+}
+.rail-resize-handle:is(:hover, :focus-visible)::after { opacity: 1; }
+@media (max-width: 65rem) {
+  .rail-resize-handle { display: none; }
+}

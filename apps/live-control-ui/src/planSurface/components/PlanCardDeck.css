@@ -100,7 +100,7 @@
 @media (min-width: 1050px) {
   .world-plan-context-layout.has-scene-context {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(13rem, 27%);
+    grid-template-columns: minmax(0, 1fr) var(--context-width, minmax(13rem, 27%));
     align-items: start;
     gap: .75rem;
   }

@@ -558,8 +558,8 @@
 }
 
 .play-cockpit-shell {
-  --play-outline-rail: minmax(10rem, 13rem);
-  --play-outcomes-rail: minmax(11rem, 14rem);
+  --play-outline-rail: var(--contents-width, 13rem);
+  --play-outcomes-rail: var(--run-record-width, 14rem);
   display: grid;
   grid-template-columns: var(--play-outline-rail) minmax(0, 1fr) var(--play-outcomes-rail);
   grid-template-areas: "outline center outcomes";
@@ -694,7 +694,7 @@
 
 @media (min-width: 65rem) {
   .play-context-layout:has(> .play-context-rail) {
-    grid-template-columns: minmax(0, 1fr) minmax(12rem, 27%);
+    grid-template-columns: minmax(0, 1fr) var(--context-width, minmax(12rem, 27%));
   }
   .play-context-rail {
     position: sticky;
@@ -706,6 +706,7 @@
 }
 
 .play-recorded-outcomes {
+  position: relative;
   grid-area: outcomes;
 }
 
@@ -1449,8 +1450,10 @@
 .play-session-review pre { white-space:pre-wrap;overflow-wrap:anywhere; }
 
 /* Play keeps inspection/overlay ownership while sharing Contents presentation. */
-.play-outline .surface-contents { position: static; width: 100%; }
+.play-outline .surface-contents { position: relative; width: 100%; }
 .play-outline .surface-contents__list { max-height: calc(100dvh - var(--app-chrome-top, 0px) - 8rem); }
 .play-outline .play-rail-body[hidden] { display: none !important; }
 
 .play-outline .surface-contents { padding: 0; border: 0; background: transparent; }
+
+.play-context-rail > .rail-resize-handle[data-edge="left"] { left: 0; }

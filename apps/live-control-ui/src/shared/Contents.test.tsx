@@ -72,3 +72,17 @@ it("uses the visible fallback when the compact surface opener is hidden", () => 
   fireEvent.keyDown(screen.getByRole("button", { name: "Collapse Contents" }), { key: "Escape" });
   expect(fallback.current).toHaveFocus();
 });
+
+it("resizes the desktop column without changing scene selection", () => {
+  const selected = vi.fn();
+  render(<div className="plan-cards-workspace" data-testid="resize-workspace">
+    <Contents entries={entries} selectedId="one" onSelect={selected} visible />
+  </div>);
+  const handle = screen.getByRole("separator", { name: "Resize Contents" });
+  fireEvent.keyDown(handle, { key: "End" });
+  expect(screen.getByTestId("resize-workspace").style.getPropertyValue("--contents-width")).toBe("360px");
+  fireEvent.keyDown(handle, { key: "Home" });
+  expect(handle).toHaveAttribute("aria-valuenow", "144");
+  expect(screen.getByRole("button", { name: "Show scene: First scene" })).toHaveAttribute("aria-current", "true");
+  expect(selected).not.toHaveBeenCalled();
+});
