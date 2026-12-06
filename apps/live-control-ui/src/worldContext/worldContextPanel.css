@@ -63,6 +63,7 @@
 }
 
 .party-locations { margin-block-start: .55rem; }
+.party-locations > summary { cursor: pointer; }
 .party-locations__roster { margin-block-start: .25rem; }
 .party-locations__row + .party-locations__row { border-top: 1px solid var(--ui-border, #526178); }
 .party-locations__row summary {
@@ -75,7 +76,7 @@
   color: var(--ui-text-secondary, #b8c0ce);
   font-size: .8em;
 }
-.party-locations__row summary:focus-visible {
+.party-locations summary:focus-visible {
   outline: 2px solid var(--ui-accent-action, #d4ae58);
   outline-offset: 1px;
   border-radius: .25rem;
