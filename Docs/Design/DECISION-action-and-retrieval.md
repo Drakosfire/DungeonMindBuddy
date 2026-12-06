@@ -837,6 +837,13 @@ Ordinary Plan now settles consecutive saved-page choices from one ballot togethe
 
 In a local fixed-response pair against `ad48353567f`, two Plan pages used **four to two** Content body reads, **38 to 18** SELECT tags, **six to one** commit tags, and **two to one** full Turn copies in acquisition. Neither arm decoded a full Turn in those scopes. The totals include the old host reads before App append. All three Jev requests, the ordered evidence, and the 4,209-byte writer request matched exactly. The ordinary completion check reopened both cited passages. The measured read scopes totaled **39.9 → 7.8 ms**. Dispatch to writer-ready was **990.4 → 969.3 ms** in the single local pair.
 
+The ordinary mixed Plan ballot also selects Graph support and a bounded
+source section. The Graph observation commits first, the two pages settle in
+one ordered batch, and the source section keeps its own grant and outcome.
+The writer-off pair preserved all four Jev requests and the 5,213-byte
+writer packet. The ordinary saved reply reopened both page passages, the
+Graph support, and the source section exactly. [Mixed-ballot check](../../tests/test_plan_authored_references.py)
+
 Evidence-seeking work resolution can hand its acknowledged Turn to App catalog discovery. The catalog guards that exact checkpoint before and after discovery, then validates and appends the catalog event through the shared suffix store. Source preparation guards the newly committed catalog checkpoint before and after Core I/O. The runtime keeps its detached prefix and copies only the appended event at each handoff. Current access, pointer, claim and expiry still govern each boundary. An intervening append can retire the handoff. App then loads the durable Turn. A replaced marker or a callback that changes the detached Turn refuses admission. Catalog discovery and Core I/O run outside the Turn locks.
 
 In one fixed-response writer-off pair, the catalog and source settlement together used **three to one** full Turn decodes and **zero** full Turn copies in both arms. SELECT tags fell **67 to 66**, and commit tags held at five. The four Jev requests, four ordered source reads, and 6,652-byte writer packet matched. The two App scopes took **66.6 → 62.9 ms** in this pair.

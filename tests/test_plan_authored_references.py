@@ -135,6 +135,19 @@ def test_ordinary_plan_selects_two_saved_pages_in_one_wave(
         native_read_admission_probes, related_page=True, saved_page_only=True, two_saved_pages=True)
 
 
+def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from apps.live_control_server.services import agent_turn_trace
+
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda row: traces.append(agent_turn_trace.retained_trace_payload(row)))
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+        native_read_admission_probes, related_page=True, two_saved_pages=True)
+    scope, = [row for trace in traces for row in trace.get('app_storage', ()) if row['operation'] == 'read_plan_saved_pages']
+    assert scope['metrics']['commit']['count'] == 1
+
+
 def test_ordinary_plan_finds_different_saved_source_after_discussion(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     import json
