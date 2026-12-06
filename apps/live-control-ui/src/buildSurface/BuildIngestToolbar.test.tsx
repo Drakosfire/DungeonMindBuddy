@@ -241,7 +241,9 @@ describe("BuildIngestToolbar", () => {
     expect(link).toBeVisible();
     await user.click(link);
     const close = await screen.findByRole("button", { name: "Close review" });
-    expect(screen.getByTestId("extraction-review").firstElementChild).toHaveFocus();
+    expect(screen.getByRole("group", { name: "Extraction review" })).toHaveFocus();
+    await user.click(link);
+    expect(screen.getByRole("group", { name: "Extraction review" })).toHaveFocus();
     await user.click(close);
     expect(link).toHaveFocus();
   });
