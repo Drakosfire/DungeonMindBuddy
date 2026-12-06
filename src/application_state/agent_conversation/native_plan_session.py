@@ -252,7 +252,9 @@ class _SessionAdmission(AgentConversationService):
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
         if type(execution.events[-1]) is NativeWriterAuthorizedV1:
-            settled = repo._persist_plan_writer_frontier(conn, owner._committed, execution, owner._checkpoint.storage)
+            settled = repo._persist_plan_writer_frontier(
+                conn, owner._committed, execution, owner._checkpoint.storage, guarded_checkpoint=owner._checkpoint,
+            )
             if settled is not None:
                 owner._pending = settled, None
             return settled

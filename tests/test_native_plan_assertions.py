@@ -2532,8 +2532,35 @@ def test_prepared_native_query_still_refuses_binding_movement(lane):
 @pytest.mark.parametrize('unavailable', [False, True])
 def test_prospective_batch_reaches_ordinary_writer_frontier_without_synthetic_finish(
         lane, tmp_path, monkeypatch, unavailable, native_read_admission_probes):
+    from application_state.agent_conversation import repository as repo
+
+    settle = repo._persist_plan_writer_frontier
+    settled = []
+
+    def require_guarded_settlement(conn, turn, execution, image, *, guarded_checkpoint=None):
+        assert guarded_checkpoint is not None and guarded_checkpoint.marker_version is not None
+        assert guarded_checkpoint.storage is image
+        with monkeypatch.context() as patch:
+            def refuse_full_dump(*_args, **_kwargs):
+                pytest.fail('Plan writer settlement serialized the committed execution again')
+
+            patch.setattr(type(execution), 'model_dump', refuse_full_dump)
+            with conn.transaction(force_rollback=True):
+                # Replace only the physical marker after the session has guarded it.
+                assert conn.execute(
+                    'UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s',
+                    (turn.turn_id,),
+                ).rowcount == 1
+                assert settle(conn, turn, execution, image, guarded_checkpoint=guarded_checkpoint) is None
+            result = settle(conn, turn, execution, image, guarded_checkpoint=guarded_checkpoint)
+        assert result is not None and result.graph_context_execution == execution
+        settled.append(turn.turn_id)
+        return result
+
+    monkeypatch.setattr(repo, '_persist_plan_writer_frontier', require_guarded_settlement)
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, unavailable,
         None, None, False, native_read_admission_probes, prospective=True)
+    assert len(settled) == 1
 
 
 def test_opening_app_proof_rejects_forged_accounting_with_unchanged_actual_sdk_bytes(
