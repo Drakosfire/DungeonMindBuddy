@@ -462,6 +462,17 @@
   justify-self: start;
 }
 
+/* Fork controls sit on the paper card but use dark button surfaces. */
+.play-session-forks button {
+  background: var(--play-surface-raised);
+  color: var(--play-text);
+}
+
+.play-session-forks button:hover:not(:disabled) {
+  background: var(--play-surface-active);
+  color: var(--play-text);
+}
+
 .play-session-forks label {
   display: grid;
   gap: 0.3rem;
