@@ -741,6 +741,11 @@ BuildPendingPrefixEventV1 = Annotated[
 
 _PENDING_READ_SUFFIX = TypeAdapter(list[BuildPendingPrefixEventV1])
 _SHARED_READ_SUFFIX = TypeAdapter(list[SurfaceNativeEvent])
+_SOURCE_ONLY_READ_EVENTS = (
+    t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
+    t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+    t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
+)
 
 
 def _append_owned_pending_read_events(turn, events):
@@ -759,7 +764,10 @@ def _append_owned_pending_read_events(turn, events):
     suffix = codec.validate_json('[' + ','.join(event.model_dump_json(by_alias=True) for event in events) + ']')
     candidate = prior.model_copy(update={'events': [*prior.events, *suffix]})
     if shared:
-        candidate.actual_records()
+        # These source events make no transition in the selected Graph record
+        # fold. The locked prefix already proved that fold on readback or commit.
+        replay_graph_records = not suffix or any(type(event) not in _SOURCE_ONLY_READ_EVENTS for event in suffix)
+        candidate._validate_actual_records(replay_graph_records=replay_graph_records)
         _join_context_binding(receipt, candidate, verified_prefix_count=prefix_count)
     else:
         candidate.observed_prefix()
@@ -793,7 +801,7 @@ class BuildPendingExecutionV1(Strict):
         return _validate_build_request_events(self)
 
 
-def _validate_build_request_events(execution):
+def _validate_build_request_events(execution, *, replay_graph_records=True):
     """Prove the existing Build action sequence independently of its storage root."""
     t.validate_provider_execution(execution)
     validate_reasoning_history(execution)
@@ -950,9 +958,10 @@ def _validate_build_request_events(execution):
     if settled:
         from .native_retrieval import validate_decision_phases
         validate_decision_phases(execution)
-        settlement = next(e for e in execution.events if type(e) is NativeBuildSourceSettledV1)
-        from .native_plan_statements import validate_selected_record_events
-        validate_selected_record_events(settlement.native_query, execution)
+        if replay_graph_records:
+            from .native_plan_statements import validate_selected_record_events
+            settlement = next(e for e in execution.events if type(e) is NativeBuildSourceSettledV1)
+            validate_selected_record_events(settlement.native_query, execution)
         from .native_corpus import validate_native_body_events
         validate_native_body_events(execution)
     return execution
@@ -967,6 +976,9 @@ class SurfaceNativeExecutionV1(Strict):
 
     @model_validator(mode="after")
     def actual_records(self):
+        return self._validate_actual_records()
+
+    def _validate_actual_records(self, *, replay_graph_records=True):
         # Recheck mutable owner models before trusting their frozen commitment.
         SurfaceNativeExecutionPolicyV1.model_validate(self.policy.model_dump(mode="python", by_alias=True))
         expected = t.canonical_sha256(dict(schema=self.schema_,
@@ -995,7 +1007,7 @@ class SurfaceNativeExecutionV1(Strict):
                   and event.context_phase not in {"select", "writer_selection"})
                 for event in self.events):
                 raise ValueError("Shared Build reader rejects an event outside its request lifecycle")
-            _validate_build_request_events(self)
+            _validate_build_request_events(self, replay_graph_records=replay_graph_records)
             work = next((event for event in self.events if type(event) is t.BuildRequestedWorkResolutionV1), None)
             if work is not None:
                 from .build_intentional_response import split_build_clarification
