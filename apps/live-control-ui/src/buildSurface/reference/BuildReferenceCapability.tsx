@@ -1,6 +1,6 @@
 import { WorldContextRailToggle } from "../../worldContext/WorldContextRailToggle";
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
-import { useSurfaceContextContribution } from "../../surfaceInteraction/contextHost";
+import { useOptionalSurfaceContext, useSurfaceContextContribution, type SurfaceContextContribution } from "../../surfaceInteraction/contextHost";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
 import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
 import { worldContextReferences } from "../../worldContext/worldContextReferences";
@@ -25,6 +25,11 @@ import { isEditorInteractive } from '../../workspaceDocument/workspaceDocumentAu
 import { buildBuildSurfaceInteractionPublication, type BuildReferenceContextBinding } from './buildBuildSurfaceInteractionPublication';
 import { BUILD_REFERENCE_CONTEXT_BINDING_ID, BUILD_REFERENCE_SEARCH_PROJECTION_ID } from './buildReferenceIds';
 import { BuildReferenceSearchProjection } from './BuildReferenceSearchProjection';
+function ContextToolbar({ contribution }: { contribution: SurfaceContextContribution }) {
+    useSurfaceContextContribution(contribution);
+    return null;
+}
+
 const unavailablePhases = new Set(['unloaded', 'loading', 'load_error', 'conflict']);
 export interface BuildReferenceCapabilityProps {
     documentId: string | null;
@@ -143,11 +148,12 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     const contextToolbar = useMemo(() => showContext ? <WorldContextRailToggle expanded={contextExpanded}
         controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} /> : null,
     [showContext, contextExpanded, contextRailId]);
-    useSurfaceContextContribution({
-        id: "build-document-context", order: 20, surfaceIdentity: publication.identity, content: contextToolbar,
-    });
+    const hasContextToolbar = Boolean(useOptionalSurfaceContext());
     const canEditContext = insertionAllowed && owner.editor?.isEditable;
     return <GraphNodeChipRuntimeProvider value={runtime}>
+  {hasContextToolbar && showContext && <ContextToolbar contribution={{
+    id: "build-document-context", order: 20, surfaceIdentity: publication.identity, content: contextToolbar,
+  }} />}
   <div className="build-document-context-layout">
   <div className="build-document-context-main">
   {acceptedDocument && layoutActions.length > 0 && <details>
