@@ -6,7 +6,7 @@ import { readSavedSourcePage, savedSourceSections, savedSourceSectionLabels } fr
 import type { PlanCitationTarget } from './SourceCitationEvidence';
 import { SurfaceContextPopover } from '../../surfaceInteraction/contextHost';
 
-export function PlanSavedSourcePicker({worldId, target}: {worldId: string; target: PlanCitationTarget}) {
+export function PlanSavedSourcePicker({worldId, target, inline = false}: {worldId: string; target: PlanCitationTarget; inline?: boolean}) {
   const [open, setOpen] = useState(false);
   const [records, setRecords] = useState<WorkspaceDocumentRecord[] | null>(null);
   const [cursor, setCursor] = useState<{updatedAt: string; documentId: string} | undefined>();
@@ -44,9 +44,7 @@ export function PlanSavedSourcePicker({worldId, target}: {worldId: string; targe
     });
   }
 
-  return <SurfaceContextPopover open={open} onOpenChange={setOpen} title="Add a passage from a World document"
-    trigger={<button type="button" className="surface-context-action" aria-expanded={open}
-      onClick={() => setOpen(!open)}>Add source passage</button>}>
+  const contents = <>
     <p>Choose a saved World document and link a passage to this scene.</p>
     {(!records || cursor) && <button type="button" disabled={busy} onClick={() => void loadSources()}>
       {records ? 'Load more sources' : 'Load World sources'}
@@ -82,5 +80,11 @@ export function PlanSavedSourcePicker({worldId, target}: {worldId: string; targe
     {busy && <p role="status">Opening saved source…</p>}
     {notice && <p role="status">{notice}</p>}
     {error && <p role="alert">{error}</p>}
+  </>;
+  if (inline) return <section aria-label="Add source passage">{contents}</section>;
+  return <SurfaceContextPopover open={open} onOpenChange={setOpen} title="Add a passage from a World document"
+    trigger={<button type="button" className="surface-context-action" aria-expanded={open}
+      onClick={() => setOpen(!open)}>Add source passage</button>}>
+    {contents}
   </SurfaceContextPopover>;
 }
