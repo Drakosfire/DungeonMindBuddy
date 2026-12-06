@@ -138,10 +138,11 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert trace.native_assertion_steps is None
 
 
-@pytest.mark.parametrize("replace_checkpoint", [False, True])
+@pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry"])
 def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
-        lane, tmp_path, monkeypatch, replace_checkpoint):
+        lane, tmp_path, monkeypatch, entry_refusal):
     from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
 
     traces = []
@@ -151,7 +152,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     def unexpected_preparation(*args, **kwargs):
         pytest.fail("An anchored Build discussion attempted preparation")
 
-    if replace_checkpoint:
+    if entry_refusal == "checkpoint":
         guard = repository.guard_retrieval_checkpoint
 
         def replace_opening_checkpoint(conn, turn, image):
@@ -165,6 +166,27 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
 
         monkeypatch.setattr(repository, "guard_retrieval_checkpoint", replace_opening_checkpoint)
 
+    if entry_refusal in {"request", "access", "expiry"}:
+        enter = AgentConversationService.enter_pending_app_page_sdk
+        reached_entry = []
+
+        def reject_opening_entry(service, *args, **kwargs):
+            turn, _ = kwargs["checkpoint_handoff"].committed
+            preceding = turn.graph_context_execution.events[-1]
+            assert type(preceding) is t.ProviderAttemptAuthorizedEventV5
+            assert preceding.context_phase == "select"
+            reached_entry.append(preceding.provider_attempt_id)
+            with monkeypatch.context() as patch:
+                if entry_refusal == "request":
+                    kwargs["prepared_request_json"] += " "
+                elif entry_refusal == "access":
+                    patch.setattr(PendingBuildWorldAccess, "__call__", lambda *_: False)
+                else:
+                    patch.setattr(repository, "database_clock", lambda _: turn.claim_expires_at)
+                return enter(service, *args, **kwargs)
+
+        monkeypatch.setattr(AgentConversationService, "enter_pending_app_page_sdk", reject_opening_entry)
+
     def send(client, _world, body, _decisions):
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
@@ -173,11 +195,13 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
         message="Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
-    if replace_checkpoint:
+    if entry_refusal is not None:
         assert case.response.status_code >= 400, case.response.text
         assert not case.decisions.calls and not case.writer.calls
         assert not any(type(event) is t.ProviderOutcomeEventV1 and event.outcome == "sdk_entered"
                        for event in case.turn.graph_context_execution.events)
+        if entry_refusal != "checkpoint":
+            assert len(reached_entry) == 1
         return
     assert case.response.status_code == 200, case.response.text
     opening, = case.decisions.calls

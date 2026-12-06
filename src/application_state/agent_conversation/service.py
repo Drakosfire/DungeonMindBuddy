@@ -5047,6 +5047,7 @@ class AgentConversationService:
         from .build_decision_context import validate_prepared
         from .context_trace import TracePromptReference, TraceProviderCall
         from .context_trace_store import append_opening_prompt_locked
+        from .native_execution import SurfaceNativeExecutionV1
         world_id = _world_id(world_id)
         if (type(provider_attempt_event) is not ProviderAttemptAuthorizedEventV5
                 or provider_attempt_event.context_phase != 'select'
@@ -5083,7 +5084,8 @@ class AgentConversationService:
             if any(getattr(prior, 'provider_attempt_id', None) == event.provider_attempt_id
                    for prior in turn.graph_context_execution.events):
                 raise ApplicationStateConflictError('Pending opening provider authorization is already committed')
-            if (type(checkpoint_handoff) is NativeCheckpointHandoff and type(runtime_view) is Turn
+            if (type(checkpoint_handoff) is NativeCheckpointHandoff
+                    and type(turn.graph_context_execution) is SurfaceNativeExecutionV1 and type(runtime_view) is Turn
                     and runtime_view is not turn and runtime_view == turn
                     and _locked_pending_append_input(turn, authorize_current_access) is not None):
                 updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, (event,),
@@ -5092,7 +5094,7 @@ class AgentConversationService:
                 updated, fresh = self._append_pending_checked(conn, turn, event, expected_revision,
                     authorize_current_access=authorize_current_access, start_checkpoint=True)
             trace = append_opening_prompt_locked(conn, updated, trace_id, prompt, authorized)
-        if committed is not None:
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
             checkpoint_handoff.committed = committed
         return updated, fresh, trace
 
