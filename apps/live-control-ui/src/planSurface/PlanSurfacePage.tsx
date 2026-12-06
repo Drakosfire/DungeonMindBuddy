@@ -2956,11 +2956,15 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current) return;
               const title = String(new FormData(event.currentTarget).get("cardTitle") ?? "");
               if (renameFocusedPlanCard(active, navigationSceneId, title)) {
-                event.currentTarget.closest("details")?.removeAttribute("open");
+                const disclosure = event.currentTarget.closest("details");
+                if (disclosure) {
+                  disclosure.open = false;
+                  disclosure.querySelector("summary")?.focus();
+                }
                 setCardEditNotice(null);
               } else setCardEditNotice("Enter a card title of up to 120 characters.");
             }}>
-              <label>Card title <input name="cardTitle" defaultValue={navigationSceneTitle} required maxLength={120} /></label>
+              <label>Card title <input key={navigationSceneTitle} name="cardTitle" defaultValue={navigationSceneTitle} required maxLength={120} /></label>
               <button type="submit" disabled={!editor?.isEditable || saving || recoveryConflict || fidelityBlocked}>
                 Rename
               </button>
