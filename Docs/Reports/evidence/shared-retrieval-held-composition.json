@@ -1,0 +1,120 @@
+{
+  "main": "f48bc4352523050e9577afe7f2af238340df200c",
+  "local_composition": {
+    "input_body_composition": {
+      "commit": "87d892062d3fb2b30df9db4403aa9cf07be0ef04",
+      "tree": "3fcbf47d9afad9d052920eca856841851374b828",
+      "heads": {
+        "6224": "bfcc0b26f50766ef49e473a2a2a7e501ad82cce0",
+        "6215": "d5b92e95110c787197d44c0771953ebc2e745672",
+        "6217": "e403d418f207a51f8ee851e54b57c49c63219ee2",
+        "6225": "ac0a614b3e95d4f81ca4ac79577099b27a77799f"
+      }
+    },
+    "ordered_overlays": [
+      {
+        "pr": "6226",
+        "head": "b00d77d2c1579c0b4d39ca5b28937f13f130f620",
+        "local_commit": "e9f528c4ad8c3fc970acd571ad5ede43daa1646f"
+      },
+      {
+        "pr": "6232",
+        "head": "f7866b4969e88cb407f481c14556b35ea59ac6ad",
+        "local_commit": "8bbbded8aea312e7ff571e8d7ca893dc0b5fe177"
+      },
+      {
+        "pr": "6231",
+        "head": "3a5663c68d91f7805f5be20a24ac391be3b46e6c",
+        "local_commit": "9b5c5c8ac8e5f04c3d4b032910f0d007c7d6eeb4"
+      },
+      {
+        "pr": "6233",
+        "head": "64a6a225189f8505f9e6b2d734a0822c05cec858",
+        "local_commit": "23fd410f2db4712ecae6be822f7e41382e170559"
+      }
+    ],
+    "commit": "23fd410f2db4712ecae6be822f7e41382e170559",
+    "tree": "aa3653d1568768198777aaeedfeb287a807e284b"
+  },
+  "core_fixture_commit": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+  "focused_checks": {
+    "passed": 14,
+    "failed": 0,
+    "app_clone_removed": true,
+    "nodes": [
+      "tests/test_surface_native_build_ordinary.py::test_ordinary_anchored_discussion_uses_one_opening_without_preparation[None]",
+      "tests/test_surface_native_build_ordinary.py::test_stafl_final_batch_preserves_exact_writer_requests_and_citation",
+      "tests/test_surface_native_build_ordinary.py::test_stafl_restarts_after_final_observation_and_reaches_writer",
+      "tests/test_surface_native_build_ordinary.py::test_pending_build_checkpoints_native_sources_and_settles_before_writer[None-True]",
+      "tests/test_native_plan_assertions.py::test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation[anchored]",
+      "tests/test_plan_authored_references.py::test_ordinary_plan_batches_pages_selected_with_graph_and_source[second-hop]",
+      "tests/test_plan_authored_references.py::test_ordinary_plan_selects_two_saved_pages_in_one_wave[second-unavailable]",
+      "tests/test_native_plan_assertions.py::test_plan_reclaims_the_committed_graph_opening_checkpoint",
+      "out/held-retrieval-current/test_pair.py::test_selected_body_batch_pair",
+      "tests/test_play_authored_source_references.py::test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer[work]",
+      "tests/test_play_authored_source_references.py::test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer[automatic]",
+      "tests/test_play_authored_source_references.py::test_play_checkpoint_reopens_unknown_acquisition_without_reposting",
+      "tests/test_native_direct_source_selection.py::test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order[mixed]",
+      "tests/test_native_direct_source_selection.py::test_ordinary_direct_recaps_share_passage_read_and_reopen_citations[byte-limit-refusal]"
+    ]
+  },
+  "ordinary_plan_body_pair": {
+    "boundary": "Instrumented claim-fence operations from the initial authorization through authorize_native_writer, inclusive. The first subsequent record_provider_outcome is counted separately.",
+    "previous_retained": {
+      "receipt_head": "29b6f817433858b0177b511dd15700930d05cf61",
+      "app": {
+        "app_operations": 26,
+        "turn_decode_validation": 10,
+        "sql_select": 297,
+        "commit": 26,
+        "full_turn_copies": 0,
+        "after_writer_authorization": {
+          "turn_decode_validation": 2,
+          "sql_select": 8,
+          "commit": 1
+        }
+      },
+      "individual_body_reads_ready_ms": 1093.897,
+      "grouped_body_reads_ready_ms": 1088.79
+    },
+    "current": {
+      "receipt_head": "23fd410f2db4712ecae6be822f7e41382e170559",
+      "app": {
+        "app_operations": 26,
+        "turn_decode_validation": 1,
+        "sql_select": 351,
+        "commit": 26,
+        "full_turn_copies": 0,
+        "after_writer_authorization": {
+          "turn_decode_validation": 2,
+          "sql_select": 8,
+          "commit": 1
+        }
+      },
+      "individual_body_reads_ready_ms": 599.206,
+      "grouped_body_reads_ready_ms": 622.279
+    },
+    "matched": {
+      "jev_sha256": [
+        "1801b70cd0ed784bf2c02333fefe06ef68817c39a69d215f21230d9b55f9bf50",
+        "e02deca378079f20bb3368a43030b1c95a60ebc39a40703100d2cd7817c1e24c",
+        "1af033d02ada2d33de4b72fc0f5334709758cd83e66e782483e9f8a3489b5647",
+        "b72d3cb79ae0bfec57b2d299707155a24f1fbf98424bdb42378b42f6eec2bc8e"
+      ],
+      "writer_bytes": 4556,
+      "writer_sha256": "fcee7986feafb710afbb101344e017fc14735e884df98b7097936f810b8f53c4",
+      "ordered_source_proofs": 2
+    },
+    "current_core_calls": {
+      "individual": 2,
+      "grouped": 1
+    },
+    "measurement_limits": "Each arm is one local fixed-response sample with an in-memory Core adapter and writer transport disabled. SQL SELECT counts are statements inside the measured windows. They do not include all route activity or establish network round trips. Raw grant and observation event IDs vary across runs.",
+    "early_checkpoint_select_delta": {
+      "initial_authorization": 9,
+      "following_eight_operations_each": 6,
+      "graph_settlement": -1,
+      "writer_authorization": -2
+    }
+  }
+}
