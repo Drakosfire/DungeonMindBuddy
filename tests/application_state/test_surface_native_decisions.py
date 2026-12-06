@@ -131,6 +131,31 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
         assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
             execution.model_dump(mode="json", by_alias=True)
         )
+        guarded = repo.capture_retrieval_checkpoint(conn, turn)
+        assert guarded is not None
+        repo.guard_retrieval_checkpoint(conn, turn, guarded)
+        with conn.transaction(force_rollback=True):
+            advanced = repo._append_plan_session_events(
+                conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
+            )
+            assert advanced is not None and advanced.marker_version != guarded.marker_version
+            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision + 1, turn.attempt) == (
+                candidate.model_dump(mode="json", by_alias=True)
+            )
+        with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                         (turn.turn_id,))
+            changed = repo.capture_retrieval_checkpoint(conn, turn)
+            assert changed is not None and changed.marker_version != guarded.marker_version
+            with pytest.raises(ApplicationStateIntegrityError, match='checkpoint differs from its SQL acknowledgement'):
+                with conn.transaction():
+                    repo._append_plan_session_events(
+                        conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
+                    )
+            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
+                execution.model_dump(mode="json", by_alias=True)
+            )
         with conn.transaction(force_rollback=True):
             conn.execute("CREATE FUNCTION pg_temp.change_session_ack() RETURNS trigger "
                          "LANGUAGE plpgsql AS $$ BEGIN NEW.request_fingerprint := repeat('f',64); "

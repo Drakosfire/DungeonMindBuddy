@@ -234,7 +234,7 @@ class _SessionAdmission(AgentConversationService):
         with owner._measure("plan_append_storage_write_ack"):
             image = repo._append_plan_session_events(conn, world_id=world_id,
                 turn_id=turn_id, before=owner._checkpoint.storage, execution=execution,
-                prior_count=len(owner._committed.graph_context_execution.events))
+                prior_count=len(owner._committed.graph_context_execution.events), guarded_image=owner._checkpoint)
         if image is None:
             return None
         root = dict(image.storage[0])

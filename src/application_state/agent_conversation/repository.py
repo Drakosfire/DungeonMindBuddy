@@ -428,15 +428,28 @@ def finish_retrieval_checkpoint(conn, turn):
 
 
 @storage_phase("write_readback")
-def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, prior_count, start_checkpoint=False):
-    """Advance the existing claim and acknowledge only the newly admitted events."""
+def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, prior_count,
+                                start_checkpoint=False, guarded_image=None):
+    """Advance the claim and acknowledge the suffix under the caller's marker lock.
+
+    The guarded image must have been verified or captured in this transaction.
+    Initial admission and unversioned images lock the marker here.
+    """
     prior = dict(before[0])
     if (prior["world_id"], prior["turn_id"], prior["status"]) != (world_id, turn_id, "running"):
         raise ApplicationStateIntegrityError("Plan event append requires its running locked root")
     if len(execution.events) <= prior_count:
         raise ApplicationStateIntegrityError("Plan event append requires a nonempty suffix")
-    checkpoint = _lock_plan_checkpoint(conn, turn_id, prior["revision"], prior["attempt"], prior_count,
-        start=start_checkpoint)
+    marker_version = guarded_image.marker_version if guarded_image is not None else None
+    if marker_version is None:
+        _, _, base_count, _ = _lock_plan_checkpoint(conn, turn_id, prior["revision"], prior["attempt"], prior_count,
+            start=start_checkpoint)
+        marker_xmin = marker_tuple_id = None
+    else:
+        if guarded_image.storage is not before:
+            raise ApplicationStateIntegrityError('Plan marker proof differs from its locked storage image')
+        base_count = guarded_image.base_count
+        marker_xmin, marker_tuple_id = marker_version
     started = database_clock(conn)
     root_ack = conn.execute(
         "UPDATE agent.turn SET revision = revision + 1, updated_at = clock_timestamp() "
@@ -468,12 +481,13 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     marker_ack = conn.execute(
         "UPDATE agent.plan_execution_checkpoint SET revision=%s,event_count=%s "
         "WHERE turn_id=%s AND revision=%s AND attempt=%s AND event_count=%s "
+        "AND base_count=%s AND (%s::text IS NULL OR (xmin::text=%s AND ctid::text=%s)) "
         "RETURNING turn_id, revision, attempt, base_count, event_count, xmin::text, ctid::text",
         (prior["revision"] + 1, len(execution.events), turn_id,
-         prior["revision"], prior["attempt"], prior_count),
+         prior["revision"], prior["attempt"], prior_count, base_count, marker_xmin, marker_xmin, marker_tuple_id),
     ).fetchone()
     if marker_ack is None or marker_ack[:5] != (
-        turn_id, prior["revision"] + 1, prior["attempt"], checkpoint[2], len(execution.events),
+        turn_id, prior["revision"] + 1, prior["attempt"], base_count, len(execution.events),
     ):
         raise ApplicationStateIntegrityError("Plan event checkpoint differs from its SQL acknowledgement")
     after = _lock_plan_session_image(conn, world_id, turn_id)
@@ -518,7 +532,7 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
         ), None
     after = _append_plan_session_events(conn, world_id=previous.world_id,
         turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count,
-        start_checkpoint=start_checkpoint)
+        start_checkpoint=start_checkpoint, guarded_image=guarded_image)
     if after is None:
         return None, None
     root = dict(after.storage[0])
