@@ -50,7 +50,9 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   search and results inside the corresponding Document, Plan, or Scene context panel.
   Keep attached references visible and bound the initial result list. The
   surface toolbar’s **Context** button hides or reopens the whole column,
-  including its resize handle, and gives the page the released space.
+  including its resize handle, and gives the page the released space. Size the
+  desktop workspace for the document and its rail together. Let the document
+  fill the space next to the rail within the surface’s outer gutters.
 - Put item actions beside their target. A saved reference can open its World
   object from its own row in one dialog that stays open as it loads. Use a
   document link for a confirmed page target. Label a same-title match as a
