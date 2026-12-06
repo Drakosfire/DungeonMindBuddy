@@ -587,6 +587,43 @@
 .surface-context-host:has(.play-surface-context) .surface-context-action { flex: 0 0 auto; white-space: nowrap; }
 .surface-context-host:has(.play-surface-context) .play-surface-context__scene { flex: 1 1 10rem; width: 0; min-width: 3rem; max-width: none; }
 .surface-context-host:has(.play-surface-context) .surface-context-status { flex: 0 1 auto; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.surface-context-host:has(.play-surface-context) .card-scene-navigation {
+  gap: .2rem;
+  padding: 0;
+}
+.surface-context-host:has(.play-surface-context) .card-scene-navigation > button {
+  display: grid;
+  place-items: center;
+  width: 1.8rem;
+  height: 2rem;
+  padding: 0;
+}
+.play-party-menu { min-width: 0; }
+.play-party-menu__trigger {
+  display: block;
+  max-width: 13rem;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.play-party-menu__groups,
+.play-party-menu__form,
+.play-toolbox .surface-context-popover__body { display: grid; gap: .45rem; }
+.play-party-menu__groups:empty { display: none; }
+.play-party-menu__groups button {
+  display: grid;
+  text-align: start;
+  justify-items: start;
+  width: 100%;
+}
+.play-party-menu__scene { font-size: .75rem; opacity: .85; white-space: normal; }
+.play-party-menu__form { margin-top: .55rem; }
+.play-party-menu__form > p { margin: 0; overflow-wrap: anywhere; }
+.play-party-menu__form label { display: grid; gap: .25rem; }
+.play-party-menu__form input { min-width: 0; }
+@media (max-width: 42rem) {
+  .surface-context-host:has(.play-surface-context) .card-scene-navigation { display: none; }
+  .play-party-menu__trigger { max-width: 6rem; }
+}
 .play-cockpit-center .shared-scene-card__header > .play-kicker:empty,
 .play-cockpit-center .shared-scene-card__source-cue { display: none; }
 .play-session-content:empty { display: none; }

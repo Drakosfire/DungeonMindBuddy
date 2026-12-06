@@ -56,6 +56,9 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   chronology in companion views. In Play, give the current scene and its
   decisions priority, with notes and encounter controls nearby. Plan and Play
   use the same authored content.
+- Keep Play’s scene arrows, scene picker, active party, and Notes in the
+  toolbar. Open party setup and reference tools in anchored panels so
+  the card stays in place.
 
 Follow [ProjectionHost](../../apps/live-control-ui/src/surfaceInteraction/projection/ProjectionHost.tsx),
 [document references](../../apps/live-control-ui/src/documentReference/DocumentReferenceSurfaceHost.tsx),
