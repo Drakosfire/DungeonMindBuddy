@@ -5,7 +5,7 @@ import { act, waitFor } from "@testing-library/react";
 import { afterEach, expect, it } from "vitest";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, setPlanCardScope } from "./planCardEditing";
+import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
 const source = `<!-- dmb-playable-element:v2 kind=beat id=beat:road beat_kind=spine -->
 ## Road
 Keep watch.
@@ -21,6 +21,21 @@ Beta body.
 let editor: Editor;
 afterEach(() => editor?.destroy());
 function setup() { return editor = new Editor({ extensions: [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing], content: markdownToTiptapDoc(source).doc }); }
+it("renames only the focused scene and preserves its identity and neighboring markdown", () => {
+  const ed = setup();
+  setPlanCardScope(ed, { active: true, sceneId: "scene:a" });
+  expect(renameFocusedPlanCard(ed, "scene:b", "Wrong card")).toBe(false);
+  expect(renameFocusedPlanCard(ed, "scene:a", "The bridge at dawn")).toBe(true);
+  expect(planCardRange(ed.state.doc, "scene:a")).not.toBeNull();
+  const canonical = tiptapJsonToSemanticMarkdown(ed.getJSON());
+  const saved = exportPlanCardMarkdown(ed, source, canonical);
+  expect(saved).toContain("kind=scene id=scene:a -->\n### The bridge at dawn\n\nAlpha body.");
+  expect(saved.slice(saved.indexOf("kind=scene id=scene:b")))
+    .toBe(source.slice(source.indexOf("kind=scene id=scene:b")));
+  ed.commands.undo();
+  expect(ed.state.doc.nodeAt(planCardRange(ed.state.doc, "scene:a")!.heading)?.textContent).toBe("Scene A");
+});
+
 it("starts writing inside a title-only card without changing neighboring scenes", () => {
   const ed = setup();
   const range = planCardRange(ed.state.doc, "scene:a")!;

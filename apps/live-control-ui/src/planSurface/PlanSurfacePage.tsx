@@ -20,7 +20,7 @@ import { readPlanScenePosition, writePlanScenePosition } from "./planScenePositi
 import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, setPlanCardScope } from "./planCardEditing";
+import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
 import { countScenePassageLinks, PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
@@ -2948,6 +2948,28 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   ? "Recover the Plan before editing its layout." : null} />
             </>
           ) : null}
+          {focusedCardEditable && navigationSceneId && <details key={cardScopeKey}>
+            <summary>Rename card</summary>
+            <form onSubmit={event => {
+              event.preventDefault();
+              const active = editorRef.current;
+              if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current) return;
+              const title = String(new FormData(event.currentTarget).get("cardTitle") ?? "");
+              if (renameFocusedPlanCard(active, navigationSceneId, title)) {
+                const disclosure = event.currentTarget.closest("details");
+                if (disclosure) {
+                  disclosure.open = false;
+                  disclosure.querySelector("summary")?.focus();
+                }
+                setCardEditNotice(null);
+              } else setCardEditNotice("Enter a card title of up to 120 characters.");
+            }}>
+              <label>Card title <input key={navigationSceneTitle} name="cardTitle" defaultValue={navigationSceneTitle} required maxLength={120} /></label>
+              <button type="submit" disabled={!editor?.isEditable || saving || recoveryConflict || fidelityBlocked}>
+                Rename
+              </button>
+            </form>
+          </details>}
           {citationInspection?.identity === citationViewIdentity && !sourceEditing && (
             <SavedTextCitation key={citationInspection.refId} worldId={worldId}
               refId={citationInspection.refId} label={citationInspection.label} onClose={() => {
