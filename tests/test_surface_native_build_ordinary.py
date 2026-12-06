@@ -3609,7 +3609,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
     ("source_grant_ack", True), ("writer_response_checkpoint", True),
     ("source_preparation_checkpoint", True), ("source_preparation_callback", True),
-    ("rules_open_ack", True),
+    ("rules_open_ack", True), ("catalog_checkpoint", True), ("catalog_callback", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3627,6 +3627,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     from tests.test_agent_turn_trace import assert_direct_source_app_timing
     from tests.test_plan_jev_dispatch import assert_retrieval_driver_entry_trace
 
+    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
@@ -3752,7 +3753,21 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     def retain_catalog_checkpoint(service, *args, **kwargs):
         nonlocal preparation_prefix
-        exposed, fresh = observe_catalog(service, *args, **kwargs)
+        if interrupt_after == "catalog_callback":
+            discover = kwargs['discover_pages']
+
+            def change_discovery_view(turn):
+                assert turn is kwargs['runtime_view']
+                pages = discover(turn)
+                turn.user_text = 'Changed by App discovery'
+                return pages
+
+            kwargs['discover_pages'] = change_discovery_view
+        try:
+            exposed, fresh = observe_catalog(service, *args, **kwargs)
+        except (ApplicationStateConflictError, ApplicationStateIntegrityError):
+            assert kwargs['checkpoint_handoff'].committed is None
+            raise
         preparation_prefix, _ = kwargs['checkpoint_handoff'].committed
         assert fresh and exposed == preparation_prefix and exposed is not preparation_prefix
         assert type(exposed.graph_context_execution.events[-1]) is BuildAppPageCatalogObservedV1
@@ -3837,6 +3852,11 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             last = events[-1]
             if type(last) is t.BuildRequestedWorkResolutionV1:
                 guarded_app_catalogs.append(turn.turn_id)
+                if interrupt_after == "catalog_checkpoint":
+                    with conn.transaction(force_rollback=True):
+                        assert conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
+                            "WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
+                        return guard_checkpoint(conn, turn, checkpoint)
             if turn is preparation_prefix:
                 guarded_source_preparations.append(turn.turn_id)
                 if interrupt_after == "source_preparation_checkpoint" and len(guarded_source_preparations) == 2:
@@ -4059,6 +4079,13 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source="full-document", before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
+    if interrupt_after in {"catalog_checkpoint", "catalog_callback"}:
+        assert guarded_app_catalogs == ([case.turn.turn_id] if interrupt_after == "catalog_checkpoint" else [])
+        assert guarded_source_preparations == []
+        assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
+        assert not any(type(e) in (BuildAppPageCatalogObservedV1, NativeBuildSourceSettledV1)
+                       for e in case.turn.graph_context_execution.events)
+        return
     if interrupt_after == "rules_open_ack":
         assert len(reopened) == 1
         assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
