@@ -84,7 +84,7 @@
   color: var(--ui-text-primary);
   filter: none;
 }
-.world-owned-plan :is(.adventure-flow-trigger, .world-context-panel__picker-toggle) {
+.world-owned-plan .plan-cards-workspace :is(.adventure-flow-trigger, .world-context-panel__picker-toggle) {
   border-color: var(--ui-border-subtle);
 }
 
