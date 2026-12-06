@@ -1510,6 +1510,38 @@ def test_selected_members_use_one_exact_ordered_batch_and_two_epoch_reads(lane, 
                                member.access_span_id) for member in members)]
 
 
+def test_selected_body_runs_split_at_recap_count_and_byte_boundaries():
+    from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import (
+        SELECTED_BODY_BATCH_BYTES, SELECTED_BODY_BATCH_LIMIT,
+    )
+    from apps.live_control_server.services.corpus_source_navigation import _selected_body_read_runs
+
+    def body(name, size=1, source_classification='dungeonbuddy.source:worldbuilding'):
+        return SimpleNamespace(catalog_sha256=name, body_bytes=size,
+            source=SimpleNamespace(artifact=SimpleNamespace(source_classification=source_classification)))
+
+    def scheduled(catalogs, order):
+        kinds, runs = _selected_body_read_runs(catalogs, order)
+        return kinds, {key: tuple(c.catalog_sha256 for c in batch) for key, batch in runs.items()}
+
+    mixed = {name: body(name) for name in ('a', 'b', 'c', 'd', 'e')}
+    mixed['published'] = NativePublishedRecapCatalogV1.model_construct(catalog_sha256='published')
+    mixed['legacy'] = body('legacy', source_classification='dungeonbuddy.source:session_recap')
+    kinds, runs = scheduled(mixed, ('a', 'a', 'b', 'published', 'a', 'c', 'd', 'legacy', 'e'))
+    assert kinds['published'] == 'published' and kinds['legacy'] == 'unavailable'
+    assert runs == {'a': ('a', 'b'), 'published': ('published',), 'c': ('c', 'd')}
+
+    order = tuple(str(index) for index in range(SELECTED_BODY_BATCH_LIMIT + 2))
+    _, runs = scheduled({name: body(name) for name in order}, order)
+    assert tuple(runs.values()) == (order[:SELECTED_BODY_BATCH_LIMIT], order[SELECTED_BODY_BATCH_LIMIT:])
+
+    sizes = (SELECTED_BODY_BATCH_BYTES - 1, 1, 1, 1)
+    catalogs = {name: body(name, size) for name, size in zip('abcd', sizes, strict=True)}
+    _, runs = scheduled(catalogs, 'abcd')
+    assert runs == {'a': ('a', 'b'), 'c': ('c', 'd')}
+
+
 def test_selected_batch_refuses_recap_and_catalog_limits_before_open(lane, monkeypatch):
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as owner
     from application_state.agent_conversation.native_corpus import build_native_body_catalog

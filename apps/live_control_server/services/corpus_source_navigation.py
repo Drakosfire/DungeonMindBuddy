@@ -313,6 +313,42 @@ def _navigation_query(turn):
     return turn.graph_context_receipt.native_query
 
 
+def _selected_body_read_runs(catalogs, ordered_digests):
+    """Group physical reads in grant order without crossing a recap boundary."""
+    from application_state.agent_conversation.native_corpus import NativePublishedRecapCatalogV1
+    from ..integrations.dungeonmind.native_corpus_source import (
+        SELECTED_BODY_BATCH_BYTES, SELECTED_BODY_BATCH_LIMIT, is_recap_artifact,
+    )
+
+    def kind(catalog):
+        if isinstance(catalog, NativePublishedRecapCatalogV1):
+            return 'published'
+        return 'unavailable' if is_recap_artifact(catalog.source.artifact) else 'native'
+
+    kinds = {digest: kind(catalog) for digest, catalog in catalogs.items()}
+    runs, planned = {}, set()
+    for family, run in groupby(ordered_digests, kinds.__getitem__):
+        ordered = tuple(catalogs[digest] for digest in run)
+        if family == 'published':
+            runs[ordered[0].catalog_sha256] = ordered
+        elif family == 'native':
+            batch, size = [], 0
+            for catalog in ordered:
+                if catalog.catalog_sha256 in planned:
+                    continue
+                planned.add(catalog.catalog_sha256)
+                if batch and (len(batch) == SELECTED_BODY_BATCH_LIMIT
+                              or size + catalog.body_bytes > SELECTED_BODY_BATCH_BYTES):
+                    if len(batch) > 1:
+                        runs[batch[0].catalog_sha256] = tuple(batch)
+                    batch, size = [], 0
+                batch.append(catalog)
+                size += catalog.body_bytes
+            if len(batch) > 1:
+                runs[batch[0].catalog_sha256] = tuple(batch)
+    return kinds, runs
+
+
 class NativeBodyNavigation:
     """Native source navigation; no classic registry dispatch or body cache."""
     def __init__(self, adapter, *, view=None):
@@ -953,13 +989,12 @@ class NativeBodyNavigation:
 
     def _select_with_read_session(self, handles, source_session):
         from application_state.agent_conversation.native_corpus import (
-            NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
+            lexical_query_text, native_corpus_search_handle,
         )
         from application_state.agent_conversation.native_reads import NativeBodyCapture, selected_body_extents
         from ..integrations.dungeonmind.native_corpus_source import (
-            DirectNativeSourceBatch, NativeCorpusContext, is_recap_artifact, read_native_corpus_member,
+            DirectNativeSourceBatch, NativeCorpusContext, read_native_corpus_member,
             read_selected_native_body_batch, reopen_published_recap_passages,
-            SELECTED_BODY_BATCH_BYTES, SELECTED_BODY_BATCH_LIMIT,
         )
         a = self.adapter
         measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
@@ -982,23 +1017,6 @@ class NativeBodyNavigation:
                 # Reuse the Core transport after the APP grant is durable.
                 source_session.enter_context(reuse_connection())
                 reuse_connection = None
-
-        def body_kind(catalog):
-            if isinstance(catalog, NativePublishedRecapCatalogV1):
-                return 'published'
-            return 'unavailable' if is_recap_artifact(catalog.source.artifact) else 'native'
-
-        def native_body_batches(catalogs):
-            batch, size = [], 0
-            for catalog in catalogs:
-                if batch and (len(batch) == SELECTED_BODY_BATCH_LIMIT
-                              or size + catalog.body_bytes > SELECTED_BODY_BATCH_BYTES):
-                    yield tuple(batch)
-                    batch, size = [], 0
-                batch.append(catalog)
-                size += catalog.body_bytes
-            if batch:
-                yield tuple(batch)
 
         from .native_retrieval_activity import announce_source_search, observed_native_source_reads
         completed_handles = set()
@@ -1148,22 +1166,8 @@ class NativeBodyNavigation:
             if not is_direct and not is_search:
                 captures = {}
                 reads = []
-                body_runs, planned = {}, set()
-                body_kinds = {digest: body_kind(catalog) for digest, catalog in catalogs.items()}
                 ordered_digests = (grant.catalog_sha256 for _, grant, _ in body_group)
-                for kind, run in groupby(ordered_digests, body_kinds.__getitem__):
-                    catalogs_in_run = tuple(catalogs[digest] for digest in run)
-                    unseen = []
-                    for catalog in catalogs_in_run:
-                        if catalog.catalog_sha256 not in planned:
-                            planned.add(catalog.catalog_sha256)
-                            unseen.append(catalog)
-                    if kind == 'published':
-                        body_runs[catalogs_in_run[0].catalog_sha256] = catalogs_in_run
-                    elif kind == 'native':
-                        for batch in native_body_batches(unseen):
-                            if len(batch) > 1:
-                                body_runs[batch[0].catalog_sha256] = batch
+                body_kinds, body_runs = _selected_body_read_runs(catalogs, ordered_digests)
                 prefetched = {}
                 try:
                     for _, grant, _ in observed_native_source_reads(body_group):
