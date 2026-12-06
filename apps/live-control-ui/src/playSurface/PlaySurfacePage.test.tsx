@@ -1002,7 +1002,7 @@ describe("World session-copy projection", () => {
     const user = userEvent.setup();
     const view = render(<PlaySurfacePage />);
     const panel = await screen.findByRole("complementary", { name: "Plan context" });
-    await user.click(within(panel).getByRole("button", { name: "Add World reference" }));
+    expect(within(panel).getByRole("button", { name: "Choose Edge" })).toBeVisible();
     await user.click(within(panel).getByRole("button", { name: "Choose Edge" }));
     expect(await screen.findByRole("button", { name: "Open Edge in the World viewer" })).toBeVisible();
     view.unmount();

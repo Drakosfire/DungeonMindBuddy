@@ -173,6 +173,8 @@ it('uses a compact single-action picker with exact matches first and retry only 
  expect(screen.queryByText(/selected published revision/)).not.toBeInTheDocument();
  fireEvent.click(exact);
  expect(choose).toHaveBeenCalledExactlyOnceWith(scope,'e1','Object 1');
+ fireEvent.change(search,{target:{value:'e1'}});
+ expect(picker.getAllByRole('button')[0]).toBe(exact);
  fireEvent.change(search,{target:{value:'e30'}});
  expect(screen.getByRole('button',{name:'Add e30'})).toHaveTextContent('Unnamed objecte30');
  expect(inspectNativeGraph).not.toHaveBeenCalled();

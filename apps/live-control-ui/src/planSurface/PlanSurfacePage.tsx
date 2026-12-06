@@ -3146,7 +3146,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                 setCardEditNotice(cause instanceof Error ? cause.message : "Could not remove the World reference.");
               }
             } : undefined}
-            controls={editor?.isEditable ? <WorldContextPicker key={editorIdentity} worldId={worldId}
+            controls={editor?.isEditable && (!cardsViewActive || focusedCardEditable) ? <WorldContextPicker key={editorIdentity} worldId={worldId}
               onAdd={(pin, nodeId, label, role) => {
                 const active = editorRef.current;
                 if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked

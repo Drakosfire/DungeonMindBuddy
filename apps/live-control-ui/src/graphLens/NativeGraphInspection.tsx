@@ -7,9 +7,34 @@ import {NativeGraphObjectDetails} from './NativeGraphObjectDetails';
 
 const errorText=(e:unknown)=>e instanceof Error?e.message:'Reviewed Graph inspection is unavailable.';
 
+const pendingPickerCatalogs = new Map<string, { request: Promise<NativeGraphCatalog>; controller: AbortController; readers: number }>();
+
+function acquirePickerCatalog(worldId: string) {
+ const scope = { managed_world_id: worldId, scope_mode: 'world' as const, campaign_id: null };
+ let pending = pendingPickerCatalogs.get(worldId);
+ if (!pending) {
+  const controller = new AbortController();
+  const request = getNativeGraphCatalog(scope, controller.signal).finally(() => {
+   if (pendingPickerCatalogs.get(worldId)?.request === request) pendingPickerCatalogs.delete(worldId);
+  });
+  pending = { request, controller, readers: 0 };
+  pendingPickerCatalogs.set(worldId, pending);
+ }
+ const entry = pending;
+ entry.readers++;
+ return { request: entry.request, release: () => {
+  entry.readers--;
+  if (entry.readers === 0 && pendingPickerCatalogs.get(worldId) === entry) {
+   pendingPickerCatalogs.delete(worldId);
+   entry.controller.abort();
+  }
+ }};
+}
+
 /** Native inspection and optional authored selection share the same catalogue. */
 export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
+ const queryInput=useRef<HTMLInputElement>(null);
  const [catalog,setCatalog]=useState<NativeGraphCatalog|null>(null);
  const [failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0);
@@ -21,11 +46,12 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
  useEffect(()=>{
   const epoch=++generation.current,abort=new AbortController();
   setCatalog(null);setFailure(null);setSelected(null);setDetail(null);setDetailFailure(null);
-  getNativeGraphCatalog({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal)
+  const shared = compactPicker ? acquirePickerCatalog(worldId) : null;
+  (shared?.request ?? getNativeGraphCatalog({managed_world_id:worldId,scope_mode:'world',campaign_id:null},abort.signal))
    .then(packet=>{if(epoch===generation.current){if(!isCatalogForWorld(packet,worldId))throw new Error('The World changed; refresh this view.');setCatalog(packet);}})
    .catch(e=>{if(epoch===generation.current&&!abort.signal.aborted)setFailure(errorText(e));});
-  return()=>{generation.current++;abort.abort();};
- },[worldId,refresh]);
+  return()=>{generation.current++;abort.abort();shared?.release();};
+ },[worldId,refresh,compactPicker]);
  useEffect(()=>{
   setDetail(null);setDetailFailure(null);
   if(!catalog||!selected)return;
@@ -46,9 +72,13 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   const names=namesBySubject.get(node.entity_id);
   return [node.entity_id,names?.size?[...names].sort().join(' / '):node.entity_id];
  }));
- const nodes=(catalog?.catalogue.entities??[]).filter(n=>(labels.get(n.entity_id)??n.entity_id).toLocaleLowerCase().includes((compactPicker ? query.trim() : query).toLocaleLowerCase()));
+ const search = (compactPicker ? query.trim() : query).toLocaleLowerCase();
+ const nodes=(catalog?.catalogue.entities??[]).filter(n=>
+  (labels.get(n.entity_id)??n.entity_id).toLocaleLowerCase().includes(search)
+  || (compactPicker && n.entity_id.toLocaleLowerCase().includes(search)));
  if (compactPicker && onChoose) {
-  const term = query.trim().toLocaleLowerCase();
+  const term = search;
+  const limit = term ? 20 : 3;
   const rank = (label: string) => {
    const name = label.toLocaleLowerCase();
    return name === term ? 0 : name.startsWith(term) ? 1 : 2;
@@ -57,27 +87,31 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
    const id = node.entity_id;
    const label = labels.get(id) ?? id;
    const names = namesBySubject.get(id);
-   return { id, label, rank: names ? Math.min(...[...names].map(rank)) : rank(label) };
+   return { id, label, rank: id.toLocaleLowerCase() === term ? 0 : names ? Math.min(...[...names].map(rank)) : rank(label) };
   }).sort((a,b) => a.rank - b.rank || Number(a.id === a.label) - Number(b.id === b.label) || a.label.localeCompare(b.label));
   const occurrences = new Map<string,number>();
   for (const {label} of results) occurrences.set(label, (occurrences.get(label) ?? 0) + 1);
   return <section className="native-graph-picker" aria-label="World objects">
    <label htmlFor={queryId}>Find an object</label>
-   <input id={queryId} className="surface-context-select" type="search" autoFocus value={query} onChange={event=>setQuery(event.target.value)} />
+   <input id={queryId} className="surface-context-select" type="search" ref={queryInput} value={query} onChange={event=>setQuery(event.target.value)} />
    {failure ? <>
     <p role="alert">{failure}</p>
     <button type="button" className="surface-context-action" onClick={()=>setRefresh(value=>value+1)}>Retry</button>
    </> : !catalog ? <p role="status">Loading World objects…</p> : results.length ? (
-    <ul>{results.map(result=><li key={result.id}>
+    <ul>{results.slice(0,limit).map(result=><li key={result.id}>
      <button type="button" className="surface-context-action" disabled={disabled}
       aria-label={`Add ${result.label}${(occurrences.get(result.label) ?? 0) > 1 ? ` (${result.id})` : ""}`}
-      onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) onChoose(catalog.scope,result.id,result.label);}}>
+      onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) {
+       onChoose(catalog.scope,result.id,result.label);
+       queryInput.current?.focus();
+      }}}>
       <span title={result.id === result.label ? result.id : undefined}>{result.id === result.label ? "Unnamed object" : result.label}
        {(result.id === result.label || (occurrences.get(result.label) ?? 0) > 1) && <small>{result.id}</small>}
       </span><span aria-hidden="true">+</span>
      </button>
     </li>)}</ul>
    ) : <p>{term ? "No matching objects." : "No objects in this World yet."}</p>}
+   {catalog && !failure && results.length > limit && <p>Showing {limit} of {results.length}. Search to narrow results.</p>}
   </section>;
  }
  return <section className="native-graph-inspection" aria-label="Reviewed Graph inspection">
