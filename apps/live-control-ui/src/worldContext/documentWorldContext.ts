@@ -1,0 +1,35 @@
+import type { Editor } from "@tiptap/core";
+import type { InspectionPin } from "../api/nativeGraphInspection";
+import { isValidGraphNodeId } from "../tiptap/references/runbookReferences";
+import { explicitWorldContextEntry, worldContextReferences, type WorldContextReference, type WorldContextRole } from "./worldContextReferences";
+
+export function addDocumentWorldReference(editor: Editor, worldId: string, pin: InspectionPin,
+  nodeId: string, label: string, role: WorldContextRole) {
+  if (editor.isDestroyed || !editor.isEditable || worldId !== pin.managed_world_id
+    || pin.scope_mode !== "world" || pin.campaign_id !== null || !isValidGraphNodeId(nodeId) || !label.trim()) {
+    throw new Error("Choose an object from this World.");
+  }
+  const { doc, schema } = editor.state;
+  if (worldContextReferences(doc.toJSON().content ?? [])
+    .some(reference => reference.explicit && reference.nodeId === nodeId && reference.role === role)) return;
+  const reference = schema.nodes.runbookReference.create({
+    kind: "ref", refType: "graph-node", refId: nodeId, label: label.trim(),
+  });
+  const paragraph = schema.nodes.paragraph.create(null, [schema.text(`${role}: `), reference]);
+  const transaction = editor.state.tr.insert(doc.content.size, paragraph);
+  editor.view.dispatch(transaction);
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not add the reference to this document.");
+}
+
+export function removeDocumentWorldReference(editor: Editor, reference: WorldContextReference) {
+  if (editor.isDestroyed || !editor.isEditable) throw new Error("Reopen the editable document.");
+  const transaction = editor.state.tr;
+  editor.state.doc.forEach((node, position) => {
+    const entry = explicitWorldContextEntry(node.toJSON());
+    if (entry?.nodeId !== reference.nodeId || entry.role !== reference.role) return;
+    transaction.delete(transaction.mapping.map(position), transaction.mapping.map(position + node.nodeSize));
+  });
+  if (!transaction.docChanged) throw new Error("That reference is no longer in this document.");
+  editor.view.dispatch(transaction);
+  if (!editor.state.doc.eq(transaction.doc)) throw new Error("Could not remove the reference from this document.");
+}
