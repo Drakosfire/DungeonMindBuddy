@@ -1410,7 +1410,7 @@ def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, 
         async def handle_async_request(self, request):
             return httpx2.Response(200, request=request, json={'model': json.loads(request.content)['model'],
                 'answers': {'graph_need': {'type': 'choice', 'choice': 'require_graph', 'confidence': 1,
-                    'probabilities': {'require_graph': 1, 'no_graph': 0, 'uncertain': 0}}},
+                    'probabilities': {'require_graph': 1, 'no_graph': 0}}},
                 'usage': {'input_tokens': 10, 'output_tokens': 1}})
     observed = asyncio.run(PlanGraphNeedDispatch(a, dialogue=()).run(transport=Wire(), api_key='synthetic-not-secret'))
     pending = a.fence.turn.graph_context_receipt.native_query
