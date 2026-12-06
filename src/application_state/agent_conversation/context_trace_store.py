@@ -406,10 +406,15 @@ class TurnContextTraceStore:
         with self._unit_of_work(load_runtime_dsn()) as conn:
             with storage_phase("context_trace_append_schema_readiness"):
                 assert_connection_at_head(conn)
+            # The inner projection may run before a row-lock wait. Evaluate the
+            # lease clock only after that projection returns its locked row.
             turn = conn.execute(
-                "SELECT conversation_id, status, revision, attempt, claim_expires_at, "
-                "clock_timestamp() AS now, sequence FROM agent.turn "
-                "WHERE world_id=%s AND turn_id=%s FOR UPDATE",
+                """SELECT claimed.conversation_id, claimed.status, claimed.revision, claimed.attempt,
+                          claimed.claim_expires_at, clock_timestamp(), claimed.sequence
+                   FROM (
+                       SELECT conversation_id, status, revision, attempt, claim_expires_at, sequence
+                       FROM agent.turn WHERE world_id=%s AND turn_id=%s FOR UPDATE
+                   ) AS claimed""",
                 (world_id, turn_id),
             ).fetchone()
             if turn is None or turn[0] != conversation_id:

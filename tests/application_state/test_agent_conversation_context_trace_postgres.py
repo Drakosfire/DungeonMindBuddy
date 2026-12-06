@@ -133,6 +133,43 @@ def test_trace_append_checks_live_schema_on_one_connection(application_state_dsn
     assert saved.observations == [observation]
 
 
+def test_trace_append_refuses_claim_expired_during_lock_wait(application_state_dsn):
+    from concurrent.futures import ThreadPoolExecutor
+    from queue import Queue
+    from time import monotonic, sleep
+
+    from application_state.agent_conversation.context_trace import TraceFailure
+    from application_state.errors import ApplicationStateConflictError
+
+    service, turn, identity, _ = _setup_turn()
+    observation = TraceFailure(sequence=0, elapsed_ms=0, phase="delivery", code="delivery_error")
+    append_pid = Queue()
+
+    def observe_transaction(conn, *, read_only):
+        assert not read_only
+        append_pid.put(conn.info.backend_pid)
+
+    with ThreadPoolExecutor(max_workers=1) as worker, psycopg.connect(application_state_dsn, autocommit=True) as holder:
+        expiry, = holder.execute(
+            "UPDATE agent.turn SET claim_expires_at=clock_timestamp()+interval '2 seconds' "
+            "WHERE turn_id=%s RETURNING claim_expires_at", (turn.turn_id,),
+        ).fetchone()
+        with holder.transaction():
+            holder.execute("SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE", (turn.turn_id,))
+            attempt_append = worker.submit(AgentConversationService(
+                authorize_transaction=observe_transaction).append_context_trace, **identity, observation=observation)
+            pid = append_pid.get(timeout=3)
+            deadline = monotonic() + 3
+            while holder.info.backend_pid not in holder.execute("SELECT pg_blocking_pids(%s)", (pid,)).fetchone()[0]:
+                assert monotonic() < deadline, "trace append never waited on its Turn"
+                sleep(0.01)
+            assert holder.execute("SELECT clock_timestamp() < %s", (expiry,)).fetchone()[0]
+            holder.execute("SELECT pg_sleep_until(%s + interval '10 milliseconds')", (expiry,))
+        with pytest.raises(ApplicationStateConflictError, match="stale or expired claim"):
+            attempt_append.result(timeout=3)
+    assert service.list_context_trace_attempts(world_id=turn.world_id, turn_id=turn.turn_id)[0].observations == []
+
+
 def test_observational_trace_appends_skip_execution_reconstruction(application_state_dsn, monkeypatch):
     from application_state.agent_conversation.context_trace import TraceFailure
     from application_state.errors import ApplicationStateConflictError
