@@ -844,6 +844,14 @@ The writer-off pair preserved all four Jev requests and the 5,213-byte
 writer packet. The ordinary saved reply reopened both page passages, the
 Graph support, and the source section exactly. [Mixed-ballot check](../../tests/test_plan_authored_references.py)
 
+A second-hop variant settles the Graph and pages first. A different
+controller attempt selects the source section only after that first
+observation and page batch. The fixture verifies the second grant in App
+before the selected source opens. The final writer admits the new read,
+and the saved reply cites it at the reopened excerpt digest. This checks
+the ordinary Plan path with fixed responses. Keep the signed-in second-hop
+acceptance check on the final serving revision.
+
 Evidence-seeking work resolution can hand its acknowledged Turn to App catalog discovery. The catalog guards that exact checkpoint before and after discovery, then validates and appends the catalog event through the shared suffix store. Source preparation guards the newly committed catalog checkpoint before and after Core I/O. The runtime keeps its detached prefix and copies only the appended event at each handoff. Current access, pointer, claim and expiry still govern each boundary. An intervening append can retire the handoff. App then loads the durable Turn. A replaced marker or a callback that changes the detached Turn refuses admission. Catalog discovery and Core I/O run outside the Turn locks.
 
 In one fixed-response writer-off pair, the catalog and source settlement together used **three to one** full Turn decodes and **zero** full Turn copies in both arms. SELECT tags fell **67 to 66**, and commit tags held at five. The four Jev requests, four ordered source reads, and 6,652-byte writer packet matched. The two App scopes took **66.6 → 62.9 ms** in this pair.

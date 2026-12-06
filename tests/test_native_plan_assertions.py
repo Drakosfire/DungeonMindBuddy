@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, two_saved_pages=False):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, two_saved_pages=False, source_on_second_ballot=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -902,10 +902,16 @@ def _ordinary_native_case(
                 assert lane.ids['B'] not in req.content.decode()
                 seen_name_requests.append(sha256(req.content).hexdigest())
             native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and (c['label'] in saved_pages if two_saved_pages else c['label']==related_title)}
-            if mixed_saved_pages and any(c['label'] in saved_pages for c in candidates):
-                [source_index] = [i for i, c in enumerate(candidates)
-                                  if c['kind'] == 'Exact source section' and 'South gate' in c['label']]
-                native.add(source_index)
+            if mixed_saved_pages:
+                has_pages = any(c['label'] in saved_pages for c in candidates)
+                source_indexes = {i for i, c in enumerate(candidates)
+                                  if c['kind'] == 'Exact source section' and 'South gate' in c['label']}
+                if has_pages:
+                    assert len(source_indexes) == 1
+                    if not source_on_second_ballot:
+                        native.update(source_indexes)
+                elif source_on_second_ballot:
+                    native = source_indexes
             if selected_references is not None and 'requested_work' in body['questions']:
                 rows=body['state']['author_selected_references']
                 assert len(rows)==len(selected_references.references)
@@ -1214,6 +1220,23 @@ def _ordinary_native_case(
         if saved_page_only:
             monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
                 lambda **_kwargs: pytest.fail('Saved-page scope attempted a corpus search'))
+    selected_source_opens = []
+    if source_on_second_ballot:
+        from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+
+        read_member = native_corpus_source.read_native_corpus_member
+
+        def observe_selected_source(**fields):
+            durable = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+            if durable.status == 'running':
+                grant = durable.graph_context_execution.events[-1]
+                assert type(grant) is NativeBodyReadAuthorizedV1 and grant.retrieval_kind == 'section'
+                assert source_quote not in b'\n'.join(req.content for req in decision_requests).decode()
+                selected_source_opens.append(grant.event_id)
+            return read_member(**fields)
+
+        monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', observe_selected_source)
     if different_saved_source:
         prior_question = different_saved_source['history'][0]['content']
         first_response = client.post('/api/live/agent/turn', json=wire_request | {
@@ -1531,13 +1554,31 @@ def _ordinary_native_case(
                 graph_read, = [e for e in events if isinstance(e, t.NativePlanAssertionReadObservedV1)]
                 source, = [e for e in events if type(e) is NativeBodyReadAuthorizedV1]
                 source_read, = [e for e in events if type(e) is NativeBodyReadObservedV1]
-                assert source.provider_attempt_id == graph.provider_attempt_id == selection.controller_attempt_id
+                assert graph.provider_attempt_id == selection.controller_attempt_id
                 assert source.retrieval_kind == 'section' and source_read.authorization_event_id == source.event_id
-                assert native_body_handle(source.catalog_sha256, source.section_id) in selection.selected_handles
+                source_handle = native_body_handle(source.catalog_sha256, source.section_id)
+                if source_on_second_ballot:
+                    earlier, later = [e for e in events if isinstance(e, NativeRetrievalSelectedV1)
+                                      and e.operation == 'select_candidates']
+                    assert earlier == selection and earlier.controller_attempt_id != later.controller_attempt_id
+                    assert reads[1].sequence < later.sequence < source.sequence
+                    assert source_handle not in earlier.selected_handles and later.selected_handles == [source_handle]
+                    assert source.provider_attempt_id == later.controller_attempt_id
+                    assert selected_source_opens == [source.event_id]
+                    writer, = [e for e in events if isinstance(e, NativeWriterAuthorizedV1)]
+                    assert source_read.sequence < writer.sequence and source_read.event_id in writer.native_read_event_ids
+                    citation, = turn.completion.native_body_citations
+                    assert citation.read_event_id == source_read.event_id
+                    assert turn.completion.answer_segments[citation.segment_index].text == source_quote
+                else:
+                    assert source.provider_attempt_id == selection.controller_attempt_id
+                    assert source_handle in selection.selected_handles
                 assert graph.sequence < graph_read.sequence < reads[0].sequence < reads[1].sequence < source.sequence < source_read.sequence
                 opened_source = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-body-excerpts/0')
                 assert opened_source.status_code == 200, opened_source.text
                 assert opened_source.json()['content'] == source_read.excerpt.text and source_quote in source_read.excerpt.text
+                if source_on_second_ballot:
+                    assert sha256(opened_source.json()['content'].encode()).hexdigest() == citation.excerpt_sha256
                 opened_graph = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0')
                 assert opened_graph.status_code == 200, opened_graph.text
                 assert opened_graph.json()['content'] == BODY.splitlines(keepends=True)[0]

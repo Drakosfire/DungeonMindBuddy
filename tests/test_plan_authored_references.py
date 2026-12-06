@@ -135,15 +135,17 @@ def test_ordinary_plan_selects_two_saved_pages_in_one_wave(
         native_read_admission_probes, related_page=True, saved_page_only=True, two_saved_pages=True)
 
 
+@pytest.mark.parametrize('source_on_second_ballot', [False, True], ids=['same-ballot', 'second-hop'])
 def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
-        lane, tmp_path, monkeypatch, native_read_admission_probes):
+        lane, tmp_path, monkeypatch, native_read_admission_probes, source_on_second_ballot):
     from apps.live_control_server.services import agent_turn_trace
 
     traces = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
         lambda row: traces.append(agent_turn_trace.retained_trace_payload(row)))
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
-        native_read_admission_probes, related_page=True, two_saved_pages=True)
+        native_read_admission_probes, related_page=True, two_saved_pages=True,
+        source_on_second_ballot=source_on_second_ballot)
     scope, = [row for trace in traces for row in trace.get('app_storage', ()) if row['operation'] == 'read_plan_saved_pages']
     assert scope['metrics']['commit']['count'] == 1
 
