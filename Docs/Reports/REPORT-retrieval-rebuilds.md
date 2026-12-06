@@ -1422,6 +1422,18 @@ other is absent from the retained primary nomination list. Reuse the held
 same-ballot direct passage behavior and verify proof eligibility before
 altering the cap. The 72/72 evidence gate remains open.
 
+The subsequent fixed Q06 replay isolated direct nomination on that same Core
+revision, Graph, and source epoch. Both direct grants had an exact cached
+incumbent whose section was independently selected later in the same ballot.
+With an empty pending selection the reader returned the recorded 834-byte and
+360-byte incumbents. With the recorded selections it returned the held
+703-byte primary passage and 538-byte adjacent passage. Both were already
+published, fit even after charging the recorded bounded transfers, and
+reopened with the exact held pins and bytes. The adjacent lookup ran only
+when the 584-byte parent was refused by the cap. The writer and provider
+were off. These are two fixed read checks. The ordinary Q06 packet and
+cohort latency need separate qualification.
+
 ### The held keyword-window change did not repair the newer misses
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
