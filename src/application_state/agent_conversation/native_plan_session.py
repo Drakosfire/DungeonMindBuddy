@@ -459,18 +459,20 @@ class NativePlanSession:
                 # This dispatch is closed over APP methods, not an arbitrary
                 # caller-supplied method name or a new admission implementation.
                 method = getattr(AgentConversationService, command.value)
-                updated, fresh = method(self._admission, turn.world_id,
+                result = method(self._admission, turn.world_id,
                     turn.conversation_id, turn.turn_id, expected_revision=expected_revision,
                     expected_attempt=expected_attempt, **owned)
+                if command is PlanSessionCommand.WRITER:
+                    updated, fresh, _ = result
+                    if fresh is not True or self._pending is None or self._pending[0] is not updated:
+                        raise ApplicationStateIntegrityError('Plan writer requires its fresh settled execution')
+                    self._seal()
+                    return result
+                updated, fresh = result
                 if type(fresh) is not bool:
                     raise ApplicationStateIntegrityError('Session admission returned an invalid disposition')
                 if self.build_ballot:
                     return self._publish_build_ballot(updated, fresh)
-                if command is PlanSessionCommand.WRITER:
-                    if not fresh or self._pending is None or self._pending[0] is not updated:
-                        raise ApplicationStateIntegrityError('Plan writer requires its fresh settled execution')
-                    self._seal()
-                    return updated, fresh
                 # Service return occurs only after its transaction commits.
                 if fresh:
                     if self._pending is None or updated is not self._pending[0]:

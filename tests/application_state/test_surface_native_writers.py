@@ -241,14 +241,19 @@ def admit(case, raw, auth, **updates):
         prepared_request_json=raw,
         work_proof=case.work_proof,
     )
-    case.turn, fresh = case.service.authorize_native_writer(
+    case.turn, fresh, acknowledged_rules = case.service.authorize_native_writer(
         case.turn.world_id,
         case.turn.conversation_id,
         case.turn.turn_id,
         **(values | updates),
     )
     if fresh:
-        open_rules(case)
+        from application_state.agent_conversation.rules_authority_store import RulesLedgerRecordV1
+
+        assert isinstance(acknowledged_rules, RulesLedgerRecordV1)
+        assert open_rules(case) == acknowledged_rules
+    else:
+        assert acknowledged_rules is None
     return fresh
 
 
@@ -451,6 +456,45 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
             event=event,
         )
     assert snapshot(case) == before
+
+
+def test_shared_writer_rolls_back_rules_after_trigger_substitution(application_state_dsn):
+    from application_state.errors import ApplicationStateIntegrityError
+
+    case = prepared_case(application_state_dsn)
+    before = snapshot(case)
+    # Keep the temporary trigger function alive while the writer uses its own
+    # connection. The nested UPDATE changes the stored payload after RETURNING.
+    with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+        conn.execute("""
+            CREATE FUNCTION pg_temp.substitute_writer_rules() RETURNS trigger
+            LANGUAGE plpgsql AS $$ BEGIN
+                IF pg_trigger_depth() = 1 THEN
+                    UPDATE agent.turn_rules_execution
+                    SET payload=jsonb_set(payload, '{unexpected_trigger_field}', 'true'::jsonb, true)
+                    WHERE turn_id=NEW.turn_id AND product_attempt=NEW.product_attempt;
+                END IF;
+                RETURN NULL;
+            END $$
+        """)
+        conn.execute("""
+            CREATE TRIGGER substitute_writer_rules AFTER UPDATE ON agent.turn_rules_execution
+            FOR EACH ROW EXECUTE FUNCTION pg_temp.substitute_writer_rules()
+        """)
+        try:
+            with pytest.raises((ApplicationStateIntegrityError, GenerationEngineError)):
+                run_writer(case)
+            assert not case.writer_calls
+            assert snapshot(case) == before
+            with psycopg.connect(application_state_dsn) as check:
+                binding = check.execute(
+                    "SELECT accepted_binding, accepted_binding_sha256 FROM agent.turn_rules_execution "
+                    "WHERE turn_id=%s AND product_attempt=%s",
+                    (case.turn.turn_id, case.turn.attempt),
+                ).fetchone()
+            assert binding == (None, None)
+        finally:
+            conn.execute("DROP TRIGGER substitute_writer_rules ON agent.turn_rules_execution")
 
 
 @pytest.mark.parametrize(
@@ -752,8 +796,8 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
 
             patch.setattr(repository, "lock_turn", unexpected_reopen)
             patch.setattr(repository, "_lock_plan_session_image", observe_compact_image)
-            updated, fresh = session.execute(PlanSessionCommand.WRITER, **fields)
-            assert fresh
+            updated, fresh, rules_ack = session.execute(PlanSessionCommand.WRITER, **fields)
+            assert fresh and rules_ack.revision == fields['expected_rules_revision'] + 1
             assert compact_sizes == [32, 32, 32]
     if failure is None:
         assert statement_modes == ["compact"]

@@ -3590,7 +3590,7 @@ def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_pag
                 wire.append(request.content)
                 return httpx.Response(200, request=request, json={'id': 'resp_synthetic', 'object': 'response',
                     'created_at': 1, 'model': writer.model, 'status': 'completed', 'output': []})
-            async with AsyncOpenAI(api_key='synthetic', http_client=httpx.AsyncClient(
+            async with AsyncOpenAI(api_key='synthetic', max_retries=0, http_client=httpx.AsyncClient(
                     transport=httpx.MockTransport(response))) as client:
                 await client.responses.create(**body)
             assert len(wire) == 1
@@ -3774,20 +3774,22 @@ def test_pending_writer_rules_cas_failure_never_admits_or_dispatches_writer(monk
         assert writer.prepared is None and state.materialized == 0
 
 
-def test_pending_writer_rules_reload_failure_is_traced_and_blocks_dispatch(monkeypatch):
-    from application_state.errors import ApplicationStateConflictError
+def test_pending_writer_corrupt_rules_admission_is_traced_and_blocks_dispatch(monkeypatch):
     from apps.live_control_server.services import agent_turn_trace as trace_module
 
     logs = []
     monkeypatch.setattr(trace_module, "emit_baseline_trace_log", logs.append)
     with pending_writer_dispatch_case(monkeypatch) as (state, adapter, rules, writer, prepared):
-        def reject_reload(scope, *, expected_turn_revision):
-            raise ApplicationStateConflictError("Rules ledger changed")
+        original = state.service.authorize_pending_build_writer
 
-        monkeypatch.setattr(state.service, "begin_rules_execution", reject_reload)
+        def corrupt_admission(*args, **kwargs):
+            turn, fresh, record = original(*args, **kwargs)
+            return turn, fresh, record.model_copy(update={"revision": record.revision + 1})
+
+        monkeypatch.setattr(state.service, "authorize_pending_build_writer", corrupt_admission)
         adapter.trace = trace_module.AgentTurnTraceBuilder(agent_thread_id=None, turn_id="test",
             runtime="test", backend="test", mode="graph")
-        with pytest.raises(ApplicationStateConflictError, match="Rules ledger changed"):
+        with pytest.raises(ValueError, match="Rules acknowledgement differs"):
             writer.authorize(prepared)
         assert writer.prepared is None and writer.authorization is None
         adapter.trace.finalize_and_log(status="error")
@@ -3798,8 +3800,7 @@ def test_pending_writer_rules_reload_failure_is_traced_and_blocks_dispatch(monke
     [rules] = trace["app_storage"]
     assert rules["operation"] == "writer_rules_authorization" and rules["failed"]
     failed = {row["operation"]: row["failed"] for row in trace["retrieval_work"]}
-    assert not failed["writer_rules_owner_binding"]
-    assert failed["writer_rules_ledger_reload"] and failed["writer_post_app_authorization"]
+    assert failed["writer_rules_committed_admission"] and failed["writer_post_app_authorization"]
 
 
 def test_pending_writer_actual_serialized_request_omits_host_bindings_and_preserves_all_dialogue(monkeypatch):
@@ -4792,6 +4793,17 @@ def configure_pending_rules_storage(state):
             return SimpleNamespace(fetchone=lambda: (state.writer_trace,))
         if 'SELECT observation' in sql:
             return prompt_reference_rows(sql, args, state.turn.turn_id, state.writer_trace['observations'])
+        if ' '.join(sql.split()) == (
+            'SELECT revision=%s AND pg_catalog.jsonb_send(payload)=pg_catalog.jsonb_send(%s::jsonb) '
+            'AND accepted_binding IS NULL AND accepted_binding_sha256 IS NULL '
+            'FROM agent.turn_rules_execution WHERE turn_id=%s AND product_attempt=%s'
+        ):
+            revision, payload, turn_id, attempt = args
+            assert (turn_id, attempt) == (state.turn.turn_id, state.turn.attempt)
+            return SimpleNamespace(fetchone=lambda: (
+                state.rules_payload is not None and revision == state.rules_revision
+                and payload.obj == state.rules_payload,
+            ))
         if 'UPDATE agent.turn_rules_execution SET revision=revision+1,payload=%s' in sql:
             if state.rules_cas_failure:
                 return SimpleNamespace(rowcount=0)

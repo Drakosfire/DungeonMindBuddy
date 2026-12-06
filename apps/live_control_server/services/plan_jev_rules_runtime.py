@@ -99,6 +99,39 @@ class PlanRulesRuntime:
     def outcome(self, transition):
         if self.native is not None: self.native.outcome(transition)
 
+    def adopt_writer_admission(self, view, record):
+        """Publish the exact Rules row returned by the atomic App writer admission."""
+        from application_state.agent_conversation.rules_authority_events import (
+            RulesProviderAuthorizedV1, RulesProviderIncludedV1,
+        )
+        from application_state.agent_conversation.rules_authority_store import RulesLedgerRecordV1
+
+        a = self.adapter
+        measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
+        native = self._initialize()
+        with _writer_rules_claim_lock(a.fence.renewer._lock, measure), measure("writer_rules_committed_admission"):
+            previous = native.record
+            turn = a.fence.renewer._turn
+            if (type(record) is not RulesLedgerRecordV1 or previous is None
+                    or record.revision != previous.revision + 1
+                    or record.execution.scope != previous.execution.scope
+                    or record.execution.state != 'active'):
+                raise ValueError('Shared writer Rules acknowledgement differs from its admitted ledger')
+            scope = record.execution.scope
+            events = record.execution.events
+            if ((scope.world_id, scope.conversation_id, scope.turn_id, scope.product_attempt)
+                    != (turn.world_id, turn.conversation_id, turn.turn_id, turn.attempt)
+                    or len(events) != len(previous.execution.events) + 2
+                    or events[:-2] != previous.execution.events
+                    or type(events[-2]) is not RulesProviderAuthorizedV1
+                    or type(events[-1]) is not RulesProviderIncludedV1
+                    or any((event.provider_attempt_id, event.request_envelope_sha256)
+                           != (a.last_provider_attempt_id, view['payloadSha256']) for event in events[-2:])):
+                raise ValueError('Shared writer Rules acknowledgement differs from its admitted input')
+            native.record = record
+            native.last_provider = {**view, 'providerAttemptId': str(a.last_provider_attempt_id)}
+            native.last_prepared_json, native.last_reply = view['payloadJson'], None
+
     def authorize(self, view):
         from uuid import uuid4
         from application_state.agent_conversation.rules_authority_plan_packet import verify_plan_rules_packet_input
@@ -112,18 +145,7 @@ class PlanRulesRuntime:
                 turn = native._bind()
             from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
             if type(turn.graph_context_receipt) in (SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1):
-                # The owning APP append already admitted writer + Rules input in
-                # one transaction. Read that same ledger, without a second grant.
-                with measure("writer_rules_ledger_reload"):
-                    native.record = a.service.begin_rules_execution(
-                        native.record.execution.scope, expected_turn_revision=turn.revision)
-                from application_state.agent_conversation.rules_authority_events import RulesProviderIncludedV1
-                if not any(type(e) is RulesProviderIncludedV1 and e.provider_attempt_id==a.last_provider_attempt_id
-                        and e.request_envelope_sha256==view['payloadSha256'] for e in native.record.execution.events):
-                    raise ValueError('Shared writer has no atomically admitted Rules input')
-                native.last_provider={**view,'providerAttemptId':str(a.last_provider_attempt_id)}
-                native.last_prepared_json,native.last_reply=view['payloadJson'],None
-                return True
+                raise ValueError('Shared writer requires its atomic Rules acknowledgement')
             exposure = verify_plan_rules_packet_input(native.record.execution, turn, view["payloadJson"],
                 expected_envelope_sha256=view["payloadSha256"])
             execution = native.record.execution

@@ -27,6 +27,7 @@ from application_state.content.page_presentation import PagePresentation
 from application_state.agent_conversation.native_writer import json_container_count as _json_node_count
 from application_state.agent_conversation.surface_source_answer import SOURCE_ATTRIBUTION_INSTRUCTIONS
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
+from application_state.agent_conversation.rules_authority_store import RulesLedgerRecordV1
 from application_state.agent_conversation.types import (
     Conversation,
     ConversationCommand,
@@ -1564,7 +1565,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
         expected_attempt: int, expected_rules_revision: int, authorization: Any,
         prepared_request_json: str, work_proof: Any, authorize_current_access: Callable[..., bool],
         checkpoint_handoff: NativeCheckpointHandoff | None = None,
-    ) -> tuple[Turn, bool]: ...
+    ) -> tuple[Turn, bool, RulesLedgerRecordV1]: ...
 
     def record_pending_build_writer_lifecycle(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
@@ -2019,7 +2020,8 @@ class _ClaimFence:
                     with measure("native_writer_authorization_persistence"):
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
-                if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
+                if method_name in {"authorize_native_writer", "authorize_pending_build_writer",
+                                   "authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
                                    "read_pending_app_pages"}:
                     updated, fresh, _ = result
                 else:

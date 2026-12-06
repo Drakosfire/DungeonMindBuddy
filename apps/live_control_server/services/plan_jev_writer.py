@@ -283,20 +283,21 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
         from application_state.agent_conversation.native_execution import uses_build_source_observation
         pending = uses_build_source_observation(adapter._broker_execution())
-    adapter.turn=_require_fresh_execution_append(adapter.fence.append(
+    updated, fresh, rules_ack = adapter.fence.append(
         'authorize_pending_build_writer' if pending else 'authorize_native_writer','authorization',event,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
-            if rules.authoring is not None else {})))
+            if rules.authoring is not None else {}))
+    adapter.turn = _require_fresh_execution_append((updated, fresh))
     with measure("writer_post_app_authorization"):
         adapter.last_provider_attempt_id=event.provider_attempt_id
-        if pending:
-            adapter._prepared_build_writer = prepared
         view=dict(provider='openai',model=model,apiMode='responses',payloadJson=prepared.body.decode(),
             payloadSha256=prepared.body_sha256,payloadUtf8Bytes=prepared.body_size)
         with measure_storage("writer_rules_authorization"):
-            rules.authorize(view)
+            rules.adopt_writer_admission(view, rules_ack)
+        if pending:
+            adapter._prepared_build_writer = prepared
     adapter._capture_prepared_prompt(view,event)
     return event
 
