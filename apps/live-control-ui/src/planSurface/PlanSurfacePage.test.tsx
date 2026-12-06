@@ -3219,24 +3219,24 @@ it("prepares saved one-shot notes for Play, saves them, and opens the saved Plan
   const prepare = await screen.findByRole("button", {name:"Prepare for Play"});
   await waitFor(() => expect(prepare).toBeEnabled());
   expect(screen.getByTestId("surface-context-host")).toContainElement(prepare);
-  expect(screen.queryByRole("button", {name:"Review this Plan for Play"})).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", {name:"Start Play"})).not.toBeInTheDocument();
   fireEvent.click(screen.getByRole("button", {name:"Edit Markdown source"}));
   expect(prepare).toBeDisabled();
   expect(prepare).toHaveAccessibleDescription("Return to the editor to prepare the whole Plan.");
   fireEvent.click(screen.getByRole("button", {name:"Return to editor"}));
   await waitFor(() => expect(prepare).toBeEnabled());
   fireEvent.click(prepare);
-  expect(screen.getByRole("button", {name:"Review this Plan for Play"})).toBeDisabled();
+  expect(screen.getByRole("button", {name:"Start Play"})).toBeDisabled();
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("Opening"));
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("The lantern keeps the spirits asleep.");
   await act(async () => { capturedPlanControls().save(); });
   await waitFor(() => expect(commit).toHaveBeenCalledOnce());
   expect(commit.mock.calls[0][0].markdown).toContain("kind=beat");
   expect(commit.mock.calls[0][0].markdown).toContain("Hook: Find the stolen lantern.");
-  const review = screen.getByRole("button", {name:"Review this Plan for Play"});
+  const review = screen.getByRole("button", {name:"Start Play"});
   await waitFor(() => expect(review).toBeEnabled());
   fireEvent.click(review);
-  await screen.findByRole("heading", {name:"Review this Plan for Play"});
+  await screen.findByRole("heading", {name:"Play this Plan"});
 });
 
 it("counts distinct saved passage targets in scene cues and choice consequences", () => {
@@ -3262,7 +3262,7 @@ it("counts distinct saved passage targets in scene cues and choice consequences"
   ]);
 });
 
-it.each(["review", "choice", "source"] as const)("opens shared session preparation from the exact saved Plan without unmounting its scene: %s", async action => {
+it("starts the exact saved Plan without a review screen or editor remount", async () => {
   const markdown = currentTwoScenePlanMarkdown.replace("### Warehouse", "### Warehouse\n\n[Read source](#dmb-ref:citation:passage_11111111-1111-4111-8111-111111111111_0)\n")
     .replace('<!-- dmb-playable-element:v2 kind=scene id=scene:warehouse -->', `
 <!-- dmb-playable-element:v2 kind=choice id=choice:gate scene=scene:arrival -->
@@ -3303,14 +3303,13 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   window.history.replaceState({}, "", location);
   render(
     <SelectedWorldProvider locationSnapshot={location}>
-      {action === "source" ? <AgentEnabledPlanPage /> : <VerifiedPlanPage />}
+      <VerifiedPlanPage />
     </SelectedWorldProvider>,
   );
 
   const start = await screen.findByTestId("world-plan-start-play");
   await waitFor(() => expect(start).toBeEnabled());
-  expect(start).toHaveTextContent("Review for Play");
-  expect(start).toHaveAccessibleName("Review this Plan for Play");
+  expect(start).toHaveAccessibleName("Start Play");
   const page = screen.getByTestId("world-owned-plan");
   const bar = screen.getByTestId("surface-context-host");
   expect(bar).toContainElement(start);
@@ -3322,66 +3321,27 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards" }));
   const reader = await screen.findByRole('region',{name:'Focused Plan scene'});
   const mountedEditor=screen.getByTestId('world-owned-plan-markdown-editor');
-  const beforeText=mountedEditor.textContent;
   expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
   fireEvent.click(within(reader).getByRole('button',{name:'Next scene'}));
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
+  const beforeText=mountedEditor.textContent;
   let finishVerification!: (value: WorldOwnedCommittedRevisionV2) => void;
   getCommitted.mockImplementationOnce(() => new Promise(resolve => { finishVerification = resolve; }));
   fireEvent.click(start);
   expect(start).toBeDisabled();
-  expect(start).toHaveTextContent("Verifying saved Plan…");
+  expect(start).toHaveAccessibleName("Verifying saved Plan…");
   await act(async () => { finishVerification(committed); });
 
-  await screen.findByRole('heading',{name:'Review this Plan for Play'});
+  await screen.findByRole('heading',{name:'Play this Plan'});
   expect(window.location.pathname).toBe('/plan');
   expect(new URLSearchParams(window.location.search).get('documentId')).toBe(record.document_id);
   expect(screen.getByTestId('world-owned-plan-markdown-editor')).toBe(mountedEditor);
   expect(mountedEditor.textContent).toBe(beforeText);
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
   expect(getCommitted).toHaveBeenCalledWith(record.document_id);
-  const review = within(await screen.findByRole('region',{name:'Session preparation'}));
-  const beginAt = await review.findByRole('combobox', {name: 'Begin at'});
-  expect(beginAt).toHaveValue('scene:arrival');
-  fireEvent.change(beginAt, {target: {value: 'scene:warehouse'}});
-  expect(beginAt).toHaveValue('scene:warehouse');
-  expect(await review.findByText('1 connected path · 0 encounters selected')).toBeInTheDocument();
-  expect(review.getByText('Follow the keeper → Warehouse')).toBeInTheDocument();
-  expect(review.getByText("1 of 2 scenes have saved passage links.")).toBeInTheDocument();
-  expect(review.getByText(/1 saved passage link$/)).toBeInTheDocument();
-  expect(review.getByText(/No saved passage links$/)).toBeInTheDocument();
-  expect(screen.getByRole('button',{name:'Start session from Plan'})).toBeEnabled();
-  const actionLabel = {review: "Review Arrival in Plan", choice: "Connect a choice for Arrival", source: "Find source passages for Arrival"}[action];
-  const post = vi.spyOn(liveApi, "postWorldPlanAgentTurn");
-  fireEvent.click(review.getByRole("button", {name: actionLabel}));
-  expect(screen.queryByRole('region',{name:'Session preparation'})).not.toBeInTheDocument();
-  expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
-  const scenePrep = within(screen.getByRole('region',{name:'Prepare Arrival'}));
-  expect(bar).toContainElement(screen.getByRole("region", { name: "Prepare Arrival" }));
-  if (action === "review") {
-    expect(scenePrep.getByRole("button", {name: "Add a choice"})).toBeEnabled();
-    expect(screen.getByRole("button", {name: "Toolbox", exact: true})).toHaveFocus();
-  }
-  if (action === "choice") {
-    expect(scenePrep.getByRole("textbox", {name: "Choice title"})).toHaveFocus();
-    fireEvent.click(scenePrep.getByRole("button", {name: "Cancel"}));
-    expect(scenePrep.getByRole("button", {name: "Add a choice"})).toHaveFocus();
-  }
-  if (action === "source") {
-    expect(await screen.findByRole("button", {name: "Find source passages"})).toBeInTheDocument();
-    expect([screen.getByRole("button", {name: "Toolbox", exact: true}), screen.getByLabelText("Message DungeonBuddy")])
-      .toContain(document.activeElement);
-    expect(post).not.toHaveBeenCalled();
-  }
-  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(mountedEditor);
-  expect(mountedEditor.textContent).toBe(beforeText);
-
-  getCommitted.mockResolvedValueOnce(committed).mockResolvedValueOnce({...committed, revision_n:5});
-  fireEvent.click(start);
-  expect(await screen.findByText('The saved Plan changed during review. Reopen the Plan and review it again.')).toBeInTheDocument();
-  expect(preview).toHaveBeenCalledTimes(1);
-  expect(screen.queryByRole('region',{name:'Session preparation'})).not.toBeInTheDocument();
-  expect(screen.getByRole('button',{name:'Start session from Plan'})).toBeDisabled();
+  await waitFor(() => expect(preview).toHaveBeenCalledOnce());
+  expect(screen.queryByRole("button", { name: "Start session from Plan" })).not.toBeInTheDocument();
+  expect(screen.queryByRole("region", { name: "Session preparation" })).not.toBeInTheDocument();
 });
 
 it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed-world", "changed-revision", "working-copy", "edit-during-check"] as const)(
@@ -3446,7 +3406,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
       await act(async () => { release(saved); });
     }
     if (mode === "lf" || mode === "crlf") {
-      await screen.findByRole("heading", { name: "Review this Plan for Play" });
+      await screen.findByRole("heading", { name: "Play this Plan" });
       expect(planEncounterCapture.context?.verifiedPlan).toEqual({revisionN:saved.revision_n,workRevisionId:saved.work_revision_id,contentSha256:saved.content_sha256});
       expect(screen.queryByTestId("world-plan-start-play-error")).not.toBeInTheDocument();
       expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(mounted);
@@ -3455,7 +3415,7 @@ it.each(["lf", "crlf", "changed-body", "changed-space", "changed-hash", "changed
     } else {
       await screen.findByTestId("world-plan-start-play-error");
       expect(planEncounterCapture.context?.verifiedPlan).toBeNull();
-      expect(screen.queryByRole("heading", { name: "Review this Plan for Play" })).not.toBeInTheDocument();
+      expect(screen.queryByRole("heading", { name: "Play this Plan" })).not.toBeInTheDocument();
     }
   },
 );
@@ -3493,7 +3453,7 @@ it("keeps Start Play disabled while the selected World Plan has unsaved edits", 
   act(() => capturedPlanControls().changeTitle({ target: { value: "Unsaved title" } }));
 
   expect(start).toBeDisabled();
-  expect(start).toHaveTextContent("Review for Play");
+  expect(start).toHaveAccessibleName("Start Play");
   expect(screen.getByTestId("world-plan-start-play-disabled")).toHaveTextContent(/clean, committed Plan/i);
   expect(screen.queryByRole("button", { name: "Download Plan" })).not.toBeInTheDocument();
 });
@@ -5200,7 +5160,7 @@ it('reverifies a resumed clean Plan on mount/remount without opening Play or wri
   const first=mount();
   await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
   expect(read).toHaveBeenCalledOnce();
-  expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument();
+  expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument();
   await waitFor(()=>expect(readWalkthrough(localStorage,worldId)?.record.steps.plan.state).toBe('existing'));
   expect(readWalkthrough(localStorage,worldId)?.record.steps.mechanics.evidence).toEqual([]);
   expect(readWalkthrough(localStorage,worldId)?.record.steps.adoption.evidence).toEqual([]);
@@ -5217,7 +5177,7 @@ it('does not verify paused guidance until Resume and does not open a Play dialog
   fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));
   fireEvent.click(screen.getByRole('button',{name:'Resume',exact:true}));
   await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
-  expect(read).toHaveBeenCalledOnce();expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument();
+  expect(read).toHaveBeenCalledOnce();expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument();
 });
 
 it.each(['world','revision','hash','body','working-copy','inactive','campaign','work-id'] as const)(
@@ -5238,7 +5198,7 @@ it.each(['world','revision','hash','body','working-copy','inactive','campaign','
     await act(async()=>{});expect(read).toHaveBeenCalledOnce();
     expect(readWalkthrough(localStorage,worldId)?.record.steps.mechanics.evidence).toEqual([]);
     read.mockResolvedValue(committed);fireEvent.click(screen.getByTestId('world-plan-start-play'));
-    await screen.findByRole('heading',{name:'Review this Plan for Play'});
+    await screen.findByRole('heading',{name:'Play this Plan'});
     expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id);
     // Session preparation also performs its own read; no background retry happened before this explicit click.
   },
@@ -5272,13 +5232,13 @@ it('restarts pending verification for the new walkthrough and rejects the old re
 it('manual preview supersedes a pending background refusal and later refusal clears cached scope',async()=>{
  const {committed,read,mount}=await resumedPlanFixture();let reject!:(v:Error)=>void;
  read.mockImplementationOnce(()=>new Promise((_,r)=>{reject=r;}));mount();await waitFor(()=>expect(read).toHaveBeenCalledOnce());
- fireEvent.click(screen.getByTestId('world-plan-start-play'));await screen.findByRole('heading',{name:'Review this Plan for Play'});
+ fireEvent.click(screen.getByTestId('world-plan-start-play'));await screen.findByRole('heading',{name:'Play this Plan'});
  await act(async()=>reject(new Error('Earlier background failure')));
  expect(screen.queryByTestId('world-plan-start-play-error')).not.toBeInTheDocument();
  expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id);
  // Close the preview, then explicitly check again against a now-refused owner result.
  fireEvent.keyDown(document,{key:'Escape'});
- await waitFor(()=>expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument());
+ await waitFor(()=>expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument());
  read.mockResolvedValue({...committed,has_divergent_working_copy:true});fireEvent.click(screen.getByTestId('world-plan-start-play'));
  await screen.findByTestId('world-plan-start-play-error');
  expect(planEncounterCapture.context?.verifiedPlan).toBeNull();
@@ -5334,7 +5294,7 @@ it('opens the real saved Plan preview through guidance without starting a Run or
  mount();await waitFor(()=>expect(planEncounterCapture.context?.verifiedPlan?.workRevisionId).toBe(committed.work_revision_id));
  fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));
  fireEvent.click(await screen.findByRole('button',{name:'Open saved Plan preview'}));
- await screen.findByRole('heading',{name:'Review this Plan for Play'});
+ await screen.findByRole('heading',{name:'Play this Plan'});
  expect(screen.queryByRole('complementary',{name:'Guided journey'})).not.toBeInTheDocument();
  expect(window.location.pathname).toBe('/plan');expect(save).not.toHaveBeenCalled();
  expect(readWalkthrough(localStorage,worldId)?.record.bindings.run).toBeUndefined();
@@ -5349,7 +5309,7 @@ it('does not open a late guided Plan preview after guidance restarts',async()=>{
  fireEvent.click(screen.getByRole('button',{name:'Open Plan walkthrough'}));fireEvent.click(await screen.findByRole('button',{name:'Open saved Plan preview'}));
  await waitFor(()=>expect(release).toBeTypeOf('function'));
  fireEvent.click(screen.getByRole('button',{name:'Restart guidance'}));await waitFor(()=>expect(readWalkthrough(localStorage,worldId)?.record.id).not.toBe('resumed-plan-tour'));
- await act(async()=>{release(committed);});expect(screen.queryByRole('heading',{name:'Review this Plan for Play'})).not.toBeInTheDocument();
+ await act(async()=>{release(committed);});expect(screen.queryByRole('heading',{name:'Play this Plan'})).not.toBeInTheDocument();
  expect(readWalkthrough(localStorage,worldId)?.record.bindings.run).toBeUndefined();
 });
 

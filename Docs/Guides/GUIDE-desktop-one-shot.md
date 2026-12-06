@@ -39,10 +39,8 @@ Try this if you want a starting point.
    passage starts with `#` and that line is your scene prose, remove the
    heading marker from that line so the words stay in the scene body.
 3. Return to the editor. Choose **Prepare for Play** in the Plan navbar, or **Add opening
-   Scene** if offered. Wait for **Saved**. Open **Review for Play** to check
-   which choices lead to scenes and which encounters will be captured. Use
-   **Review scene** or **Prepare encounter** to return to prep, then choose
-   **Start session from Plan** to check the opening scene. Reopen the original
+   Scene** if offered. Wait for the saved icon, then select the Play triangle
+   to start a session from the saved Plan. Reopen the original
    Build page to confirm the source is intact.
 
 **Copy for Plan** copies the saved text. Later changes to Build and Plan are
@@ -50,14 +48,8 @@ separate. If Buddy says the first Plan creation response was lost, choose
 **Refresh Saved Plans**. Open the candidate and explicitly choose **Restore
 recovered draft into this Plan** after checking it is the intended Plan.
 
-From **Review for Play**, **Connect a choice** opens the scene’s choice form,
-and **Find source passages** opens Buddy for that scene. The review lists which
-scenes contain saved passage links. A title or page number in the notes requires
-the GM to look up the source separately.
-
-**Begin at** suggests the opening of the saved Plan. If you insert and save a
-cold open, the next review suggests that scene. Choose another scene in the menu
-when you want to start there.
+Connect choices and attach source passages directly on the relevant card.
+Play starts at the opening scene and captures the saved encounter versions.
 
 In Plan’s **Document** view, open **Scene ideas**, enter a title, and choose
 **Save idea**. It saves with the Plan and stays out of the playable scene list.

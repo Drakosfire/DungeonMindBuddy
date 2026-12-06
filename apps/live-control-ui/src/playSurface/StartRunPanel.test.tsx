@@ -659,9 +659,9 @@ describe("StartRunPanel", () => {
     const onStarted = vi.fn();
     vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
     vi.mocked(liveApi.putWorldPlayRun).mockResolvedValue(createdSession());
-    const user = userEvent.setup();
     render(
       <StartRunPanel
+        direct
         onStarted={onStarted}
         verifiedWorldId={WORLD_ID}
         initialPlanId={DOC_A}
@@ -674,8 +674,7 @@ describe("StartRunPanel", () => {
     );
 
     expect(await screen.findByTestId("play-start-selected-plan")).toHaveTextContent("World Plan");
-    expect(screen.getByTestId("play-start-run-submit")).toHaveTextContent("Start session from Plan");
-    await user.click(screen.getByTestId("play-start-run-submit"));
+    expect(screen.queryByTestId("play-start-run-submit")).not.toBeInTheDocument();
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledWith(RUN_ID));
     expect(tour.recordRunCreation).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({step:"play",target:expect.objectContaining({objectId:RUN_ID}),parent:expect.objectContaining({kind:"plan",objectId:DOC_A,revision:7,revisionId:WORLD_WORK_REVISION_ID,digest:SHA_A}),proof:expect.objectContaining({kind:"run-creation"})}),null);
@@ -684,7 +683,7 @@ describe("StartRunPanel", () => {
     expect(liveApi.getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(DOC_A);
     expect(liveApi.getWorldOwnedRunbookCommittedRevision).not.toHaveBeenCalled();
     expect(liveApi.listWorldOwnedRunbooks).not.toHaveBeenCalled();
-    expect(liveApi.putWorldPlayRun).toHaveBeenCalledWith(RUN_ID, WORLD_ID, sessionBody());
+    expect(liveApi.putWorldPlayRun).toHaveBeenCalledExactlyOnceWith(RUN_ID, WORLD_ID, sessionBody());
   });
 
   it("rejects Scene-first v1 for new World sessions", async () => {
