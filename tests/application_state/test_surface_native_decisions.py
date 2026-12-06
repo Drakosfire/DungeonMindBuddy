@@ -135,6 +135,17 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
         assert guarded is not None
         repo.guard_retrieval_checkpoint(conn, turn, guarded)
         with conn.transaction(force_rollback=True):
+            conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' WHERE turn_id=%s",
+                         (turn.turn_id,))
+            expired = repo.capture_retrieval_checkpoint(conn, turn)
+            assert expired is not None
+            assert repo._append_plan_session_events(
+                conn, **(append_fields | {'before': expired.storage}), guarded_image=expired,
+            ) is None
+            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
+                execution.model_dump(mode="json", by_alias=True)
+            )
+        with conn.transaction(force_rollback=True):
             advanced = repo._append_plan_session_events(
                 conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
             )
@@ -148,6 +159,37 @@ def test_plan_session_storage_image_covers_root_and_locked_provenance(applicatio
             changed = repo.capture_retrieval_checkpoint(conn, turn)
             assert changed is not None and changed.marker_version != guarded.marker_version
             with pytest.raises(ApplicationStateIntegrityError, match='checkpoint differs from its SQL acknowledgement'):
+                with conn.transaction():
+                    repo._append_plan_session_events(
+                        conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
+                    )
+            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
+                execution.model_dump(mode="json", by_alias=True)
+            )
+        with conn.transaction(force_rollback=True):
+            conn.execute("CREATE FUNCTION pg_temp.change_session_write_time() RETURNS trigger "
+                         "LANGUAGE plpgsql AS $$ BEGIN NEW.updated_at := OLD.updated_at; "
+                         "RETURN NEW; END $$")
+            conn.execute("CREATE TRIGGER change_session_write_time BEFORE UPDATE ON agent.turn "
+                         "FOR EACH ROW EXECUTE FUNCTION pg_temp.change_session_write_time()")
+            with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed its root write'):
+                with conn.transaction():
+                    repo._append_plan_session_events(
+                        conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,
+                    )
+            assert repo._lock_plan_session_image(conn, turn.world_id, turn.turn_id) == before
+            assert repo._read_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt) == (
+                execution.model_dump(mode="json", by_alias=True)
+            )
+        with conn.transaction(force_rollback=True):
+            conn.execute("CREATE FUNCTION pg_temp.change_session_timestamp_after_write() RETURNS trigger "
+                         "LANGUAGE plpgsql AS $$ BEGIN UPDATE agent.turn SET updated_at=OLD.updated_at "
+                         "WHERE turn_id=NEW.turn_id; RETURN NULL; END $$")
+            conn.execute("CREATE TRIGGER change_session_timestamp_after_write AFTER UPDATE ON agent.turn "
+                         "FOR EACH ROW WHEN (OLD.revision IS DISTINCT FROM NEW.revision) "
+                         "EXECUTE FUNCTION pg_temp.change_session_timestamp_after_write()")
+            with pytest.raises(ApplicationStateIntegrityError, match='acknowledgement changed its locked storage image'):
                 with conn.transaction():
                     repo._append_plan_session_events(
                         conn, **(append_fields | {'before': guarded.storage}), guarded_image=guarded,

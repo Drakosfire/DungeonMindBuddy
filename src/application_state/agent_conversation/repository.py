@@ -450,15 +450,23 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
             raise ApplicationStateIntegrityError('Plan marker proof differs from its locked storage image')
         base_count = guarded_image.base_count
         marker_xmin, marker_tuple_id = marker_version
-    started = database_clock(conn)
     root_ack = conn.execute(
-        "UPDATE agent.turn SET revision = revision + 1, updated_at = clock_timestamp() "
-        "WHERE world_id=%s AND turn_id=%s AND status='running' AND revision=%s "
-        "AND attempt=%s AND claim_expires_at>clock_timestamp() RETURNING revision, updated_at",
+        """
+        WITH write_time AS MATERIALIZED (SELECT clock_timestamp() AS stamp)
+        UPDATE agent.turn AS t
+        SET revision=t.revision+1, updated_at=write_time.stamp
+        FROM write_time
+        WHERE t.world_id=%s AND t.turn_id=%s AND t.status='running' AND t.revision=%s
+          AND t.attempt=%s AND t.claim_expires_at>clock_timestamp()
+        RETURNING t.revision, t.updated_at, t.updated_at=write_time.stamp
+        """,
         (world_id, turn_id, prior["revision"], prior["attempt"]),
     ).fetchone()
     if root_ack is None:
         return None
+    revision, updated_at, exact_timestamp = root_ack
+    if revision != prior["revision"] + 1 or exact_timestamp is not True:
+        raise ApplicationStateIntegrityError("Plan event acknowledgement changed its root write")
     suffix = Jsonb([event.model_dump(mode="json", by_alias=True)
                     for event in execution.events[prior_count:]])
     suffix_ack = conn.execute(
@@ -491,10 +499,8 @@ def _append_plan_session_events(conn, *, world_id, turn_id, before, execution, p
     ):
         raise ApplicationStateIntegrityError("Plan event checkpoint differs from its SQL acknowledgement")
     after = _lock_plan_session_image(conn, world_id, turn_id)
-    finished = database_clock(conn)
-    if (after is None or after[1:] != before[1:] or root_ack[0] != prior["revision"] + 1
-            or dict(after[0]) != prior | {"revision": root_ack[0], "updated_at": root_ack[1]}
-            or not started <= root_ack[1] <= finished):
+    if (after is None or after[1:] != before[1:]
+            or dict(after[0]) != prior | {"revision": revision, "updated_at": updated_at}):
         raise ApplicationStateIntegrityError("Plan event acknowledgement changed its locked storage image")
     return RetrievalCheckpointImage(after, marker_ack[3], marker_ack[5:])
 
