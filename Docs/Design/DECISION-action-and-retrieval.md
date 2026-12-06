@@ -79,6 +79,11 @@ range. Whole recap attachments fail before the body opens. Source Browser
 opens saved text for human inspection, and citation reopening reads the exact
 committed passage. [Attached recap checks](../../tests/test_native_authored_source_references.py)
 
+An attached Graph object spends from the same allowance when its statements
+or assertions read recap support. If another read has used the available
+bytes, settle the affected Graph evidence as unavailable and retain the
+partial observation. [Mixed authored Graph check](../../tests/test_surface_native_authored_references.py)
+
 The shared cap must also prevent near-whole coverage. Measure the union of
 acquired ranges against the substantive recap body under the exact source
 revision. Source passage and Graph support paths share that allowance before

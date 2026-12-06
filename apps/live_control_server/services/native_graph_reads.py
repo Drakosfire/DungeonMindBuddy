@@ -779,7 +779,7 @@ class AuthoredSupport:
     status: str
 
 
-def read_authored_reference(context, authorization, principal, *, historical_view=False):
+def read_authored_reference(context, authorization, principal, *, historical_view=False, reserve_transfer=None):
     """Use the same pinned support readers for an explicitly human-origin grant."""
     from application_state.agent_conversation.authored_graph_references import BuildAuthoredReferenceAuthorizedV2
     _require_gm(principal)
@@ -798,10 +798,11 @@ def read_authored_reference(context, authorization, principal, *, historical_vie
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed before authored read')
     statement_reads, unavailable_statements = _read_statements(context,
-        tuple(match.statement_id for match in target.matches), matches=target.matches)
+        tuple(match.statement_id for match in target.matches), matches=target.matches,
+        reserve_transfer=reserve_transfer)
     assertion_reads, unavailable_assertions = _read_assertions(context,
         tuple(match.assertion_id for match in target.assertion_matches),
-        matches=target.assertion_matches, historical_view=historical_view)
+        matches=target.assertion_matches, historical_view=historical_view, reserve_transfer=reserve_transfer)
     if context.resolve_binding(query.authority.managed_world_id) != context.binding:
         raise ValueError('Native query binding changed during authored read')
     require_guest_read_access(principal, query.authority.managed_world_id)

@@ -203,6 +203,61 @@ def append_native(service, turn, method, **values):
     return updated
 
 
+@pytest.mark.parametrize('support_kind', ['assertion', 'statement'])
+def test_attached_graph_support_spends_from_the_attempt_recap_allowance(
+    application_state_dsn, tmp_path, monkeypatch, support_kind,
+):
+    from dungeonmind.application.vnext import open_admitted_native_evidence_spans
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from apps.live_control_server.services import native_authored_references, source_statements
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
+    from tests.test_source_statements import BODY, commit, make_lane
+
+    lane = make_lane(tmp_path, monkeypatch, multiple=True,
+        source_classification='dungeonbuddy.source:session_recap')
+    if support_kind == 'statement':
+        commit(lane)
+    else:
+        publish(lane, qualified=True)
+    selected = references(lane)
+    context, service, turn = native_build_case(lane, selected)
+    access = context.pinned[1]
+    root = lane.repo.get_native_source_admission_receipt(lane.world.world_id, lane.selection.source_admission_id)
+    second_ref = root.bindings[1].evidence_ref_id
+    install_recap_passage_reader(monkeypatch, type(access.source_view), [])
+
+    def no_whole_body(*args, **kwargs):
+        pytest.fail('An attached recap support read opened the whole body')
+
+    monkeypatch.setattr(native, 'open_admitted_native_text', no_whole_body)
+    monkeypatch.setattr(source_statements, 'open_admitted_native_text', no_whole_body)
+    grant = human_grant(context, selected)
+    available = native.read_authored_reference(context, grant, GM,
+        reserve_transfer=NativeRecapTransferBudget().reserve)
+    assert getattr(available, f'{support_kind}_reads')
+
+    budget = NativeRecapTransferBudget()
+    passage, = open_admitted_native_evidence_spans(access, (second_ref,), reserve_transfer=budget.reserve).passages
+    assert passage.text == BODY.splitlines(keepends=True)[1]
+    fence = SimpleNamespace(turn=turn)
+
+    def append(method, identity_field, identity, **values):
+        fence.turn = append_native(service, fence.turn, method, **{identity_field: identity}, **values)
+        return fence.turn, True
+
+    fence.append = append
+    adapter = SimpleNamespace(fence=fence, native_query_context=context, reserve_recap_transfer=budget.reserve)
+    native_authored_references.capture_input(adapter)
+    native_authored_references.acquire(adapter)
+    stored = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+    assert stored == fence.turn
+    capture, authorized, observed = stored.graph_context_execution.events
+    assert authorized.capture_event_id == capture.event_id and observed.authorization_event_id == authorized.event_id
+    assert observed.status == 'partial'
+    assert getattr(observed, f'unavailable_{support_kind}_ids')
+    assert not getattr(observed, f'{support_kind}_reads')
+
+
 def read_human(lane, *, statement=False):
     if statement:
         from tests.test_source_statements import commit
