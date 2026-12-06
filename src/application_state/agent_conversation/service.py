@@ -369,6 +369,18 @@ def _take_pending_checkpoint(handoff, authorize_current_access, world_id, conver
     return None
 
 
+def _detach_retrieval_suffix(updated, runtime_view):
+    """Extend an already matched runtime view without exposing the private Turn."""
+    execution = runtime_view.graph_context_execution
+    suffix = updated.graph_context_execution.events[len(execution.events):]
+    return runtime_view.model_copy(update={
+        'revision': updated.revision, 'updated_at': updated.updated_at,
+        'graph_context_execution': execution.model_copy(update={
+            'events': [*execution.events, *(event.model_copy(deep=True) for event in suffix)],
+        }),
+    })
+
+
 def _writer_selection_checkpoint(owned, provider_attempt_id, *, prior_outcomes=()):
     """Reuse only the exact predecessor of the writer-selection SDK step."""
     from .types import ProviderAttemptAuthorizedEventV5
@@ -2168,6 +2180,8 @@ class AgentConversationService:
         _connection=None,
         _claimed_draft_turn=None,
         _measure=None,
+        _checkpoint_handoff=None,
+        _runtime_view=None,
     ) -> tuple[Turn, bool]:
         # Reader-first rollout: no generic APP append may produce the new Plan
         # Graph decision or query events until their trusted producer exists.
@@ -2192,6 +2206,7 @@ class AgentConversationService:
                 measure, source_append=native_source_materializer is not None,
                 validate_transaction=self._validate_transaction,
             )
+        committed = None
         with transaction as conn:
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=False)
@@ -2828,7 +2843,24 @@ class AgentConversationService:
                 )
                 from .native_retrieval import NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1
 
-                if (
+                work_checkpoint = None
+                if (type(_checkpoint_handoff) is NativeCheckpointHandoff
+                        and type(event) is BuildRequestedWorkResolutionV1
+                        and type(execution) is SurfaceNativeExecutionV1
+                        and uses_build_source_observation(execution)
+                        and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
+                    from .build_source_free import pending_work_requests_evidence
+                    if pending_work_requests_evidence(event, execution.policy, allow_missing_target=True):
+                        work_checkpoint = repo.capture_retrieval_checkpoint(conn, turn)
+                if work_checkpoint is not None:
+                    updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
+                        conn, turn, updated_execution, guarded_image=work_checkpoint)
+                    if updated is not None:
+                        if checkpoint is None:
+                            raise ApplicationStateIntegrityError('Work resolution has no committed checkpoint image')
+                        committed = (updated, checkpoint)
+                        updated = _detach_retrieval_suffix(updated, _runtime_view)
+                elif (
                     type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None and type(event) is ProviderOutcomeEventV1
                     and event.outcome in {"sdk_entered", "response_received"}
@@ -2860,6 +2892,8 @@ class AgentConversationService:
                     raise ApplicationStateIntegrityError("active context trace disappeared during source read")
         if updated is None:
             raise ApplicationStateConflictError("Graph execution append lost its claim fence")
+        if committed is not None:
+            _checkpoint_handoff.committed = committed
         return updated, True
 
     def append_validated_graph_operation(
@@ -2987,13 +3021,16 @@ class AgentConversationService:
             event=selection, duplicate_key="event_id")
 
     def record_build_requested_work_resolution(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof):
+            expected_revision, expected_attempt, selection, producer_proof, runtime_view=None, checkpoint_handoff=None):
         from .types import BuildRequestedWorkResolutionV1
         if not isinstance(selection, BuildRequestedWorkResolutionV1):
             raise ApplicationStateValidationError('A typed semantic resolution is required')
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            checkpoint_handoff.committed = None
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=selection, duplicate_key='event_id', requested_work_proof=producer_proof)
+            event=selection, duplicate_key='event_id', requested_work_proof=producer_proof,
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_build_reviewed_action_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection):
@@ -3886,14 +3923,18 @@ class AgentConversationService:
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(discover_pages) or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('App catalog requires its actual discovery and access owners')
-        if type(checkpoint_handoff) is NativeCheckpointHandoff:
-            checkpoint_handoff.committed = None
+        guarded_prefix = (checkpoint_handoff.take(world_id, conversation_id, turn_id,
+            expected_revision, expected_attempt, final_event_types=(t.BuildRequestedWorkResolutionV1,))
+            if type(checkpoint_handoff) is NativeCheckpointHandoff else None)
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                replay_event_id=event_id, replay_event_type=BuildAppPageCatalogObservedV1)
-            guarded_prefix = None
-            if (type(before.graph_context_execution) is SurfaceNativeExecutionV1
+                replay_event_id=event_id, replay_event_type=BuildAppPageCatalogObservedV1,
+                guarded_prefix=guarded_prefix)
+            if guarded_prefix is not None:
+                if runtime_view is before or runtime_view != before:
+                    raise ApplicationStateConflictError('Pending App catalog differs from its admitted work Turn')
+            elif (type(before.graph_context_execution) is SurfaceNativeExecutionV1
                     and type(runtime_view) is Turn and runtime_view is not before and runtime_view == before):
                 checkpoint = repo.capture_retrieval_checkpoint(conn, before)
                 if checkpoint is not None:
@@ -4365,17 +4406,7 @@ class AgentConversationService:
             if checkpoint is None:
                 raise ApplicationStateIntegrityError('Pending append has no committed checkpoint image')
             if runtime_view is not None:
-                # The runtime already owns a detached prefix matching the locked input.
-                # Only the appended events need another copy. Keep the storage Turn private.
-                view_execution = runtime_view.graph_context_execution
-                suffix = execution.events[len(view_execution.events):]
-                exposed = runtime_view.model_copy(update={
-                    'revision': updated.revision, 'updated_at': updated.updated_at,
-                    'graph_context_execution': view_execution.model_copy(update={
-                        'events': [*view_execution.events, *(event.model_copy(deep=True) for event in suffix)],
-                    }),
-                })
-                return exposed, True, (updated, checkpoint)
+                return _detach_retrieval_suffix(updated, runtime_view), True, (updated, checkpoint)
             return updated, True, (updated.model_copy(deep=True), checkpoint)
         return updated, True
 

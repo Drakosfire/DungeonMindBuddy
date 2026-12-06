@@ -2006,6 +2006,7 @@ class _ClaimFence:
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                             "record_pending_build_writer_selection", "read_pending_app_pages",
                             "observe_pending_build_app_catalog", "settle_pending_build_source",
+                            "record_build_requested_work_resolution",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                             fields["runtime_view"] = current

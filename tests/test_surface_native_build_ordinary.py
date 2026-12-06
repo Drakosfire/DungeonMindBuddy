@@ -3609,7 +3609,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
     ("writer_selection", True), ("writer_selection_ack", True), ("source_grant_rollback", True),
     ("source_grant_ack", True), ("writer_response_checkpoint", True),
     ("source_preparation_checkpoint", True), ("source_preparation_callback", True),
-    ("rules_open_ack", True), ("catalog_checkpoint", True), ("catalog_callback", True),
+    ("rules_open_ack", True), ("catalog_checkpoint", True), ("catalog_callback", True), ("work_ack", True),
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
@@ -3747,9 +3747,59 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     refused_writer_responses = []
     guarded_app_catalogs = []
     guarded_source_preparations = []
+    work_prefix = None
     preparation_prefix = None
     guard_checkpoint = repository.guard_retrieval_checkpoint
     observe_catalog = AgentConversationService.observe_pending_build_app_catalog
+    record_work = AgentConversationService.record_build_requested_work_resolution
+
+    def retain_work_checkpoint(service, *args, **kwargs):
+        nonlocal work_prefix
+        exposed, fresh = record_work(service, *args, **kwargs)
+        work_prefix, _ = kwargs['checkpoint_handoff'].committed
+        assert fresh and exposed == work_prefix and exposed is not work_prefix
+        event = exposed.graph_context_execution.events[-1]
+        assert type(event) is t.BuildRequestedWorkResolutionV1
+        assert event is not work_prefix.graph_context_execution.events[-1]
+        assert all(a is b for a, b in zip(exposed.graph_context_execution.events[:-1],
+                                         kwargs['runtime_view'].graph_context_execution.events, strict=True))
+        return exposed, fresh
+
+    monkeypatch.setattr(AgentConversationService, "record_build_requested_work_resolution", retain_work_checkpoint)
+
+    if interrupt_after == "work_ack":
+        from contextlib import contextmanager
+        from application_state.agent_conversation import service as conversation_service
+
+        original_transaction = conversation_service._execution_append_transaction
+        append_checkpoint = repository.append_retrieval_checkpoint_with_image
+        staged = []
+
+        def stage_work_append(conn, turn, execution, **kwargs):
+            result = append_checkpoint(conn, turn, execution, **kwargs)
+            if type(execution.events[-1]) is t.BuildRequestedWorkResolutionV1 and kwargs.get('guarded_image') is not None:
+                staged.append((conn, result[0]))
+            return result
+
+        @contextmanager
+        def lose_work_ack(*args, **kwargs):
+            with original_transaction(*args, **kwargs) as conn:
+                yield conn
+            if staged and staged[-1][0] is conn:
+                raise ApplicationStateConflictError('Lost work resolution acknowledgement')
+
+        def check_work_ack(service, *args, **kwargs):
+            with pytest.raises(ApplicationStateConflictError, match='Lost work resolution acknowledgement'):
+                record_work(service, *args, **kwargs)
+            assert kwargs['checkpoint_handoff'].committed is None
+            _, saved = staged[-1]
+            with psycopg.connect(application_state_dsn) as conn:
+                assert repository.get_turn(conn, saved.world_id, saved.turn_id) == saved
+            raise ApplicationStateConflictError('Lost work resolution acknowledgement')
+
+        monkeypatch.setattr(repository, 'append_retrieval_checkpoint_with_image', stage_work_append)
+        monkeypatch.setattr(conversation_service, '_execution_append_transaction', lose_work_ack)
+        monkeypatch.setattr(AgentConversationService, 'record_build_requested_work_resolution', check_work_ack)
 
     def retain_catalog_checkpoint(service, *args, **kwargs):
         nonlocal preparation_prefix
@@ -3850,9 +3900,9 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         if turn.provenance.surface_id == "build":
             events = turn.graph_context_execution.events
             last = events[-1]
-            if type(last) is t.BuildRequestedWorkResolutionV1:
+            if turn is work_prefix:
                 guarded_app_catalogs.append(turn.turn_id)
-                if interrupt_after == "catalog_checkpoint":
+                if interrupt_after == "catalog_checkpoint" and len(guarded_app_catalogs) == 2:
                     with conn.transaction(force_rollback=True):
                         assert conn.execute("UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
                             "WHERE turn_id=%s", (turn.turn_id,)).rowcount == 1
@@ -4079,8 +4129,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         native_body="direct_support", dispatch=send, capture_pending=True, finish_after_reads=finish_after_reads,
         direct_source="full-document", before_provider=before_provider)
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", reader)
+    if interrupt_after == "work_ack":
+        assert len(staged) == 1 and not guarded_app_catalogs
+        assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
+        assert sum(type(e) is t.BuildRequestedWorkResolutionV1 for e in case.turn.graph_context_execution.events) == 1
+        assert not any(type(e) is BuildAppPageCatalogObservedV1 for e in case.turn.graph_context_execution.events)
+        return
     if interrupt_after in {"catalog_checkpoint", "catalog_callback"}:
-        assert guarded_app_catalogs == ([case.turn.turn_id] if interrupt_after == "catalog_checkpoint" else [])
+        assert guarded_app_catalogs == [case.turn.turn_id] * (2 if interrupt_after == "catalog_checkpoint" else 1)
         assert guarded_source_preparations == []
         assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
         assert not any(type(e) in (BuildAppPageCatalogObservedV1, NativeBuildSourceSettledV1)
@@ -4092,7 +4148,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         assert all("operation" not in json.loads(call.content)["questions"] for call in case.decisions.calls)
         return
     if interrupt_after in {"source_preparation_checkpoint", "source_preparation_callback"}:
-        assert guarded_app_catalogs == [case.turn.turn_id]
+        assert guarded_app_catalogs == [case.turn.turn_id] * 2
         assert guarded_source_preparations == [case.turn.turn_id] * 2
         assert case.response.status_code >= 400 and not case.writer.calls and not physical_reads
         assert all("operation" not in json.loads(call.content)["questions"] for call in case.decisions.calls)
@@ -4159,14 +4215,14 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     assert all(event.outcome == "response_received" for event in guarded_selections)
     storage = trace['app_storage']
     [app_catalog] = [row for row in storage if row['operation'] == 'observe_pending_build_app_catalog']
-    assert app_catalog['metrics']['turn_decode_validation']['count'] == 1
+    assert 'turn_decode_validation' not in app_catalog['metrics']
     assert app_catalog['metrics']['execution_validation']['count'] == 1
     [prepared_source] = [row for row in storage if row['operation'] == 'settle_pending_build_source']
     assert 'turn_decode_validation' not in prepared_source['metrics']
     [opened_rules] = [row for row in storage if row['operation'] == 'begin_pending_rules_execution']
     first_ballot = next(row for row in storage if row['operation'] == 'authorize_pending_native_retrieval')
     assert all('turn_decode_validation' not in row['metrics'] for row in (opened_rules, first_ballot))
-    assert guarded_app_catalogs == [case.turn.turn_id]
+    assert guarded_app_catalogs == [case.turn.turn_id] * 2
     assert guarded_source_preparations == [case.turn.turn_id] * 2
     writer_start = next(i for i, row in enumerate(storage) if row['operation'] == 'authorize_pending_writer_selection')
     writer_stop = next(i for i, row in enumerate(storage) if row['operation'] == 'record_pending_build_writer_selection')
