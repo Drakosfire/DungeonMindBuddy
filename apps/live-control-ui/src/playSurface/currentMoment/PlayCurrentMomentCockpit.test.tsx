@@ -866,7 +866,9 @@ describe("PlayCurrentMomentCockpit", () => {
     const user = userEvent.setup();
     const initialRun = worldRunRecord({progress:progress({current_scene_id:"scene:tunnel"})});
     let saved = initialRun;
+    let finishCreate!: () => void;
     vi.mocked(liveApi.putWorldPlayRunProgress).mockImplementation(async (_id,_world,request) => {
+      if (saved === initialRun) await new Promise<void>(resolve => { finishCreate = resolve; });
       expect(request.expected_run_revision).toBe(saved.run_revision);
       saved = {...saved,run_revision:saved.run_revision+1,progress:request.progress};
       return saved;
@@ -881,7 +883,12 @@ describe("PlayCurrentMomentCockpit", () => {
     await user.type(screen.getByRole("textbox",{name:"Fork title"}),"Follow the runner");
     await user.type(screen.getByRole("textbox",{name:"GM cue"}),"A runner drops the key.");
     await user.click(screen.getByRole("button",{name:"Save for this session"}));
-    await waitFor(()=>expect(saved.progress.session_forks).toHaveLength(1));
+    const notes = screen.getByRole("button", { name: "Notes · Tunnel Breach" });
+    notes.focus();
+    finishCreate();
+    expect(await screen.findByRole("button", { name: "Enter Follow the runner" })).toBeVisible();
+    expect(notes).toHaveFocus();
+    expect(saved.progress.session_forks).toHaveLength(1);
     expect(saved.progress.current_scene_id).toBe("scene:tunnel");
     expect(saved.progress.active_fork_id).toBeUndefined();
     expect(saved.progress.session_forks?.[0].visited).toBe(false);

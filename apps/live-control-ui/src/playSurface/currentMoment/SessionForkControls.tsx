@@ -14,13 +14,14 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
 }) {
   const heading = useId();
   const returnFocus = useRef(false);
+  const formSection = useRef<HTMLElement>(null);
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
   const [cue, setCue] = useState("");
   const [rejoin, setRejoin] = useState("");
   const canSave = !disabled && title.trim() && (!rejoin || scenes.some(scene => scene.id === rejoin));
-  const close = () => {
-    returnFocus.current = true;
+  const close = (restoreFocus: boolean) => {
+    returnFocus.current = restoreFocus;
     setCreating(false);
     setTitle("");
     setCue("");
@@ -35,7 +36,10 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
       title: title.trim(),
       cue: cue.trim(),
       visited: enter,
-    }, enter, close);
+    }, enter, () => {
+      const focused = document.activeElement;
+      close(!enter && (focused === document.body || Boolean(formSection.current?.contains(focused))));
+    });
   };
   const available = forks.filter(fork => fork.from_scene_id === currentScene.id);
   const canKeep = (fork: PlaySessionFork) => Boolean(fork.visited && fork.rejoin_scene_id && keepHref);
@@ -47,14 +51,15 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
     ref={button => {
       if (button && returnFocus.current) {
         returnFocus.current = false;
-        button.focus();
+        if (button.disabled) formSection.current?.focus();
+        else button.focus();
       }
     }}
     disabled={disabled || forks.length >= 64}
     onClick={() => setCreating(true)}>Add session fork</button>;
   if (!creating && !available.length && (disabled || !returned.length)) return addFork;
 
-  return <section aria-labelledby={heading} className="play-session-forks">
+  return <section ref={formSection} tabIndex={-1} aria-labelledby={heading} className="play-session-forks">
     <h3 id={heading}>Session forks</h3>
     {available.map(fork => <section key={fork.fork_id}>
       <p><strong>{fork.title}</strong> · {fork.visited ? "Visited" : "Available"}</p>
@@ -77,7 +82,7 @@ export function SessionForkControls({ forks, scenes, currentScene, disabled, onE
       </select></label>
       <button type="button" disabled={!canSave} onClick={() => save(false)}>Save for this session</button>
       <button type="button" disabled={!canSave} onClick={() => save(true)}>Save and enter</button>
-      <button type="button" disabled={disabled} onClick={close}>Cancel</button>
+      <button type="button" disabled={disabled} onClick={() => close(true)}>Cancel</button>
     </>}
   </section>;
 }
