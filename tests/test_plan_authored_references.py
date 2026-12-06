@@ -96,6 +96,14 @@ def test_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
         recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 
+@pytest.mark.parametrize('failure', [None, 'second_page_unavailable'],
+                         ids=['both-reopen', 'second-unavailable'])
+def test_ordinary_plan_selects_two_saved_pages_in_one_wave(
+        lane, tmp_path, monkeypatch, native_read_admission_probes, failure):
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, failure, False,
+        native_read_admission_probes, related_page=True, saved_page_only=True, two_saved_pages=True)
+
+
 def test_ordinary_plan_finds_different_saved_source_after_discussion(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     import json
@@ -158,8 +166,9 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
         [writer_app] = [row for row in trace["app_storage"] if row["operation"] == "authorize_native_writer"]
         assert work["writer_packet_composition"]["end_offset_ms"] <= work["writer_sdk_preparation"]["start_offset_ms"]
         assert work["writer_sdk_preparation"]["end_offset_ms"] <= work["writer_wire_validation"]["start_offset_ms"]
-        assert work["writer_pre_app_authorization"]["end_offset_ms"] <= writer_app["start_offset_ms"]
-        assert writer_app["end_offset_ms"] <= trace["writer_timing"]["ready_offset_ms"]
+        # App offsets retain three decimals. The adjacent writer spans retain one.
+        assert work["writer_pre_app_authorization"]["end_offset_ms"] <= round(writer_app["start_offset_ms"], 1)
+        assert round(writer_app["end_offset_ms"], 1) <= trace["writer_timing"]["ready_offset_ms"]
         assert_writer_post_app_authorization_trace(trace)
         assert_writer_completion_trace(trace)
 

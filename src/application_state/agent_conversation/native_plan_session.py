@@ -55,6 +55,7 @@ class PlanSessionCommand(str, Enum):
     AUTHORED_OBSERVATION = 'observe_native_authored_reference'
     AUTHORED_SOURCE = 'observe_native_authored_source'
     RELATED_PAGE = 'record_build_related_pages'
+    RELATED_PAGE_BATCH = 'read_plan_saved_pages'
     BUILD_BALLOT = 'authorize_pending_native_retrieval'
     BUILD_ENTRY = 'enter_pending_app_page_sdk'
     BUILD_OUTCOME = 'record_pending_app_controller_outcome'
@@ -459,9 +460,13 @@ class NativePlanSession:
                 # This dispatch is closed over APP methods, not an arbitrary
                 # caller-supplied method name or a new admission implementation.
                 method = getattr(AgentConversationService, command.value)
-                updated, fresh = method(self._admission, turn.world_id,
+                result = method(self._admission, turn.world_id,
                     turn.conversation_id, turn.turn_id, expected_revision=expected_revision,
                     expected_attempt=expected_attempt, **owned)
+                if command is PlanSessionCommand.RELATED_PAGE_BATCH:
+                    updated, fresh, failure = result
+                else:
+                    updated, fresh = result
                 if type(fresh) is not bool:
                     raise ApplicationStateIntegrityError('Session admission returned an invalid disposition')
                 if self.build_ballot:
@@ -501,6 +506,8 @@ class NativePlanSession:
                     return PlanSessionClaim(committed.world_id, committed.conversation_id,
                         committed.turn_id, committed.revision, committed.attempt,
                         lambda: deepcopy(committed)), fresh
+                if command is PlanSessionCommand.RELATED_PAGE_BATCH:
+                    return deepcopy(self._committed), fresh, failure
                 return deepcopy(self._committed), fresh
             except ApplicationStateValidationError:
                 if not self.opening:

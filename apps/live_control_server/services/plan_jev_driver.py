@@ -3,6 +3,7 @@ import json
 import re
 from contextlib import nullcontext
 from functools import partial
+from itertools import groupby
 
 from application_state.agent_conversation import types as t
 from application_state.agent_conversation.jev_retrieval_contract import RetrievalCandidate
@@ -415,15 +416,24 @@ class PlanJevDriver:
                     self._graph_read("search", query=query)
             source_batches = {batch[0]: batch for batch in selected_corpus_batches(
                 selected.selected_handles, native_handles)}
+            page_batches = {}
+            for is_related, handles in groupby(selected.selected_handles, key=self.related_saved_pages.__contains__):
+                if is_related:
+                    batch = tuple(handles)
+                    page_batches[batch[0]] = batch
             for handle in selected.selected_handles:
                 if handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
-                    if handle in self.attempted_related_pages:
+                    batch = page_batches.get(handle)
+                    if batch is None:
+                        continue
+                    if self.attempted_related_pages.intersection(batch):
                         raise ValueError('Related saved page cannot be reacquired')
-                    self.attempted_related_pages.add(handle)
-                    from .build_related_pages import acquire_plan_page
-                    acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
+                    self.attempted_related_pages.update(batch)
+                    from .build_related_pages import acquire_plan_pages
+                    acquire_plan_pages(self.adapter, tuple(self.related_saved_pages[item] for item in batch),
+                        dispatch.selection_event)
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
                         raise ValueError('Saved page block cannot be reacquired')

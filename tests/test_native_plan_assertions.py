@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, two_saved_pages=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -731,7 +731,8 @@ def _ordinary_native_case(
     saved_pages = {}
     if related_page:
         from application_state.content import pages
-        records = (different_saved_source['related_pages'] if different_saved_source else
+        records = ([{'title': 'Saved Alpha page', 'body': '# Alpha\n\nAlpha evidence.\n'},
+                    {'title': 'Saved Beta page', 'body': '# Beta\n\nBeta evidence.\n'}] if two_saved_pages else different_saved_source['related_pages'] if different_saved_source else
             [{'title': related_title, 'body': related_body}])
         for record in records:
             saved = pages.create_page(world_id=world,title=record['title'],
@@ -739,6 +740,8 @@ def _ordinary_native_case(
             saved,_ = pages.commit_page(str(saved.page.work_object_id),record['body'],world_id=world,
                 expected_revision=saved.page.object_revision,expected_working_copy_revision=None)
             saved_pages[record['title']] = saved
+        if two_saved_pages:
+            related_title, related_body = records[0]['title'], records[0]['body']
         if different_saved_source:
             first, second, _ = records
             related_title, related_body = first['title'], first['body']
@@ -870,7 +873,7 @@ def _ordinary_native_case(
                 assert 'Multiple recorded names' in encoded and extra_name in encoded
                 assert lane.ids['B'] not in req.content.decode()
                 seen_name_requests.append(sha256(req.content).hexdigest())
-            native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and c['label']==related_title}
+            native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and (c['label'] in saved_pages if two_saved_pages else c['label']==related_title)}
             if selected_references is not None and 'requested_work' in body['questions']:
                 rows=body['state']['author_selected_references']
                 assert len(rows)==len(selected_references.references)
@@ -965,11 +968,22 @@ def _ordinary_native_case(
                     segments.append(dict(kind='native_body_claim', text='The source describes a source-local episode.',
                         excerpt_handles=[excerpt[1]]))
                 if related_page:
-                    assert f'## Saved reference · [page0] {related_title}\n{related_body}' in prose
-                    assert str(saved.page.work_object_id) not in prose
-                    if not connected_review:
-                        segments.append(dict(kind='related_page_claim',text=related_answer,
-                            read_id='page0',supporting_quotes=[related_quote]))
+                    if two_saved_pages:
+                        import re
+                        offers = re.findall(r'## Saved reference · \[(page\d+)\] ([^\n]+)\n', prose)
+                        assert len(offers) == 2
+                        bodies = {record['title']: record['body'] for record in records}
+                        for alias, title in offers:
+                            assert f'## Saved reference · [{alias}] {title}\n{bodies[title]}' in prose
+                            quote = bodies[title].split('\n\n', 1)[1].strip()
+                            segments.append(dict(kind='related_page_claim', text=quote,
+                                read_id=alias, supporting_quotes=[quote]))
+                    else:
+                        assert f'## Saved reference · [page0] {related_title}\n{related_body}' in prose
+                        assert str(saved.page.work_object_id) not in prose
+                        if not connected_review:
+                            segments.append(dict(kind='related_page_claim',text=related_answer,
+                                read_id='page0',supporting_quotes=[related_quote]))
             else:
                 rows=frame['native_assertions']['assertions'] if frame['native_assertions'] else []
                 if authored:
@@ -1009,12 +1023,22 @@ def _ordinary_native_case(
                 if related_page:
                     from application_state.agent_conversation.native_plan_work_view import is_semantic_frame
                     work_frame=next(item for item in frames if is_semantic_frame(item))
-                    assert work_frame['related_authored_pages']['pages']==[
-                        dict(read_id='page0',title=related_title,markdown=related_body)]
-                    assert str(saved.page.work_object_id) not in json.dumps(work_frame)
-                    if not connected_review:
-                        segments.append(dict(kind='related_page_claim',text=related_answer,
-                            read_id='page0',supporting_quotes=[related_quote]))
+                    offered_pages = work_frame['related_authored_pages']['pages']
+                    if two_saved_pages:
+                        assert len(offered_pages) == 2
+                        assert {page['title']: page['markdown'] for page in offered_pages} == {
+                            record['title']: record['body'] for record in records}
+                        for page in offered_pages:
+                            quote = page['markdown'].split('\n\n', 1)[1].strip()
+                            segments.append(dict(kind='related_page_claim', text=quote,
+                                read_id=page['read_id'], supporting_quotes=[quote]))
+                    else:
+                        assert offered_pages == [
+                            dict(read_id='page0',title=related_title,markdown=related_body)]
+                        assert str(saved.page.work_object_id) not in json.dumps(work_frame)
+                        if not connected_review:
+                            segments.append(dict(kind='related_page_claim',text=related_answer,
+                                read_id='page0',supporting_quotes=[related_quote]))
             candidate={'schema':NATIVE_ANSWER_POLICY,'answer_segments':segments,
                 'limitations':limitations,'requested_detail_gaps':[]}
             if connected_review:
@@ -1126,25 +1150,30 @@ def _ordinary_native_case(
             return context,None
         monkeypatch.setattr(native_query,'prepare_query',missing_query)
     wire_request=request.model_dump(mode='json',by_alias=True)
-    if different_saved_source:
+    if different_saved_source or two_saved_pages:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source
         from apps.live_control_server.services import build_related_pages
 
         page_reads, discoveries = [], []
-        materialize = build_related_pages.materialize
+        from application_state.content import pages
+        read_body = pages.read_selected_page_body_in_transaction
         discover = build_related_pages.discover
 
         def observe_discovery(request):
             discoveries.append(request.message)
             return discover(request)
 
-        def observe_materialization(pointer):
-            page_reads.append(pointer.title)
-            return materialize(pointer)
-        monkeypatch.setattr(build_related_pages, 'materialize', observe_materialization)
+        def observe_materialization(conn, document_id, **kwargs):
+            page_reads.append(kwargs['title'])
+            if two_saved_pages and failure == 'second_page_unavailable' and len(page_reads) == 2:
+                pages.update_page(str(document_id), world_id=kwargs['world_id'],
+                    expected_revision=kwargs['object_revision'], title=f"{kwargs['title']} (edited)")
+            return read_body(conn, document_id, **kwargs)
+        monkeypatch.setattr(pages, 'read_selected_page_body_in_transaction', observe_materialization)
         monkeypatch.setattr(build_related_pages, 'discover', observe_discovery)
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
             lambda **_kwargs: pytest.fail('Saved-page scope attempted a corpus search'))
+    if different_saved_source:
         prior_question = different_saved_source['history'][0]['content']
         first_response = client.post('/api/live/agent/turn', json=wire_request | {
             'turn_id': str(uuid4()), 'message': prior_question,
@@ -1207,6 +1236,21 @@ def _ordinary_native_case(
         assert not wire.calls and not opened_with_grant
         assert AgentConversationService().get_active_conversation(world) is None
         return
+    if failure == 'second_page_unavailable':
+        from application_state.agent_conversation.build_related_pages import RelatedPageRead
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+        assert response.status_code != 200, response.text
+        assert len(page_reads) == 2 and not wire.calls
+        failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        reads = [e for e in failed.graph_context_execution.events if isinstance(e, RelatedPageRead)]
+        assert len(reads) == 1 and reads[0].page.document_id == saved_pages[page_reads[0]].page.work_object_id
+        selection = next(e for e in failed.graph_context_execution.events
+            if isinstance(e, NativeRetrievalSelectedV1) and e.event_id == reads[0].selection_event_id)
+        assert selection.selected_handles == [
+            f'saved-authored-page:{saved_pages[title].page.work_object_id}' for title in page_reads]
+        assert reads[0].markdown == next(record['body'] for record in records if record['title'] == page_reads[0])
+        assert not any(type(e) is NativeWriterAuthorizedV1 for e in failed.graph_context_execution.events)
+        return
     if failure is not None:
         assert response.status_code==503,response.text
         if failure=='query_missing':
@@ -1236,6 +1280,10 @@ def _ordinary_native_case(
             assert [e.outcome for e in failed.graph_context_execution.events
                 if type(e) is t.ProviderOutcomeEventV1 and e.provider_attempt_id==writer.provider_attempt_id] == ['known_not_sent']
             assert lane.repo.get_head(world)==original_head
+            if two_saved_pages:
+                from application_state.agent_conversation.build_related_pages import RelatedPageRead
+                reads = [e for e in failed.graph_context_execution.events if isinstance(e, RelatedPageRead)]
+                assert len(reads) == 2 and set(page_reads) == set(saved_pages)
             return dict(turn=failed, response=response, client=client, request=wire_request, world=world)
         before_replay_reads=len(opened_with_grant)
         replay=client.post('/api/live/agent/turn',json=request.model_dump(mode='json',by_alias=True))
@@ -1408,6 +1456,23 @@ def _ordinary_native_case(
             old_reader.setattr(cli,'_alembic_head',lambda:'20261108_0139')
             with pytest.raises(ApplicationStateMigrationError):cli.assert_at_head(dsn=_ready_dsn())
         reads=[e for e in turn.graph_context_execution.events if isinstance(e,RelatedPageRead)]
+        if two_saved_pages:
+            from application_state.agent_conversation.build_related_pages import plan_handle
+            from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+            assert len(reads) == 2 and page_reads == [read.page.title for read in reads]
+            selection = next(e for e in turn.graph_context_execution.events
+                if isinstance(e, NativeRetrievalSelectedV1) and e.event_id == reads[0].selection_event_id)
+            assert selection.selected_handles == [plan_handle(read.page) for read in reads]
+            for index, read in enumerate(reads):
+                expected = next(record['body'] for record in records if record['title'] == read.page.title)
+                quote = expected.split('\n\n', 1)[1].strip()
+                assert read.markdown == expected
+                opened = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/related-pages/{read.read_id}',
+                    params={'segment_index': index})
+                assert opened.status_code == 200, opened.text
+                assert opened.json()['excerpts'] == [quote]
+                assert opened.json()['passages'][0]['content_sha256'] == sha256(quote.encode()).hexdigest()
+            return
         assert len(reads)==1 and reads[0].markdown==related_body
         assert reads[0].page.document_id==saved.page.work_object_id
         opened=client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/related-pages/{reads[0].read_id}')

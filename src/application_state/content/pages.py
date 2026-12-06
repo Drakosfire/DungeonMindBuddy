@@ -594,24 +594,40 @@ def read_selected_page_body(
 ) -> tuple[str, str] | None:
     """Read only the committed bytes at an exact, World-scoped selection."""
     with unit_of_work(_dsn()) as conn:
-        row = conn.execute(
-            """
-            SELECT revision.markdown, revision.content_sha256
-            FROM content.work_object AS page
-            JOIN content.page_metadata AS metadata USING (work_object_id)
-            JOIN content.work_revision AS revision
-              ON revision.work_revision_id = page.current_revision_id
-             AND revision.work_object_id = page.work_object_id
-             AND revision.world_id = page.world_id
-            WHERE page.work_object_id = %s AND page.world_id = %s
-              AND page.kind = 'worldbuilding_source' AND page.status = 'active'
-              AND page.object_revision = %s AND page.title = %s
-              AND metadata.visibility_state = %s
-              AND metadata.document_class <> ''
-              AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
-            """,
-            (document_id, world_id, object_revision, title, visibility),
-        ).fetchone()
+        return read_selected_page_body_in_transaction(
+            conn, document_id, world_id=world_id, object_revision=object_revision,
+            title=title, visibility=visibility,
+        )
+
+
+def read_selected_page_body_in_transaction(
+    conn,
+    document_id: UUID,
+    *,
+    world_id: str,
+    object_revision: int,
+    title: str,
+    visibility: Literal["internal", "player_safe"],
+) -> tuple[str, str] | None:
+    """Use the same exact projection inside an admitted App read batch."""
+    row = conn.execute(
+        """
+        SELECT revision.markdown, revision.content_sha256
+        FROM content.work_object AS page
+        JOIN content.page_metadata AS metadata USING (work_object_id)
+        JOIN content.work_revision AS revision
+          ON revision.work_revision_id = page.current_revision_id
+         AND revision.work_object_id = page.work_object_id
+         AND revision.world_id = page.world_id
+        WHERE page.work_object_id = %s AND page.world_id = %s
+          AND page.kind = 'worldbuilding_source' AND page.status = 'active'
+          AND page.object_revision = %s AND page.title = %s
+          AND metadata.visibility_state = %s
+          AND metadata.document_class <> ''
+          AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
+        """,
+        (document_id, world_id, object_revision, title, visibility),
+    ).fetchone()
     if row is None:
         return None
     markdown, content_sha256 = row

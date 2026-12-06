@@ -256,23 +256,15 @@ def open_page(service, world_id, turn_id, read_id, *, segment_index=None):
     }
 
 
-def acquire_plan_page(adapter, pointer, selection):
-    """A Plan selection grants only its frozen exact saved-page read."""
-    from application_state.agent_conversation.native_retrieval import current_selection
-    from application_state.agent_conversation.build_related_pages import effective_catalog, plan_handle, plan_read_enabled, records
+def acquire_plan_pages(adapter, pointers, selection):
+    """Advance the runtime to the acknowledged prefix before reporting a failed read."""
     from .agent_turn_service import _require_fresh_execution_append
-    current = current_selection(adapter.fence.turn)
-    if (not plan_read_enabled(adapter._broker_execution())
-            or current != selection or current.operation != 'select_candidates'
-            or plan_handle(pointer) not in current.selected_handles
-            or pointer not in (effective_catalog(adapter._broker_execution()) or ())
-            or any(read.page.document_id == pointer.document_id for read in records(adapter._broker_execution()))):
-        raise ValueError('Saved-page acquisition requires its current native selection')
-    actual = materialize(pointer)
-    markdown = actual.pop('markdown')
-    read = RelatedPageRead(event_id=uuid4(), sequence=len(adapter._broker_execution().events),
-        read_id=uuid4(), selection_event_id=current.event_id,
-        page=PageReference.model_validate(actual), markdown=markdown)
-    adapter.turn = _require_fresh_execution_append(adapter.fence.append('record_build_related_pages',
-        'event', read, materializer=lambda: materialize(pointer)))
-    return read
+
+    updated, fresh, failure = adapter.fence.append(
+        'read_plan_saved_pages', 'selection_event_id', selection.event_id,
+        requests=tuple((pointer.document_id, uuid4(), uuid4()) for pointer in pointers),
+    )
+    if failure is not None:
+        adapter.turn = updated
+        raise failure
+    adapter.turn = _require_fresh_execution_append((updated, fresh))

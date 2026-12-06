@@ -3695,6 +3695,109 @@ class AgentConversationService:
             expected_revision=expected_revision,expected_attempt=expected_attempt,event=event,
             duplicate_key="event_id",related_page_proof=producer_proof,related_page_materializer=materializer)
 
+    def read_plan_saved_pages(self, world_id, conversation_id, turn_id, *,
+                              expected_revision, expected_attempt, selection_event_id, requests):
+        """Read one eligible Plan ballot group and acknowledge its ordered prefix."""
+        from application_state.content.pages import read_selected_page_body_in_transaction
+        from .build_related_pages import (
+            PageReference, RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled, records,
+        )
+        from .native_execution import SurfaceNativeExecutionV1
+        from .native_retrieval import NativeRetrievalSelectedV1, _current_selection_from_execution
+        from .retry import require_leaf
+
+        world_id = _world_id(world_id)
+        if (type(selection_event_id) is not UUID or type(requests) is not tuple or not requests
+                or any(type(row) is not tuple or len(row) != 3 or any(type(value) is not UUID for value in row)
+                       for row in requests)
+                or any(len(set(column)) != len(requests) for column in zip(*requests))):
+            raise ApplicationStateValidationError("Plan saved pages require exact selection and read identities")
+
+        with _execution_append_transaction(lambda _name: nullcontext(),
+                validate_transaction=self._validate_transaction) as conn:
+            if self._authorize_transaction is not None:
+                self._authorize_transaction(conn, read_only=False)
+            pointer = repo.lock_world_state(conn, world_id)
+            conversation = repo.lock_conversation(conn, world_id, conversation_id)
+            turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
+            if (pointer is None or pointer.active_conversation_id != conversation_id
+                    or conversation is None or conversation.status != "active"
+                    or turn is None or turn.conversation_id != conversation_id
+                    or turn.status != "running" or turn.revision != expected_revision
+                    or turn.attempt != expected_attempt or turn.claim_expires_at is None
+                    or turn.claim_expires_at <= repo.database_clock(conn)):
+                raise ApplicationStateConflictError("Plan saved pages lost their active claimed Turn")
+            require_leaf(conn, turn)
+
+            execution = turn.graph_context_execution
+            if type(execution) is not SurfaceNativeExecutionV1 or not plan_read_enabled(execution):
+                raise ApplicationStateValidationError("Turn does not admit Plan saved-page reads")
+            try:
+                selection = _current_selection_from_execution(execution)
+            except ValueError as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            if (not isinstance(selection, NativeRetrievalSelectedV1)
+                    or selection.event_id != selection_event_id or selection.operation != "select_candidates"):
+                raise ApplicationStateValidationError("Plan saved pages require their current native selection")
+            offered = {page.document_id: page for page in (effective_catalog(execution) or ())}
+            pages = [offered.get(document_id) for document_id, _, _ in requests]
+            if any(page is None or page.world_id != world_id for page in pages):
+                raise ApplicationStateValidationError("Plan saved pages require their exact World catalog pointers")
+            handles = [plan_handle(page) for page in pages]
+            selected = selection.selected_handles
+            if handles[0] not in selected:
+                raise ApplicationStateValidationError("Plan saved pages require their selected ballot order")
+            start = selected.index(handles[0])
+            if selected[start:start + len(handles)] != handles:
+                raise ApplicationStateValidationError("Plan saved pages require their selected ballot order")
+
+            prior_reads = {read.page.document_id: read for read in records(execution)}
+            event_ids = {event.event_id for event in execution.events}
+            read_ids = {read.read_id for read in prior_reads.values()}
+            pending = []
+            for page, (_, event_id, read_id) in zip(pages, requests, strict=True):
+                prior = prior_reads.get(page.document_id)
+                if prior is not None:
+                    if (pending or (prior.event_id, prior.read_id, prior.selection_event_id)
+                            != (event_id, read_id, selection_event_id)):
+                        raise ApplicationStateConflictError("Plan saved page read identity moved or was reused")
+                    continue
+                if event_id in event_ids or read_id in read_ids:
+                    raise ApplicationStateConflictError("Plan saved page read identity is already in use")
+                pending.append((page, event_id, read_id))
+
+            reads = []
+            failure = None
+            for page, event_id, read_id in pending:
+                try:
+                    actual = read_selected_page_body_in_transaction(
+                        conn, page.document_id, world_id=world_id, object_revision=page.registry_revision,
+                        title=page.title, visibility=page.visibility,
+                    )
+                    if actual is None:
+                        raise ApplicationStateConflictError("Selected saved page is no longer available at its exact revision")
+                    markdown, digest = actual
+                    reads.append(RelatedPageRead(
+                        event_id=event_id, read_id=read_id, sequence=len(execution.events) + len(reads),
+                        selection_event_id=selection_event_id, markdown=markdown,
+                        page=PageReference(**page.model_dump(), content_sha256=digest),
+                    ))
+                except (ApplicationStateConflictError, ApplicationStateIntegrityError) as exc:
+                    failure = exc
+                    break
+            if not reads:
+                return turn, False, failure
+            try:
+                bound = self._bind_execution_append(turn.graph_context_receipt,
+                    execution.model_copy(update={"events": [*execution.events, *reads]}))
+            except ValueError as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=bound, locked_turn=turn)
+            if updated is None:
+                raise ApplicationStateConflictError("Plan saved pages lost their claim before settlement")
+            return updated, True, failure
+
     def record_build_authored_reference(self, world_id, conversation_id, turn_id, *,
         expected_revision, expected_attempt, event, object_result_proof=None, prepared_request_json=None):
         from .types import BuildAuthoredReferencesCapturedV1, BuildAuthoredReferenceAuthorizedV1, BuildAuthoredReferenceReadV1, BuildAuthoredProviderInclusionV1
