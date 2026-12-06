@@ -1,5 +1,3 @@
-.adventure-flow-trigger { margin: 0 0 .5rem .3rem; }
-
 .adventure-flow {
   width: min(72rem, calc(100vw - 2rem));
   max-height: calc(100dvh - 2rem);

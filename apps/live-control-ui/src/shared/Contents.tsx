@@ -123,10 +123,12 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
         event.preventDefault(); event.stopPropagation(); dismiss();
       }
     }}>
-    <ContentsToggle buttonRef={toggleRef} expanded={expanded}
-      controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />
-    {expanded && visible && flowMemoryKey && <AdventureFlow entries={entries} selectedId={selectedId}
-      memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
+    <div className="surface-contents__toolbar">
+      <ContentsToggle buttonRef={toggleRef} expanded={expanded}
+        controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />
+      {expanded && visible && flowMemoryKey && <AdventureFlow entries={entries} selectedId={selectedId}
+        memoryKey={flowMemoryKey} onSelect={id => select(() => (onOpenFlowScene ?? onSelect)(id))} onInsert={onInsertOnPath} />}
+    </div>
     <div id={contentsId} data-testid={bodyTestId} hidden={!expanded} className="surface-contents__contents">
       {entries.length === 0 ? <p>No scenes</p> : null}
       <ul ref={listRef} className="surface-contents__list">
