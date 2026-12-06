@@ -2254,6 +2254,12 @@ class AgentConversationService:
         native_selection = type(event) in (
             *NATIVE_RETRIEVAL_SELECTION_TYPES, *NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlanAuthorScopeObservedV1,
         )
+        start_plan_session = False
+        if (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
+                and type(_runtime_view) is Turn and type(event) in NATIVE_PLAN_WORK_SELECTION_TYPES):
+            from .native_plan_session import eligible_after_selection
+
+            start_plan_session = eligible_after_selection(_runtime_view, event)
         opening_checkpoint = None
         jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
@@ -2285,6 +2291,12 @@ class AgentConversationService:
             action=(lock_authoring_writer(conn,plan_authoring_reservation,world_id=world_id,
                 conversation_id=conversation_id,turn_id=turn_id) if plan_authoring_reservation is not None else None)
             with measure("first_jev_send_locked_turn_read"):
+                if jev_checkpoint is not None or start_plan_session:
+                    pointer = repo.lock_world_state(conn, world_id)
+                    conversation = repo.lock_conversation(conn, world_id, conversation_id)
+                    if (pointer.active_conversation_id != conversation_id
+                            or conversation is None or conversation.status != "active"):
+                        raise ApplicationStateConflictError("Jev append lost its active conversation")
                 # Fresh draft capture still holds the claim's row lock. The trace insert
                 # did not change that row, and an external authorization uses a fresh load.
                 if opening_checkpoint is not None:
@@ -2293,11 +2305,6 @@ class AgentConversationService:
                         guarded_prefix=opening_checkpoint)
                 elif jev_checkpoint is not None:
                     turn, image = jev_checkpoint
-                    pointer = repo.lock_world_state(conn, world_id)
-                    conversation = repo.lock_conversation(conn, world_id, conversation_id)
-                    if (pointer.active_conversation_id != conversation_id
-                            or conversation is None or conversation.status != "active"):
-                        raise ApplicationStateConflictError("Jev append lost its active conversation")
                     repo.guard_retrieval_checkpoint(conn, turn, image)
                 else:
                     turn = (_claimed_draft_turn if _connection is not None and _claimed_draft_turn is not None
@@ -2949,10 +2956,14 @@ class AgentConversationService:
                     if retain_work_checkpoint and work_checkpoint is None:
                         work_checkpoint = repo.capture_retrieval_checkpoint(conn, turn)
                 guarded_image = jev_checkpoint[1] if jev_checkpoint is not None else work_checkpoint
-                if guarded_image is not None:
+                # The candidate only opens a session if its detached prefix
+                # still matches the actual locked and validated Turn.
+                start_plan_session = start_plan_session and _runtime_view is not turn and _runtime_view == turn
+                if guarded_image is not None or start_plan_session:
                     updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
-                        conn, turn, updated_execution, guarded_image=guarded_image)
-                    if updated is not None and (jev_checkpoint is not None or retain_work_checkpoint):
+                        conn, turn, updated_execution, guarded_image=guarded_image,
+                        start_checkpoint=start_plan_session)
+                    if updated is not None and (start_plan_session or jev_checkpoint is not None or retain_work_checkpoint):
                         if checkpoint is None:
                             raise ApplicationStateIntegrityError('Retrieval append has no committed checkpoint image')
                         committed = (updated, checkpoint)

@@ -2040,13 +2040,13 @@ class _ClaimFence:
                 else:
                     updated, fresh = result
                 from application_state.agent_conversation.native_plan_session import NativePlanSession, eligible
-                # Other persistence ports and other action families keep their
-                # own owners. A current readonly Plan activates exactly once
-                # after the actual work-selection commit, never from a route flag.
                 if (method_name == 'record_plan_requested_work_selection' and fresh
                         and type(self.service) is AgentConversationService and eligible(updated)):
                     session_owned = True
+                    committed = self._checkpoint_handoff.take(updated.world_id, updated.conversation_id,
+                        updated.turn_id, updated.revision, updated.attempt) if self._checkpoint_handoff is not None else None
                     self.renewer._session = NativePlanSession(updated,
+                        committed_checkpoint=committed,
                         measure=self.trace.measure_host_work if self.trace is not None else None,
                         authorize_transaction=self.service._authorize_transaction,
                         validate_transaction=self.service._validate_transaction)

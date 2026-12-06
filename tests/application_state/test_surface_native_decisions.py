@@ -371,6 +371,49 @@ def test_runtime_fence_activates_session_for_current_plan_and_preserves_renewal(
         assert final == case.service.inspect_turn(world_id=final.world_id, turn_id=final.turn_id)
 
 
+def test_plan_selection_rolls_back_the_session_checkpoint_before_publication(application_state_dsn, monkeypatch):
+    import psycopg
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_execution import NATIVE_PLAN_WORK_SELECTION_TYPES
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    fences = []
+    saved = []
+    append = repository._append_plan_session_events
+
+    def fence_factory(service, turn):
+        fence = _ClaimFence(service, turn)
+        fences.append(fence)
+        return fence
+
+    def interrupted_append(conn, **fields):
+        checkpoint = append(conn, **fields)
+        selection = fields['execution'].events[-1]
+        if fields.get('start_checkpoint') and type(selection) in NATIVE_PLAN_WORK_SELECTION_TYPES:
+            assert checkpoint is not None
+            saved.append(selection)
+            raise RuntimeError('interrupt Plan selection before commit')
+        return checkpoint
+
+    monkeypatch.setattr(repository, '_append_plan_session_events', interrupted_append)
+    try:
+        with pytest.raises(RuntimeError, match='interrupt Plan selection before commit'):
+            sdk_case(application_state_dsn, native='current', readonly_session=True, fence_factory=fence_factory)
+        [fence] = fences
+        [selection] = saved
+        turn = fence.turn
+        assert fence.renewer._session is None and fence._checkpoint_handoff.committed is None
+        assert AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn
+        assert selection.sequence == len(turn.graph_context_execution.events)
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute(
+                'SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s', (turn.turn_id,),
+            ).fetchone() is None
+    finally:
+        for fence in fences:
+            fence.stop()
+
+
 @pytest.mark.parametrize('phase', ['before_commit', 'after_commit'])
 def test_session_commit_failure_seals_without_publishing_or_replaying(application_state_dsn, monkeypatch, phase):
     from contextlib import contextmanager

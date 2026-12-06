@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from contextlib import nullcontext
 from copy import deepcopy
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from typing import Callable
 from uuid import UUID
 from enum import Enum
@@ -87,17 +87,15 @@ def _owned_event(event):
 
 def eligible(turn):
     from .types import PlanRequestedWorkSelectedV2
-    execution = getattr(turn, 'graph_context_execution', None)
     from .plan_contextual_targets import is_question
-    if type(execution) is SurfaceNativeExecutionV1 and is_question(execution):
+    execution = getattr(turn, 'graph_context_execution', None)
+    if (type(execution) is not SurfaceNativeExecutionV1
+            or type(execution.policy.action) not in (NativePlanActionV2, NativePlanActionV3)
+            or turn.status != 'running'):
         return False
-    choices = ([] if type(execution) is not SurfaceNativeExecutionV1 else
-        [e for e in execution.events if isinstance(e, PlanRequestedWorkSelectedV2)])
-    return (type(execution) is SurfaceNativeExecutionV1
-        and type(execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
-        and turn.status == 'running'
-        and len(choices) == 1 and type(choices[0]) in NATIVE_PLAN_WORK_SELECTION_TYPES
-        and choices[0].requested_work in {'discuss', 'clarify'})
+    choices = [event for event in execution.events if isinstance(event, PlanRequestedWorkSelectedV2)]
+    return (len(choices) == 1 and type(choices[0]) in NATIVE_PLAN_WORK_SELECTION_TYPES
+            and choices[0].requested_work in {'discuss', 'clarify'} and not is_question(execution))
 
 
 def eligible_opening(turn):
@@ -116,6 +114,15 @@ def eligible_opening(turn):
         return False
     references = native_references(execution)
     return references is None or not references.references
+
+
+def eligible_after_selection(turn, selection):
+    """Apply the session policy to the candidate suffix before locking its World."""
+    execution = turn.graph_context_execution
+    if type(execution) is not SurfaceNativeExecutionV1 or selection.sequence != len(execution.events):
+        return False
+    candidate = execution.model_copy(update={'events': [*execution.events, selection]})
+    return eligible(turn.model_copy(update={'graph_context_execution': candidate}))
 
 
 class _SessionAdmission(AgentConversationService):
@@ -146,7 +153,7 @@ class _SessionAdmission(AgentConversationService):
             raise ApplicationStateIntegrityError('Build ballot append differs from its guarded Turn')
         execution = self._validate_pending_retrieval_suffix(conn, turn, events)
         updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
-            conn, turn, execution, start_checkpoint=True, guarded_image=owner._build_checkpoint,
+            conn, turn, execution, start_checkpoint=True, guarded_image=owner._checkpoint,
         )
         if updated is None or checkpoint is None:
             raise ApplicationStateConflictError('Build ballot lost its claim fence')
@@ -200,13 +207,13 @@ class _SessionAdmission(AgentConversationService):
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
         if type(execution.events[-1]) is NativeWriterAuthorizedV1:
-            settled = repo._persist_plan_writer_frontier(conn, owner._committed, execution, owner._image)
+            settled = repo._persist_plan_writer_frontier(conn, owner._committed, execution, owner._checkpoint.storage)
             if settled is not None:
                 owner._pending = settled, None
             return settled
         with owner._measure("plan_append_storage_write_ack"):
             image = repo._append_plan_session_events(conn, world_id=world_id,
-                turn_id=turn_id, before=owner._image, execution=execution,
+                turn_id=turn_id, before=owner._checkpoint.storage, execution=execution,
                 prior_count=len(owner._committed.graph_context_execution.events))
         if image is None:
             return None
@@ -220,7 +227,7 @@ class _SessionAdmission(AgentConversationService):
         _join_turn_fields(candidate.graph_context_receipt, execution,
                           candidate.completion, candidate.assistant_text)
         _join_turn_lifecycle(candidate)
-        owner._pending = candidate, image if owner.build_ballot else image.storage
+        owner._pending = candidate, image
         return candidate
 
 
@@ -253,6 +260,7 @@ class NativePlanSession:
 
     def __init__(self, expected, *, measure=None, opening=False, build_ballot=False,
                  build_checkpoint: tuple[Turn, repo.RetrievalCheckpointImage] | None = None,
+                 committed_checkpoint: tuple[Turn, repo.RetrievalCheckpointImage] | None = None,
                  authorize_transaction=None, validate_transaction=None):
         self.opening = opening
         self.build_ballot = build_ballot
@@ -262,16 +270,22 @@ class NativePlanSession:
         self._measure = measure if measure is not None else lambda _: nullcontext()
         self._lock = RLock()
         self._record_prefix = _OwnedRecordPrefix()
-        self._committed = self._image = self._pending = None
+        self._committed = self._checkpoint = self._pending = None
         self._build_admission = expected if build_ballot else None
-        self._build_checkpoint = self._build_view = None
+        self._build_view = None
         self._sealed = False
         self._busy = False
         self._admission = _SessionAdmission(self)
+        if committed_checkpoint is not None:
+            current, checkpoint = committed_checkpoint
+            if (opening or build_ballot or current is expected or current != expected
+                    or checkpoint.marker_version is None or not eligible(current)):
+                raise ApplicationStateIntegrityError('Readonly session differs from its committed selection')
+            self._committed, self._checkpoint = current, checkpoint
+            return
         if build_ballot:
             if build_checkpoint is not None and build_checkpoint[0] == expected:
-                self._committed, self._build_checkpoint = build_checkpoint
-                self._image = self._build_checkpoint.storage
+                self._committed, self._checkpoint = build_checkpoint
                 self._build_view = expected
                 self._build_admission = None
             return
@@ -285,8 +299,9 @@ class NativePlanSession:
                     or current.claim_expires_at <= repo.database_clock(conn)
                     or repo._lock_plan_session_image(conn, expected.world_id, expected.turn_id) != image):
                 raise ApplicationStateConflictError('Readonly session requires its current classified Plan claim')
-            self._checkpoint_base_count = repo._activate_plan_checkpoint(conn, current)
-        self._committed, self._image = current, image
+            base_count = repo._activate_plan_checkpoint(conn, current)
+        self._committed = current
+        self._checkpoint = repo.RetrievalCheckpointImage(image, base_count)
 
     def _transaction(self, dsn):
         if self._authorize_transaction is None and self._validate_transaction is None:
@@ -307,15 +322,15 @@ class NativePlanSession:
     def _guard_locked(self, conn):
         self._require_live()
         turn = self._committed
-        checkpoint = self._build_checkpoint or repo.RetrievalCheckpointImage(self._image, self._checkpoint_base_count)
+        checkpoint = self._checkpoint
         repo.guard_retrieval_checkpoint(conn, turn, checkpoint)
         return checkpoint.storage
 
     def _seal(self):
         self._sealed = True
         self._record_prefix.clear()
-        self._committed = self._image = self._pending = None
-        self._build_admission = self._build_checkpoint = self._build_view = None
+        self._committed = self._checkpoint = self._pending = None
+        self._build_admission = self._build_view = None
 
     def abort(self):
         """Discard a generation when its runtime owner refuses before dispatch."""
@@ -327,9 +342,9 @@ class NativePlanSession:
         with self._lock:
             try:
                 self._enter()
-                if not self.build_ballot or self._build_checkpoint is None or self._pending is not None:
+                if not self.build_ballot or self._checkpoint is None or self._pending is not None:
                     raise ApplicationStateIntegrityError('Build ballot has no acknowledged checkpoint')
-                handoff.committed = self._committed, self._build_checkpoint
+                handoff.committed = self._committed, self._checkpoint
             finally:
                 self._seal()
                 self._busy = False
@@ -475,7 +490,7 @@ class NativePlanSession:
                 if fresh:
                     if self._pending is None or updated is not self._pending[0]:
                         raise ApplicationStateIntegrityError('Session append has no committed successor')
-                    self._committed, self._image = self._pending
+                    self._committed, self._checkpoint = self._pending
                     if command is PlanSessionCommand.OPENING_SELECTION and eligible(updated):
                         self.opening = False
                 elif updated is not self._committed or self._pending is not None:
@@ -528,8 +543,7 @@ class NativePlanSession:
                 'revision': updated.revision, 'updated_at': updated.updated_at,
                 'graph_context_execution': view.model_copy(update={'events': [*view.events, *suffix]}),
             })
-        self._committed, self._build_checkpoint = self._pending
-        self._image = self._build_checkpoint.storage
+        self._committed, self._checkpoint = self._pending
         self._pending = self._build_admission = None
         return self._build_view, fresh
 
@@ -557,13 +571,10 @@ class NativePlanSession:
                 if expected_revision != turn.revision:
                     raise ApplicationStateConflictError('Session renewal has a stale claim')
                 with self._transaction(_ready_dsn()) as conn:
-                    checkpoint = self._build_checkpoint or repo.RetrievalCheckpointImage(
-                        self._image, self._checkpoint_base_count)
-                    renewed, checkpoint = repo.renew_retrieval_checkpoint(conn, turn, checkpoint,
+                    renewed, checkpoint = repo.renew_retrieval_checkpoint(conn, turn, self._checkpoint,
                         lease_seconds=lease_seconds)
-                self._committed, self._image = renewed, checkpoint.storage
+                self._committed, self._checkpoint = renewed, checkpoint
                 if self.build_ballot:
-                    self._build_checkpoint = checkpoint
                     self._build_view = self._build_view.model_copy(update={
                         'revision': renewed.revision, 'updated_at': renewed.updated_at,
                         'claim_expires_at': renewed.claim_expires_at,
@@ -615,7 +626,7 @@ class NativePlanSession:
                                 raise ApplicationStateIntegrityError('Rules checkpoint changed non-ledger child fields')
                         elif new_row['accepted_binding'] is not None or new_row['accepted_binding_sha256'] is not None:
                             raise ApplicationStateIntegrityError('Readonly Rules checkpoint cannot accept a completion')
-                self._image = image
+                self._checkpoint = replace(self._checkpoint, storage=image)
                 return result
             except BaseException:
                 self._seal()
