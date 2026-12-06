@@ -3719,7 +3719,8 @@ class AgentConversationService:
         """
         from . import types as t
         from .native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
-        from .build_source_free import build_observations, pending_source_work, validate_pending_source_settlement
+        from .build_source_free import (BuildAppPageCatalogObservedV1, build_observations,
+            pending_source_work, validate_pending_source_settlement)
         from .native_plan_assertions import NativeGraphQueryV4
         from .native_plan_statements import NativePlanQueryUnavailableV1
         world_id = _world_id(world_id)
@@ -3727,14 +3728,21 @@ class AgentConversationService:
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(materialize_source) or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending source requires its host materialization and current-access owners')
+        guarded_prefix = (checkpoint_handoff.take(world_id, conversation_id, turn_id,
+            expected_revision, expected_attempt, final_event_types=(BuildAppPageCatalogObservedV1,))
+            if type(checkpoint_handoff) is NativeCheckpointHandoff else None)
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt, replay_event_id=event_id)
-            checkpoint = None
-            if (type(before.graph_context_execution) is SurfaceNativeExecutionV1
+                expected_revision=expected_revision, expected_attempt=expected_attempt, replay_event_id=event_id,
+                guarded_prefix=guarded_prefix)
+            if guarded_prefix is not None:
+                if runtime_view is before or runtime_view != before:
+                    raise ApplicationStateConflictError('Pending source differs from its admitted App catalog Turn')
+            elif (type(before.graph_context_execution) is SurfaceNativeExecutionV1
                     and type(runtime_view) is Turn and runtime_view is not before and runtime_view == before):
                 checkpoint = repo.capture_retrieval_checkpoint(conn, before)
-            guarded_prefix = (before, checkpoint) if checkpoint is not None else None
+                if checkpoint is not None:
+                    guarded_prefix = (before, checkpoint)
             # Callbacks use the host's separate view. The locked Turn stays private to App.
             materialization_turn = runtime_view if guarded_prefix is not None else before
             if authorize_current_access(conn, materialization_turn, None) is not True:
@@ -3803,9 +3811,9 @@ class AgentConversationService:
             if runtime_view != current:
                 raise ApplicationStateConflictError('Pending source callback changed its admitted Turn')
             if type(checkpoint_handoff) is not NativeCheckpointHandoff:
-                return self._append_pending_retrieval_suffix(conn, current, (settlement,), guarded_image=checkpoint)
+                return self._append_pending_retrieval_suffix(conn, current, (settlement,), guarded_image=guarded_prefix[1])
             updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, (settlement,),
-                guarded_image=checkpoint, retain_checkpoint=True, runtime_view=runtime_view)
+                guarded_image=guarded_prefix[1], retain_checkpoint=True, runtime_view=runtime_view)
         checkpoint_handoff.committed = committed
         return updated, fresh
 
@@ -3860,7 +3868,8 @@ class AgentConversationService:
 
     def observe_pending_build_app_catalog(self, world_id, conversation_id, turn_id, *,
                                           expected_revision, expected_attempt, event_id,
-                                          discover_pages, authorize_current_access, shared_ballot_enabled=False):
+                                          discover_pages, authorize_current_access, shared_ballot_enabled=False,
+                                          runtime_view=None, checkpoint_handoff=None):
         """Capture App navigation after selected lookup, independently of Core.
 
         Both callbacks are host owners. Access is App-only under the transaction;
@@ -3868,6 +3877,7 @@ class AgentConversationService:
         authorized by admitting this metadata observation.
         """
         from . import types as t
+        from .native_execution import SurfaceNativeExecutionV1
         from .build_related_pages import PagePointer
         from .build_source_free import (BuildAppPageCatalogObservedV1,
             pending_source_work, effective_pending_app_catalog)
@@ -3876,12 +3886,23 @@ class AgentConversationService:
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(discover_pages) or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('App catalog requires its actual discovery and access owners')
+        if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            checkpoint_handoff.committed = None
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 replay_event_id=event_id, replay_event_type=BuildAppPageCatalogObservedV1)
-            if authorize_current_access(conn, before, None) is not True:
+            guarded_prefix = None
+            if (type(before.graph_context_execution) is SurfaceNativeExecutionV1
+                    and type(runtime_view) is Turn and runtime_view is not before and runtime_view == before):
+                checkpoint = repo.capture_retrieval_checkpoint(conn, before)
+                if checkpoint is not None:
+                    guarded_prefix = (before, checkpoint)
+            discovery_turn = runtime_view if guarded_prefix is not None else before
+            if authorize_current_access(conn, discovery_turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize catalog discovery')
+            if guarded_prefix is not None and runtime_view != before:
+                raise ApplicationStateConflictError('Pending App catalog callback changed its admitted Turn')
             if before.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending App catalog claim expired before discovery')
             prior = [event for event in before.graph_context_execution.events
@@ -3896,10 +3917,10 @@ class AgentConversationService:
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             work_event_id, sequence = work.event_id, len(before.graph_context_execution.events)
-            frozen = (before.graph_context_receipt.context_receipt_sha256,
-                      before.graph_context_execution.execution_policy_sha256,
-                      t.canonical_sha256(before.graph_context_execution),
-                      before.submitted_intent_fingerprint_v2)
+            receipt_digest = before.graph_context_receipt.context_receipt_sha256
+            if guarded_prefix is None:
+                frozen = (receipt_digest, before.graph_context_execution.execution_policy_sha256,
+                          t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
         from .build_source_free import build_observations
         source, _ = build_observations(before.graph_context_receipt)
         shared_ballot = (
@@ -3911,49 +3932,61 @@ class AgentConversationService:
             and source.binding is not None
             and (source.requested_or_observed_revision is not None or source.deferred_head)
         )
-        pages = discover_pages(before)
+        pages = discover_pages(discovery_turn)
+        if guarded_prefix is not None and runtime_view != before:
+            raise ApplicationStateConflictError('Pending App catalog discovery changed its admitted Turn')
         if type(pages) not in (list, tuple) or any(type(page) not in (dict, PagePointer) for page in pages):
             raise ApplicationStateValidationError('App discovery must return its actual page pointers')
         try:
             observed = BuildAppPageCatalogObservedV1.model_validate_json(json.dumps({
                 'event_id': str(event_id), 'sequence': sequence, 'work_event_id': str(work_event_id),
-                'pending_context_receipt_sha256': frozen[0], 'admitted_from_revision': expected_revision,
+                'pending_context_receipt_sha256': receipt_digest, 'admitted_from_revision': expected_revision,
                 'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages],
                 **({'shared_ballot': True} if shared_ballot else {})}))
-            prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
-                before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                    'events': [event.model_dump(mode='json', by_alias=True)
-                               for event in [*before.graph_context_execution.events, observed]]}))
-            effective_pending_app_catalog(before.graph_context_receipt, prepared_execution)
+            if guarded_prefix is None:
+                prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
+                    before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
+                        'events': [event.model_dump(mode='json', by_alias=True)
+                                   for event in [*before.graph_context_execution.events, observed]]}))
+                effective_pending_app_catalog(before.graph_context_receipt, prepared_execution)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
-            actual = (current.graph_context_receipt.context_receipt_sha256,
-                      current.graph_context_execution.execution_policy_sha256,
-                      t.canonical_sha256(current.graph_context_execution),
-                      current.submitted_intent_fingerprint_v2)
-            if actual != frozen:
-                raise ApplicationStateConflictError('Pending request or execution changed during App discovery')
-            if authorize_current_access(conn, current, observed.pages) is not True:
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+            if guarded_prefix is None:
+                actual = (current.graph_context_receipt.context_receipt_sha256,
+                          current.graph_context_execution.execution_policy_sha256,
+                          t.canonical_sha256(current.graph_context_execution), current.submitted_intent_fingerprint_v2)
+                if actual != frozen:
+                    raise ApplicationStateConflictError('Pending request or execution changed during App discovery')
+            if authorize_current_access(conn, runtime_view if guarded_prefix is not None else current, observed.pages) is not True:
                 raise ApplicationStateConflictError('Current App access changed during catalog discovery')
             if current.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending App catalog claim expired before admission')
-            try:
-                execution = type(current.graph_context_execution).model_validate_json(json.dumps(
-                    current.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                        'events': [event.model_dump(mode='json', by_alias=True)
-                                   for event in [*current.graph_context_execution.events, observed]]}))
-                effective_pending_app_catalog(current.graph_context_receipt, execution)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution,
-                locked_turn=_locked_pending_append_input(current, authorize_current_access))
-            if updated is None:
-                raise ApplicationStateConflictError('Pending App catalog claim changed before append')
-            return updated, True
+            if guarded_prefix is None:
+                try:
+                    execution = type(current.graph_context_execution).model_validate_json(json.dumps(
+                        current.graph_context_execution.model_dump(mode='json', by_alias=True) | {
+                            'events': [event.model_dump(mode='json', by_alias=True)
+                                       for event in [*current.graph_context_execution.events, observed]]}))
+                    effective_pending_app_catalog(current.graph_context_receipt, execution)
+                except (ValueError, TypeError, KeyError, AttributeError) as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
+                updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                    expected_revision=expected_revision, execution=execution,
+                    locked_turn=_locked_pending_append_input(current, authorize_current_access))
+                if updated is None:
+                    raise ApplicationStateConflictError('Pending App catalog claim changed before append')
+                return updated, True
+            if runtime_view != current:
+                raise ApplicationStateConflictError('Pending App catalog callback changed its admitted Turn')
+            if type(checkpoint_handoff) is not NativeCheckpointHandoff:
+                return self._append_pending_retrieval_suffix(conn, current, (observed,), guarded_image=guarded_prefix[1])
+            updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, (observed,),
+                guarded_image=guarded_prefix[1], retain_checkpoint=True, runtime_view=runtime_view)
+        checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def _validate_pending_prompt(self, conn, turn, authorization, prepared_request_json):
         """Join actual request bytes to the existing captured prompt-reference owner."""
