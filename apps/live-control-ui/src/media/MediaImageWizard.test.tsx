@@ -52,6 +52,15 @@ async function settings(api: ImageGenerationPort) {
   fireEvent.click(screen.getByText('Details', {exact: true}));
 }
 describe('MediaImageWizard', () => {
+  it('opens the current World library directly without generating an image', async () => {
+    const api = createPort();
+    selectedWorld.worldId = 'elderwyld';
+    render(<MediaImageWizard onClose={() => {}} initialView="library" port={api} />);
+    expect(screen.getByRole('region', { name: 'Image library' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Back to studio' })).toHaveFocus();
+    await waitFor(() => expect(api.list).toHaveBeenCalledExactlyOnceWith('', 'elderwyld'));
+    expect(api.generate).not.toHaveBeenCalled();
+  });
   it('submits only explicit Generate with model-supported controls', async () => {
     const api = createPort(); await settings(api);
     expect(api.generate).not.toHaveBeenCalled();expect(tourImage.generated).not.toHaveBeenCalled();

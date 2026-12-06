@@ -4235,29 +4235,49 @@ it("hands a conversation image seed to the existing Plan Studio without changing
   expect(commit).not.toHaveBeenCalled();
 });
 
-it("places a library image from the Plan navbar through the current Plan autosave", async () => {
-  const record = mockSavedPlanForAgent();
+it.each(["navbar", "View image library", "Generate an image"])("places an image from %s through the current Plan autosave", async entry => {
+  const cards = entry !== "navbar";
+  const record = mockSavedPlanForAgent(savedAgentPlanId, 7, 7, twoScenePlanMarkdown);
+  const location = `/plan?world=${worldId}&documentId=${record.document_id}${cards ? "&view=cards" : ""}`;
+  window.history.replaceState({}, "", location);
   const assetId = "ac6c15cc-8c68-4732-8ae2-d9f3f051393a";
   vi.spyOn(liveApi, "authenticatedApiFetch").mockResolvedValue({ response: Response.json({ asset_id: assetId, state: "ready" }), csrf: null, requestEpoch: 0 });
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Synthetic verification stops at the owning Plan writer"));
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite");
-  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${record.document_id}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
   await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
-  fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
+  if (cards) await screen.findByRole("region", { name: "Focused Plan scene" });
+  const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+  let clickedPosition = 0;
+  editor.state.doc.descendants((node, position) => {
+    if (node.isText && node.text?.startsWith("The keeper")) clickedPosition = position;
+  });
+  expect(clickedPosition).toBeGreaterThan(0);
+  vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: clickedPosition, inside: 0 });
+  if (cards) act(() => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
+  if (entry === "navbar") {
+    fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
+  } else {
+    fireEvent.contextMenu(editor.view.dom, { clientX: 10, clientY: 10 });
+    fireEvent.click(screen.getByRole("menuitem", { name: /Add image/ }));
+    fireEvent.click(screen.getByRole("menuitem", { name: entry }));
+  }
   expect(screen.getByLabelText("Image Studio · Plan")).toBeInTheDocument();
   await screen.findByLabelText("Synthetic Image Studio");
-  const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
-  vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.doc.content.size - 1, inside: 0 });
+  expect(mediaWizardCapture.props.initialView).toBe(entry === "View image library" ? "library" : "create");
+  expect(mediaWizardCapture.props.directPlacement).toBe(entry !== "navbar");
   const abort = new AbortController();
   const placing = mediaWizardCapture.props.onChoose({ asset_id: assetId, state: "ready" }, { prompt: "Saved map" }, { mode: "click", signal: abort.signal });
-  fireEvent.pointerUp(editor.view.dom, { clientX: 10, clientY: 10 });
+  if (entry === "navbar") fireEvent.pointerUp(editor.view.dom, { clientX: 10, clientY: 10 });
   await act(async () => { await placing; });
   expect(screen.queryByLabelText("Image Studio · Plan")).not.toBeInTheDocument();
   const key = `dmb:world-plan-local-draft:v2:${worldId}`;
   const draft = JSON.parse(localStorage.getItem(key) ?? "null");
   expect(draft.document_id).toBe(record.document_id);expect(draft.markdown).toContain(`dmb-media:${assetId}`);
   expect(draft.markdown).toContain("The keeper waits beneath the black arch.");
+  expect(draft.markdown.indexOf("The keeper")).toBeLessThan(draft.markdown.indexOf(`dmb-media:${assetId}`));
+  expect(draft.markdown.indexOf(`dmb-media:${assetId}`)).toBeLessThan(draft.markdown.indexOf("### Warehouse"));
   await waitFor(() => expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ world_id: worldId, document_id: record.document_id, markdown: expect.stringContaining(`dmb-media:${assetId}`) })));
   expect(commit).not.toHaveBeenCalled();
 });

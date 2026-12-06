@@ -31,6 +31,20 @@ describe('document-owned saved media insertion', () => {
       editor.commands.undo();expect(editor.getJSON()).toEqual(original);
     } finally { abort.abort();editor.destroy(); }
   });
+  it('keeps the context-menu anchor when the selection changes and rejects edited content', () => {
+    const { editor, bridge } = setup();
+    try {
+      const anchor = bridge.captureAt!(2);
+      const stale = bridge.captureAt!(2);
+      editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+      bridge.insert(anchor, assetId, 'Lake map');
+      const markdown = tiptapJsonToSemanticMarkdown(editor.getJSON());
+      expect(markdown.indexOf('Before')).toBeLessThan(markdown.indexOf('![Lake map]'));
+      expect(markdown.indexOf('![Lake map]')).toBeLessThan(markdown.indexOf('After'));
+      expect(() => bridge.insert(stale, assetId, 'Lake map')).toThrow(/changed/);
+      expect(tiptapJsonToSemanticMarkdown(editor.getJSON())).toBe(markdown);
+    } finally { editor.destroy(); }
+  });
   it.each(['identity', 'version', 'canEdit', 'json', 'caret'] as const)('refuses a stale %s after point capture without inserting', async field => {
     const { editor, state, bridge } = setup();const abort = new AbortController();
     try {
