@@ -10,6 +10,7 @@ const errorText=(e:unknown)=>e instanceof Error?e.message:'Reviewed Graph inspec
 /** Native inspection and optional authored selection share the same catalogue. */
 export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
+ const queryInput=useRef<HTMLInputElement>(null);
  const [catalog,setCatalog]=useState<NativeGraphCatalog|null>(null);
  const [failure,setFailure]=useState<string|null>(null);
  const [refresh,setRefresh]=useState(0);
@@ -63,21 +64,25 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   for (const {label} of results) occurrences.set(label, (occurrences.get(label) ?? 0) + 1);
   return <section className="native-graph-picker" aria-label="World objects">
    <label htmlFor={queryId}>Find an object</label>
-   <input id={queryId} className="surface-context-select" type="search" autoFocus value={query} onChange={event=>setQuery(event.target.value)} />
+   <input id={queryId} className="surface-context-select" type="search" ref={queryInput} value={query} onChange={event=>setQuery(event.target.value)} />
    {failure ? <>
     <p role="alert">{failure}</p>
     <button type="button" className="surface-context-action" onClick={()=>setRefresh(value=>value+1)}>Retry</button>
    </> : !catalog ? <p role="status">Loading World objects…</p> : results.length ? (
-    <ul>{results.map(result=><li key={result.id}>
+    <ul>{results.slice(0,20).map(result=><li key={result.id}>
      <button type="button" className="surface-context-action" disabled={disabled}
       aria-label={`Add ${result.label}${(occurrences.get(result.label) ?? 0) > 1 ? ` (${result.id})` : ""}`}
-      onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) onChoose(catalog.scope,result.id,result.label);}}>
+      onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) {
+       onChoose(catalog.scope,result.id,result.label);
+       queryInput.current?.focus();
+      }}}>
       <span title={result.id === result.label ? result.id : undefined}>{result.id === result.label ? "Unnamed object" : result.label}
        {(result.id === result.label || (occurrences.get(result.label) ?? 0) > 1) && <small>{result.id}</small>}
       </span><span aria-hidden="true">+</span>
      </button>
     </li>)}</ul>
    ) : <p>{term ? "No matching objects." : "No objects in this World yet."}</p>}
+   {catalog && !failure && results.length > 20 && <p>Showing 20 of {results.length}. Search to narrow results.</p>}
   </section>;
  }
  return <section className="native-graph-inspection" aria-label="Reviewed Graph inspection">

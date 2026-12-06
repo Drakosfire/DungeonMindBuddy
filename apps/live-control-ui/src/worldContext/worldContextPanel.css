@@ -41,12 +41,6 @@
   min-width: 0;
 }
 .world-context-panel__group li button { overflow-wrap: anywhere; }
-:is(.world-context-panel, .world-context-panel__controls-slot) > .world-context-panel__picker-toggle {
-  grid-column: 2;
-  grid-row: 1;
-  min-height: 1.75rem;
-  width: auto;
-}
 .world-context-panel__picker {
   margin-top: .5rem;
   border-top: 1px solid var(--ui-border, #526178);
