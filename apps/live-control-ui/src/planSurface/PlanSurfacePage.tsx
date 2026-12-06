@@ -2097,6 +2097,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
   const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
+  const canRetrySave = autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked;
   const offerPlayPreparation = Boolean(documentId && markdown.trim() && needsPlayPreparation);
   const playPreparationNeedsEditor = sourceEditing || composing || cardsViewActive;
   const canAddOpeningScene = playableStructure.status === "ready" && playableStructure.index.beats.length === 1
@@ -2624,6 +2625,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               }} />
           </section>
         )}
+          {cardsViewActive && focusedCardEditable && <CardSceneNavigation
+            scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
           <nav className="world-plan-view-switch" role="group" aria-label="Plan view" data-testid="world-plan-view-switch">
             <button type="button" aria-pressed={cardsViewActive}
               disabled={!documentId || status !== "ready" || !editor}
@@ -2642,19 +2645,19 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             title={title} titleDisabled={fidelityBlocked} saving={saving}
             saveDisabled={saving || fidelityBlocked || createUncertain || recoveryConflict
               || Boolean(uncertainCreateDraft && !documentId) || !markdown.trim()}
-            onTitleChange={documentActions.onTitleChange} onSave={documentActions.onSave} />}
-          <span className="world-plan-context-toolbar__save">
-            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact />
+            onTitleChange={documentActions.onTitleChange}
+            saved={durableSaveState === "saved"} savedAt={lastSavedAt} retry={canRetrySave}
+            onSave={canRetrySave
+              ? () => { setAutoSavePaused(false); void saveRef.current(); } : documentActions.onSave} />}
+          <span className={durableSaveState === "saved" ? "sr-only" : "world-plan-context-toolbar__save"}>
+            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact
+              focusable={durableSaveState !== "saved"} />
           </span>
-          {autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked ? (
-            <SurfaceNavbarIconButton icon="save" label="Retry save" className="world-plan-context-toolbar__retry"
-              onClick={() => { setAutoSavePaused(false); void saveRef.current(); }} />
-          ) : null}
           {(offerPlayPreparation || navigationScenes.length > 0) && documentId && worldId && (
-            <SurfaceContextPopover title="Outline" className="surface-context-popover--wide"
+            <SurfaceContextPopover title={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"} className="surface-context-popover--wide"
               open={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
               onOpenChange={open => { if (!open) setOutlinePreview(null); }}
-              trigger={<SurfaceNavbarIconButton icon="play" showLabel label="Outline" visibleLabel="Outline"
+              trigger={<SurfaceNavbarIconButton icon="new" showLabel label={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"}
                 aria-haspopup="dialog" aria-expanded={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
                 disabled={!editor || (offerPlayPreparation && playPreparationNeedsEditor) || structureProtectionRef.current}
                 onClick={() => {
@@ -2940,8 +2943,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           hidden={cardsViewActive && !focusedCardEditable}
           aria-hidden={cardsViewActive && !focusedCardEditable}
         >
-          <CardSceneNavigation scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene}
-            hidden={!cardsViewActive || !focusedCardEditable} />
           {sourceEditing && !composing ? <PlanMarkdownSource value={splitLeadingYamlFrontmatter(markdown).markdown} disabled={status !== "ready"}
             onChange={body => {
               const next = preserveLeadingYamlFrontmatter(markdownRef.current, body);

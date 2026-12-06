@@ -1157,7 +1157,7 @@ it("keeps submitted scene identity fixed while focus changes during basis verifi
   fireEvent.change(messageDungeonBuddyField(conversation), { target: { value: "What happens at the arrival?" } });
   sendDiscussMessage(conversation);
   await waitFor(() => expect(release).toBeTypeOf("function"));
-  fireEvent.click(within(reader).getByRole("button", { name: "Next scene" }));
+  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next scene" }));
   expect(screen.getByRole("button", { name: "Show scene: Warehouse" })).toHaveAttribute("aria-current", "true");
   await act(async () => { release(basis); });
   await waitFor(() => expect(post).toHaveBeenCalledOnce());
@@ -1197,7 +1197,7 @@ it("follows focused Scene for a new Ask and Edit while a pending Ask retains its
   expect(request.playable_target).toEqual({ schema: "dmb_plan_playable_target_v1", kind: "scene", id: "scene:arrival" });
   expect(request.primary_work).toMatchObject({ expected_revision: 7, expected_content_sha256: "b".repeat(64) });
 
-  fireEvent.click(within(reader).getByRole("button", { name: "Next scene" }));
+  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next scene" }));
   expect(within(savedWorldPlanConversation()).getByRole("group", { name: "Question focus" })).toHaveTextContent("Warehouse");
   expect(within(savedWorldPlanConversation()).getByRole("group", { name: "Selected change target" })).toHaveTextContent("Warehouse");
   expect(postTurn).toHaveBeenCalledTimes(1);
@@ -1251,7 +1251,7 @@ it("clears the previous saved Ask target when focus moves to a draft-only Scene"
   expect(within(conversation).getByRole("group", { name: "Question focus" })).toHaveTextContent("Arrival");
   fireEvent.change(messageDungeonBuddyField(conversation), { target: { value: "A question not yet sent" } });
 
-  fireEvent.click(within(reader).getByRole("button", { name: "Next scene" }));
+  fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Next scene" }));
   expect(screen.getByRole("button", {name:"Show scene: Warehouse"})).toHaveAttribute("aria-current","true");
   expect(within(conversation).queryByRole("group", { name: "Question focus" })).not.toBeInTheDocument();
   expect(messageDungeonBuddyField(conversation)).toHaveValue("A question not yet sent");
@@ -3319,10 +3319,10 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   expect(within(page).queryByRole("group", { name: "Plan view" })).not.toBeInTheDocument();
   expect(within(page).queryByText("Plan changes stay local until you choose Save Plan.")).not.toBeInTheDocument();
   fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards" }));
-  const reader = await screen.findByRole('region',{name:'Focused Plan scene'});
+  await screen.findByRole('region',{name:'Focused Plan scene'});
   const mountedEditor=screen.getByTestId('world-owned-plan-markdown-editor');
   expect(screen.getByRole('button',{name:'Show scene: Arrival'})).toHaveAttribute('aria-current','true');
-  fireEvent.click(within(reader).getByRole('button',{name:'Next scene'}));
+  fireEvent.click(within(bar).getByRole('button',{name:'Next scene'}));
   expect(screen.getByRole('button',{name:'Show scene: Warehouse'})).toHaveAttribute('aria-current','true');
   const beforeText=mountedEditor.textContent;
   let finishVerification!: (value: WorldOwnedCommittedRevisionV2) => void;
@@ -4437,7 +4437,9 @@ it("keeps Contents and global controls beside the same editor in Document and Ca
   expect(layout).toHaveAttribute("data-plan-view","cards");
   expect(screen.getByRole("navigation",{name:"Contents"})).toBe(contents);
   expect(surface.querySelector(".ProseMirror")).toBe(dom);
-  expect(Array.from(controls.querySelectorAll("button")).map(button=>button.getAttribute("aria-label")??button.textContent)).toEqual(before.filter(label => label !== "Add a choice"));
+  expect(Array.from(controls.querySelectorAll("button")).map(button=>button.getAttribute("aria-label")??button.textContent).filter(label => !["Previous scene", "Next scene"].includes(label ?? ""))).toEqual(before.filter(label => label !== "Add a choice"));
+  expect(within(controls).getByRole("navigation", {name:"Card navigation"})).toBeVisible();
+  expect(within(controls).getAllByRole("button", {name:"Save Plan"})).toHaveLength(1);
   fireEvent.click(screen.getByRole("button",{name:"Cards",exact:true}));
   expect(layout).toHaveAttribute("data-plan-view","document");
   expect(screen.getByRole("navigation",{name:"Contents"})).toBe(contents);
@@ -4681,7 +4683,7 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
 it('inserts a named card before the selected outline card', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
-  const outlineButton = await screen.findByRole('button', { name: 'Outline', exact: true });
+  const outlineButton = await screen.findByRole('button', { name: 'Edit cards and choices', exact: true });
   fireEvent.click(outlineButton);
   const outline = within(screen.getByRole('list', { name: 'Plan cards' }));
   fireEvent.click(outline.getByText('Insert a card before Warehouse', { exact: true }));
@@ -4699,12 +4701,12 @@ it('inserts a named card before the selected outline card', async () => {
 it('opens a saved scene card from the Plan outline', async () => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
-  fireEvent.click(await screen.findByRole('button', { name: 'Outline', exact: true }));
+  fireEvent.click(await screen.findByRole('button', { name: 'Edit cards and choices', exact: true }));
   const outline = screen.getByRole('list', { name: 'Plan cards' });
   fireEvent.click(within(outline).getByRole('button', { name: 'Warehouse' }));
   expect(screen.queryByRole('list', { name: 'Plan cards' })).not.toBeInTheDocument();
   expect(await screen.findByRole('region', { name: 'Focused Plan scene' })).toBeVisible();
-  fireEvent.click(screen.getByRole('button', { name: 'Outline', exact: true }));
+  fireEvent.click(screen.getByRole('button', { name: 'Edit cards and choices', exact: true }));
   fireEvent.click(within(screen.getByRole('list', { name: 'Plan cards' }))
     .getByRole('button', { name: 'Add a choice to Warehouse' }));
   const prep = within(await screen.findByRole('region', { name: 'Prepare Warehouse' }));
