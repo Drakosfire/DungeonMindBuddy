@@ -576,6 +576,22 @@ uses the database clock. Keep the final storage comparison after the write
 so changes made by a trigger after acknowledgement also fail the append.
 Expect zero separate clock reads for a suffix append.
 
+Final suffix readback reuses the input locks and compares the bounded raw
+reference rows to the validated image. Keep the root, provenance and Rules
+reads and refuse changes to any of the three before commit. The same-transaction
+root update holds its lock through this comparison. Ordinary Rules admission
+also locks the root first. [Storage guard checks](../../tests/application_state/test_surface_native_decisions.py)
+
+Two alternating writer-off Plan pairs removed **25 repeated provenance
+decodes** across 25 suffix acknowledgements. The measured App commands still
+used **348 SELECTs, 54 mutations, 26 commits and zero full Turn decodes or
+copies** through writer authorization. Four Jev inputs, two ordered source
+proofs, and the 4,556-byte writer packet matched. Summed local readback time
+was **9.600 → 8.028 ms** and **8.985 → 8.679 ms**. A trial joining the root
+and Rules reads removed one SELECT per acknowledgement and added about
+**2.6 ms** to readback in each run order. Keep the separate reads pending
+serving evidence that a join lowers this cost.
+
 Ordinary Play starts the same checkpoint with its opening intent authorization. Authorization still admits the Turn once. SDK entry, outcome, and selection reuse the acknowledged image and append their own durable suffixes. An anchored scene discussion still skips fresh source and Graph preparation. A changed marker or expired claim refuses provider entry. The source-required route still joins the later source settlement and reopens the exact recap citation. [Ordinary Play and interruption checks](../../tests/test_play_authored_source_references.py)
 
 In fixed-response, writer-off pairs against `6877141585e`, both Play openings used **six to one** full Turn decodes, with zero after authorization, zero full Turn copies, and four commits in each arm. The checkpoint path added **34 SELECT tags and five mutation tags** across those four scopes in each case. The source-required pair preserved two exact Jev inputs and a 5,963-byte writer request. The anchored pair preserved one exact Jev input and a 5,314-byte writer request. Use both the decode and storage counts to qualify this tradeoff.
