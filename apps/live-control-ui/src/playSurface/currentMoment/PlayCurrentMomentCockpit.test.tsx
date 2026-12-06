@@ -468,6 +468,15 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("gives scenes without context the full paper width", () => {
+    const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
+    render(<PlayCurrentMomentCockpit deck={readyWorldDeck(run, "plan")}
+      mutationStatus="idle" onMutationStatus={vi.fn()} onAuthoritativeRun={vi.fn()} />);
+    const current = screen.getByTestId("play-workspace-current");
+    expect(current).toHaveTextContent("Tunnel unique body.");
+    expect(current.querySelector(".play-context-rail")).toBeNull();
+  });
+
   it("fails closed for unsafe or unknown captured body nodes and keeps legacy plain text readable", () => {
     const unsafeDeck = readyDeck(runRecord({
       progress: progress({ current_scene_id: "scene:tunnel" }),

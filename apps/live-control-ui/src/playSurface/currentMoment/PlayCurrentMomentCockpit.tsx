@@ -1,6 +1,7 @@
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
+import { worldContextMaterial } from "../../worldContext/worldContextMedia";
 import { planContextEntries, sceneProse, worldContextReferences } from "../../worldContext/worldContextReferences";
 import {
   useWorldPlanGraphReferenceActivation,
@@ -229,13 +230,19 @@ type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
 function WorldReferenceSceneCard({ partyContext, planReferences, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
-  const hasSceneContext = references.length > 0 || partyContext || props.scene.bodyContent?.length;
+  const { maps, sources } = worldContextMaterial(props.scene.bodyContent ?? []);
+  const hasPlanContext = Boolean(planReferences?.length);
+  const hasPartyTools = Boolean(partyContext && (
+    Object.keys(partyContext.progress.group_scene_ids ?? {}).length
+    || partyContext.references.some(reference => reference.role === "Present" && reference.nodeId.length <= 200)
+  ));
+  const hasSceneContext = Boolean(references.length || maps.length || sources.length || hasPartyTools);
   return <div className="play-context-layout">
     <SurfaceCardLayout>
       <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
     </SurfaceCardLayout>
-    {(planReferences || hasSceneContext) && <div className="play-context-rail">
-      {planReferences && <WorldContextPanel title="Plan context" references={planReferences}
+    {(hasPlanContext || hasSceneContext) && <div className="play-context-rail">
+      {hasPlanContext && planReferences && <WorldContextPanel title="Plan context" references={planReferences}
         onOpen={activateNode} worldId={props.identity.worldId} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"
         references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}>
