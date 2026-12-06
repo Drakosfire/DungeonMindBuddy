@@ -92,7 +92,9 @@ export function assertManualPlan(v:unknown,request?:ManualRequest):asserts v is 
   assertRequest(v.review);
   const r=v.review,p=v.publication;
   if(request&&!sameRequest(r,request))invalid('Preview changed the original request.');
-  if(p.schema_version!=='dm_governed_native_source_publication_v1'||p.space_id!==r.source.nativeWorldId||p.publication_id!==r.operationId
+  const supportedPublication = p.schema_version === 'dm_governed_native_source_publication_v1'
+    || p.schema_version === 'dm_governed_native_source_publication_v2';
+  if(!supportedPublication||p.space_id!==r.source.nativeWorldId||p.publication_id!==r.operationId
     ||p.expected_parent_revision_id!==r.expectedParentRevisionId||!positive(p.expected_source_authority_epoch)||p.expected_source_authority_epoch!==r.expectedSourceAuthorityEpoch
     ||p.expected_body_sha256!==r.source.bodySha256||!text(p.original_admission_id)||!text(p.source_artifact_id)||!text(p.source_revision_id)
     ||(typeof p.created_at!=='string'||exactInstant(p.created_at)!==exactInstant(r.createdAt))||!record(p.contribution)||p.contribution.space_id!==p.space_id
