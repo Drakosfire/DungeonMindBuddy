@@ -1330,8 +1330,14 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         authorizations = [row for row in logged['app_storage']
                           if row['operation'] == 'authorize_plan_jev_provider']
         assert len(authorizations) == expected_decisions
-        assert all(row['metrics']['turn_decode_validation']['count'] == 1
-                   and row['metrics']['commit']['count'] == 1 for row in authorizations)
+        assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+                for row in authorizations] == ([1, 0] if mode == 'automatic' else [1])
+        assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
+        preparations = [row['metrics'] for row in logged['app_storage']
+                        if row['operation'] == 'record_play_source_preparation']
+        assert len(preparations) == (2 if mode == 'automatic' else 0)
+        assert all('turn_decode_validation' not in metrics and metrics['commit']['count'] == 1
+                   for metrics in preparations)
         outcomes = [row['metrics'] for row in logged['app_storage']
                     if row['operation'] == 'record_provider_outcome']
         selections = [row['metrics'] for row in logged['app_storage']

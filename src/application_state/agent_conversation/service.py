@@ -384,19 +384,35 @@ def _detach_retrieval_suffix(updated, runtime_view):
 def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
                          revision, attempt, event):
     from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
+    from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
     from .types import PlanJevProviderAuthorizedV1
 
     owned = handoff.take(world_id, conversation_id, turn_id, revision, attempt)
     if owned is None or type(runtime_view) is not Turn or owned[0] is runtime_view or owned[0] != runtime_view:
         return None
-    # Only the controller's immediate lifecycle or selection can use this
-    # admission. An intervening record needs the current storage.
+    # Reuse the exact immediate predecessor. An intervening record
+    # requires fresh locked storage.
     execution = owned[0].graph_context_execution
     if (type(execution) is not SurfaceNativeExecutionV1
             or type(execution.policy.action) not in (*NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1)
             or not execution.events):
         return None
     events = execution.events
+    if type(execution.policy.action) is NativePlayActionV1:
+        prior = events[-1]
+        if type(event) is NativePlaySourceStartedV1:
+            if type(prior) is NativePlayIntentSelectedV1 and prior.event_id == event.intent_event_id:
+                return owned
+            return None
+        if type(event) is NativePlaySourceSettledV1:
+            if type(prior) is NativePlaySourceStartedV1 and prior.event_id == event.started_event_id:
+                return owned
+            return None
+        if type(event) is NativeRetrievalAuthorizedV1:
+            if event.play_intent_opening is not True and type(prior) is NativePlaySourceSettledV1:
+                return owned
+            return None
     if type(event) is ProviderOutcomeEventV1:
         provider_attempt_id = event.provider_attempt_id
         outcomes = ("sdk_entered",) if type(events[-1]) is ProviderOutcomeEventV1 else ()
@@ -2251,6 +2267,8 @@ class AgentConversationService:
         from .native_plan_opening import NativePlanAuthorScopeObservedV1
         from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES, NativeRetrievalAuthorizedV1
 
+        from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
+
         native_selection = type(event) in (
             *NATIVE_RETRIEVAL_SELECTION_TYPES, *NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlanAuthorScopeObservedV1,
         )
@@ -2267,6 +2285,12 @@ class AgentConversationService:
                     type(runtime_execution) is SurfaceNativeExecutionV1
                     and type(runtime_execution.policy.action) is NativePlayActionV1
                 )
+        play_preparation_step = (
+            type(event) in (NativePlaySourceStartedV1, NativePlaySourceSettledV1, NativeRetrievalAuthorizedV1)
+            and type(_runtime_view) is Turn
+            and type(_runtime_view.graph_context_execution) is SurfaceNativeExecutionV1
+            and type(_runtime_view.graph_context_execution.policy.action) is NativePlayActionV1
+        )
         opening_checkpoint = None
         jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
@@ -2277,7 +2301,7 @@ class AgentConversationService:
                     and owned[0].graph_context_execution.events[-1].controller_attempt_id == event.controller_attempt_id):
                 opening_checkpoint = owned
         elif (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
-                and (native_selection or type(event) is ProviderOutcomeEventV1)):
+                and (native_selection or type(event) is ProviderOutcomeEventV1 or play_preparation_step)):
             jev_checkpoint = _take_jev_checkpoint(
                 _checkpoint_handoff, _runtime_view, world_id, conversation_id, turn_id,
                 expected_revision, expected_attempt, event,
@@ -2939,7 +2963,6 @@ class AgentConversationService:
                 from .native_reads import (_NativeReadOperation, authorize_body_reads_locked,
                     authorize_body_search_locked, authorize_direct_sources_locked,
                     authorize_initial_source_search_locked, authorize_read)
-                from .native_play_source_settlement import NativePlaySourceStartedV1
 
                 starts_source_checkpoint = (
                     type(event) is NativePlaySourceStartedV1
@@ -3179,14 +3202,15 @@ class AgentConversationService:
             event=selection, duplicate_key="event_id")
 
     def record_play_source_preparation(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event):
+            expected_revision, expected_attempt, event, checkpoint_handoff=None, runtime_view=None):
         from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
 
         if type(event) not in (NativePlaySourceStartedV1, NativePlaySourceSettledV1):
             raise ApplicationStateValidationError("Play source preparation requires a typed event")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=event, duplicate_key="event_id")
+            event=event, duplicate_key="event_id",
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_build_plan_output_contract(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event):
