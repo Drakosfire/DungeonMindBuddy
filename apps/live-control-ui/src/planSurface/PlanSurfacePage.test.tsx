@@ -4449,7 +4449,9 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   const controls = within(screen.getByRole("group", { name: "Plan controls" }));
   expect(controls.queryByRole("button", { name: "Statblocks", exact: true })).not.toBeInTheDocument();
   expect(controls.queryByRole("button", { name: "Rules Lookup", exact: true })).not.toBeInTheDocument();
-  fireEvent.click(controls.getByRole("button", { name: "Toolbox", exact: true }));
+  const toolbox = controls.getByRole("button", { name: "Toolbox", exact: true });
+  expect(toolbox).toHaveAttribute("data-guided-control", "image");
+  fireEvent.click(toolbox);
   expect(await screen.findByRole("heading", { name: "Plan Toolbox" })).toBeInTheDocument();
   const tools = within(screen.getByRole("navigation", { name: "Toolbox tools" }));
   for (const name of ["Rules Lookup", "Statblocks", "Scene encounter", "Sources", "Images"]) {
@@ -4463,7 +4465,10 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   fireEvent.click(await screen.findByRole("button", { name: "Inspect cited passage" }));
   expect(await screen.findByRole("region", { name: "Cited rules passage" })).toHaveTextContent(rulesText);
   expect(query).toHaveBeenCalledTimes(1); expect(inspect).toHaveBeenCalledTimes(1);
-  fireEvent.click(tools.getByRole("button", { name: "Statblocks", exact: true }));
+  const statblocks = tools.getByRole("button", { name: "Statblocks", exact: true });
+  statblocks.focus();
+  fireEvent.click(statblocks);
+  expect(statblocks).toHaveFocus();
   expect(await screen.findByTestId("create-and-generate-submit")).toBeInTheDocument();
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(writer);
   expect(editor.getJSON()).toEqual(before); expect(editor.state.selection.toJSON()).toEqual(selection);

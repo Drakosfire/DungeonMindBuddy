@@ -2604,6 +2604,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
         {status === "ready" && <button ref={toolboxLauncherRef} className="surface-context-action" type="button"
+          data-guided-control={!toolboxOpen && documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined}
           aria-expanded={toolboxOpen} aria-controls={toolboxOpen ? "surface-projection-drawer" : undefined}
           onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
           Toolbox
