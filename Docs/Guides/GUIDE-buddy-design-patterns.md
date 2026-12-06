@@ -45,9 +45,16 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
 
 ## Context and progressive disclosure
 
-- Put secondary actions beside the item or workflow they act on. Reveal the
-  relevant choices when the user needs them. Use shared context surfaces for
-  inspection and references. Keep generic Edit and Tools drawers retired.
+- Put common actions where the work happens. In Plan and Play context, show
+  search, results, and a direct Add action when the panel appears. Keep attached
+  references visible and bound the initial result list so the panel stays useful.
+- Put item actions beside their target. A saved reference can open its World
+  object from its own row. Keep the empty Play fork action compact and reveal
+  the form when the user asks to create a fork.
+- Reserve menus for occasional actions that have a clear shared purpose.
+  Conversation export and diagnostics belong in Conversation options. Use
+  anchored panels for inspection and avoid reintroducing generic Edit and Tools
+  drawers.
 - Keep the primary workspace visible and recognizable while inspecting a
   reference or object. Let users dismiss the inspection and return focus to
   where they opened it. Make an explicit action advance Play or commit a
@@ -154,7 +161,11 @@ activate.
 2. Exercise the actual interaction at desktop and narrow widths. Check keyboard
    use and the relevant blank, saved, loading, or failed states. For saved
    content, reopen it through the normal picker.
-3. Check the neighboring surface when changing shared chrome, references,
+3. Give a reviewer the user’s task and normal starting page without pointing
+   them to the control. Record whether they can find and finish it, where they
+   hesitate, and any extra clicks that only reveal the next action. A direct
+   link or component test alone cannot establish discoverability.
+4. Check the neighboring surface when changing shared chrome, references,
    conversation, or appearance. Use the
    [focused visual checks](../../apps/live-control-ui/README.md#concurrent-visual-verification)
    to record proof. For performance claims, measure to usable content and keep
