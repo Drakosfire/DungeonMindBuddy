@@ -498,61 +498,51 @@ def test_reconstructed_turn_refuses_a_related_read_after_writer_inclusion(comple
         t.Turn.model_validate_json(json.dumps(payload))
 
 
-@pytest.mark.parametrize("change", ["revision", "world", "status", "digest", "title", "draft", "identity"])
+@pytest.mark.parametrize("change", ["revision", "world", "status", "digest", "title", "draft", "identity", "visibility"])
 def test_source_owner_refuses_changed_or_foreign_saved_page(
-    tmp_path, monkeypatch, change
+    application_state_dsn, monkeypatch, change
 ):
-    from types import SimpleNamespace
+    import psycopg
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.world_catalog.service import create_world
     from apps.live_control_server.services import build_related_pages as owner
 
-    monkeypatch.setattr(owner, "root", lambda: tmp_path)
-    page = PagePointer(
-        world_id="one",
-        document_id=uuid4(),
-        registry_revision=4,
-        title="Households",
-        visibility="internal",
-    )
+    world = create_world(name="Saved page source owner").record.world_id
     body = "| Name | Work |\n| -- | -- |\n| Copper | Lantern |\n"
-    record = SimpleNamespace(
-        world_id="one",
-        document_id=str(page.document_id),
-        kind="worldbuilding_source",
-        status="active",
-        content_status="committed",
-        revision=4,
-        title="Households",
-        visibility_state="internal",
-        source_domain="worldbuilding",
-        document_class="location",
-        authority_state="draft",
-        target_relpath=None,
+    with psycopg.connect(application_state_dsn) as conn:
+        saved, revision = pages.create_committed_lore_page(conn, world_id=world, title="Households", markdown=body)
+    page = PagePointer(
+        world_id=world,
+        document_id=saved.page.work_object_id,
+        registry_revision=saved.page.object_revision,
+        title=saved.page.title,
+        visibility=saved.metadata.visibility_state,
     )
-    snap = SimpleNamespace(
-        record=record,
-        markdown=body,
-        content_sha256=sha256(body.encode()).hexdigest(),
-        loaded_revision=4,
-        file_exists=False,
-    )
-    monkeypatch.setattr(
-        owner, "get_committed_page_snapshot", lambda root, doc: snap
-    )
-    assert owner.materialize(page)["markdown"] == body
-    if change == "revision":
-        record.revision = 5
-    if change == "world":
-        record.world_id = "two"
-    if change == "status":
-        record.status = "discarded"
+    assert owner.materialize(page) == {**page.model_dump(mode="json"),
+        "markdown": revision.markdown, "content_sha256": revision.content_sha256}
+
     if change == "digest":
-        snap.content_sha256 = "a" * 64
-    if change == "title":
-        record.title = "Changed name"
+        monkeypatch.setattr(pages, "sha256_utf8", lambda _body: "a" * 64)
+        with pytest.raises(ApplicationStateIntegrityError, match="content SHA"):
+            owner.materialize(page)
+        return
+    if change == "status":
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("UPDATE content.work_object SET status='discarded' WHERE work_object_id=%s",
+                         (page.document_id,))
     if change == "draft":
-        record.content_status = "draft"
-    if change == "identity":
-        record.document_id = str(uuid4())
+        draft = pages.create_page(world_id=world, title=page.title, metadata=saved.metadata)
+        page = page.model_copy(update={"document_id": draft.page.work_object_id,
+                                       "registry_revision": draft.page.object_revision})
+    mismatched_pin = {
+        "revision": {"registry_revision": page.registry_revision + 1},
+        "world": {"world_id": "foreign-world"},
+        "title": {"title": "Changed name"},
+        "identity": {"document_id": uuid4()},
+        "visibility": {"visibility": "player_safe"},
+    }
+    page = page.model_copy(update=mismatched_pin.get(change, {}))
     with pytest.raises(ValueError, match="no newer page was substituted"):
         owner.materialize(page)
 

@@ -16,10 +16,7 @@ from apps.live_control_server.config import (
     repo_root,
     managed_world_data_root,
 )
-from .workspace_document_registry import (
-    list_workspace_documents,
-    get_committed_page_snapshot,
-)
+from .workspace_document_registry import list_workspace_documents
 
 
 def root():
@@ -54,31 +51,20 @@ def discover(request):
 
 
 def materialize(pointer):
+    from application_state.content.pages import read_selected_page_body
+
     page = PagePointer.model_validate(pointer)
-    snapshot = get_committed_page_snapshot(root(), str(page.document_id))
-    r = snapshot.record
-    if (
-        r.world_id != page.world_id
-        or r.document_id != str(page.document_id)
-        or r.kind != "worldbuilding_source"
-        or r.status != "active"
-        or r.content_status != "committed"
-        or r.revision != page.registry_revision
-        or snapshot.loaded_revision != page.registry_revision
-        or r.title != page.title
-        or r.visibility_state != page.visibility
-        or r.source_domain != "worldbuilding"
-        or not r.document_class
-        or r.authority_state not in {"draft", "reviewed", "canonical"}
-        or snapshot.content_sha256 != sha256(snapshot.markdown.encode()).hexdigest()
-    ):
+    body = read_selected_page_body(page.document_id, world_id=page.world_id,
+        object_revision=page.registry_revision, title=page.title, visibility=page.visibility)
+    if body is None:
         raise ValueError(
             "The selected saved authoring page changed or is unavailable; no newer page was substituted"
         )
+    markdown, content_sha256 = body
     return {
         **page.model_dump(mode="json"),
-        "content_sha256": snapshot.content_sha256,
-        "markdown": snapshot.markdown,
+        "content_sha256": content_sha256,
+        "markdown": markdown,
     }
 
 
