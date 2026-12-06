@@ -22,6 +22,31 @@ from apps.live_control_server.services.workspace_document_registry import get_wo
 STORED_STATBLOCK_EVIDENCE_ID = "ev:" + "a" * 64
 
 
+def test_source_projection_requires_exact_live_detached_checkpoint():
+    from threading import RLock
+
+    from application_state.agent_conversation.service import NativeCheckpointHandoff
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    runtime = t.Turn.model_construct(user_text="original question")
+    private = runtime.model_copy(deep=True)
+    fence = object.__new__(_ClaimFence)
+    fence.renewer = SimpleNamespace(_claim=runtime, _error=None, _lock=RLock())
+    fence._checkpoint_handoff = NativeCheckpointHandoff(committed=(private, None))
+
+    assert fence.matches_pending_retrieval_checkpoint(runtime)
+    assert fence._checkpoint_handoff.committed[0] is private
+    assert not fence.matches_pending_retrieval_checkpoint(runtime.model_copy())
+
+    runtime.user_text = "modified question"
+    assert not fence.matches_pending_retrieval_checkpoint(runtime)
+    assert private.user_text == "original question"
+
+    fence.renewer._claim = private
+    assert not fence.matches_pending_retrieval_checkpoint(private)
+    assert not fence.matches_pending_retrieval_checkpoint(runtime)
+
+
 def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, monkeypatch):
     from evals.buddy_benchmark import workflow
     from evals.buddy_benchmark.context_capture import validate_context_packet
@@ -3540,6 +3565,8 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
 ])
 def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
+    from contextvars import ContextVar
+
     import psycopg
     from application_state.agent_conversation import build_pending_native, repository
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
@@ -3555,11 +3582,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     locked_admissions, locked_source_observations = [], []
+    projecting = ContextVar("source_navigation_projection", default=False)
     native_owner = build_pending_native.pending_native_owner
 
     def compare_locked_ballot_binding(turn, *, reuse_locked_turn=False):
         binding = native_owner(turn, reuse_locked_turn=reuse_locked_turn)
-        if reuse_locked_turn:
+        if reuse_locked_turn and not projecting.get():
             assert binding[0] is turn.graph_context_receipt
             assert binding[1] is turn.graph_context_execution
             assert binding == native_owner(turn)
@@ -3584,8 +3612,12 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         offered = corpus_source_navigation.NativeBodyNavigation.offered
         projections = []
 
-        def track_projection(turn):
-            view = project(turn)
+        def track_projection(turn, *, fence=None):
+            active = projecting.set(True)
+            try:
+                view = project(turn, fence=fence)
+            finally:
+                projecting.reset(active)
             projections.append(view)
             return view
 
@@ -3595,6 +3627,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             if previous is None:
                 assert source_view is not None
                 assert source_view is projections[before - 1]
+                assert source_view.admitted_execution is source_view.turn.graph_context_execution
                 assert len(projections) == before
             return result
 

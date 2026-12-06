@@ -273,17 +273,22 @@ class _NativeSourceView:
         return tuple((read, catalogs[read.excerpt.catalog_sha256]) for read in acquired_body_reads(execution))
 
 
-def _navigation_view(turn):
+def _navigation_view(turn, *, fence=None):
     from application_state.agent_conversation.native_execution import uses_build_source_observation
 
     if uses_build_source_observation(turn.graph_context_execution):
         from application_state.agent_conversation.build_pending_native import pending_native_owner
         from application_state.agent_conversation.native_retrieval import _scope_digest, _source_pins
 
-        receipt, execution, settlement = pending_native_owner(turn)
-        authority, query = settlement.source_authority, settlement.native_query
-        return _NativeSourceView(turn, authority, query,
-            _scope_digest(turn, receipt, execution, _source_pins(authority, query)), execution)
+        matches_checkpoint = getattr(fence, "matches_pending_retrieval_checkpoint", None)
+        verified_detached_turn = matches_checkpoint is not None and matches_checkpoint(turn)
+        measure = getattr(getattr(fence, "trace", None), "measure_host_work", nullcontext)
+        phase = "native_navigation_admitted_projection" if verified_detached_turn else "native_navigation_turn_codec"
+        with measure(phase):
+            receipt, execution, settlement = pending_native_owner(turn, reuse_locked_turn=verified_detached_turn)
+            authority, query = settlement.source_authority, settlement.native_query
+            return _NativeSourceView(turn, authority, query,
+                _scope_digest(turn, receipt, execution, _source_pins(authority, query)), execution)
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority
     return _NativeSourceView(turn, effective_plan_source_authority(
         turn.graph_context_receipt, turn.graph_context_execution.events))
@@ -618,7 +623,7 @@ class NativeBodyNavigation:
         request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
         if not (request_owned or initial_source_discovery_enabled(turn.graph_context_execution)):
             return
-        authority = _navigation_view(turn).authority
+        authority = _navigation_view(turn, fence=self.adapter.fence).authority
         if not isinstance(authority, NativeCorpusAuthorityV1):
             return
         grant_type = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
@@ -682,7 +687,7 @@ class NativeBodyNavigation:
                 label='Search admitted native source sections for the current question',
                 kind='Source lexical navigation; not evidence or semantic completeness'))
             return tuple(rows)
-        view = view if view is not None else _navigation_view(self.adapter.fence.turn)
+        view = view if view is not None else _navigation_view(self.adapter.fence.turn, fence=self.adapter.fence)
         turn = view.turn
         if not isinstance(view.authority, NativeCorpusAuthorityV1):
             return ()
@@ -806,7 +811,7 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1, native_corpus_search_handle
         if self.adapter.fence is None:
             return ()
-        view = view if view is not None else _navigation_view(self.adapter.fence.turn)
+        view = view if view is not None else _navigation_view(self.adapter.fence.turn, fence=self.adapter.fence)
         turn, authority = view.turn, view.authority
         if authority is None:
             return ()
@@ -860,7 +865,7 @@ class NativeBodyNavigation:
         if self.adapter.fence is None:
             return None
         turn = self.adapter.fence.turn
-        return view if view is not None and view.turn is turn else _navigation_view(turn)
+        return view if view is not None and view.turn is turn else _navigation_view(turn, fence=self.adapter.fence)
 
     def _commit(self, method, **fields):
         a = self.adapter
@@ -948,7 +953,7 @@ class NativeBodyNavigation:
             context = getattr(a, "native_corpus_context", None)
             if not isinstance(context, NativeCorpusContext):
                 raise ValueError("Native navigation requires its original trusted source context")
-            view = _navigation_view(a.fence.turn)
+            view = _navigation_view(a.fence.turn, fence=a.fence)
             if not _navigation_source_context_matches(view.turn, context, view.authority):
                 raise ValueError("Native navigation requires its original trusted source context")
             reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
