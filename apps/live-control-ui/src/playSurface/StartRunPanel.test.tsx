@@ -1347,6 +1347,28 @@ describe("StartRunPanel", () => {
     expect(localStorage.getItem(`dmb.session.creation:${WORLD_ID}`)).toBeNull();
   });
 
+  it("does not start a fresh Plan session after canceling a retained attempt", async () => {
+    const pending = deferred<ReturnType<typeof createdSession>>();
+    vi.mocked(liveApi.getWorldOwnedPlanSnapshot).mockResolvedValue(planSnapshot(worldPlanRecord()));
+    vi.mocked(liveApi.putWorldPlayRun).mockReturnValueOnce(pending.promise);
+    const onStarted = vi.fn();
+    const panel = <StartRunPanel direct onStarted={onStarted} verifiedWorldId={WORLD_ID}
+      initialPlanId={DOC_A} initialPlanRevisionPin={{
+        revisionN: 7, workRevisionId: WORLD_WORK_REVISION_ID, contentSha256: SHA_A,
+      }} />;
+    const first = render(panel);
+    await waitFor(() => expect(liveApi.putWorldPlayRun).toHaveBeenCalledOnce());
+    first.unmount();
+    await act(async () => { pending.resolve(createdSession()); });
+    sessions.cancel.mockResolvedValue({ state: "canceled", world_id: WORLD_ID, run_id: RUN_ID, request: sessionBody(), request_digest: SHA_A });
+    render(panel);
+    await userEvent.click(await screen.findByRole("button", { name: "Cancel session creation" }));
+    await waitFor(() => expect(localStorage.getItem(`dmb.session.creation:${WORLD_ID}`)).toBeNull());
+    await waitFor(() => expect(sessions.preview).toHaveBeenCalledTimes(2));
+    expect(liveApi.putWorldPlayRun).toHaveBeenCalledOnce();
+    expect(onStarted).not.toHaveBeenCalled();
+  });
+
   it.each(['check', 'cancel'] as const)('fences %s cleanup queued across a World switch', async (action) => {
     const pending=deferred<ReturnType<typeof createdSession>>();
     vi.mocked(liveApi.listWorldOwnedRunbooks).mockResolvedValue({schema_version:'dmb_world_owned_runbooks_list_v2',scope_mode:'world',world_id:WORLD_ID,records:[worldRunbook()]});

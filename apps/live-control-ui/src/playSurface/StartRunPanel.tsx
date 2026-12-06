@@ -482,8 +482,12 @@ export function StartRunPanel({
     && attempt.playableKind === "plan";
   const directStarted = useRef(false);
   useEffect(() => {
-    if (!direct || directStarted.current || !selectedPlanReady || !confirmedRequest
-      || storageError || retainedWorldAttempt || attemptStatus !== "idle") return;
+    if (!direct || directStarted.current) return;
+    if (retainedWorldAttempt) {
+      directStarted.current = true;
+      return;
+    }
+    if (!selectedPlanReady || !confirmedRequest || storageError || attemptStatus !== "idle") return;
     directStarted.current = true;
     void runAttempt("fresh", null);
   }, [direct, selectedPlanReady, confirmedRequest, storageError, retainedWorldAttempt, attemptStatus, runAttempt]);

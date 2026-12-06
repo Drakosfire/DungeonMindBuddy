@@ -1129,6 +1129,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const priorDocumentId = documentIdRef.current;
     const priorSavedBasis = savedBasis;
     startPlayRequestRef.current += 1;
+    setSessionStart(null);
     setStartingPlay(false);
     setStartPlayError(null);
     // Close the outgoing edit lease before React paints the loading state.
@@ -1229,6 +1230,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     if (statusRef.current !== "ready" || savingRef.current || protectLayoutRecovery()) return;
     ++selectionEpochRef.current;
     startPlayRequestRef.current += 1;
+    setSessionStart(null);
     setStartingPlay(false);
     setStartPlayError(null);
     switchingDocumentRef.current = false;
