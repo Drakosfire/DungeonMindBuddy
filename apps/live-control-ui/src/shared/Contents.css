@@ -74,7 +74,7 @@
 .surface-contents__toggle,
 :is(.world-owned-plan, .play-cockpit) .surface-contents .surface-contents__toggle {
   display: grid; place-items: center; box-sizing: border-box;
-  width: 2rem; min-width: 2rem; height: 2rem;
+  width: 2rem; min-width: 2rem; height: 2rem; min-height: 2rem;
   margin: 0; padding: .25rem; border: 1px solid #53635d;
   border-radius: .4rem; background: #18211e; color: #e8eaef;
   font: 1.2rem/1 ui-sans-serif, system-ui, sans-serif;
