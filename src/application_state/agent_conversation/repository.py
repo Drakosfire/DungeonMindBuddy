@@ -489,7 +489,7 @@ def append_retrieval_checkpoint(conn, previous, execution, *, start_checkpoint=F
 
 
 def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
-                                           start_checkpoint=False, guarded_image=None):
+                                           start_checkpoint=False, guarded_image=None, writer_admission_storage=None):
     from .native_execution import NATIVE_WRITER_TYPES, _join_turn_fields, _join_turn_lifecycle
 
     prefix = previous.graph_context_execution
@@ -498,19 +498,32 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
             or any(new is not old and new != old for new, old in zip(execution.events, prefix.events))
             or execution.model_copy(update={"events": prefix.events}) != prefix):
         raise ApplicationStateIntegrityError("Retrieval append changed its committed history")
-    image = (guarded_image.storage if guarded_image is not None
-             else _lock_plan_session_image(conn, previous.world_id, previous.turn_id))
+    if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
+        admitted = guarded_image.storage if guarded_image is not None else writer_admission_storage
+        image = _lock_plan_session_image(conn, previous.world_id, previous.turn_id)
+        if image is None or (admitted is not None and image[:2] != admitted[:2]):
+            raise ApplicationStateIntegrityError("Writer admission changed its locked root or provenance")
+        if guarded_image is not None and guarded_image.marker_version is not None:
+            _verify_plan_checkpoint(conn, previous, guarded_image.base_count,
+                                    marker_version=guarded_image.marker_version, check_extent=True)
+        else:
+            exact_prefix = conn.execute(
+                """SELECT pg_catalog.jsonb_send(agent.reconstruct_plan_execution(
+                       turn_id, revision, attempt, graph_context_execution))
+                     = pg_catalog.jsonb_send(%s::jsonb)
+                   FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
+                (Jsonb(prefix.model_dump(mode="json", by_alias=True)), previous.world_id, previous.turn_id),
+            ).fetchone()
+            if exact_prefix != (True,):
+                raise ApplicationStateIntegrityError("Writer admission changed its stored prefix")
+    else:
+        image = (guarded_image.storage if guarded_image is not None
+                 else _lock_plan_session_image(conn, previous.world_id, previous.turn_id))
     if image is None:
         return None, None
     root = dict(image[0])
     if (root["revision"], root["attempt"]) != (previous.revision, previous.attempt):
         return None, None
-    if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
-        if start_checkpoint:
-            _activate_plan_checkpoint(conn, previous)
-        return _persist_plan_writer_frontier(
-            conn, previous, execution, image, guarded_checkpoint=guarded_image,
-        ), None
     after = _append_plan_session_events(conn, world_id=previous.world_id,
         turn_id=previous.turn_id, before=image, execution=execution, prior_count=prior_count,
         start_checkpoint=start_checkpoint)
@@ -522,134 +535,6 @@ def append_retrieval_checkpoint_with_image(conn, previous, execution, *,
     _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
     _join_turn_lifecycle(updated)
     return updated, after
-
-
-def _jsonb_integer_prefix(value):
-    """Order JSON like UTF-8 PostgreSQL jsonb_send for integer-only input."""
-    if isinstance(value, dict):
-        keys = [(key.encode(), key) for key in value]
-        keys.sort(key=lambda item: (len(item[0]), item[0]))
-        return {key: _jsonb_integer_prefix(value[key]) for _, key in keys}
-    if isinstance(value, list):
-        return [_jsonb_integer_prefix(item) for item in value]
-    if type(value) not in (int, bool, str, type(None)):
-        raise ValueError("Writer prefix needs PostgreSQL numeric normalization")
-    return value
-
-
-def _writer_prefix_digest(prefix):
-    try:
-        ordered = _jsonb_integer_prefix(prefix)
-    except ValueError:
-        return None
-    return sha256(b"\x01" + json.dumps(ordered, ensure_ascii=False).encode()).digest()
-
-
-@storage_phase("write_readback")
-def _persist_plan_writer_frontier(conn, turn, execution, session_image, *, guarded_checkpoint=None):
-    """Settle the ordered checkpoint with its newly admitted writer event."""
-    prior_count = len(turn.graph_context_execution.events)
-    if len(execution.events) != prior_count + 1:
-        raise ApplicationStateIntegrityError("Plan writer settlement requires one admitted event")
-    before = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
-    if before is None or before[:2] != session_image[:2]:
-        raise ApplicationStateIntegrityError("Plan writer admission changed its locked root or provenance")
-    prior = dict(before[0])
-    started = database_clock(conn)
-    # An exact marker has already proven this private prefix under the root
-    # lock. Committed suffix rows are append-only. Bind the writer append to
-    # the same marker, and let PostgreSQL assemble the final inline execution.
-    marker = guarded_checkpoint.marker_version if guarded_checkpoint is not None else None
-    payload = digest = None
-    prefix_filter = expected_filter = ""
-    prefix_args = expected_args = ()
-    if marker is not None:
-        prefix_filter = (
-            " AND EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint c "
-            "WHERE c.turn_id=agent.turn.turn_id AND c.revision=agent.turn.revision "
-            "AND c.attempt=agent.turn.attempt AND c.base_count=%s AND c.event_count=%s "
-            "AND c.xmin::text=%s AND c.ctid::text=%s)"
-        )
-        prefix_args = (guarded_checkpoint.base_count, prior_count, *marker)
-        event = execution.events[-1].model_dump(mode="json", by_alias=True)
-    else:
-        payload = execution.model_dump(mode="json", by_alias=True)
-        candidate = dict(payload, events=payload["events"][:-1])
-        digest = _writer_prefix_digest(candidate)
-        expected_filter = " WHERE pg_catalog.sha256(pg_catalog.jsonb_send(execution))=%s"
-        expected_args = (digest,)
-        event = payload["events"][-1]
-    ack = None
-    with conn.cursor(row_factory=dict_row, binary=True) as cursor:
-        if marker is not None or digest is not None:
-            cursor.execute(
-                "WITH prefix AS MATERIALIZED ("
-                "SELECT agent.reconstruct_plan_execution(turn_id, revision, attempt, "
-                "graph_context_execution) AS execution FROM agent.turn "
-                "WHERE world_id=%s AND turn_id=%s AND status='running' "
-                "AND revision=%s AND attempt=%s" + prefix_filter + "), "
-                "expected AS (SELECT jsonb_set(execution, '{events}', "
-                "(execution->'events') || jsonb_build_array(%s::jsonb)) AS execution "
-                "FROM prefix" + expected_filter + ") "
-                "UPDATE agent.turn SET graph_context_execution=expected.execution, "
-                "revision=revision+1, updated_at=clock_timestamp() FROM expected "
-                "WHERE world_id=%s AND turn_id=%s AND status='running' "
-                "AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp() "
-                "RETURNING revision, updated_at, "
-                "pg_catalog.jsonb_send(graph_context_execution) = "
-                "pg_catalog.jsonb_send(expected.execution) AS exact, "
-                "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
-                (turn.world_id, turn.turn_id, turn.revision, turn.attempt, *prefix_args,
-                 Jsonb(event), *expected_args,
-                 turn.world_id, turn.turn_id, turn.revision, turn.attempt),
-            )
-            ack = cursor.fetchone()
-        if ack is None and marker is None:
-            # PostgreSQL remains the exact comparison owner for unsupported
-            # representations or a digest mismatch. The claim is still locked.
-            cursor.execute(
-                "WITH expected AS (SELECT %s::jsonb AS execution) "
-                "UPDATE agent.turn SET graph_context_execution=expected.execution, "
-                "revision=revision+1, updated_at=clock_timestamp() FROM expected "
-                "WHERE world_id=%s AND turn_id=%s AND status='running' "
-                "AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp() "
-                "AND pg_catalog.jsonb_send(agent.reconstruct_plan_execution("
-                "turn_id, revision, attempt, graph_context_execution)) = "
-                "pg_catalog.jsonb_send(jsonb_set(expected.execution, '{events}', "
-                "(expected.execution->'events') - (-1))) "
-                "RETURNING revision, updated_at, "
-                "pg_catalog.jsonb_send(graph_context_execution) = "
-                "pg_catalog.jsonb_send(expected.execution) AS exact, "
-                "pg_catalog.sha256(pg_catalog.jsonb_send(expected.execution)) AS expected",
-                (Jsonb(payload), turn.world_id,
-                 turn.turn_id, turn.revision, turn.attempt),
-            )
-            ack = cursor.fetchone()
-    if ack is None:
-        return None
-    if ack["revision"] != turn.revision + 1 or ack["exact"] is not True:
-        raise ApplicationStateIntegrityError("Plan writer settlement differs from its SQL acknowledgement")
-    if not _retire_plan_checkpoint(conn, turn.turn_id, turn.revision, turn.attempt):
-        raise ApplicationStateIntegrityError("Plan writer settlement lost its checkpoint")
-    after = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
-    expected = prior | {"revision": ack["revision"], "updated_at": ack["updated_at"],
-                        "graph_context_execution": bytes(ack["expected"])}
-    if (after is None or dict(after[0]) != expected or after[1:] != before[1:]
-            or not started <= ack["updated_at"] <= database_clock(conn)):
-        raise ApplicationStateIntegrityError("Plan writer settlement changed its locked storage image")
-    # The writer admission already ran the full prospective execution codec.
-    # The final locked image proves all other Turn fields and provenance stayed
-    # byte-identical, apart from the Postgres-acknowledged revision and clock.
-    from .native_execution import _join_turn_fields, _join_turn_lifecycle
-
-    settled = turn.model_copy(update={
-        "revision": ack["revision"], "updated_at": ack["updated_at"],
-        "graph_context_execution": execution,
-    })
-    _join_turn_fields(settled.graph_context_receipt, execution,
-                      settled.completion, settled.assistant_text)
-    _join_turn_lifecycle(settled)
-    return settled
 
 
 def _references_from_rows(rows):
@@ -2123,47 +2008,82 @@ def complete_claimed_turn(
     assistant_text: str,
     completion: GraphTurnCompletion | None,
     graph_context_execution: GraphTurnExecution | None = None,
-) -> Turn | None:
+    writer_prefix: GraphTurnExecution | None = None,
+    mixed: bool = False,
+) -> TurnReadModel | None:
+    from .native_execution import NATIVE_WRITER_TYPES
+
+    # Only callers that checked a writer's complete locked execution can
+    # complete a suffix. Older inline and non-writer paths keep their fence.
+    checkpoint_count = None
+    if writer_prefix is not None and any(type(event) in NATIVE_WRITER_TYPES for event in writer_prefix.events):
+        if graph_context_execution is None:
+            raise ApplicationStateIntegrityError("Writer completion requires the verified execution")
+        checkpoint_count = len(writer_prefix.events)
+    mixed_column = "answer_composition_kind = 'rules_mixed_v1'," if mixed else ""
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
+            WITH expected AS (SELECT %s::jsonb AS execution)
             UPDATE agent.turn
             SET status = 'completed', revision = revision + 1,
                 assistant_text = %s, failure_code = NULL,
                 completion = %s,
-                graph_context_execution = %s,
+                graph_context_execution = (SELECT execution FROM expected),
+                {mixed_column}
                 claim_expires_at = NULL,
                 completed_at = clock_timestamp(), updated_at = clock_timestamp()
             WHERE world_id = %s AND turn_id = %s AND status = 'running'
               AND revision = %s AND attempt = %s
               AND claim_expires_at > clock_timestamp()
-            AND NOT EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint
-                  WHERE plan_execution_checkpoint.turn_id = agent.turn.turn_id)
-            RETURNING {_TURN_COLS}
+              AND NOT EXISTS (
+                  SELECT 1 FROM agent.plan_execution_checkpoint AS checkpoint
+                  WHERE checkpoint.turn_id = agent.turn.turn_id
+                    AND (checkpoint.revision, checkpoint.attempt, checkpoint.event_count)
+                        IS DISTINCT FROM (agent.turn.revision, agent.turn.attempt, %s::integer)
+              )
+            RETURNING {_TURN_COLS}, ctid::text AS completed_tuple,
+                pg_catalog.jsonb_send(graph_context_execution) IS NOT DISTINCT FROM
+                    (SELECT pg_catalog.jsonb_send(execution) FROM expected) AS exact_execution,
+                EXISTS(SELECT 1 FROM agent.plan_execution_checkpoint AS checkpoint
+                       WHERE checkpoint.turn_id = agent.turn.turn_id) AS has_checkpoint
             """,
             (
+                None if graph_context_execution is None
+                else Jsonb(graph_context_execution.model_dump(mode="json", by_alias=True)),
                 assistant_text,
-                None
-                if completion is None
-                else Jsonb(completion.model_dump(mode="json", by_alias=True)),
-                (
-                    None
-                    if graph_context_execution is None
-                    else Jsonb(graph_context_execution.model_dump(mode="json", by_alias=True))
-                ),
+                None if completion is None else Jsonb(completion.model_dump(mode="json", by_alias=True)),
                 world_id,
                 turn_id,
                 expected_revision,
                 expected_attempt,
+                checkpoint_count,
             ),
         )
         row = cur.fetchone()
-    if row is not None:
-        close_context_trace_locked(
-            conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
-            status="completed", closed_at=row["completed_at"],
-        )
-    return None if row is None else _turn_from_row(conn, row)
+    if row is None:
+        return None
+    if row.pop("has_checkpoint"):
+        if (row["exact_execution"] is not True
+                or not _retire_plan_checkpoint(conn, turn_id, expected_revision, expected_attempt)):
+            raise ApplicationStateIntegrityError("Writer completion lost its exact execution or checkpoint")
+        final = conn.execute(
+            """SELECT ctid::text=%s AND NOT EXISTS (
+                   SELECT 1 FROM agent.plan_execution_checkpoint AS checkpoint
+                   WHERE checkpoint.turn_id=agent.turn.turn_id)
+               FROM agent.turn WHERE world_id=%s AND turn_id=%s""",
+            (row["completed_tuple"], world_id, turn_id),
+        ).fetchone()
+        if final != (True,):
+            raise ApplicationStateIntegrityError("Writer completion changed after its SQL acknowledgement")
+    row.pop("exact_execution")
+    row.pop("completed_tuple")
+    completed = _turn_from_row(conn, row)
+    close_context_trace_locked(
+        conn, world_id=world_id, turn_id=turn_id, attempt=expected_attempt,
+        status="completed", closed_at=row["completed_at"],
+    )
+    return completed
 
 
 def complete_prepared_build_turn(
@@ -2767,44 +2687,14 @@ def complete_mixed_claimed_turn(
     assistant_text,
     completion,
     graph_context_execution,
+    writer_prefix=None,
 ):
     """Same UOW as accepted Rules storage; never commit a base-only intermediate."""
-    with conn.cursor(row_factory=dict_row) as cur:
-        cur.execute(
-            f"""UPDATE agent.turn SET status='completed',revision=revision+1,assistant_text=%s,failure_code=NULL,
-            completion=%s,graph_context_execution=%s,answer_composition_kind='rules_mixed_v1',claim_expires_at=NULL,
-            completed_at=clock_timestamp(),updated_at=clock_timestamp()
-            WHERE world_id=%s AND turn_id=%s AND status='running' AND revision=%s AND attempt=%s AND claim_expires_at>clock_timestamp()
-            AND NOT EXISTS (SELECT 1 FROM agent.plan_execution_checkpoint
-                  WHERE plan_execution_checkpoint.turn_id = agent.turn.turn_id)
-            RETURNING {_TURN_COLS}""",
-            (
-                assistant_text,
-                Jsonb(completion.model_dump(mode="json", by_alias=True))
-                if completion is not None
-                else None,
-                Jsonb(graph_context_execution.model_dump(mode="json", by_alias=True))
-                if graph_context_execution is not None
-                else None,
-                world_id,
-                turn_id,
-                expected_revision,
-                expected_attempt,
-            ),
-        )
-        row = cur.fetchone()
-    if row is None:
-        return None
-    completed = _turn_from_row(conn, row)
-    close_context_trace_locked(
-        conn,
-        world_id=world_id,
-        turn_id=turn_id,
-        attempt=expected_attempt,
-        status="completed",
-        closed_at=row["completed_at"],
+    return complete_claimed_turn(
+        conn, world_id=world_id, turn_id=turn_id, expected_revision=expected_revision,
+        expected_attempt=expected_attempt, assistant_text=assistant_text, completion=completion,
+        graph_context_execution=graph_context_execution, writer_prefix=writer_prefix, mixed=True,
     )
-    return completed
 
 
 def interrupt_expired_rules_claim(

@@ -3678,7 +3678,7 @@ def test_pending_build_retains_opening_capture_when_source_scope_transport_times
     ("source_preparation_checkpoint", True), ("source_preparation_callback", True),
     ("rules_open_ack", True), ("catalog_checkpoint", True), ("catalog_callback", True), ("work_ack", True),
 ])
-def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
+def test_pending_build_retains_native_checkpoint_through_writer(
         lane, tmp_path, monkeypatch, application_state_dsn, interrupt_after, finish_after_reads):
     from contextvars import ContextVar
 
@@ -3687,6 +3687,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     from application_state.agent_conversation.build_source_free import BuildAppPageCatalogObservedV1
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
     from application_state.agent_conversation.native_corpus import acquired_body_reads
+    from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
     from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
@@ -4043,26 +4044,17 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
 
     monkeypatch.setattr(repository, "_append_plan_session_events", record)
 
-    inline_writer_events = []
-    settle_writer = repository._persist_plan_writer_frontier
+    writer_events = []
+    append_with_image = repository.append_retrieval_checkpoint_with_image
 
-    def compare_writer_settlement(conn, turn, execution, image, *, guarded_checkpoint=None):
-        # Exercise the old full-write storage path with the same validated
-        # writer event and exact prepared request identity in a rollback scope.
-        with conn.transaction(force_rollback=True):
-            row = {"world_id": turn.world_id, "turn_id": turn.turn_id,
-                   "revision": turn.revision, "attempt": turn.attempt}
-            repository._settle_plan_checkpoint(
-                conn, row, prior_revision=turn.revision, prior_attempt=turn.attempt,
-            )
-            inline = repository.update_graph_execution(
-                conn, world_id=turn.world_id, turn_id=turn.turn_id,
-                expected_revision=turn.revision, execution=execution,
-            )
-        assert guarded_checkpoint is not None and guarded_checkpoint.marker_version is not None
+    def verify_writer_checkpoint(conn, turn, execution, **kwargs):
+        if type(execution.events[-1]) is not NativeBuildWriterAuthorizedV2:
+            return append_with_image(conn, turn, execution, **kwargs)
+        checkpoint = kwargs["guarded_image"]
+        assert checkpoint is not None and checkpoint.marker_version is not None
         with monkeypatch.context() as patch:
             def reject_full_dump(*args, **kwargs):
-                pytest.fail("Writer settlement serialized the committed execution again")
+                pytest.fail("Writer authorization serialized the committed execution again")
 
             patch.setattr(type(execution), "model_dump", reject_full_dump)
             if interrupt_after is None:
@@ -4071,14 +4063,16 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
                         "UPDATE agent.plan_execution_checkpoint SET event_count=event_count "
                         "WHERE turn_id=%s", (turn.turn_id,),
                     ).rowcount == 1
-                    assert settle_writer(conn, turn, execution, image,
-                                         guarded_checkpoint=guarded_checkpoint) is None
-            settled = settle_writer(conn, turn, execution, image, guarded_checkpoint=guarded_checkpoint)
-        assert inline.graph_context_execution == settled.graph_context_execution
-        inline_writer_events.append(inline.graph_context_execution.events[-1])
-        return settled
+                    with pytest.raises(ApplicationStateIntegrityError, match="current event checkpoint"):
+                        append_with_image(conn, turn, execution, **kwargs)
+            updated, acknowledged = append_with_image(conn, turn, execution, **kwargs)
+        assert updated.graph_context_execution == execution
+        assert acknowledged.marker_version is not None
+        assert dict(acknowledged.storage[0])["graph_context_execution"] == dict(checkpoint.storage[0])["graph_context_execution"]
+        writer_events.append(execution.events[-1])
+        return updated, acknowledged
 
-    monkeypatch.setattr(repository, "_persist_plan_writer_frontier", compare_writer_settlement)
+    monkeypatch.setattr(repository, "append_retrieval_checkpoint_with_image", verify_writer_checkpoint)
 
     committed, staged_handoffs = [], []
     if interrupt_after in {
@@ -4352,7 +4346,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     else:
         assert not conclusions and not settlements
         assert last_selection.operation == "finish_retrieval"
-    writer_event, = inline_writer_events
+    writer_event, = writer_events
     sent, = case.writer.calls
     assert sha256(sent.content).hexdigest() == writer_event.envelope_sha256
     assert any("read_authorized" in kind or "source_authorized" in kind for kind in appended)

@@ -726,7 +726,7 @@ def test_native_admission_rejects_mutated_locked_components_before_persistence(
     assert snapshot(case) == before
 
 @pytest.mark.parametrize("failure", [None, "before_commit", "after_commit", "extra_suffix"])
-def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
+def test_readonly_plan_writer_retains_checkpoint_with_rules_authorization(
     application_state_dsn, monkeypatch, failure,
 ):
     from contextlib import contextmanager
@@ -786,17 +786,15 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
     with monkeypatch.context() as patch:
         from application_state.agent_conversation import repository
 
-        statement_modes = []
+        inline_updates = []
         execute = psycopg.Cursor.execute
 
-        def observe_settlement(cursor, query, *args, **kwargs):
-            if isinstance(query, str) and "UPDATE agent.turn SET graph_context_execution=expected.execution" in query:
-                statement_modes.append("compact" if query.startswith("WITH prefix AS MATERIALIZED") else "full")
+        def observe_execution_write(cursor, query, *args, **kwargs):
+            if isinstance(query, str) and "UPDATE agent.turn SET graph_context_execution" in query:
+                inline_updates.append(query)
             return execute(cursor, query, *args, **kwargs)
 
-        patch.setattr(psycopg.Cursor, "execute", observe_settlement)
-        if failure == "after_commit":
-            patch.setattr(repository, "_writer_prefix_digest", lambda _prefix: b"\x00" * 32)
+        patch.setattr(psycopg.Cursor, "execute", observe_execution_write)
         if failure:
             patch.setattr(service, "unit_of_work", write_fault)
             if failure == "extra_suffix":
@@ -823,10 +821,7 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             updated, fresh, rules_ack = session.execute(PlanSessionCommand.WRITER, **fields)
             assert fresh and rules_ack.revision == fields['expected_rules_revision'] + 1
             assert compact_sizes == [32, 32, 32]
-    if failure is None:
-        assert statement_modes == ["compact"]
-    elif failure == "after_commit":
-        assert statement_modes == ["compact", "full"]
+    assert inline_updates == []
     with pytest.raises(ApplicationStateConflictError, match="sealed"):
         session.execute(PlanSessionCommand.WRITER, **fields)
     reopened = AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
@@ -839,7 +834,7 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
         assert reopened == turn and snapshot(case) == before
         assert checkpoint == (turn.revision, turn.attempt)
     else:
-        assert checkpoint is None
+        assert checkpoint == (reopened.revision, reopened.attempt)
         assert reopened.graph_context_execution.events == [*turn.graph_context_execution.events, auth]
         if failure is None:
             assert reopened == updated

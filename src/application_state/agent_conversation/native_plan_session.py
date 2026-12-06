@@ -200,10 +200,12 @@ class _SessionAdmission(AgentConversationService):
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
         if type(execution.events[-1]) is NativeWriterAuthorizedV1:
-            settled = repo._persist_plan_writer_frontier(conn, owner._committed, execution, owner._image)
-            if settled is not None:
-                owner._pending = settled, None
-            return settled
+            updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
+                conn, owner._committed, execution, writer_admission_storage=owner._image,
+            )
+            if updated is not None:
+                owner._pending = updated, checkpoint.storage
+            return updated
         with owner._measure("plan_append_storage_write_ack"):
             image = repo._append_plan_session_events(conn, world_id=world_id,
                 turn_id=turn_id, before=owner._image, execution=execution,

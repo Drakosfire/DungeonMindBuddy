@@ -1995,11 +1995,9 @@ class AgentConversationService:
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
                                   locked_turn=None):
         """Reuse a locked Turn only while it remains private to admission."""
-        from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
+        from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
 
-        checkpoint_surface = (type(execution) is BuildPendingExecutionV1
-            or (type(execution) is SurfaceNativeExecutionV1
-                and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)))
+        checkpoint_surface = type(execution) in (BuildPendingExecutionV1, SurfaceNativeExecutionV1)
         if checkpoint_surface and conn.execute(
             "SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s", (turn_id,),
         ).fetchone() is not None:
@@ -6010,6 +6008,7 @@ class AgentConversationService:
                 assistant_text=result.assistant_text,
                 completion=result.completion,
                 graph_context_execution=execution,
+                **({} if prepared_recovery else {'writer_prefix': turn.graph_context_execution}),
             )
             if updated is None:
                 raise ApplicationStateConflictError(
@@ -6467,6 +6466,7 @@ class AgentConversationService:
                 assistant_text=result.assistant_text,
                 completion=completion,
                 graph_context_execution=execution,
+                writer_prefix=turn.graph_context_execution,
             )
             if updated is None:
                 raise ApplicationStateConflictError(
