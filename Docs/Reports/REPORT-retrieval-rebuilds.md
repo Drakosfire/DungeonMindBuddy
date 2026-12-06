@@ -1431,8 +1431,24 @@ With an empty pending selection the reader returned the recorded 834-byte and
 published, fit even after charging the recorded bounded transfers, and
 reopened with the exact held pins and bytes. The adjacent lookup ran only
 when the 584-byte parent was refused by the cap. The writer and provider
-were off. These are two fixed read checks. The ordinary Q06 packet and
-cohort latency need separate qualification.
+were off.
+
+An ordinary writer-off Build capture at `091a1d939f9`, on the same Core,
+Graph, and source epoch, acquired both exact held proofs and reached
+**8/8**. The retained cohort's Q06 reached **6/8**. The current packet
+reopened 446 citations versus 443. Packet bytes were 245,322 versus 243,613.
+Both turns made five Jev calls. The candidate recorded five source grant
+groups and 72 App commit tags versus six groups and 71 tags. It made 221
+bounded recap transfers versus 217. Both runs had zero whole recap reads
+and zero cap violations. The test conversation and owned fixtures were
+removed.
+
+Dispatch to first Jev was 310 ms versus 238 ms. Dispatch to writer-ready
+was 8.003 s versus 7.007 s. The candidate spent 946 ms more in the
+disjoint App storage bucket and 204 ms less in the acquisition bucket.
+The ballots and their work differed, so the overall delta is an observed
+cost of this run. The fixed controls establish the selector mechanism.
+The full cohort is still required for the latency and evidence gates.
 
 ### The held keyword-window change did not repair the newer misses
 
