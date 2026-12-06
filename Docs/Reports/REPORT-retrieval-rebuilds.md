@@ -1263,6 +1263,50 @@ boundary. #6127 deployed after this capture. Its separate live check reduced
 context-mode selection from 1,334.3 to 24.1 ms with both citations reopened.
 [Production timing](https://github.com/Drakosfire/DungeonMindBuddy/pull/6127#issuecomment-7448816711)
 
+### The substantive cap changes which evidence survives
+
+Replaying the exact recorded recap ranges through the held substantive cap
+would reject **299 of 2,218 reads**, or **361,812 requested bytes**, from the
+`66fc64e9530` cohort. That removes four required items from physical
+acquisition. All four were present in the held cohort's bounded reads. Its
+2,077 recorded recap reads fit the same limit and covered all 72 items.
+
+| Recorded main case | Physical coverage before → after | Rejected reads | Requested bytes rejected |
+| --- | ---: | ---: | ---: |
+| Q03 | 5/5 → 2/5 | 30 | 40,930 |
+| Q06 | 2/8 → 2/8 | 33 | 37,839 |
+| Q09 | 7/8 → 6/8 | 3 | 2,374 |
+| All 15 | 54/72 → 50/72 | 299 | 361,812 |
+
+The replay uses recorded acquisition order and exact revision digests and
+substantive extents for the 48 recaps. It holds the requested ranges fixed
+and measures physical acquisition. The 53/72 above measures the writer
+packet after selection. A refused range contributes no text in the replay.
+The byte difference estimates work avoided without a refill. It supplies
+no wall time or prediction of what a new ordinary ballot will select.
+
+All four losses were caused by the cumulative substantive allowance. The
+covering intervals fit individually. On the same recorded requests,
+lexical-first admission preserved all five Q03 items but took Q09 from six
+to five. Shorter-first lexical admission recovered the seventh Q09 item
+and left Q03 at two. Neither changed Q06's 2/8. These are checks on the read
+order within the retained inputs. Qualify any port with Q03, Q09 and Q06
+under fixed selections before a live cohort. Preserve prior evidence
+items and treat unoffered Q06 evidence separately from denied transfers.
+
+### The held keyword-window change did not repair the newer misses
+
+On `a841f5b43fd`, a projection of the guarded window supplement against the
+retained `66fc64e9530` single-search prefixes preserved the passage offers
+for 14 of 15 cases. Q14 gained four passage offers and stayed at 3/4
+coverable from those offers. The newer Q15 prefix gained no offers. The
+same code added seven offers and increased the count coverable from 2 to 7
+on the older held Q15 input. This reuses captured catalog rows and retained
+recap presentation keyed by exact source and revision. It exercises the
+scope projection before full ballot construction. No source read, provider
+call, or writer packet was replayed. Leave the keyword-window port out of
+the release slice. [Original held scope evidence](https://github.com/Drakosfire/DungeonMindBuddy/blob/73dfadef3bdabb827259e133ff0fc9203a7fc168/Docs/Reports/REPORT-retrieval-rebuilds.md#supplement-the-keyword-view-with-the-verified-session-window)
+
 ### Locating the private evidence
 
 Gold, prompts and campaign text stay local. Resolve the paths below beneath the operator's Projects directory. The PR and commit links remain usable without those private files; verifying prompt bytes or timings independently requires the originals.
@@ -1272,6 +1316,7 @@ Gold, prompts and campaign text stay local. Resolve the paths below beneath the 
 - Serving: under that same root, ordinary-live-producer-q15.n71HeYOo contains retained-replay-findings.md, replay-retained-progress-final.json, append-validator-comparison.json and shared-append-next.md. Its merged-*-full-q15 directories each contain the per-case manifest, raw requests and readbacks. #5348's historical-coverage-mechanism.json binds the old writer requests and exact extents; #5374's retained-dispatched-jev-ballots.md indexes wire sizes. In merged-5376-full-q15.j_i4zgjj compare captures/Q09/Q09/{dispatch,context-ready,context-trace,detailed-host-trace}.json, missing-evidence-offer-read-audit.md and retained-latency-attribution.md.
 - Browser clock: `.codex/q01-browser-run.EQ7la7/capture/`, browser-timing.json plus the Q01 detailed host trace and context-ready record. Do not join its clock to a Build run.
 - Mixed recap ordering: in the Buddy worktree, `out/recap-mixed-ordinary.g1AmDb3y` holds the draft capture and `out/recap-registered-cohort.bwoj1637` holds the retained arm. In each `captures` directory, use Q03, Q06 and Q08 `context-{stop,trace,ready,request}.json`, the storage acquisition receipts, and `fresh-citation-readback.jsonl` to trace the committed choices and authenticated writer frame.
+- Fixed cap replay: `.codex/shared-ballot-token-count/DungeonMindBuddy/out/q06-cap-fixed/` holds `cohort.py`, `cohort.jsonl`, `cohort-order.jsonl` and `loss-boundary.jsonl`. The replay takes the storage acquisition receipts from `out/current-main-writer-off.v4aXQokM/` and `out/recap-integrated-5924-prepared/` in the `buddy-0226-fingerprint` worktree. Confirm the baseline and candidate identities against the two cohort receipts above. `cohort.jsonl` SHA-256 is `3f1c8656795a01bf426780da8f130b87e4ef4408934f7c8ce7fc90d94c46577f`. `out/confirmed-session-window/projection-counts.txt` in the shared-ballot-token-count worktree holds the separate keyword-window projection counts.
 
 For #5376 the persisted Q01/Q09 execution records contain **1/10 selection batches**, **40/117 body grants**, and **40/117 successful body observations** respectively. Writer authorization references 41/118 read events including one assertion observation each. Only Q01 has a batch-concluded event. Both histories end interrupted at the writer stop. Manifest file hashes and embedded raw-body hashes agree with the retained trace/history bytes. The SQL transaction totals for those turns are unknown. Counting 40 observations as 40 commits would undo the distinction the batching work introduced.
 

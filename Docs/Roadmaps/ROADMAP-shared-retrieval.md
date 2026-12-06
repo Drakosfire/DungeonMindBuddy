@@ -142,6 +142,13 @@ the same selection and the Q08 Graph choice before repeating the cohort.
 Verify retention of prior required items alongside new evidence.
 [Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
 
+At the cap port, require Q03 to retain its five physically acquired items
+and Q09 to retain its seven before comparing final writer packets. Simply
+applying the allowance to main's recorded order loses four items across
+those two cases. Check exact per-item retention while holding admitted
+selections fixed. Keep Q06's separate nomination gap open and use the held
+72/72 cohort as the evidence reference. [Fixed range and order replay](../Reports/REPORT-retrieval-rebuilds.md#the-substantive-cap-changes-which-evidence-survives)
+
 Passage-only acquisition and the current raw-byte cap are live. The isolated
 Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens
 with the writer off. A later signed-in named recap check exposed direct
