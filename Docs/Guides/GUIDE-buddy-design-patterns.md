@@ -30,8 +30,17 @@ for verified desktop and narrow behavior.
 ## Writable canvas and semantic content
 
 - Give the authored content the space and visual hierarchy. A blank document
-  should offer a writable canvas. Keep infrastructure messages, secondary
+  should fill the available reader height and keep longer drafts scrollable.
+  Keep infrastructure messages, secondary
   controls, and page metadata out of the authored body.
+  At 1427 × 802, a Build draft with **Give this page a title** and **The mill at
+  dusk** visibly ended around y=302, with its first paragraph at the edge and
+  about 500 pixels of empty viewport below. Hiding **Context** and widening
+  the saved workspace did not fix the draft height. A draft has no context
+  rail. Its invisible reference capability must consume no layout space.
+  Measure the visible paper against the reader’s available height, and keep
+  the final line of a long draft reachable through the reader’s scroll area.
+
 - Accept familiar Markdown while the user writes in the document. Keep the
   document editor as the ordinary writing path. Plan demonstrates direct
   formatting and a repair path for content that cannot safely round-trip.
