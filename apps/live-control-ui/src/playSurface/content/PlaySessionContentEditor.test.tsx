@@ -73,6 +73,20 @@ describe("Inline Play card editor", () => {
       expect.any(String), expect.objectContaining({ markdown: prefix + "\nOriginal prose. A new clue.\n\n" + suffix })));
   });
 
+  it("blocks an edit that would move prose outside its scene", async () => {
+    const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
+    vi.mocked(putWorldPlayRunContentCommand).mockClear();
+    render(<InlineEditor content={content} />);
+    fireEvent.click(screen.getByText("Read scene"));
+    const surface = await screen.findByTestId("play-session-copy-visual");
+    const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+    act(() => { tiptap.commands.insertContentAt(tiptap.state.doc.content.size, {
+      type: "heading", attrs: { level: 2 }, content: [{ type: "text", text: "Document heading" }],
+    }); });
+    expect(await screen.findByText("Keep document-level headings and scene structure outside the scene text.")).toBeInTheDocument();
+    expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
+  });
+
   it("recovers the inline editor from its durable local draft", async () => {
     const recovered = sceneHeading + "\nRecovered prose from the local journal.\n";
     writePlayRunContentJournal(identity, { schema_version: "dmb_play_run_content_journal_v1", identity, accepted: content,

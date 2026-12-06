@@ -18,11 +18,15 @@ export function playInlineSceneBody(markdown: string, sceneId: string) {
   if (heading?.type !== "heading" || heading.position?.end.offset == null) return null;
   let start = heading.position.end.offset;
   let end = markdown.length;
-  for (const node of nodes.slice(headingIndex + 1)) {
+  for (let index = headingIndex + 1; index < nodes.length; index += 1) {
+    const node = nodes[index];
     const offset = node.position?.start.offset;
     if (offset == null) return null;
+    const tableCaption = node.type === "heading" && node.depth === 2
+      && nodes[index + 1]?.type === "table" && node.children.every(child => child.type === "text")
+      && node.children.some(child => child.type === "text" && child.value.trim());
     if ((node.type === "html" && parsePlayableHtmlComment(node.value).status === "canonical")
-      || (node.type === "heading" && node.depth <= heading.depth)) {
+      || (node.type === "heading" && node.depth <= 2 && !tableCaption)) {
       end = offset;
       break;
     }

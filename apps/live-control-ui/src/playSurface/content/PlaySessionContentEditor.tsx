@@ -58,17 +58,21 @@ export function PlaySessionContentEditor({
   const surfaceIdentity = buildSurfaceInteractionIdentity({ surfaceId: "play", instanceParts: ["play", content.world_id, content.run_id, content.origin.playable_artifact_id, String(content.origin.playable_revision), content.origin.playable_work_revision_id, content.origin.playable_content_sha256] });
 
   const updateFromVisual = useCallback((json: JSONContent, editor: Editor, meta: { programmatic: boolean }) => {
-    if (meta.programmatic || !slice || editor !== visualEditor) return;
+    if (meta.programmatic || !slice || !displayedSceneId || editor !== visualEditor) return;
     try {
       const diagnostics = semanticMarkdownSerializationDiagnostics(json).map(item => item.message);
       const body = tiptapJsonToSemanticMarkdown(json).trim();
       const original = controller.state.draftMarkdown;
       const markdown = original.slice(0, slice.start) + (body ? "\n\n" + body : "") + "\n\n" + original.slice(slice.end);
+      const updatedSlice = playInlineSceneBody(markdown, displayedSceneId);
+      if (!updatedSlice || updatedSlice.start !== slice.start || updatedSlice.markdown !== body) {
+        throw new Error("Keep document-level headings and scene structure outside the scene text.");
+      }
       controller.changeDraft(markdown, diagnostics);
     } catch (error) {
       controller.changeDraft(controller.state.draftMarkdown, [error instanceof Error ? error.message : "Could not save this scene edit."]);
     }
-  }, [slice, visualEditor, controller.changeDraft, controller.state.draftMarkdown]);
+  }, [slice, displayedSceneId, visualEditor, controller.changeDraft, controller.state.draftMarkdown]);
 
   const mediaIdentity = `${identityKey}:${displayedSceneId ?? "none"}`;
   const [mediaTarget, setMediaTarget] = useState<string | null>(null);
@@ -116,7 +120,7 @@ export function PlaySessionContentEditor({
       if (visualEditor.isDestroyed) return;
       const position = clickPosition.current;
       clickPosition.current = null;
-      visualEditor.commands.focus((position && visualEditor.view.posAtCoords(position)?.pos) || "start");
+      visualEditor.commands.focus((position && typeof document.elementFromPoint === "function" && visualEditor.view.posAtCoords(position)?.pos) || "start");
     });
     return () => cancelAnimationFrame(frame);
   }, [visualEditor, editing, mediaTarget]);
@@ -148,6 +152,8 @@ export function PlaySessionContentEditor({
         <PlaySessionImageStudio key={mediaIdentity} editor={visualEditor} identity={mediaIdentity} version={mediaVersion}
           canEdit={mediaCanEdit} onClose={() => setMediaTarget(null)} />
     ) : null}
+    {bodyTarget && bodyTarget.dataset.sceneId === displayedSceneId && !canRender &&
+      createPortal(<p className="play-inline-scene-notice">Open the source in Plan to edit this card’s structure or unsupported content.</p>, bodyTarget)}
     {canRender && editing && createPortal(<PlaySessionVisualEditor
       content={imported.doc}
       editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
