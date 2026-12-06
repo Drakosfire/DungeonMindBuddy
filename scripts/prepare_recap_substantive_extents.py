@@ -6,6 +6,7 @@ import argparse
 from datetime import UTC, datetime
 from hashlib import sha256
 import json
+from itertools import chain
 
 from dungeonmind.application.vnext import (
     list_admitted_native_text_sources,
@@ -14,6 +15,7 @@ from dungeonmind.application.vnext import (
 )
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_BYTES,
+    MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
     MAX_NATIVE_TEXT_SPANS,
     NativeSourceEvidenceExtensionV1,
     NativeTextEvidenceSpanRequestV1,
@@ -28,7 +30,10 @@ from apps.live_control_server.integrations.dungeonmind.native_corpus_source impo
     is_registered_recap,
 )
 from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import (
+    ADJACENT_RECAP_PASSAGE,
+    SECTION_TAIL_RECAP_PASSAGE,
     SUBSTANTIVE_EXTENT,
+    _recap_adjacent_spans,
     _recap_passage_spans,
     recap_coverage_limit,
     recap_extent_annotation,
@@ -63,17 +68,20 @@ def inspect_recaps(access):
         yield source, extent
 
 
-def _bounded_replacements(body, candidates, registered, searchable, limit):
+def _bounded_replacements(body, candidates, registered, searchable, limit, slots):
     oversized = tuple((start, end) for start, end in searchable if end - start > limit)
     replacements = []
     unresolved = 0
     for span in candidates:
         start, end = span.start_byte, span.end_byte
         planning = "planned" if span.domain_metadata[0].payload["planned"] else "outside_planning_section"
+        section_tail = span.domain_metadata[0].payload["context_type"] == SECTION_TAIL_RECAP_PASSAGE
         if (start, end) in searchable:
             unresolved += int(searchable[start, end] != planning)
             continue
         if (start, end) in registered:
+            if section_tail:
+                continue
             # Core cannot register the same interval twice. Keep the old proof
             # and publish a distinct extent containing the same prose.
             content = body[start:end].rstrip(b"\r\n")
@@ -89,13 +97,19 @@ def _bounded_replacements(body, candidates, registered, searchable, limit):
                 "expected_slice_sha256": sha256(content).hexdigest(),
             })
         elif not any(low <= start < end <= high for low, high in oversized):
-            continue
-        if len(replacements) < MAX_NATIVE_TEXT_SPANS:
+            # A prior bounded publisher may already prove both contiguous children.
+            if not section_tail or not any(
+                low == start and start < mid < end and child_planning == planning
+                and searchable.get((mid, end)) == planning
+                for (low, mid), child_planning in searchable.items()
+            ):
+                continue
+        if len(replacements) < slots:
             replacements.append(span.model_dump(mode="json"))
     return replacements, unresolved
 
 
-def _plan_source(access, source, recorded_extent, *, published_passages=None):
+def _plan_source(access, source, recorded_extent, *, published_passages=None, adjacent_passages=False):
     artifact = source.source_artifact.source_artifact_id
     revision = source.source_revision.source_revision_id
     digest = source.source_revision.content_sha256
@@ -140,9 +154,34 @@ def _plan_source(access, source, recorded_extent, *, published_passages=None):
                 (record.proof.start_byte, record.proof.end_byte): _recap_passage_planning(access, record.proof)
                 for record in records if record.proof.evidence_ref_id in published_passages
             }
+            indexed = len(published_passages) + sum(
+                any(tag.get("context_type") == ADJACENT_RECAP_PASSAGE
+                    for tag in _recap_annotations(access, ref))
+                for ref in source.evidence_ref_ids if ref not in published_passages
+            )
+            slots = min(MAX_NATIVE_TEXT_SPANS, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS - indexed)
+            if adjacent_passages:
+                if slots <= 0:
+                    return extent, None, 0
+                primary = tuple(_recap_passage_spans(opened.body_text, body, sections, start))
+                replacements = []
+                for span in _recap_adjacent_spans(body, primary):
+                    payload = span.domain_metadata[0].payload
+                    parent = (payload["parent_start_byte"], payload["parent_end_byte"])
+                    planning = "planned" if payload["planned"] else "outside_planning_section"
+                    interval = (span.start_byte, span.end_byte)
+                    if searchable.get(parent) != planning or interval in intervals:
+                        continue
+                    intervals.add(interval)
+                    replacements.append(span.model_dump(mode="json"))
+                    if len(replacements) == slots:
+                        break
+                return extent, identity | {"spans": replacements} if replacements else None, 0
+            section_tails = []
+            primary = _recap_passage_spans(opened.body_text, body, sections, start, section_tails=section_tails)
             replacements, unresolved = _bounded_replacements(
-                body, _recap_passage_spans(opened.body_text, body, sections, start),
-                intervals, searchable, recap_coverage_limit(len(body) - start),
+                body, chain(primary, section_tails),
+                intervals, searchable, recap_coverage_limit(len(body) - start), slots,
             )
             item = identity | {"spans": replacements} if replacements else None
             return extent, item, unresolved
@@ -172,7 +211,9 @@ def _extent_identity(source, extent):
     return revision.source_artifact_id, revision.source_revision_id, revision.content_sha256, extent
 
 
-def prepare(read_repo, managed_world, binding, *, bounded_passages=False):
+def prepare(read_repo, managed_world, binding, *, bounded_passages=False, adjacent_passages=False):
+    if bounded_passages and adjacent_passages:
+        raise ValueError("Passage preparation modes are mutually exclusive")
     space = binding["native_world_id"]
     basis, access = native.access_context(read_repo, space)
     items, expected = [], []
@@ -180,11 +221,14 @@ def prepare(read_repo, managed_world, binding, *, bounded_passages=False):
     unresolved_count = 0
     for source, recorded_extent in inspect_recaps(access):
         tagged = None
-        if bounded_passages:
+        if bounded_passages or adjacent_passages:
             tagged = {ref for ref in source.evidence_ref_ids
-                      if any(tag.get("context_type") == "recap_passage" for tag in _recap_annotations(access, ref))}
+                      if any(tag.get("context_type") in ("recap_passage", SECTION_TAIL_RECAP_PASSAGE)
+                             for tag in _recap_annotations(access, ref))}
             published_count += len(tagged)
-        extent, item, unresolved = _plan_source(access, source, recorded_extent, published_passages=tagged)
+        extent, item, unresolved = _plan_source(
+            access, source, recorded_extent, published_passages=tagged, adjacent_passages=adjacent_passages,
+        )
         unresolved_count += unresolved
         expected.append(_extent_identity(source, extent))
         if item is not None:
@@ -192,7 +236,7 @@ def prepare(read_repo, managed_world, binding, *, bounded_passages=False):
     native.verify_current_source_basis(read_repo, space, basis)
     plan = {"world": managed_world, "binding": binding, "basis": basis,
             "recaps": len(expected), "expected_extents": expected, "items": items}
-    if bounded_passages:
+    if bounded_passages or adjacent_passages:
         plan["published_passages"] = published_count
         plan["unresolved_registered_passages"] = unresolved_count
     return plan
@@ -238,13 +282,17 @@ def apply(plan, read_repo, write_repo):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--world", required=True)
-    parser.add_argument("--bounded-passages", action="store_true",
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--bounded-passages", action="store_true",
                         help="prepare bounded replacements for oversized or untagged registered passages")
+    modes.add_argument("--adjacent-passages", action="store_true",
+                       help="prepare adjacent windows for published primary passages")
     parser.add_argument("--apply", metavar="PLAN_SHA256")
     args = parser.parse_args()
     binding = native.binding(args.world)
     read_repo = native.read_repository()
-    plan = prepare(read_repo, args.world, binding, bounded_passages=args.bounded_passages)
+    plan = prepare(read_repo, args.world, binding, bounded_passages=args.bounded_passages,
+                   adjacent_passages=args.adjacent_passages)
     digest = canonical_sha256(plan)
     receipt = {
         "world": args.world,
@@ -253,7 +301,11 @@ def main():
         "plan_sha256": digest,
         "recaps": plan["recaps"],
     }
-    if args.bounded_passages:
+    if args.adjacent_passages:
+        receipt.update(recap_revisions_to_publish=len(plan["items"]),
+                       primary_passages=plan["published_passages"],
+                       missing_adjacent_passages=sum(len(item["spans"]) for item in plan["items"]))
+    elif args.bounded_passages:
         additions = sum(len(item["spans"]) for item in plan["items"])
         receipt.update(recap_revisions_to_publish=len(plan["items"]), missing_passages=additions,
                        published_passages=plan["published_passages"],

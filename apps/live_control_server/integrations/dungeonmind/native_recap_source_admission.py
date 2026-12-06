@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from hashlib import sha256
-from itertools import chain, islice
+from itertools import chain, islice, pairwise
 import re
 
 from dungeonmind.application.vnext import (
@@ -91,7 +91,21 @@ def _recap_passage_ranges(body, start, end, limit):
             start = stop
 
 
-def _recap_passage_spans(markdown, body, sections, body_start):
+def _recap_passage_span(body, start, stop, planned, *, kind="recap_passage"):
+    return NativeTextEvidenceSpanRequestV1(
+        client_ref=f"{kind.replace('_', '-')}-v1:{start}:{stop}",
+        evidence_role="context",
+        start_byte=start,
+        end_byte=stop,
+        expected_slice_sha256=sha256(body[start:stop]).hexdigest(),
+        domain_metadata=[DomainMetadataEntry(
+            schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+            payload={"context_type": kind, "planned": planned},
+        )],
+    )
+
+
+def _recap_passage_spans(markdown, body, sections, body_start, *, section_tails=None):
     """Build exact searchable subranges while the publisher owns the source."""
     limit = min(MAX_NATIVE_TEXT_PASSAGE_BYTES, recap_coverage_limit(len(body) - body_start))
     if limit == 0:
@@ -107,20 +121,62 @@ def _recap_passage_spans(markdown, body, sections, body_start):
     for _, _, _, char_start, char_end, planned in sections:
         section_start = end
         end = section_start + len(markdown[char_start:char_end].encode())
+        penultimate = last = None
         for start, stop in _recap_passage_ranges(body, section_start, end, limit):
-            fragment = body[start:stop]
-            if (start != 0 or stop != len(body)) and fragment.strip():
-                yield NativeTextEvidenceSpanRequestV1(
-                    client_ref=f"recap-passage-v1:{start}:{stop}",
-                    evidence_role="context",
-                    start_byte=start,
-                    end_byte=stop,
-                    expected_slice_sha256=sha256(fragment).hexdigest(),
-                    domain_metadata=[DomainMetadataEntry(
-                        schema_term="dungeonbuddy.domain_metadata:world_context_v1",
-                        payload={"context_type": "recap_passage", "planned": planned},
-                    )],
-                )
+            if (start != 0 or stop != len(body)) and body[start:stop].strip():
+                penultimate, last = last, (start, stop)
+                yield _recap_passage_span(body, start, stop, planned)
+        # Preserve a searchable lead-in for the final split within this section.
+        # The original primary passages retain their slots and citation bounds.
+        if (section_tails is not None and end - section_start > limit and penultimate is not None
+                and penultimate[1] == last[0] and last[1] == end and end - penultimate[0] <= limit):
+            section_tails.append(_recap_passage_span(body, penultimate[0], end, planned, kind=SECTION_TAIL_RECAP_PASSAGE))
+
+
+def _first_sentence_end(raw):
+    text = raw.decode()
+    boundary = re.search(r"[.!?][”’)\]'\"]*(?=\s|$)", text)
+    return len(text[:boundary.end()].encode()) if boundary is not None else None
+
+
+def _recap_adjacent_spans(body, passages):
+    """Publish shorter exact windows across adjacent passages of the same kind."""
+    passages = tuple(passages)
+    seen = {(span.start_byte, span.end_byte) for span in passages}
+    for left, right in pairwise(passages):
+        lo, mid = left.start_byte, left.end_byte
+        planning = left.domain_metadata[0].payload["planned"]
+        if mid != right.start_byte or planning != right.domain_metadata[0].payload["planned"]:
+            continue
+        following = body[mid:right.end_byte]
+        if following.lstrip().startswith(b"#"):
+            continue
+        first_end = _first_sentence_end(body[lo:mid])
+        next_end = _first_sentence_end(following)
+        if first_end is None or next_end is None:
+            continue
+        start = lo + first_end
+        remainder = body[start:mid]
+        start += len(remainder) - len(remainder.lstrip())
+        end = mid + next_end
+        if not lo < start < mid < end or end - start >= mid - lo or (start, end) in seen:
+            continue
+        seen.add((start, end))
+        yield NativeTextEvidenceSpanRequestV1(
+            client_ref=f"{ADJACENT_RECAP_PASSAGE}:{start}:{end}",
+            evidence_role="context",
+            start_byte=start,
+            end_byte=end,
+            expected_slice_sha256=sha256(body[start:end]).hexdigest(),
+            domain_metadata=[DomainMetadataEntry(
+                schema_term="dungeonbuddy.domain_metadata:world_context_v1",
+                payload={
+                    "context_type": ADJACENT_RECAP_PASSAGE, "planned": planning,
+                    "start_byte": start, "end_byte": end,
+                    "parent_start_byte": lo, "parent_end_byte": mid,
+                },
+            )],
+        )
 
 
 def recap_publication_sections(markdown, body_bytes):
@@ -152,10 +208,12 @@ def recap_extent_annotation(body_sha256, body_bytes, substantive_start_byte):
 def _recap_source_spans(markdown, body, body_sha256):
     body_start, sections = recap_publication_sections(markdown, len(body))
     # Read one extra candidate to distinguish a full publication from a cap.
+    section_tails = []
     candidates = list(islice(
-        _recap_passage_spans(markdown, body, sections, body_start), MAX_NATIVE_TEXT_SPANS,
+        _recap_passage_spans(markdown, body, sections, body_start, section_tails=section_tails), MAX_NATIVE_TEXT_SPANS,
     ))
     complete = 0 < len(candidates) < MAX_NATIVE_TEXT_SPANS
+    primary = candidates[:MAX_NATIVE_TEXT_SPANS - 1]
     return [
         NativeTextEvidenceSpanRequestV1(
             client_ref=WHOLE_RECAP_SPAN_REF,
@@ -171,7 +229,8 @@ def _recap_source_spans(markdown, body, body_sha256):
                 recap_extent_annotation(body_sha256, len(body), body_start),
             ],
         ),
-        *candidates[:MAX_NATIVE_TEXT_SPANS - 1],
+        *primary,
+        *islice(chain(_recap_adjacent_spans(body, primary), section_tails), MAX_NATIVE_TEXT_SPANS - 1 - len(primary)),
     ]
 
 
