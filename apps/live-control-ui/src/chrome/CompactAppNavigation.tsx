@@ -136,37 +136,39 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
         onNavigate={navigate} />
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}
-    {!localOnly ? <div className="app-nav-world-context"><WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} />{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
-    {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
-    <AppearanceControl route={activeRoute} />
-    {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
-      if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
-    }}>Sign in</a>}
-    {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
-      if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !signOutDialog.current?.open) {
-        event.currentTarget.open = false;
-      }
-    }} onKeyDown={(event) => {
-      if (event.key !== "Escape" || !accountMenu.current?.open) return;
-      event.preventDefault();
-      accountMenu.current.open = false;
-      accountSummary.current?.focus();
-    }}>
-      <summary ref={accountSummary} aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
-        <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
-          stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
-          <circle cx="12" cy="7.5" r="3.5" />
-          <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
-        </svg>
-      </summary>
-      <div className="app-nav-account__menu">
-        <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>
-        <button type="button" disabled={signingOut} onClick={() => void signOut()}>
-          {signingOut ? "Signing out…" : "Sign out"}
-        </button>
-        {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
-      </div>
-    </details>}
+    <div className="app-nav-utilities">
+      {!localOnly ? <div className="app-nav-world-context"><WorldSelector compact creationPath={auth.status === "authenticated" ? "/build" : activeRoute === "graph" ? "/graph" : activeRoute === "index" ? "/" : "/plan"} />{campaignTrash ? <WorkspaceTrashControl campaignId={campaignTrash} current={null} onTrashed={() => undefined} /> : world.kind === "managed" ? <WorkspaceTrashControl worldId={world.worldId} current={null} onTrashed={() => undefined} /> : null}<AppChromeWorldGraphStatus activeRoute={activeRoute} /></div> : null}
+      {localOnly && world.kind === "managed" && <span className="app-nav-guest-world">{world.name}</span>}
+      <AppearanceControl route={activeRoute} />
+      {auth.status === "signed_out" && <a className="app-nav-sign-in" href={dungeonMindLoginHref(signInReturnTo)} onClick={(event) => {
+        if ((guestBuildActive() || activeRoute === "graph" && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1") && !window.confirm("Your guest work won't be moved to your account. Copy anything you want to keep before signing in. Continue?")) event.preventDefault();
+      }}>Sign in</a>}
+      {auth.status === "authenticated" && <details ref={accountMenu} className="app-nav-account" onBlur={(event) => {
+        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget) && !signOutDialog.current?.open) {
+          event.currentTarget.open = false;
+        }
+      }} onKeyDown={(event) => {
+        if (event.key !== "Escape" || !accountMenu.current?.open) return;
+        event.preventDefault();
+        accountMenu.current.open = false;
+        accountSummary.current?.focus();
+      }}>
+        <summary ref={accountSummary} aria-label={`Account: ${auth.displayName ?? auth.subject}`}>
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 24 24" fill="none"
+            stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+            <circle cx="12" cy="7.5" r="3.5" />
+            <path d="M5 21v-2a7 7 0 0 1 14 0v2" />
+          </svg>
+        </summary>
+        <div className="app-nav-account__menu">
+          <p className="app-nav-account__identity">{auth.displayName ?? auth.subject}</p>
+          <button type="button" disabled={signingOut} onClick={() => void signOut()}>
+            {signingOut ? "Signing out…" : "Sign out"}
+          </button>
+          {signOutError && <p role="alert">Sign-out failed. Try again.</p>}
+        </div>
+      </details>}
+    </div>
     <dialog ref={signOutDialog} className="app-appearance" aria-label="Signing out" onCancel={(event) => event.preventDefault()}>
       <p role="status">Signing out…</p>
     </dialog>
