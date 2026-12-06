@@ -1,4 +1,4 @@
-import { worldContextEntryRole, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
+import { explicitWorldContextEntry, worldContextReferences, type WorldContextReference, type WorldContextRole } from "../worldContext/worldContextReferences";
 import { isTableCaptionAt } from '../tiptap/markdown/tableCaption';
 import type { Editor } from '@tiptap/core';
 import { TextSelection, type EditorState } from '@tiptap/pm/state';
@@ -820,7 +820,7 @@ export function addSceneContextReference(editor: Editor, sceneId: string, worldI
   const range = planCardRange(state.doc, sceneId);
   if (!range || !scope?.active || scope.sceneId !== sceneId) throw new Error("Reopen the intended scene.");
   const content = state.doc.slice(range.from, range.to).content.toJSON();
-  if (worldContextReferences(content ?? []).some(reference => reference.nodeId === nodeId && reference.role === role)) return;
+  if (worldContextReferences(content ?? []).some(reference => reference.explicit && reference.nodeId === nodeId && reference.role === role)) return;
   const { schema } = editor;
   const reference = schema.nodes.runbookReference.create({
     kind: "ref", refType: "graph-node", refId: nodeId, label: label.trim(),
@@ -840,11 +840,9 @@ export function removeSceneContextReference(editor: Editor, sceneId: string, ref
   if (!range || !scope?.active || scope.sceneId !== sceneId) throw new Error("Reopen the intended scene.");
   const transaction = state.tr;
   state.doc.forEach((node, pos) => {
-    if (pos < range.from || pos >= range.to || node.childCount !== 2
-      || worldContextEntryRole(node.toJSON()) !== reference.role) return;
-    const last = node.lastChild;
-    if (last?.type.name !== "runbookReference" || last.attrs.refType !== "graph-node"
-      || last.attrs.refId !== reference.nodeId) return;
+    if (pos < range.from || pos >= range.to) return;
+    const entry = explicitWorldContextEntry(node.toJSON());
+    if (entry?.role !== reference.role || entry.nodeId !== reference.nodeId) return;
     transaction.delete(transaction.mapping.map(pos), transaction.mapping.map(pos + node.nodeSize));
   });
   if (!transaction.docChanged) throw new Error("The reference changed. Reopen the scene.");

@@ -591,3 +591,13 @@ it("saves scene context roles with the selected scene and rejects foreign or sta
   expect(cleared).not.toContain("#dmb-ref:graph-node");
   expect(cleared).toContain("### Yard\n\nKeep that cue.");
 });
+
+it("keeps an explicit Relevant card entry removable without treating nearby prose as metadata", () => {
+  const link = { type: "runbookReference", attrs: { refType: "graph-node", refId: "ent:edge", label: "Edge" } };
+  const entry = { type: "paragraph", content: [{ type: "text", text: "Relevant: " }, link] };
+  const prose = { type: "paragraph", content: [{ type: "text", text: "Location: " }, link, { type: "text", text: " opens at dawn." }] };
+  expect(worldContextReferences([prose, entry, prose])).toEqual([
+    { role: "Relevant", nodeId: "ent:edge", label: "Edge", explicit: true },
+  ]);
+  expect(worldContextReferences([prose])).toEqual([{ role: "Relevant", nodeId: "ent:edge", label: "Edge" }]);
+});

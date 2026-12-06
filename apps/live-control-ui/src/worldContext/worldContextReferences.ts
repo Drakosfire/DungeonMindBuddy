@@ -11,23 +11,36 @@ export type WorldContextReference = {
   explicit?: boolean;
 };
 
-export function worldContextEntryRole(node: JSONContent): WorldContextRole | undefined {
-  const prefix = node.type === "paragraph" ? node.content?.[0]?.text?.trimEnd() : undefined;
-  return WORLD_CONTEXT_ROLES.find(value => prefix === `${value}:`);
+function graphReference(node: JSONContent, role: WorldContextRole): WorldContextReference | undefined {
+  const attrs = node.attrs;
+  if (node.type !== "runbookReference" || attrs?.refType !== "graph-node"
+    || typeof attrs.refId !== "string" || !isValidGraphNodeId(attrs.refId)) return;
+  const label = typeof attrs.label === "string" && attrs.label.trim() ? attrs.label : attrs.refId;
+  return { nodeId: attrs.refId, label, role };
+}
+
+export function explicitWorldContextEntry(node: JSONContent): WorldContextReference | undefined {
+  if (node.type !== "paragraph" || node.content?.length !== 2) return;
+  const [label, link] = node.content;
+  const role = WORLD_CONTEXT_ROLES.find(value => label.type === "text" && !label.marks?.length
+    && label.text?.trimEnd() === `${value}:`);
+  const reference = role && graphReference(link, role);
+  return reference ? { ...reference, explicit: true } : undefined;
 }
 
 export function worldContextReferences(content: readonly JSONContent[]): WorldContextReference[] {
   const references = new Map<string, WorldContextReference>();
-  function visit(node: JSONContent, role: WorldContextRole, explicit = false) {
-    const attrs = node.attrs;
-    if (node.type === "runbookReference" && attrs?.refType === "graph-node"
-      && typeof attrs.refId === "string" && isValidGraphNodeId(attrs.refId)) {
-      const label = typeof attrs.label === "string" && attrs.label.trim() ? attrs.label : attrs.refId;
-      references.set(`${role}:${attrs.refId}`, { nodeId: attrs.refId, label, role, ...(explicit ? { explicit } : {}) });
+  function visit(node: JSONContent) {
+    const reference = graphReference(node, "Relevant");
+    if (reference && !references.has(`Relevant:${reference.nodeId}`)) {
+      references.set(`Relevant:${reference.nodeId}`, reference);
     }
-    const entryRole = worldContextEntryRole(node);
-    node.content?.forEach(child => visit(child, entryRole ?? role, entryRole !== undefined));
+    node.content?.forEach(visit);
   }
-  content.forEach(node => visit(node, "Relevant"));
+  for (const node of content) {
+    const reference = explicitWorldContextEntry(node);
+    if (reference) references.set(`${reference.role}:${reference.nodeId}`, reference);
+    else visit(node);
+  }
   return [...references.values()];
 }
