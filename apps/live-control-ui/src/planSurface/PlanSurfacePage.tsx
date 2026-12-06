@@ -1,3 +1,4 @@
+import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
 import { worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
@@ -15,7 +16,6 @@ import {PlanTourObservation,type TourPlanSave} from '../guidedTour/OwnerObservat
 import {capturePlanPlacementCatalog} from './agentEdit/planPlacementCatalog';
 import {readPlanAuthoringReview,type PlanReviewApplication} from "../api/planAuthoringReviewApi";
 import {SurfaceContextPopover} from '../surfaceInteraction/contextHost';
-import {SceneEncounterLauncher} from '../combat/SceneEncounterLauncher';
 import {deferredComponent} from '../ui/deferredComponent';
 import { useAskPluginSlotOptional } from '../agentInteraction/AskPluginSlot';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
@@ -116,6 +116,7 @@ import { CALLOUT_KINDS, defaultCalloutLabel } from "../tiptap/markdown/calloutMa
 import { MarkdownLinkTyping } from "../tiptap/extensions/MarkdownLinkTyping";
 import { SemanticMarkdownPaste } from "../tiptap/extensions/SemanticMarkdownPaste";
 import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from '../rulesLookup/rulesLookupProjection';
+import { PLAN_SOURCE_TOOL, PLAN_IMAGES_TOOL, PLAN_TOOLBOX_PROJECTIONS, usePlanToolboxSlots } from "./projection/planToolboxSlots";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
 import { buildWorldPlanSurfaceIdentity, createWorldPlanLocalDraftId, worldPlanWorkObject } from "./worldPlanIdentity";
@@ -572,8 +573,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const planVerificationRequestRef = useRef(0);
   const tourPlanVerificationAttemptRef = useRef<string | null>(null);
   const [tourVerifiedPlan,setTourVerifiedPlan]=useState<{documentId:string;worldId:string;objectRevision:number;pin:{revisionN:number;workRevisionId:string;contentSha256:string};assetIds:string[]}|null>(null);
-  const encounterLauncherRef = useRef<HTMLButtonElement>(null);
-  const sourceLauncherRef = useRef<HTMLButtonElement>(null);
+  const toolboxLauncherRef = useRef<HTMLButtonElement>(null);
   const [prepareSceneTarget,setPrepareSceneTarget] = useState<{ identity: string; sceneId: string } | null>(null);
   const [sessionStart,setSessionStart]=useState<{documentId:string;worldId:string;pin:{revisionN:number;workRevisionId:string;contentSha256:string};routes:ReturnType<typeof planScenePaths>;passageLinks:ReturnType<typeof countScenePassageLinks>}|null>(null);
   const [message, setMessage] = useState<string | null>(null);
@@ -628,8 +628,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       workObject,
     },
     agentContext: null,
-    tools: [RULES_LOOKUP_TOOL, COMBAT_TOOL,STATBLOCK_WORKBENCH_TOOL],
-    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION,STATBLOCK_WORKBENCH_PROJECTION],
+    tools: [RULES_LOOKUP_TOOL, { ...COMBAT_TOOL, label: "Scene encounter" }, STATBLOCK_WORKBENCH_TOOL, PLAN_SOURCE_TOOL, PLAN_IMAGES_TOOL],
+    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, STATBLOCK_WORKBENCH_PROJECTION, ...PLAN_TOOLBOX_PROJECTIONS],
     projectionBindings: [],
   } : null, [status, surfaceIdentity, workObject]);
   usePublishSurfaceInteraction(activePublication);
@@ -2241,7 +2241,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const requestedSceneId = sceneNavigation?.identity === navigationIdentity
     ? sceneNavigation.sceneId : rememberedSceneId;
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
-  const {activateProjectionTool:openSceneEncounterTool,setPaneOpen}=useAgentInteraction();
+  const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox, active: activeProjection}=useAgentInteraction();
+  const { sourcesSlot, imagesSlot } = usePlanToolboxSlots(status === "ready");
+  const toolboxOpen = activeProjection?.kind === "tool";
   const askSlot = useAskPluginSlotOptional();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
@@ -2334,7 +2336,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         if (!active) return;
         setSceneNavigationNotice({ identity: navigationIdentity,
           message: "Could not open encounter preparation. Try Scene encounter on this card." });
-        encounterLauncherRef.current?.focus();
+        toolboxLauncherRef.current?.focus();
       } finally {
         if (active) setPrepareSceneTarget(null);
       }
@@ -2356,9 +2358,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const heading = Array.from(editor.view.dom.querySelectorAll('[data-dmb-playable-kind="scene"]'))
       .find(element => element.getAttribute("data-dmb-playable-id") === documentSceneJump.sceneId);
     heading?.scrollIntoView?.({ block: "start" });
-    if (documentSceneJump.preparation === "review") encounterLauncherRef.current?.focus();
+    if (documentSceneJump.preparation === "review") toolboxLauncherRef.current?.focus();
     if (documentSceneJump.preparation === "source") {
-      sourceLauncherRef.current?.focus();
+      toolboxLauncherRef.current?.focus();
       setPaneOpen(true);
     }
     setDocumentSceneJump(null);
@@ -2601,20 +2603,15 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
-        {status === "ready" && [RULES_LOOKUP_TOOL, STATBLOCK_WORKBENCH_TOOL, ...(!sceneEncounterContext ? [COMBAT_TOOL] : [])]
-          .map(tool => <button key={tool.id} className="surface-context-action" type="button"
-            onClick={() => void openSceneEncounterTool(tool.id)}>{tool.label}</button>)}
-        {sceneEncounterContext && <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
-          <SceneEncounterLauncher buttonRef={encounterLauncherRef} onOpen={()=>void openSceneEncounterTool("combat")}/>
-          {askSlot && <button ref={sourceLauncherRef} className="surface-context-action" type="button" onClick={() => {
-            const target = { kind: "scene" as const, id: sceneEncounterContext.sceneId };
-            selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
-            setPaneOpen(true);
-          }}>Ask Buddy for sources</button>}
-          {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={`sources:${cardScopeKey}`}
-            worldId={worldId} target={sceneCitationTarget} />}
-          {!cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
-            && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
+        {status === "ready" && <button ref={toolboxLauncherRef} className="surface-context-action" type="button"
+          data-guided-control={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined}
+          aria-expanded={toolboxOpen} aria-controls={toolboxOpen ? "surface-projection-drawer" : undefined}
+          onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
+          Toolbox
+        </button>}
+        {sceneEncounterContext && !cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
+          && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
+          <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
             <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
               openRequested={documentSceneJump?.identity === editorIdentity
                 && documentSceneJump.sceneId === sceneEncounterContext.sceneId && documentSceneJump.preparation === "choice"}
@@ -2628,16 +2625,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                 addConnectedSceneChoice(active, active.state, sceneEncounterContext.sceneId, label, outcomes);
                 setMessage("Choice added. Follow either outcome in Flow outline.");
               }} />
-          )}
-        </section>}
+          </section>
+        )}
           <nav className="world-plan-view-switch" role="group" aria-label="Plan view" data-testid="world-plan-view-switch">
             <button type="button" aria-pressed={cardsViewActive}
               disabled={!documentId || status !== "ready" || !editor}
               onClick={() => { setSourceEditing(false); selectPlanView(cardsViewActive ? "document" : "cards"); }}
             >Cards</button>
           </nav>
-          <button type="button" aria-label="Open Image Studio" data-guided-control="image" aria-expanded={Boolean(imageStudio.session)} disabled={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict}
-            onClick={() => { if (imageStudio.open()) setSourceEditing(false); }}>Images</button>
           <WorkspaceTrashControl showTrash={false} worldId={worldId}
             current={documentId && revisionRef.current ? {kind:"document", id:documentId, title, surface:"plan", revision:revisionRef.current} : null}
             blocked={durableSaveState !== "saved" || startingPlay || pendingWriteRef.current !== null}
@@ -2812,6 +2807,33 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           ) : null}
         </div>}
       />
+      {sourcesSlot && createPortal(
+        <section aria-label={sceneEncounterContext ? `Sources for ${navigationSceneTitle}` : "Plan sources"}>
+          {sceneEncounterContext && askSlot && <button type="button" className="surface-context-action" onClick={() => {
+            const target = { kind: "scene" as const, id: sceneEncounterContext.sceneId };
+            selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
+            closeToolbox();
+            setPaneOpen(true);
+          }}>Ask Buddy for sources</button>}
+          {sceneCitationTarget && !guestBuildActive() && <PlanSavedSourcePicker key={cardScopeKey}
+            worldId={worldId} target={sceneCitationTarget} inline />}
+          {(!sceneEncounterContext || (!askSlot && (!sceneCitationTarget || guestBuildActive()))) &&
+            <p>Open an editable scene to add source passages.</p>}
+        </section>, sourcesSlot)}
+      {imagesSlot && createPortal(
+        <section aria-label="Plan images">
+          {!documentId && <p>Save the Plan to add images.</p>}
+          {(fidelityBlocked || recoveryConflict) && <p>Resolve the Plan’s editing issue before adding images.</p>}
+          {imageStudio.session && <p>Image Studio is already open.</p>}
+          {(["library", "create"] as const).map(view => <button key={view} type="button"
+            disabled={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict || Boolean(imageStudio.session)}
+            onClick={() => {
+              if (imageStudio.open("", view)) {
+                setSourceEditing(false);
+                closeToolbox();
+              }
+            }}>{view === "library" ? "View image library" : "Generate an image"}</button>)}
+        </section>, imagesSlot)}
       {imageStudio.session ? <DocumentImageStudio key={mediaIdentity} initialPrompt={imageStudio.session.prompt} initialView={imageStudio.session.view} position={imageStudio.session.position} bridge={mediaBridge} targetLabel="Plan" onClose={imageStudio.close} /> : null}
       {documentId&&status==='ready'&&<ConnectedPageReviewControl key={JSON.stringify([worldId,documentId])} surface="plan" worldId={worldId} documentId={documentId}/>}
       <PlanConversationDockAdapter contextLabel={focusTitle ? `${focusTitle} · Full saved Plan` : `${worldName} · Full saved Plan`} reader={(

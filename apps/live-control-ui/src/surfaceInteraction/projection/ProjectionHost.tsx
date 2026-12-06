@@ -52,6 +52,7 @@ export function ProjectionHost({
   const activeToolId = active?.kind === "tool" ? active.key : null;
   const showModalBackdrop = !usesPeek && isOpen && active?.kind === "tool";
   const drawerClass = projectionDrawerClass(active?.size);
+  const toolsNavRef = useRef<HTMLElement | null>(null);
   const closeButtonRef = useRef<HTMLButtonElement | null>(null);
   const launchFocusRef = useRef<HTMLElement | null>(null);
   const rootClass = [
@@ -86,9 +87,9 @@ export function ProjectionHost({
   }, [isOpen]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || (activeToolId && toolsNavRef.current?.contains(document.activeElement))) return;
     closeButtonRef.current?.focus();
-  }, [isOpen, active?.key]);
+  }, [isOpen, active?.key, activeToolId]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -145,6 +146,7 @@ export function ProjectionHost({
           </div>
         </header>
         <nav
+          ref={toolsNavRef}
           className="surface-projection-nav"
           aria-label={labels.navigationLabel}
           hidden={active?.kind === "content"}

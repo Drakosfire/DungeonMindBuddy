@@ -154,12 +154,20 @@ function managedContext(owner: string) {
   };
 }
 
+async function openPlanToolboxTab(name: string) {
+  const toolbox = await screen.findByRole("button", { name: "Toolbox", exact: true });
+  fireEvent.click(toolbox);
+  const tools = within(await screen.findByRole("navigation", { name: "Toolbox tools" }));
+  fireEvent.click(tools.getByRole("button", { name, exact: true }));
+}
+
 function VerifiedPlanPage() {
   const selected = useSelectedWorld();
   return selected.kind === "managed" ? (
     <AgentInteractionProvider>
       <PlanSurfacePage />
       <PublicationProbe />
+      <LegacyProjectionHostAdapter />
     </AgentInteractionProvider>
   ) : <span>{selected.kind}</span>;
 }
@@ -171,6 +179,7 @@ function AgentEnabledPlanPage() {
       <AskPluginSlotProvider>
         <PlanSurfacePage />
         <AgentInteractionChrome />
+        <LegacyProjectionHostAdapter />
       </AskPluginSlotProvider>
     </AgentInteractionProvider>
   ) : <span>{selected.kind}</span>;
@@ -795,7 +804,8 @@ it("searches source passages for the initial saved scene without writing the Pla
   const write = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentEnabledPlanPage /></SelectedWorldProvider>);
 
-  const prep = await screen.findByRole("region", {name: "Prepare Arrival"});
+  await openPlanToolboxTab("Sources");
+  const prep = await screen.findByRole("region", {name: "Sources for Arrival"});
   fireEvent.click(within(prep).getByRole("button", {name: "Ask Buddy for sources"}));
   expect(post).not.toHaveBeenCalled();
   const composer = await screen.findByLabelText("Message DungeonBuddy");
@@ -3264,7 +3274,7 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   expect(bar).toContainElement(screen.getByRole("region", { name: "Prepare Arrival" }));
   if (action === "review") {
     expect(scenePrep.getByRole("button", {name: "Add a choice"})).toBeEnabled();
-    expect(scenePrep.getByRole("button", {name: "Scene encounter"})).toHaveFocus();
+    expect(screen.getByRole("button", {name: "Toolbox", exact: true})).toHaveFocus();
   }
   if (action === "choice") {
     expect(scenePrep.getByRole("textbox", {name: "Choice title"})).toHaveFocus();
@@ -3273,7 +3283,7 @@ it.each(["review", "choice", "source"] as const)("opens shared session preparati
   }
   if (action === "source") {
     expect(await screen.findByRole("button", {name: "Find source passages"})).toBeInTheDocument();
-    expect([scenePrep.getByRole("button", {name: "Ask Buddy for sources"}), screen.getByLabelText("Message DungeonBuddy")])
+    expect([screen.getByRole("button", {name: "Toolbox", exact: true}), screen.getByLabelText("Message DungeonBuddy")])
       .toContain(document.activeElement);
     expect(post).not.toHaveBeenCalled();
   }
@@ -4246,7 +4256,7 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   const commit = vi.spyOn(liveApi, "commitWorldOwnedPlanMarkdownWrite");
   render(<SelectedWorldProvider locationSnapshot={location}><VerifiedPlanPage /></SelectedWorldProvider>);
   const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
-  await waitFor(() => expect(screen.getByRole("button", { name: "Open Image Studio" })).toBeEnabled());
+  await screen.findByRole("button", { name: "Toolbox", exact: true });
   if (cards) await screen.findByRole("region", { name: "Focused Plan scene" });
   const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
   let clickedPosition = 0;
@@ -4257,7 +4267,8 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: clickedPosition, inside: 0 });
   if (cards) act(() => { editor.commands.setTextSelection(editor.state.doc.content.size - 1); });
   if (entry === "navbar") {
-    fireEvent.click(screen.getByRole("button", { name: "Open Image Studio" }));
+    await openPlanToolboxTab("Images");
+    fireEvent.click(await screen.findByRole("button", { name: "View image library", exact: true }));
   } else {
     fireEvent.contextMenu(editor.view.dom, { clientX: 10, clientY: 10 });
     fireEvent.click(screen.getByRole("menuitem", { name: /Add image/ }));
@@ -4265,7 +4276,7 @@ it.each(["navbar", "View image library", "Generate an image"])("places an image 
   }
   expect(screen.getByLabelText("Image Studio · Plan")).toBeInTheDocument();
   await screen.findByLabelText("Synthetic Image Studio");
-  expect(mediaWizardCapture.props.initialView).toBe(entry === "View image library" ? "library" : "create");
+  expect(mediaWizardCapture.props.initialView).toBe(entry === "Generate an image" ? "create" : "library");
   expect(mediaWizardCapture.props.directPlacement).toBe(entry !== "navbar");
   const abort = new AbortController();
   const placing = mediaWizardCapture.props.onChoose({ asset_id: assetId, state: "ready" }, { prompt: "Saved map" }, { mode: "click", signal: abort.signal });
@@ -4325,7 +4336,8 @@ Second body.
   expect(editor.getJSON()).toEqual(before);expect(prepare).not.toHaveBeenCalled();
   expect(screen.queryByText("Plan and Agent details")).not.toBeInTheDocument();
   const {planCardRange}=await import("./planCardEditing");
-  fireEvent.click(screen.getByRole("button",{name:"Open Image Studio"}));
+  await openPlanToolboxTab("Images");
+  fireEvent.click(await screen.findByRole("button",{name:"Generate an image",exact:true}));
   expect(screen.getByRole("button",{name:"Cards",exact:true})).toHaveAttribute("aria-pressed","true");
   await screen.findByLabelText("Synthetic Image Studio");
   vi.spyOn(editor.view,"posAtCoords").mockReturnValue({pos:planCardRange(editor.state.doc,"scene:a")!.from+1,inside:0});
@@ -4435,8 +4447,18 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   const before = editor.getJSON(), selection = editor.state.selection.toJSON();
   expect(catalog).not.toHaveBeenCalled();
   const controls = within(screen.getByRole("group", { name: "Plan controls" }));
-  expect(controls.getByRole("button", { name: "Statblocks", exact: true })).toBeEnabled();
-  fireEvent.click(controls.getByRole("button", { name: "Rules Lookup", exact: true }));
+  expect(controls.queryByRole("button", { name: "Statblocks", exact: true })).not.toBeInTheDocument();
+  expect(controls.queryByRole("button", { name: "Rules Lookup", exact: true })).not.toBeInTheDocument();
+  const toolbox = controls.getByRole("button", { name: "Toolbox", exact: true });
+  expect(toolbox).toHaveAttribute("data-guided-control", "image");
+  fireEvent.click(toolbox);
+  expect(await screen.findByRole("heading", { name: "Plan Toolbox" })).toBeInTheDocument();
+  expect(document.querySelectorAll('[data-guided-control~="image"]')).toHaveLength(1);
+  expect(document.querySelector('[data-guided-control~="image"]')).toBe(toolbox);
+  const tools = within(screen.getByRole("navigation", { name: "Toolbox tools" }));
+  for (const name of ["Rules Lookup", "Statblocks", "Scene encounter", "Sources", "Images"]) {
+    expect(tools.getByRole("button", { name, exact: true })).toBeEnabled();
+  }
   await screen.findByRole("region", { name: "Rules lookup", exact: true });
   await screen.findByRole("combobox", { name: "Rules source" });
   expect(catalog).toHaveBeenCalledTimes(1);
@@ -4445,6 +4467,11 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   fireEvent.click(await screen.findByRole("button", { name: "Inspect cited passage" }));
   expect(await screen.findByRole("region", { name: "Cited rules passage" })).toHaveTextContent(rulesText);
   expect(query).toHaveBeenCalledTimes(1); expect(inspect).toHaveBeenCalledTimes(1);
+  const statblocks = tools.getByRole("button", { name: "Statblocks", exact: true });
+  statblocks.focus();
+  fireEvent.click(statblocks);
+  expect(statblocks).toHaveFocus();
+  expect(await screen.findByTestId("create-and-generate-submit")).toBeInTheDocument();
   expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBe(writer);
   expect(editor.getJSON()).toEqual(before); expect(editor.state.selection.toJSON()).toEqual(selection);
   fireEvent.click(screen.getByRole("button", { name: "Close toolbox", exact: true }));
@@ -4526,9 +4553,8 @@ it('opens the current scene encounter tool while retaining the mounted Plan edit
   mockSavedPlanForAgent(savedAgentPlanId,7,7,currentTwoScenePlanMarkdown);
   const sceneApi=await import('../combat/sceneTemplatesApi');vi.spyOn(sceneApi,'getSceneTemplate').mockResolvedValue(null);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><AgentInteractionProvider><AskPluginSlotProvider><PlanSurfacePage/><LegacyProjectionHostAdapter/></AskPluginSlotProvider></AgentInteractionProvider></SelectedWorldProvider>);
-  const button=await screen.findByRole('button',{name:'Scene encounter'});
-  const editor=screen.getByTestId('world-owned-plan-editor');const before=editor.querySelector('.ProseMirror');
-  fireEvent.click(button);
+  const editor=await screen.findByTestId('world-owned-plan-editor');const before=editor.querySelector('.ProseMirror');
+  await openPlanToolboxTab('Scene encounter');
   await screen.findByRole('region',{name:'Encounter preparation for Arrival'});
   expect(before?.isConnected).toBe(true);expect(editor.querySelector('.ProseMirror')).toBe(before);
   expect(sceneApi.getSceneTemplate).toHaveBeenCalledWith(expect.objectContaining({worldId,documentId:savedAgentPlanId,sceneId:'scene:arrival'}));
@@ -4588,13 +4614,14 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   const read = vi.spyOn(liveApi, 'getCommittedPageSnapshot').mockResolvedValue(snapshot);
   render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
   fireEvent.click(await screen.findByRole('button', {name: 'Show scene: Warehouse'}));
-  const prep = within(await screen.findByRole('region', {name: 'Prepare Warehouse'}));
-  fireEvent.click(prep.getByRole('button', { name: 'Add source passage' }));
+  await openPlanToolboxTab('Sources');
+  const prep = within(await screen.findByRole('region', {name: 'Sources for Warehouse'}));
   fireEvent.click(prep.getByRole('button', {name: 'Load World sources'}));
   fireEvent.change(await prep.findByLabelText('Source document'), {target: {value: id}});
   const add = await prep.findByRole('button', {name: 'Add passage to Warehouse'});
   fireEvent.click(add);
   await prep.findByText('Passage added to the scene.');
+  fireEvent.click(screen.getByRole('button', {name: 'Close toolbox'}));
   const markdownEditor = screen.getByTestId('world-owned-plan-editor').querySelector('.ProseMirror') as HTMLElement & {editor: Editor};
   expect(markdownEditor.editor.getJSON().content).toEqual(expect.arrayContaining([
     expect.objectContaining({content: [expect.objectContaining({type: 'runbookReference', attrs: expect.objectContaining({refId: `section_${id}_${digest}_0`})})]}),
