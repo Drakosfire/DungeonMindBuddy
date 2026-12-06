@@ -772,12 +772,29 @@ The shared read append also retains the acknowledged observation checkpoint when
 
 Direct reads use the exact admitted source metadata already held by the
 shared Build, Plan, and Play context. Direct groups share one index keyed by
-artifact, source revision, and body digest. Each read still opens a current
-Core scope and checks the World binding. When the source epoch matches the
-admitted context, the scope reuses its metadata index. An advanced epoch
-builds one fresh catalog for the group. Nomination and citation naming
-resolve presentation for only the selected source. All returned bodies and passage spans
-still pass the current Core proof before App records the outcome.
+artifact, source revision, and body digest. When the source epoch matches the
+admitted context, reuse its metadata index. An advanced epoch builds one fresh
+catalog for the group. Nomination and citation naming resolve presentation only
+for the selected source. Every returned body and passage passes its exact Core
+proof before App records the outcome.
+
+Three to eight consecutive direct Worldbuilding choices can share one current
+Core source scope. The reader opens bodies in selection order, checking current
+binding and guest access, then checks the source epoch and World access again
+before returning the result group. An epoch change discards the group and takes
+the ordered single-read path. A failed body read under a stable scope returns
+the completed prefix for settlement and surfaces the failure. Recap choices
+use their bounded passage reader. [Shared Core acquisition](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
+
+Two ordinary Build fixed-response pairs on a disposable App with an in-memory
+Core view reduced three scope opens to two for the same three body reads. Five
+Jev requests, three exact citation reopens, and the 7,101-byte writer packet
+matched byte for byte. The read scope took **1.603 → 1.274 ms** and
+**1.301 → 1.260 ms** in opposite run orders. These fixture times establish the
+work removed. Serving Core latency and ordinary Plan and Play timing require
+their own measurements. Preserve the completed prefix on failure, separate the
+two source kinds on a mixed ballot, and verify fresh singles on epoch movement.
+[Ordinary controls](../../tests/test_native_direct_source_selection.py)
 
 The source navigator commits the ordered grant group before Core reads and commits the known observation prefix afterward, including when a later read fails. Saved source progress comes from those grant and observation records. Core reads use detached grants and refresh source authority. There is no App lock held during Core I/O. A source observation still verifies the exact ordered group, current selection, result identity, World access, and lease. Each commit creates its own recovery point.
 
