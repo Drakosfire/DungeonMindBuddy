@@ -50,6 +50,8 @@ final release. [Pinned cohort](../Reports/REPORT-retrieval-rebuilds.md#exact-hea
 
 [The #6161 production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7459896272) pins the Elderwyld publication, exact passage reopening on all three surfaces and their anchored preparation skips. Build and Play also cited a passage that was opened on a second ballot and present in the writer's admitted reads. Plan's source shortcut qualifies the passage route. Repeat these checks on the final revision and establish a cited Plan second hop.
 
+The [#6215 local Plan witness](https://github.com/Drakosfire/DungeonMindBuddy/pull/6215) settles Graph and saved pages on the first ballot. A distinct second ballot grants and opens an exact non-recap section. The writer admits the new observation, the saved reply cites it, and reopening matches the excerpt digest. Fixed responses establish the ordinary route and its evidence boundaries. The signed-in Plan check still needs the final serving revision.
+
 Before the cap port, the `66fc64e9530` writer-off cohort recorded 164
 case-source pairs above the substantive coverage limit. Q06 physically opened
 two of eight required items. Its first ballot kept the exact request and top
@@ -211,6 +213,8 @@ These drafts have independent local proofs. Recheck each exact head and current 
 | Graph support [#6217](https://github.com/Drakosfire/DungeonMindBuddy/pull/6217) | Core's confirmed cap refusal removes a duplicate fallback catalog lookup. The fixed ordinary Plan packet and partial outcome matched. | Keep the checks for unclassified misses and exact non-recap fallback. Measure the effect on an ordinary source-required turn with cap refusals. |
 
 **Combined local check.** Main `f48bc435252` plus checkpoint head `81203295774`, saved-page head `0f2489522e6`, and Graph support head `e403d418f20` produced verification tree `e657d8eb3e4d4864d75aca85c1db1e898d4495a6`. All 27 focused cases passed on one disposable App with fixed provider responses. The cases covered Build anchoring and exact reopen, Plan saved-page order and failure prefix, Plan Graph-need settlement and citation reopen, Play anchored and source-required turns, checkpoint replacement and expiry, no resend on unknown outcome, and shared source-plus-Graph recap admission. The App clone was removed. This combined check preceded the mixed-ballot proof and #6219. The final production timing comparison and cohort remain open.
+
+**Follow-up on the latest held heads.** Combining [#6219](https://github.com/Drakosfire/DungeonMindBuddy/pull/6219) `2e98f5be43b190b79dd8169e9d496c59a12ee939`, [#6215](https://github.com/Drakosfire/DungeonMindBuddy/pull/6215) `d5b92e95110c787197d44c0771953ebc2e745672`, and [#6217](https://github.com/Drakosfire/DungeonMindBuddy/pull/6217) `e403d418f207a51f8ee851e54b57c49c63219ee2` on the same main produced verification tree `601db7c354cb5ff83c8b7f32c9685d00b696a0f4`. Eleven focused checks passed on one disposable App. They covered the cited Plan second hop, an unavailable second page, the Graph grant and start recovery matrix, Play intent before preparation, Build's anchored skip, and refusal of Graph support that exceeds the recap allowance. The App clone was removed.
 
 Use the combined local evidence to find interactions before release. Keep the production [acceptance matrix](#3-qualify-the-deployed-result) separate. Validate the remaining Plan inline handoffs and measure same-ballot reads that still cross independent owners before removing another lock or commit.
 
