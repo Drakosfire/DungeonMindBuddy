@@ -87,8 +87,9 @@ def validate_prepared_authorization(context, execution, authorization, raw):
     return prospective
 
 
-def query_transition(context, execution, *, action, event_id, query=None, reason=None, source_authority=None):
-    """Derive a single query transition from its already retained predecessor."""
+def query_transition(context, execution, *, action, event_id, query=None, reason=None, source_authority=None,
+                     grant_event_id=None):
+    """Derive query events from the retained decision or acquisition."""
     from . import types as t
     from .native_context import NativePlanGraphQueryPendingV1
     from .native_execution import validate_context_binding
@@ -103,9 +104,15 @@ def query_transition(context, execution, *, action, event_id, query=None, reason
     needs = [e for e in events if type(e) is NativePlanGraphNeedObservedV1]
     grants = [e for e in events if type(e) is NativePlanGraphQueryAuthorizedV1]
     starts = [e for e in events if type(e) is NativePlanGraphQueryStartedV1]
-    sequence = len(events)
     pending_sha = t.canonical_sha256(context.native_query)
-    common = dict(event_id=event_id, sequence=sequence)
+    if grant_event_id is not None:
+        if action != 'start' or grants or len(needs) != 1 or grant_event_id == event_id:
+            raise ValueError('A fresh Graph start requires one new grant for its exact decision')
+        grant = NativePlanGraphQueryAuthorizedV1(event_id=grant_event_id, sequence=len(events),
+            need_event_id=needs[0].event_id, pending_query_sha256=pending_sha)
+        grants = [grant]
+        events = [*events, grant]
+    common = dict(event_id=event_id, sequence=len(events))
     if source_authority is not None and action not in {'close', 'settle'}:
         raise ValueError('Only Graph outcomes can record source authority')
     if action == 'authorize' and len(needs) == 1 and query is None and reason is None:

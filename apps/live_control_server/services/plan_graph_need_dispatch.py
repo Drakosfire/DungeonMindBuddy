@@ -175,11 +175,8 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
     if starts or failures:
         raise AgentTurnServiceError('The earlier Graph acquisition has an uncertain outcome and cannot be repeated.',
             code='plan_graph_query_outcome_uncertain', status_code=409, provider_dispatched=False)
-    if not grants:
-        adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
-            action='authorize', event_id=uuid4()))
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
-        action='start', event_id=uuid4()))
+        action='start', event_id=uuid4(), grant_event_id=None if grants else uuid4()))
     from .build_construction_stream import observe_native_discovery, observe_retrieval
     options = tuple(GRAPH_NEED_MENUS[observed.parent.exclusion_guidance_version])
     observe_retrieval({'stage': 'intent', 'options': options, 'selected': observed.choice})

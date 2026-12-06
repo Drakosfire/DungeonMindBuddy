@@ -1315,12 +1315,20 @@ def test_query_transitions_require_decision_order_and_pinned_query():
     assert closed.kind == 'native_plan_graph_query_closed_without_graph_v1'
     with pytest.raises(ValueError):
         query_transition(context, done, action='authorize', event_id=uuid4())
+    with pytest.raises(ValueError, match='acknowledged Graph-need decision'):
+        query_transition(context, prefix, action='start', event_id=uuid4(), grant_event_id=uuid4())
     context, record, auth, lifecycle, observed = actual_need_execution('require_graph')
     prefix = execution(context.context_receipt_sha256, record.policy, [auth, *lifecycle, observed])
     with pytest.raises(ValueError):
         query_transition(context, prefix, action='close', event_id=uuid4())
-    grant, prefix = query_transition(context, prefix, action='authorize', event_id=uuid4())
-    started, prefix = query_transition(context, prefix, action='start', event_id=uuid4())
+    grant_id, start_id = uuid4(), uuid4()
+    combined_start, combined = query_transition(context, prefix, action='start',
+        event_id=start_id, grant_event_id=grant_id)
+    grant, granted = query_transition(context, prefix, action='authorize', event_id=grant_id)
+    with pytest.raises(ValueError, match='one new grant'):
+        query_transition(context, granted, action='start', event_id=start_id, grant_event_id=uuid4())
+    started, prefix = query_transition(context, granted, action='start', event_id=start_id)
+    assert (combined_start, combined) == (started, prefix)
     data = wire('plan')['native_query']; data['authority']['scope_mode'] = 'world'; data['authority']['campaign_id'] = None
     query = NativePlanQueryV2.model_validate(data)
     with pytest.raises(ValueError, match='pinned authority or question'):
@@ -1391,11 +1399,16 @@ def test_actual_sdk_failure_never_replays_graph_need(source_adapter, monkeypatch
 
 
 @pytest.mark.parametrize('source_adapter', [{'unique_world': True, 'sources': [('first', '# Synthetic\n')]}], indirect=True)
-@pytest.mark.parametrize('graph_fails', [False, True, 'started'])
+@pytest.mark.parametrize('graph_fails', [False, True, 'started', 'grant-only', 'start-rollback'])
 def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, monkeypatch, graph_fails, application_state_dsn):
     import asyncio
     import httpx2
     from types import SimpleNamespace
+    from uuid import uuid4
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_plan_graph_need import (
+        NativePlanGraphQueryAuthorizedV1, NativePlanGraphQueryStartedV1,
+    )
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
     from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch, settle_graph_need
     from application_state.agent_conversation.native_plan_assertions import NativePlanQueryV2
@@ -1418,21 +1431,48 @@ def test_sdk_selected_graph_settles_once_or_retains_uncertainty(source_adapter, 
     data['question'] = pending.question
     query = NativePlanQueryV2.model_validate(data)
     calls = []
+    retained_grant = None
+    if graph_fails == 'grant-only':
+        granted, fresh = a.fence.commit('_transition_plan_graph_need', action='authorize', event_id=uuid4())
+        assert fresh
+        retained_grant = granted.graph_context_execution.events[-1]
+    before_start = a.fence.turn
+
     def acquire():
         calls.append('entered')
-        assert a.fence.turn.graph_context_execution.events[-1].kind == 'native_plan_graph_query_started_v1'
-        if graph_fails:
+        durable = service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+        assert durable == a.fence.turn and durable.revision == before_start.revision + 1
+        grant, started = durable.graph_context_execution.events[-2:]
+        assert type(grant) is NativePlanGraphQueryAuthorizedV1 and type(started) is NativePlanGraphQueryStartedV1
+        assert grant.need_event_id == observed.event_id and started.authorization_event_id == grant.event_id
+        if retained_grant is not None:
+            assert grant == retained_grant
+        if graph_fails is True:
             raise RuntimeError('synthetic Core failure after entry')
         return SimpleNamespace(query=query), query
+
+    if graph_fails == 'start-rollback':
+        acknowledge = repository.acknowledge_inline_jev_append
+
+        def fail_after_write(conn, locked, execution):
+            assert type(execution.events[-1]) is NativePlanGraphQueryStartedV1
+            assert acknowledge(conn, locked, execution) is not None
+            raise RuntimeError('synthetic failure before Graph start commit')
+
+        with monkeypatch.context() as blocked:
+            blocked.setattr(repository, 'acknowledge_inline_jev_append', fail_after_write)
+            with pytest.raises(RuntimeError, match='before Graph start commit'):
+                settle_graph_need(a, observed, prepare_graph=acquire)
+        assert not calls
+        assert service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == before_start
+
     if graph_fails == 'started':
-        from uuid import uuid4
         from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
-        a.fence.commit('_transition_plan_graph_need', action='authorize', event_id=uuid4())
-        a.fence.commit('_transition_plan_graph_need', action='start', event_id=uuid4())
+        a.fence.commit('_transition_plan_graph_need', action='start', event_id=uuid4(), grant_event_id=uuid4())
         with pytest.raises(AgentTurnServiceError, match='uncertain outcome'):
             settle_graph_need(a, observed, prepare_graph=acquire)
         assert not calls
-    elif graph_fails:
+    elif graph_fails is True:
         with pytest.raises(RuntimeError, match='Core failure'):
             settle_graph_need(a, observed, prepare_graph=acquire)
         assert a.fence.turn.graph_context_execution.events[-1].kind == 'native_plan_graph_query_failed_v1'

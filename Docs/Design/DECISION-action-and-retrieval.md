@@ -526,6 +526,17 @@ Graph-need writes used **eight to four** full Turn decodes. Both arms used
 All four Jev requests and the 3,991-byte writer packet matched. Keep one
 decode per locked write as the regression check for this slice.
 
+When Plan needs Graph preparation, App commits the ordered query grant and
+start together before entering Core. No read occurs between those records.
+The grant binds the acknowledged decision and pending query. The start
+records that a retry must treat the acquisition as uncertain until it has a
+durable outcome. A rolled-back start leaves Core uncalled. An existing
+grant-only prefix can commit its start under the current claim. In a
+fixed-response Plan pair against `81203295774`, this boundary used **two to one**
+commits, **four to one** full Turn decodes, and **12 to six** SELECT tags. The
+four exact Jev requests and 3,991-byte writer packet matched. Use the
+before-I/O commit, rollback and retry checks on the ordinary route.
+
 Ordinary Play starts the same checkpoint with its opening intent authorization. Authorization still admits the Turn once. SDK entry, outcome, and selection reuse the acknowledged image and append their own durable suffixes. An anchored scene discussion still skips fresh source and Graph preparation. A changed marker or expired claim refuses provider entry. The source-required route still joins the later source settlement and reopens the exact recap citation. [Ordinary Play and interruption checks](../../tests/test_play_authored_source_references.py)
 
 In fixed-response, writer-off pairs against `6877141585e`, both Play openings used **six to one** full Turn decodes, with zero after authorization, zero full Turn copies, and four commits in each arm. The checkpoint path added **34 SELECT tags and five mutation tags** across those four scopes in each case. The source-required pair preserved two exact Jev inputs and a 5,963-byte writer request. The anchored pair preserved one exact Jev input and a 5,314-byte writer request. Use both the decode and storage counts to qualify this tradeoff.
