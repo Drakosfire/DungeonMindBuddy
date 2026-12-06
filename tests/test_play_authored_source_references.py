@@ -942,7 +942,7 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
 
 @pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
-    application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,
+    application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,*,acquisition_timeout=False,
 ):
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
     from apps.live_control_server.routes import agent
@@ -1077,6 +1077,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                 raise httpx2.ReadTimeout('Synthetic ambiguous Play controller outcome',request=request)
             body=json.loads(request.content)
             opening=body["state"].get("surface")=="play"
+            if acquisition_timeout and not opening:
+                self.calls.append(request)
+                raise httpx2.ReadTimeout('Synthetic ambiguous acquisition outcome', request=request)
             if not opening and mode not in {'automatic','rules','graph'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
@@ -1195,13 +1198,29 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             return original(turn, event, proof, trace)
 
         monkeypatch.setattr(native_retrieval, "verify_selection", verify_forged_choice)
-    if mode in {'unknown','writer_failure','source_failure','preparation_failure','forged_work','forged_choice'}:
+    if (acquisition_timeout
+            or mode in {'unknown','writer_failure','source_failure','preparation_failure','forged_work','forged_choice'}):
         with pytest.raises(AgentTurnServiceError):execute_agent_turn(request,**kwargs)
         kept=service.list_turns(world,wire.adapter.fence.turn.conversation_id)[-1]
         assert kept.status in {'interrupted','failed'} and kept.completion is None
-        assert len(decisions.calls)==(0 if mode == 'forged_work' else 1)
+        assert len(decisions.calls)==(2 if acquisition_timeout else 0 if mode == 'forged_work' else 1)
         assert len(wire.calls)==(1 if mode=='writer_failure' else 0)
         if mode=='unknown':assert any(getattr(e,'outcome',None)=='outcome_unknown' for e in kept.graph_context_execution.events)
+        if acquisition_timeout:
+            from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+            authorization, = [event for event in kept.graph_context_execution.events
+                              if type(event) is NativeRetrievalAuthorizedV1 and not event.play_intent_opening]
+            assert [event.outcome for event in kept.graph_context_execution.events
+                    if type(event) is t.ProviderOutcomeEventV1
+                    and event.provider_attempt_id == authorization.provider_attempt_id] == [
+                        'sdk_entered', 'outcome_unknown',
+                    ]
+            [logged] = [log for log in logs if log.get('jev_transport')]
+            outcomes = [row for row in logged['app_storage'] if row['operation'] == 'record_provider_outcome']
+            assert len(outcomes) == 4
+            assert all('turn_decode_validation' not in row['metrics']
+                       and row['metrics']['commit']['count'] == 1 for row in outcomes[2:])
         if mode == "forged_choice":
             assert not any(e.kind == "native_play_intent_selected_v1"
                            for e in kept.graph_context_execution.events)
@@ -1514,6 +1533,15 @@ def test_play_checkpoint_fences_the_next_jev_before_sdk_entry(
         type(event) is t.ProviderOutcomeEventV1 and event.provider_attempt_id == attempt_id
         and event.outcome in {"sdk_entered", "response_received"}
         for event in reopened.graph_context_execution.events
+    )
+
+
+def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request,
+):
+    test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+        application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        acquisition_timeout=True,
     )
 
 
