@@ -2963,6 +2963,8 @@ class AgentConversationService:
                     updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
                         conn, turn, updated_execution, guarded_image=guarded_image,
                         start_checkpoint=start_plan_session)
+                    if start_plan_session and updated is None:
+                        raise ApplicationStateConflictError('Plan selection lost its claim before session admission')
                     if updated is not None and (start_plan_session or jev_checkpoint is not None or retain_work_checkpoint):
                         if checkpoint is None:
                             raise ApplicationStateIntegrityError('Retrieval append has no committed checkpoint image')

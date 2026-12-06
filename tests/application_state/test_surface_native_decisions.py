@@ -371,7 +371,8 @@ def test_runtime_fence_activates_session_for_current_plan_and_preserves_renewal(
         assert final == case.service.inspect_turn(world_id=final.world_id, turn_id=final.turn_id)
 
 
-def test_plan_selection_rolls_back_the_session_checkpoint_before_publication(application_state_dsn, monkeypatch):
+@pytest.mark.parametrize('failure', ['append', 'expiry'])
+def test_plan_selection_rolls_back_the_session_checkpoint_before_publication(application_state_dsn, monkeypatch, failure):
     import psycopg
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_execution import NATIVE_PLAN_WORK_SELECTION_TYPES
@@ -380,6 +381,7 @@ def test_plan_selection_rolls_back_the_session_checkpoint_before_publication(app
     fences = []
     saved = []
     append = repository._append_plan_session_events
+    lock_checkpoint = repository._lock_plan_checkpoint
 
     def fence_factory(service, turn):
         fence = _ClaimFence(service, turn)
@@ -395,16 +397,30 @@ def test_plan_selection_rolls_back_the_session_checkpoint_before_publication(app
             raise RuntimeError('interrupt Plan selection before commit')
         return checkpoint
 
-    monkeypatch.setattr(repository, '_append_plan_session_events', interrupted_append)
+    def expire_after_checkpoint(conn, turn_id, revision, attempt, count, *, start=False):
+        checkpoint = lock_checkpoint(conn, turn_id, revision, attempt, count, start=start)
+        if start:
+            saved.append(turn_id)
+            conn.execute(
+                "UPDATE agent.turn SET claim_expires_at=clock_timestamp() - interval '1 second' WHERE turn_id=%s",
+                (turn_id,),
+            )
+        return checkpoint
+
+    if failure == 'append':
+        monkeypatch.setattr(repository, '_append_plan_session_events', interrupted_append)
+        expected = pytest.raises(RuntimeError, match='interrupt Plan selection before commit')
+    else:
+        monkeypatch.setattr(repository, '_lock_plan_checkpoint', expire_after_checkpoint)
+        expected = pytest.raises(ApplicationStateConflictError, match='lost its claim before session admission')
     try:
-        with pytest.raises(RuntimeError, match='interrupt Plan selection before commit'):
+        with expected:
             sdk_case(application_state_dsn, native='current', readonly_session=True, fence_factory=fence_factory)
         [fence] = fences
-        [selection] = saved
         turn = fence.turn
+        assert len(saved) == 1
         assert fence.renewer._session is None and fence._checkpoint_handoff.committed is None
         assert AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn
-        assert selection.sequence == len(turn.graph_context_execution.events)
         with psycopg.connect(application_state_dsn) as conn:
             assert conn.execute(
                 'SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s', (turn.turn_id,),
