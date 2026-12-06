@@ -151,7 +151,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
             </button>
             {showPathsInList && scene.paths?.length ? <ul className="surface-contents__paths" aria-label={`Paths from ${scene.title}`}>
               {scene.paths.map(path => <li key={`${path.optionId}:${path.targetId}`}>
-                <button type="button" onClick={() => select(() => onSelect(path.sceneId))}>
+                <button type="button" className="surface-contents__path-link" title={`${path.label} → ${path.sceneTitle}`} onClick={() => select(() => onSelect(path.sceneId))}>
                   {path.label} → {path.sceneTitle}
                 </button>
                 {onInsertOnPath && <button type="button" aria-label={`Insert scene on ${path.label} to ${path.sceneTitle}`}

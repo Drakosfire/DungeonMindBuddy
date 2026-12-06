@@ -88,6 +88,14 @@
   border-color: var(--ui-border-subtle);
 }
 
+.world-owned-plan .surface-contents__paths .surface-contents__path-link {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
 @media (min-width: 1050px) {
   .world-plan-context-layout.has-scene-context {
     display: grid;
