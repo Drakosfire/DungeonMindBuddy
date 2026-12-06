@@ -1132,3 +1132,176 @@ def test_published_recap_search_refills_only_a_refused_slot(
     later_revision = SimpleNamespace(source_revision_id='recap', content_sha256='recap-digest')
     later_proof = SimpleNamespace(start_byte=4300, end_byte=5200)
     assert budget.reserve(later_artifact, later_revision, later_proof, 6294) is not with_refill
+
+
+@pytest.mark.parametrize(
+    'mode, expected',
+    [('rarity', 'rare'), ('tie', 'common'), ('tier', None),
+     ('fits', None), ('replacement-too-large', None)],
+)
+def test_recap_window_balance_respects_real_budget_and_priority(mode, expected):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id='revision',
+            content_sha256='digest', start_byte=start, end_byte=end)
+
+    budget = NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', 1000, 0)}
+    first, duplicate = pin('first', 0, 350), pin('duplicate', 350, 700)
+    common = pin('common', 700, 710 if mode == 'fits' else 850)
+    rare = pin('rare', 700, 710 if mode == 'fits' else 850)
+    if mode == 'replacement-too-large':
+        common, rare = pin('common', 0, 900), pin('rare', 0, 900)
+    ordered = (first, duplicate)
+    alternatives = (common, rare)
+    terms = {'first': {'tower'}, 'duplicate': {'tower'}, 'common': {'bridge'}, 'rare': {'ferry'}}
+    frequencies = {'tower': 3, 'bridge': 2, 'ferry': 2 if mode == 'tie' else 1}
+    priority = ('first', 'duplicate') if mode == 'tier' else ()
+    key = ('recap', 'revision', 'digest')
+    assert budget._reservation(key, tuple((p.start_byte, p.end_byte) for p in ordered)) is not None
+    for alternative in alternatives:
+        assert (budget._reservation(key, tuple((p.start_byte, p.end_byte) for p in (*ordered, alternative)))
+                is not None) == (mode == 'fits')
+
+    result = budget.balance_window_shortlist(ordered, alternatives, matched_terms=terms,
+        source_frequencies=frequencies, priority=priority)
+
+    if expected is None:
+        assert result == ordered
+    else:
+        assert len(result) == 2
+        assert sum(p.evidence_ref_id in {'first', 'duplicate'} for p in result) == 1
+        assert expected in {p.evidence_ref_id for p in result}
+        assert budget._reservation(key, tuple((p.start_byte, p.end_byte) for p in result)) is not None
+    assert not budget._charged
+    assert not budget._covered
+
+
+@pytest.mark.parametrize('unique_term, different_tier, keep_donor', [
+    (False, False, False), (True, False, True), (False, True, True),
+])
+def test_recap_window_balance_replaces_only_represented_terms_in_the_same_tier(
+    unique_term, different_tier, keep_donor,
+):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id='recap', source_revision_id='revision',
+            content_sha256='digest', start_byte=start, end_byte=end)
+
+    lead, donor, other = pin('lead', 0, 400), pin('donor', 400, 550), pin('other', 550, 600)
+    tail = pin('tail', 600, 850)
+    terms = {'lead': {'tower', 'road', 'ford'}, 'donor': {'road', 'ford'},
+        'other': {'market'}, 'tail': {'road', 'bridge'}}
+    if unique_term:
+        terms['donor'].add('gate')
+    budget = NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('recap', 'revision'): ('digest', 1000, 0)}
+    priority = ('lead',) if different_tier else ()
+
+    result = budget.balance_window_shortlist((lead, donor, other), (tail,), matched_terms=terms,
+        source_frequencies={'bridge': 1}, priority=priority)
+
+    assert result == (lead, donor if keep_donor else tail, other)
+    assert not budget._charged and not budget._covered
+
+
+@pytest.mark.parametrize('mode', ['tail', 'fallback', 'no_window', 'unavailable', 'wrong_source'])
+def test_section_tail_lookup_only_after_confirmed_window_balance_fails(monkeypatch, mode):
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+
+    def pin(ref, artifact, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id=artifact,
+            source_revision_id=artifact + '-rev', content_sha256=artifact + '-digest',
+            start_byte=start, end_byte=end)
+
+    specs = [('lead', 'target', 0, 400, ('tower', 'road', 'ford')),
+        ('donor', 'target', 400, 550, ('road', 'ford')),
+        ('other', 'target', 550, 600, ('market',)),
+        ('session8', 'session8', 0, 10, ('tower',)),
+        ('session9', 'session9', 0, 10, ('tower',)),
+        *((f'filler{i}', f'filler{i}', 0, 10, ('tower',)) for i in range(27))]
+    if mode == 'fallback':
+        specs.append(('alternative', 'target', 600, 850, ('tower', 'bridge')))
+    else:
+        specs.append(('alternative', 'unrelated', 0, 10, ('tower',)))
+    pins = {name: pin(name, artifact, lo, hi) for name, artifact, lo, hi, _ in specs}
+    bounds = (600, 850)
+    pins['tail'] = pin('tail', 'wrong' if mode == 'wrong_source' else 'target', *bounds)
+    primary = tuple(SimpleNamespace(pin=pins[name], matched_terms=matched)
+                    for name, _, _, _, matched in specs)
+    sources = {}
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    for name, artifact, *_ in specs:
+        revision = artifact + '-rev'
+        member = SimpleNamespace(source_revision=SimpleNamespace(content_sha256=artifact + '-digest'))
+        sources.setdefault((artifact, revision), (member, [], True))[1].append(name)
+        budget._extents[(artifact, revision)] = (artifact + '-digest', 1000, 0)
+    presentation = {('target', 'target-rev', 'target-digest'): ('target', 10, 'campaign'),
+        ('session8', 'session8-rev', 'session8-digest'): ('session8', 8, 'campaign'),
+        ('session9', 'session9-rev', 'session9-digest'): ('session9', 9, 'campaign')}
+    if mode == 'no_window':
+        presentation.pop(('session9', 'session9-rev', 'session9-digest'))
+    calls, opened_orders = [], []
+    from itertools import zip_longest
+    def position(pair):
+        source = sources[pair][0]
+        info = presentation.get((*pair, source.source_revision.content_sha256))
+        return (info[2], info[1]) if info and info[2] else ('', -1)
+    expected_primary = tuple(ref for wave in zip_longest(*(sources[pair][1] for pair in
+        sorted(sources, key=lambda pair: (position(pair), pair)))) for ref in wave if ref is not None)
+
+    def search(_access, refs, tokens, **kwargs):
+        calls.append((tuple(refs), tuple(tokens), kwargs))
+        if len(calls) == 1:
+            assert tuple(refs) == expected_primary
+            assert 'tail' not in refs
+            return SimpleNamespace(matches=primary, complete=True)
+        assert tuple(refs) == ('tail',)
+        assert tuple(tokens) == calls[0][1] and kwargs == {'max_matches': 1}
+        if mode == 'unavailable':
+            raise PersistenceUnavailableError('unavailable')
+        matched_terms = ('tower', 'bridge')
+        return SimpleNamespace(matches=(SimpleNamespace(pin=pins['tail'],
+            matched_terms=matched_terms),), complete=True)
+
+    def open_passages(_access, order, *, reserve_transfer):
+        opened_orders.append(order)
+        opened = []
+        for ref in order:
+            selected = pins[ref]
+            artifact = SimpleNamespace(source_artifact_id=selected.source_artifact_id,
+                source_classification='dungeonbuddy.source:session_recap')
+            revision = SimpleNamespace(source_revision_id=selected.source_revision_id,
+                content_sha256=selected.content_sha256)
+            admitted = reserve_transfer(artifact, revision, selected, 1000)
+            opened.append(SimpleNamespace(pin=selected, text='recap') if admitted else None)
+        return SimpleNamespace(passages=tuple(opened), complete=None not in opened)
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passages)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _prepared, _source, passage: passage.pin.evidence_ref_id)
+    kwargs = dict(reserve_transfer=budget, recap_session_cutoff=10, balance_recap_window=True,
+        section_tails={('target', 'target-rev'): ('tail',),
+                       ('unrelated', 'unrelated-rev'): ('never-offer',)})
+    if mode == 'wrong_source':
+        with pytest.raises(ValueError, match='differs from its published source'):
+            core._search_published_recaps(SimpleNamespace(source_presentation=presentation), object(),
+                sources, 'What happened at the tower as of session 10?', **kwargs)
+        assert len(calls) == 2 and not opened_orders
+        return
+    opened, incomplete = core._search_published_recaps(
+        SimpleNamespace(source_presentation=presentation), object(), sources,
+        'What happened at the tower as of session 10?', **kwargs)
+    assert len(calls) == (1 if mode in ('fallback', 'no_window') else 2)
+    assert len(opened_orders) == 1
+    assert incomplete
+    if mode == 'tail':
+        assert 'tail' in opened and 'donor' not in opened and 'lead' in opened
+        assert budget._charged[('target', 'target-rev', 'target-digest')] == 700
+    elif mode == 'fallback':
+        assert 'alternative' in opened and 'tail' not in opened
+    else:
+        assert 'tail' not in opened and 'donor' in opened

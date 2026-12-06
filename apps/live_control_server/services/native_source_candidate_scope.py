@@ -19,6 +19,26 @@ def explicit_source_pairs(question, displays, opened_reference_pairs=()):
     return named | (set(opened_reference_pairs) & set(displays))
 
 
+def _source_scope_hints(query, displays):
+    hints = {(int(c), int(s)) for c, s in re.findall(r"\bc(\d+)\s*s(\d+)\b", query)}
+    hints.update((int(c), None) for c in re.findall(r"\bcampaign\s+(\d+)\b", query))
+    sessions = {int(s) for s in re.findall(r"\bsession\s*(\d+)\b", query)}
+    ids = {d['campaign_id'].casefold() for d in displays.values()
+        if isinstance(d.get('campaign_id'), str) and d['campaign_id'] and
+        re.search(r"(?<!\w)" + re.escape(d['campaign_id'].casefold()) + r"(?!\w)", query)}
+    return hints, sessions, ids
+
+
+def has_source_scope_besides_cutoff(question, displays):
+    """Keep explicit source hints separate from the session ceiling itself."""
+    cutoff = session_cutoff(question)
+    if cutoff is not None:
+        question = question[:cutoff.start()] + " " + question[cutoff.end():]
+    return (opening_session_end(question) is not None
+            or any(_source_scope_hints(question.casefold(), displays))
+            or bool(explicit_source_pairs(question, displays)))
+
+
 def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
     """Return a hinted view, or None when no admitted source positively matches.
 
@@ -36,12 +56,7 @@ def preferred_source_pairs(question, displays, *, opened_reference_pairs=()):
             r"(?:\s*(?:,|\bor\b|\band\b)\s*(?:edit|save|publish))*[.!]?\s*$", "", query)
     if re.search(r"\b(?:no|not|never|cannot|except|exclude|excluding|outside|without)\b|\bother than\b|\b\w+n['’]t\b", scope_query):
         return None
-    hints = {(int(c), int(s)) for c, s in re.findall(r"\bc(\d+)\s*s(\d+)\b", query)}
-    hints.update((int(c), None) for c in re.findall(r"\bcampaign\s+(\d+)\b", query))
-    sessions = {int(s) for s in re.findall(r"\bsession\s*(\d+)\b", query)}
-    ids = {d['campaign_id'].casefold() for d in displays.values()
-        if isinstance(d.get('campaign_id'), str) and d['campaign_id'] and
-        re.search(r"(?<!\w)" + re.escape(d['campaign_id'].casefold()) + r"(?!\w)", query)}
+    hints, sessions, ids = _source_scope_hints(query, displays)
     opening_end = opening_session_end(question)
     if opening_end is not None and sessions and not hints and not ids:
         sessions.update(range(1, opening_end + 1))
@@ -168,7 +183,7 @@ def episode_campaign_source_pairs(focus, displays):
             if trusted(metadata) and metadata.get("campaign_id") not in (None, "", campaign)}
 
 
-def as_of_passage_handles(question, hits, addresses, displays):
+def as_of_passage_handles(question, hits, addresses, displays, *, additional_hits=None):
     """Suggest a recent campaign window when the named cutoff is supported."""
     from collections import defaultdict
     from application_state.agent_conversation.corpus_source_search import terms
@@ -181,18 +196,23 @@ def as_of_passage_handles(question, hits, addresses, displays):
              if len(word) >= 4}
     campaigns = defaultdict(lambda: defaultdict(set))
     matched_handles = defaultdict(list)
-    for handle, words in hits.items():
-        display = displays.get(addresses.get(handle), {})
+    def position(handle, words):
+        pair = addresses.get(handle)
+        display = displays.get(pair, {})
         if (display.get("kind") != "recap" or display.get("status") != "available"
                 or display.get("origin_matches_current_metadata") is not True):
-            continue
+            return None
         session = re.fullmatch(r"session-(\d+)", display.get("session_id") or "")
         campaign = display.get("campaign_id")
         matched = topic & words
         if session is None or not campaign or not matched:
-            continue
+            return None
         number = int(session[1])
-        if end - 2 <= number <= end:
+        return (campaign, number, matched) if end - 2 <= number <= end else None
+
+    for handle, words in hits.items():
+        if (row := position(handle, words)) is not None:
+            campaign, number, matched = row
             campaigns[campaign][number].update(matched)
             matched_handles[campaign].append((handle, matched))
     continuity = {
@@ -203,7 +223,14 @@ def as_of_passage_handles(question, hits, addresses, displays):
     if len(supported) != 1:
         return set()
     campaign = supported[0]
-    return {handle for handle, matched in matched_handles[campaign] if matched & continuity[campaign]}
+    supporting_terms = continuity[campaign]
+    window = {handle for handle, matched in matched_handles[campaign] if matched & supporting_terms}
+    if additional_hits:
+        # Additional passages can join the primary window without defining its continuity.
+        window.update(handle for handle, words in additional_hits.items()
+                      if (row := position(handle, words)) is not None
+                      and row[0] == campaign and row[2] & supporting_terms)
+    return window
 
 
 def rare_named_section_handles(question, hits):

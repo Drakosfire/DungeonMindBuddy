@@ -2253,3 +2253,62 @@ def test_direct_recap_group_only_falls_back_for_unavailable_slots(monkeypatch, d
     else:
         assert result[0].pin is incumbent
         assert opened == [('replacement', 'unchanged'), ('incumbent',)]
+
+
+@pytest.mark.parametrize('mode, expected', [
+    ('exact', ('companion',)),
+    ('other-section', ('incumbent',)),
+    ('stale', ('incumbent',)),
+    ('different-terms', ('incumbent',)),
+    ('unavailable', ('companion', 'incumbent')),
+])
+def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode, expected):
+    from application_state.agent_conversation.native_corpus import native_body_handle
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    incumbent = pin('incumbent', 250, 1188)
+    cached = pin('cached', 1900, 2450)
+    companion = pin('companion', 2450, 3284)
+    assert budget.reserve(artifact, revision, cached, 6500)
+    section = SimpleNamespace(section_id='section')
+    catalog = SimpleNamespace(span_pin=cached, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256='catalog', sections=(section,), body_bytes=6500,
+        authority=object() if mode == 'stale' else authority)
+    pending = native_body_handle(catalog.catalog_sha256, 'other' if mode == 'other-section' else section.section_id)
+    hits = (
+        SimpleNamespace(pin=incumbent, matched_terms=('gate', 'wall')),
+        SimpleNamespace(pin=cached, matched_terms=('river',)),
+        SimpleNamespace(pin=companion, matched_terms=('gate', 'signal') if mode == 'different-terms' else ('gate', 'wall')),
+    )
+    by_ref = {hit.pin.evidence_ref_id: hit.pin for hit in hits}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(by_ref))
+    opened = []
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        opened.append(ref)
+        proof = by_ref[ref]
+        assert reserve_transfer(artifact, revision, proof, 6500)
+        return SimpleNamespace(passages=(None if mode == 'unavailable' and ref == 'companion'
+                                         else SimpleNamespace(pin=proof),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *_args, **_kwargs: SimpleNamespace(matches=hits))
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    assert core._read_recap_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
+        captured_passages={'cached': (catalog, '')}, pending_section_handles={pending}) == expected[-1]
+    assert tuple(opened) == expected
