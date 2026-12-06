@@ -1657,6 +1657,8 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, requests: tuple[tuple[UUID, UUID, UUID], ...],
         materialize_page: Callable[..., Any], authorize_current_access: Callable[..., bool],
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
+        runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool, Exception | None]: ...
 
     def authorize_pending_build_opening_with_prompt(
@@ -2001,7 +2003,7 @@ class _ClaimFence:
                             "authorize_pending_native_read", "observe_pending_native_read",
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
-                            "record_pending_build_writer_selection",
+                            "record_pending_build_writer_selection", "read_pending_app_pages",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                             fields["runtime_view"] = current

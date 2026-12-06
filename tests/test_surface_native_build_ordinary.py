@@ -4693,6 +4693,22 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
 
 @pytest.mark.parametrize("enabled", [False, True])
 def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, enabled):
+    from application_state.agent_conversation import repository
+
+    saved_page_guards = []
+    read_pages = AgentConversationService.read_pending_app_pages
+    guard_checkpoint = repository.guard_retrieval_checkpoint
+
+    def record_read_guards(service, *args, **kwargs):
+        def record_guard(conn, turn, checkpoint):
+            saved_page_guards.append(checkpoint)
+            return guard_checkpoint(conn, turn, checkpoint)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(repository, "guard_retrieval_checkpoint", record_guard)
+            return read_pages(service, *args, **kwargs)
+
+    monkeypatch.setattr(AgentConversationService, "read_pending_app_pages", record_read_guards)
     if enabled:
         monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     else:
@@ -4719,6 +4735,8 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
     assert ("build_app_coverage_decided_v1" in kinds) is not enabled
     assert any("source_requirement" in request["questions"] for request in requests) is not enabled
     if enabled:
+        admitted, settled = saved_page_guards
+        assert admitted is settled
         ballot = next(request for request in requests if "operation" in request["questions"])
         assert any(candidate["kind"] == "Saved authored Worldbuilding page"
                    and candidate["label"] == "Optional lore" for candidate in ballot["state"]["candidates"])

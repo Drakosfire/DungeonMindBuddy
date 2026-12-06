@@ -4841,7 +4841,8 @@ class AgentConversationService:
 
     def read_pending_app_pages(self, world_id, conversation_id, turn_id, *,
                                expected_revision, expected_attempt, requests,
-                               materialize_page, authorize_current_access):
+                               materialize_page, authorize_current_access,
+                               checkpoint_handoff=None, runtime_view=None):
         """Open one admitted ballot's exact pages outside App row locks.
 
         Settle the completed prefix before reporting a materialization failure to
@@ -4860,9 +4861,14 @@ class AgentConversationService:
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(materialize_page) or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending page read requires its exact host selection and read/access owners')
+        guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+            detached = type(runtime_view) is Turn and runtime_view is not before and runtime_view == before
+            if guarded_prefix is not None and not detached:
+                raise ApplicationStateConflictError('Pending saved-page runtime view differs from its acknowledged Turn')
             events = before.graph_context_execution.events
             if shared_build_page_catalog(events) is not None:
                 try:
@@ -4898,11 +4904,12 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
                 pending.append((pointer, selection.event_id, event_id, read_id))
             if not pending:
-                return before, False, None
+                return runtime_view if detached else before, False, None
             sequence = len(events)
-            checkpoint = (repo.capture_retrieval_checkpoint(conn, before)
-                          if _locked_pending_append_input(before, authorize_current_access) is not None else None)
-            guarded_prefix = (before, checkpoint) if checkpoint is not None else None
+            if guarded_prefix is None and _locked_pending_append_input(before, authorize_current_access) is not None:
+                checkpoint = repo.capture_retrieval_checkpoint(conn, before)
+                if checkpoint is not None:
+                    guarded_prefix = before, checkpoint
             if guarded_prefix is None:
                 frozen = (before.graph_context_receipt.context_receipt_sha256,
                           before.graph_context_execution.execution_policy_sha256,
@@ -4929,6 +4936,7 @@ class AgentConversationService:
                 if not reads:
                     raise failure
                 break
+        committed = None
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
@@ -4941,11 +4949,20 @@ class AgentConversationService:
             if authorize_current_access(conn, current, tuple(read.page for read in reads)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
             if guarded_prefix is not None:
-                updated, fresh = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
-                    guarded_image=checkpoint)
+                checkpoint = guarded_prefix[1]
+                if detached and type(checkpoint_handoff) is NativeCheckpointHandoff:
+                    if runtime_view != current:
+                        raise ApplicationStateConflictError('Pending saved-page runtime view changed during materialization')
+                    updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                        guarded_image=checkpoint, retain_checkpoint=True, runtime_view=runtime_view)
+                else:
+                    updated, fresh = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                        guarded_image=checkpoint)
             else:
                 updated, fresh = self._append_pending_checked(conn, current, reads[0], expected_revision, *reads[1:],
                     authorize_current_access=authorize_current_access)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
         return updated, fresh, failure
 
     def authorize_pending_build_opening_with_prompt(self, world_id, conversation_id, turn_id, *,
