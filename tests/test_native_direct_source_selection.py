@@ -590,6 +590,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('named', False, id='named'),
     pytest.param('broad', False, id='broad'),
     pytest.param('broad-after-direct', False, id='broad-after-direct'),
+    pytest.param('broad-after-direct-oversized', False, id='broad-after-direct-oversized'),
     pytest.param('lexical-then-direct', False, id='lexical-then-direct'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
@@ -615,10 +616,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
 
     lexical = not route.startswith('direct')
     lexical_then_direct = route == 'lexical-then-direct'
-    after_direct = route == 'broad-after-direct'
+    after_direct = route.startswith('broad-after-direct')
     mixed_hint = route == 'direct-published-hint'
     published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
-    oversized = route == 'broad-oversized'
+    oversized = route.endswith('-oversized')
     if oversized:
         estimate = plan_jev_writer._estimate_native_writer_input
 
@@ -805,11 +806,24 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         direct_ids = {e.authorization_event_id for e in direct}
         controllers = {e.provider_attempt_id for e in execution.events if e.event_id in direct_ids}
         assert controllers == {e.provider_attempt_id for e in body_grants}
+        assert any(e.excerpt is not None and e.excerpt.selector_policy == 'native_full_document_v1'
+            and e.catalog.source.artifact.source_classification == 'dungeonbuddy.source:worldbuilding'
+            for e in direct)
+        if not oversized:
+            request = json.loads(case.writer.calls[0].content)
+            evidence = json.loads(request['input'][-1]['content'])['native_body_evidence']['excerpts']
+            assert {row['text'].encode() for row in evidence} == {fragment, second}
+            assert all(row['extent_kind'] == 'section' for row in evidence)
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
-    expects_vote = oversized or (not lexical and not mixed_hint) or after_direct
+    expects_vote = oversized
     if not lexical and not mixed_hint:
-        assert any(getattr(e, 'excerpt', None) is not None and e.excerpt.selector_policy == 'native_full_document_v1'
-                   for e in execution.events)
+        exploratory = [e.excerpt for e in execution.events if getattr(e, 'excerpt', None) is not None
+                       and e.excerpt.selector_policy == 'native_full_document_v1']
+        assert exploratory
+        request = json.loads(case.writer.calls[0].content)
+        evidence = json.loads(request['input'][-1]['content'])['native_body_evidence']['excerpts']
+        assert [row['text'].encode() for row in evidence] == [fragment]
+        assert evidence[0]['extent_kind'] == 'section'
     assert sum(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events) == int(expects_vote)
     assert sum(type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
                for e in execution.events) == int(expects_vote)

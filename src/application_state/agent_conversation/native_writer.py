@@ -97,6 +97,7 @@ def _validate_writer_binding(receipt, execution):
 
 
 def _build_request_model_frame(execution, *, schema, passages_only):
+    from .build_source_free import pending_passage_forwarding
     from .native_execution import NativeBuildSourceSettledV1
     from .retained_conversation import native_supports
     if schema != SCHEMA:
@@ -106,7 +107,7 @@ def _build_request_model_frame(execution, *, schema, passages_only):
     source = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
     authority, query = (source.source_authority, source.native_query) if source else (None, None)
     body_frame = bodies.model_body_frame_records(authority, execution, body_handle,
-        passages_only=passages_only)
+        passages_only=passages_only or pending_passage_forwarding(execution) == 'passages_only')
     if authority is None:
         body_frame['source_authority_status'] = 'not_prepared'
     body_frame['excerpts'].extend(bodies.model_body_frame_rows(
@@ -576,9 +577,12 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
 
 def read_evidence_records(prefix, frame, *, passages_only=False):
     """Project the exact included read records through their native owners."""
+    from .build_source_free import pending_passage_forwarding
+
     catalogs = bodies.acquired_body_catalogs(prefix)
     from dataclasses import replace
-    supports = (bodies.writer_passage_supports(prefix, body_handle) if passages_only else tuple(
+    body_passages_only = passages_only or pending_passage_forwarding(prefix) == 'passages_only'
+    supports = (bodies.writer_passage_supports(prefix, body_handle) if body_passages_only else tuple(
         bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
         for read in bodies.selected_body_reads(prefix)))
     supports += bodies.prior_body_writer_supports(prefix)

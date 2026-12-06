@@ -717,7 +717,11 @@ def pending_native_terminal(execution):
 
 
 def can_forward_pending_passages(execution):
-    """Eligibility for the existing writer to consume the exact acquisition."""
+    return pending_passage_forwarding(execution) is not None
+
+
+def pending_passage_forwarding(execution) -> Literal['as_acquired', 'passages_only'] | None:
+    """Choose the shared writer's body projection for a settled Build discussion."""
     from . import types as t
     from .native_corpus import (
         NativePublishedRecapCatalogV1, acquired_body_catalogs, acquired_body_reads, _is_writer_passage,
@@ -726,17 +730,25 @@ def can_forward_pending_passages(execution):
 
     if (pending_native_terminal(execution) is None
             or type(execution.policy.writer_context_budget) is not NativeWriterEstimatedBudgetV1):
-        return False
+        return None
     work = next((e for e in execution.events if type(e) is t.BuildRequestedWorkResolutionV1), None)
     if (work is None or (work.requested_work, work.operation) != ('discuss', 'answer_from_sources')
             or any(isinstance(e, (t.BuildWriterEvidenceSelectionV1, t.ValidatedBuildSectionReadV1))
                    or type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
                    for e in execution.events)):
-        return False
+        return None
     catalogs = acquired_body_catalogs(execution)
-    pairs = tuple((read, catalogs[read.excerpt.catalog_sha256]) for read in acquired_body_reads(execution))
-    return (any(type(catalog) is NativePublishedRecapCatalogV1 for _, catalog in pairs)
-            and all(_is_writer_passage(read, catalog) for read, catalog in pairs))
+    has_recap_passage = False
+    mode = 'as_acquired'
+    for read in acquired_body_reads(execution):
+        catalog = catalogs[read.excerpt.catalog_sha256]
+        if not _is_writer_passage(read, catalog):
+            if catalog.source.artifact.source_classification != 'dungeonbuddy.source:worldbuilding':
+                return None
+            mode = 'passages_only'
+        elif type(catalog) is NativePublishedRecapCatalogV1:
+            has_recap_passage = True
+    return mode if has_recap_passage else None
 
 
 def pending_passage_packet_fits(budget, estimated_input):
