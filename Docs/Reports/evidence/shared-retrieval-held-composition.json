@@ -292,5 +292,108 @@
       },
       "limits": "One clean fixed-response replay with writer transport stopped locally. Full Turn copies were outside this instrumentation. The final production cohort remains open."
     }
+  },
+  "later_writer_composition": {
+    "base_commit": "7f80e2b7d1c2d5215f4656675caafbb928455c56",
+    "candidate_commit": "fb4e3b8cfe0a1512188d318f04143635267c7389",
+    "candidate_tree": "e0fdb673cd154ce763fedb2049abb8ab00b392ea",
+    "held_pr_heads": {
+      "6238": "33d8c731a1ad0b303514da8c2adb1bad4d89808d",
+      "6239": "3112213323a3dcb1bccf483ee71acda129588460",
+      "6240": "ef4d3e5402ef0d95138f3db494000abf41a69b09",
+      "6241": "a5dcba5e0b878440a949f9decf1eae344691c06e"
+    },
+    "6241_executable_commit_in_composition": "a4409e08e34d4c22ef28fd318e6fe287ad4018ef",
+    "fixture": "Ordinary Plan with fixture Core, fixed Jev responses, two saved pages and a bounded body passage. No Rules lookup. Writer transport stopped locally.",
+    "matching_inputs_and_evidence": {
+      "jev_sha256": [
+        "54354550adea1332ea9fde1ccda917e6ddb79ce37efdde96cd5e8ed9c12eb89a",
+        "bdacac9fe3bbecaca4f9e9392b6d9332ace3b35edd9e7462e1fb6f9aa8168602",
+        "efb4b326f5c6117b0d9e8717ff8f90a5c72d04b2c9cb7bb32c75e835859d707a",
+        "c6e226a60ea86df337212dc022b2ec2957f1f09b7d2405eb30e7e3f6051e3019"
+      ],
+      "evidence_sha256": "bdb9cc2dc07ba78ec9b17ee1a2dfac76fbbc60450c9ba549bbc1cacee952e679",
+      "writer_sha256": "214478577c9252dddd3074c36b87427ce79444e8ddd00c21097e350daeea4338",
+      "writer_bytes": 5213
+    },
+    "fixed_pair": {
+      "dispatch_to_writer_ready_ms": [
+        741.45911,
+        702.849829
+      ],
+      "app_writer_authorize_ms": [
+        63.402,
+        62.454
+      ],
+      "packet_input_record_passes": [
+        2,
+        1
+      ],
+      "packet_input_record_ms": [
+        0.146,
+        0.075
+      ],
+      "writer_authorize_commits_per_arm": 1,
+      "writer_authorize_select_tags_per_arm": 16,
+      "writer_authorize_mutation_tags_per_arm": 3,
+      "writer_authorize_full_turn_decodes_per_arm": 0
+    },
+    "writer_settlement_update_diagnostic": {
+      "method": "EXPLAIN (ANALYZE, BUFFERS, FORMAT JSON) of the exact guarded writer settlement UPDATE. Three successive savepoints on one App connection, each rolled back before the actual UPDATE.",
+      "probes": [
+        {
+          "probe": 1,
+          "planning_ms": 0.112,
+          "execution_ms": 54.105,
+          "outer_plan_node_ms": 1.536,
+          "shared_hits": 250,
+          "shared_reads": 0,
+          "triggers": [
+            {
+              "Trigger Name": "turn_graph_validate_update",
+              "Relation": "turn",
+              "Time": 52.501,
+              "Calls": 1
+            }
+          ]
+        },
+        {
+          "probe": 2,
+          "planning_ms": 0.118,
+          "execution_ms": 7.809,
+          "outer_plan_node_ms": 0.716,
+          "shared_hits": 53,
+          "shared_reads": 0,
+          "triggers": [
+            {
+              "Trigger Name": "turn_graph_validate_update",
+              "Relation": "turn",
+              "Time": 7.066,
+              "Calls": 1
+            }
+          ]
+        },
+        {
+          "probe": 3,
+          "planning_ms": 0.114,
+          "execution_ms": 6.792,
+          "outer_plan_node_ms": 0.68,
+          "shared_hits": 53,
+          "shared_reads": 0,
+          "triggers": [
+            {
+              "Trigger Name": "turn_graph_validate_update",
+              "Relation": "turn",
+              "Time": 6.089,
+              "Calls": 1
+            }
+          ]
+        }
+      ],
+      "fixture_test": "test_writer_packet_single_arm",
+      "fixture_passed": true,
+      "owned_app_cleaned_up": true,
+      "limits": "The probes warm the session and other database caches and run inside the fixture critical path. The instrumented wall time is excluded from the fixed pair. No fresh-session counterfactual or production latency claim. An initial instrumentation attempt recursed into EXPLAIN, failed transaction nesting, and produced no measurement. The corrected probe matches only the original UPDATE."
+    }
   }
 }
