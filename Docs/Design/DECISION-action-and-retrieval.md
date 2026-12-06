@@ -741,6 +741,8 @@ The ballot owner ends at selection, a failed outcome, or a different operation.
 Lease renewal carries the current checkpoint through an acknowledged lease-only
 revision. Later source, Graph, and writer boundaries have their own checks. [Session owner](../../src/application_state/agent_conversation/native_plan_session.py)
 
+The held Plan stack starts the same checkpoint at the first intent authorization for a pending Graph query without authored references. Each SDK entry, outcome and intent observation commits its own suffix. A source-needed discussion reuses that prefix through Graph-need, the Graph query and the ordinary Plan opening session. Saved-page, anchored, and authoring outcomes finish the checkpoint at the intent observation before their existing owners continue. Reclaim reconstructs the committed prefix and consumes the settled intent without another Jev request. Require zero full Turn reloads at SDK entry, response and intent observation after the initial locked admission. Verify Graph-need authorization also uses zero reloads for source-needed discussion, and verify saved-page and anchored turns skip fresh source and Graph preparation. [Held implementation and comparisons](https://github.com/Drakosfire/DungeonMindBuddy/pull/6230)
+
 Graph read progress comes from the committed grant and outcome on every
 surface. An open grant can appear while materialization runs, and a saved or
 interrupted attempt shows the last committed state after reload. The trace
