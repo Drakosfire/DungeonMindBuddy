@@ -1374,8 +1374,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
             if direct_source == 'full-document':
-                selected = {i for i, c in enumerate(candidates)
-                    if c['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'}
+                selected = {i for i, candidate in enumerate(candidates)
+                    if candidate['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'
+                    or (read_optional_page and candidate['kind'] == 'Saved authored Worldbuilding page'
+                        and candidate['label'] in optional_contents)}
             if direct_source in {'session-9-recap', 'session-9-and-10-recaps'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
@@ -4803,6 +4805,66 @@ def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, t
     read, = [event for event in events if isinstance(event, t.RelatedPageRead)]
     assert len(attempted) == 2 and read.page.document_id == attempted[0].document_id
     assert not any(event.kind == "native_read_batch_concluded_v1" for event in events)
+
+
+@pytest.mark.parametrize("replace_checkpoint", [False, True])
+def test_saved_page_ballot_guards_the_next_native_grant(
+    lane, application_state_dsn, tmp_path, monkeypatch, replace_checkpoint,
+):
+    import psycopg
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_reads import authorize_direct_sources_locked
+    from apps.live_control_server.services import agent_turn_trace
+
+    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
+    traces, grants, guarded = [], [], []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
+                        lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
+    append = AgentConversationService._pending_native_read_operation
+    guard = repository.guard_retrieval_checkpoint
+
+    def track_guard(conn, turn, checkpoint):
+        if type(turn.graph_context_execution.events[-1]) is t.RelatedPageRead:
+            guarded.append(turn.turn_id)
+        return guard(conn, turn, checkpoint)
+
+    def after_page_read(service, world, conversation, turn_id, *, producer, **fields):
+        handoff = fields.get("checkpoint_handoff")
+        if producer is authorize_direct_sources_locked and handoff is not None and handoff.committed is not None:
+            turn, _ = handoff.committed
+            if type(turn.graph_context_execution.events[-1]) is t.RelatedPageRead:
+                grants.append(turn_id)
+                if replace_checkpoint:
+                    with psycopg.connect(application_state_dsn, options="-c lock_timeout=1000") as conn:
+                        assert conn.execute(
+                            "UPDATE agent.plan_execution_checkpoint SET revision=revision "
+                            "WHERE turn_id=%s RETURNING turn_id", (turn_id,),
+                        ).fetchone() == (turn_id,)
+        return append(service, world, conversation, turn_id, producer=producer, **fields)
+
+    def send(client, world, body, _decisions):
+        body["build_authored_references"] = None
+        return client.post("/api/live/agent/turn", json=body)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", track_guard)
+    monkeypatch.setattr(AgentConversationService, "_pending_native_read_operation", after_page_read)
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        native_body="direct_support", direct_source="full-document", requested_work="discuss",
+        read_optional_page=True, finish_after_reads=True, capture_pending=True, dispatch=send,
+    )
+    assert grants == [case.turn.turn_id] and guarded == grants
+    grant, = [row for trace in traces for row in trace.get("app_storage", ())
+              if row["operation"] == "authorize_native_direct_sources"]
+    assert "turn_decode_validation" not in grant["metrics"]
+    kinds = [event.kind for event in case.turn.graph_context_execution.events]
+    if replace_checkpoint:
+        assert case.response.status_code == 503 and not case.writer.calls
+        assert "build_related_page_read_v1" in kinds and "native_direct_source_authorized_v1" not in kinds
+    else:
+        assert case.response.status_code == 200, case.response.text
+        assert kinds[kinds.index("build_related_page_read_v1") + 1] == "native_direct_source_authorized_v1"
+        assert "native_direct_source_observed_v1" in kinds and len(case.writer.calls) == 1
 
 
 def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(

@@ -4201,6 +4201,7 @@ class AgentConversationService:
             authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked, observe_body_reads_locked)
         from .native_batch_completion import conclude_selected_batch, _conclude_owned_selected_batch
         from .build_app_access import PendingBuildWorldAccess
+        from .build_related_pages import RelatedPageRead
         from .build_pending_native import pending_native_owner
         from .build_pending_app_coverage import pending_writer_access_pages
         from .native_corpus import (NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
@@ -4236,6 +4237,7 @@ class AgentConversationService:
         if granting or closing_batch:
             # Grants and closure still prove the current selection under App's lock.
             predecessor_types = (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
+                RelatedPageRead,
                 NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1, NativePlanAssertionReadObservedV2,
                 NativeDirectSourceObservedV1, NativeBodyReadObservedV1, NativeBodySearchObservedV1)
         reuse_locked_owner = closed_access and predecessor_types is not None
