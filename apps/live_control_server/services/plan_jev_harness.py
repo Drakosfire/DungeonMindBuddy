@@ -181,6 +181,7 @@ class PlanJevHarness:
                             prepare_corpus=prepare_corpus)
                         if clarification is not None:
                             return clarification
+                        adapter.fence.begin_plan_opening()
                     if saved_page_only or (observed is not None and (observed.choice == "require_graph"
                             or intent.scope_observation.source_use == "source_needed")):
                         from uuid import uuid4

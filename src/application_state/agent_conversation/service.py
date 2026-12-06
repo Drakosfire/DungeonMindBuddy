@@ -2166,10 +2166,11 @@ class AgentConversationService:
 
     def _transition_plan_graph_need(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, action, event_id, query=None, reason=None, source_authority=None,
-            grant_event_id=None):
+            grant_event_id=None, checkpoint_handoff=None, runtime_view=None):
         """Commit the pending Graph transition under the live claim."""
         from .native_plan_graph_producer import query_transition
         world_id = _world_id(world_id)
+        committed = None
         with _execution_append_transaction(lambda _name: nullcontext(),
                 validate_transaction=self._validate_transaction) as conn:
             if self._authorize_transaction is not None:
@@ -2188,9 +2189,24 @@ class AgentConversationService:
                     grant_event_id=grant_event_id)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
+            from .native_plan_session import eligible_opening
+
+            if (action in {'settle', 'close'} and type(checkpoint_handoff) is NativeCheckpointHandoff
+                    and type(runtime_view) is Turn and runtime_view is not turn and runtime_view == turn
+                    and eligible_opening(turn.model_copy(update={'graph_context_execution': prospective}))):
+                updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
+                    conn, turn, prospective, start_checkpoint=True)
+                if updated is not None:
+                    if checkpoint is None:
+                        raise ApplicationStateIntegrityError('Plan opening has no committed Graph checkpoint')
+                    committed = updated, checkpoint
+                    updated = _detach_retrieval_suffix(updated, runtime_view)
+            else:
+                updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
             if updated is None:
                 raise ApplicationStateConflictError('Graph claim expired during transition admission')
+        if committed is not None:
+            checkpoint_handoff.committed = committed
         return updated, True
 
     def _append_graph_execution_event(

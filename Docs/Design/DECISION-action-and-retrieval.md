@@ -544,6 +544,16 @@ decoding the Turn again. A rolled-back settlement leaves the start durable
 and the Core query uncertain. Retrying cannot silently read Graph again.
 [Settlement and rollback checks](../../tests/test_native_plan_graph_need.py)
 
+For a source-requiring Plan discussion with a settled Graph decision, App
+starts the existing retrieval checkpoint in the Graph outcome commit. The
+ordinary opening adopts that fork of the typed Turn before recording the
+saved-page catalog, granting and settling source discovery, and committing
+the opening ballot. These writes check the current conversation, World
+access, claim, and exact stored checkpoint. Require zero full Turn decodes
+after the Graph outcome on this stretch and count full copies and SQL calls
+separately. A moved pointer stops the next append before a source grant or
+another Jev call. [Ordinary Plan checks](../../tests/test_native_plan_assertions.py)
+
 Ordinary Play starts the same checkpoint with its opening intent authorization. Authorization still admits the Turn once. SDK entry, outcome, and selection reuse the acknowledged image and append their own durable suffixes. An anchored scene discussion still skips fresh source and Graph preparation. A changed marker or expired claim refuses provider entry. The source-required route still joins the later source settlement and reopens the exact recap citation. [Ordinary Play and interruption checks](../../tests/test_play_authored_source_references.py)
 
 In fixed-response, writer-off pairs against `6877141585e`, both Play openings used **six to one** full Turn decodes, with zero after authorization, zero full Turn copies, and four commits in each arm. The checkpoint path added **34 SELECT tags and five mutation tags** across those four scopes in each case. The source-required pair preserved two exact Jev inputs and a 5,963-byte writer request. The anchored pair preserved one exact Jev input and a 5,314-byte writer request. Use both the decode and storage counts to qualify this tradeoff.

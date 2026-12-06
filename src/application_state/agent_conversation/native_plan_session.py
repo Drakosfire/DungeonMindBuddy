@@ -48,6 +48,7 @@ class PlanSessionCommand(str, Enum):
     INITIAL_SEARCH_GRANT = 'authorize_initial_native_source_search'
     REQUEST_SEARCH_GRANT = 'authorize_native_plan_request_search'
     BODY_SEARCH_OBSERVATION = 'observe_native_body_search'
+    PAGE_CATALOG = 'record_plan_page_catalog'
     BODY_GRANTS = 'authorize_native_body_reads'
     BODY_OBSERVATIONS = 'observe_native_body_reads'
     AUTHORED_CAPTURE = 'capture_native_authored_references'
@@ -65,7 +66,7 @@ class PlanSessionCommand(str, Enum):
 _OPENING_COMMANDS = frozenset({
     PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME,
     PlanSessionCommand.REQUEST_SEARCH_GRANT, PlanSessionCommand.BODY_SEARCH_OBSERVATION,
-    PlanSessionCommand.SCOPE_OBSERVATION, PlanSessionCommand.OPENING_SELECTION,
+    PlanSessionCommand.SCOPE_OBSERVATION, PlanSessionCommand.OPENING_SELECTION, PlanSessionCommand.PAGE_CATALOG,
 })
 
 BUILD_BALLOT_COMMANDS = frozenset({
@@ -98,6 +99,21 @@ def eligible(turn):
             and choices[0].requested_work in {'discuss', 'clarify'} and not is_question(execution))
 
 
+def _after_graph_settlement(execution):
+    from .build_related_pages import PlanPageCatalogObservedV1
+    from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+    from .native_plan_opening import NativePlanAuthorScopeObservedV1
+
+    if type(execution) is not SurfaceNativeExecutionV1:
+        return False
+    events = execution.events
+    if events and type(events[-1]) is PlanPageCatalogObservedV1:
+        events = events[:-1]
+    return (bool(events) and type(events[-1]) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)
+            and any(type(event) is NativePlanAuthorScopeObservedV1
+                    and event.scope_observation.requested_work == 'discuss' for event in events))
+
+
 def eligible_opening(turn):
     from .authored_graph_references import native_references
     from .native_context import NativePlanRequestAdmissionV1
@@ -105,15 +121,19 @@ def eligible_opening(turn):
 
     execution = turn.graph_context_execution
     if (type(execution) is not SurfaceNativeExecutionV1
-            or type(execution.policy.action) is not NativePlanActionV3
+            or type(execution.policy.action) not in (NativePlanActionV2, NativePlanActionV3)
             or type(turn.graph_context_receipt.assembled_input) is not NativePlanRequestAdmissionV1
-            or turn.status != "running"
-            or tuple(type(event) for event in execution.events) not in (
-                (), (NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1),
-            )):
+            or turn.status != "running"):
         return False
     references = native_references(execution)
-    return references is None or not references.references
+    if references is not None and references.references:
+        return False
+    return _after_graph_settlement(execution) or (
+        type(execution.policy.action) is NativePlanActionV3
+        and tuple(type(event) for event in execution.events) in (
+            (), (NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1),
+        )
+    )
 
 
 def eligible_after_selection(turn, selection):
@@ -264,6 +284,7 @@ class NativePlanSession:
                  authorize_transaction=None, validate_transaction=None):
         self.opening = opening
         self.build_ballot = build_ballot
+        self._graph_opening = opening and _after_graph_settlement(expected.graph_context_execution)
         self._authorize_transaction = authorize_transaction
         self._validate_transaction = validate_transaction
         accepts = eligible_opening if opening else eligible
@@ -278,9 +299,9 @@ class NativePlanSession:
         self._admission = _SessionAdmission(self)
         if committed_checkpoint is not None:
             current, checkpoint = committed_checkpoint
-            if (opening or build_ballot or current is expected or current != expected
-                    or checkpoint.marker_version is None or not eligible(current)):
-                raise ApplicationStateIntegrityError('Readonly session differs from its committed selection')
+            if (build_ballot or current is expected or current != expected
+                    or checkpoint.marker_version is None or not accepts(current)):
+                raise ApplicationStateIntegrityError('Readonly session differs from its committed admission')
             self._committed, self._checkpoint = current, checkpoint
             return
         if build_ballot:
@@ -323,6 +344,12 @@ class NativePlanSession:
         self._require_live()
         turn = self._committed
         checkpoint = self._checkpoint
+        if self.opening and self._graph_opening:
+            pointer = repo.lock_world_state(conn, turn.world_id)
+            conversation = repo.lock_conversation(conn, turn.world_id, turn.conversation_id)
+            if (pointer is None or pointer.active_conversation_id != turn.conversation_id
+                    or conversation is None or conversation.status != 'active'):
+                raise ApplicationStateConflictError('Plan opening lost its active conversation')
         repo.guard_retrieval_checkpoint(conn, turn, checkpoint)
         return checkpoint.storage
 

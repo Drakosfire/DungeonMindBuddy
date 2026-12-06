@@ -1873,10 +1873,14 @@ class _ClaimFence:
         from application_state.agent_conversation.native_plan_session import NativePlanSession, eligible_opening
 
         with self.renewer._lock:
+            turn = self.renewer._turn
             if (type(self.service) is AgentConversationService and self.renewer._error is None
-                    and self.renewer._session is None and eligible_opening(self.renewer._turn)):
+                    and self.renewer._session is None and eligible_opening(turn)):
+                handoff = self._checkpoint_handoff
+                committed = handoff.take(turn.world_id, turn.conversation_id, turn.turn_id,
+                    turn.revision, turn.attempt) if handoff is not None else None
                 self.renewer._session = NativePlanSession(
-                    self.renewer._turn, opening=True,
+                    turn, opening=True, committed_checkpoint=committed,
                     measure=self.trace.measure_host_work if self.trace is not None else None,
                     authorize_transaction=self.service._authorize_transaction,
                     validate_transaction=self.service._validate_transaction,
@@ -2009,6 +2013,7 @@ class _ClaimFence:
                             "authorize_plan_jev_provider", "record_provider_outcome",
                             "record_plan_jev_retrieval_selection", "record_plan_requested_work_selection",
                             "record_plan_author_scope_observation",
+                            "_transition_plan_graph_need",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff
                             fields["runtime_view"] = current

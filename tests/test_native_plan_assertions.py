@@ -1215,6 +1215,10 @@ def _ordinary_native_case(
             return
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
+        if failure == 'graph_opening_pointer_changed':
+            assert len(decision_requests) == 2 and not wire.calls and not opened_with_grant
+            assert failed.graph_context_execution.events[-1].kind == 'native_plan_graph_query_settled_v1'
+            return failed
         if failure == 'opening_timeout':
             from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
             from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
@@ -1696,10 +1700,10 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     [logged] = [log for log in logs if log.get('jev_transport')]
     authorizations = [row for row in logged['app_storage']
                       if row['operation'] == 'authorize_plan_jev_provider']
-    # The session-owned ballot already skips the full load. Inline ballots
-    # each need one locked Turn before the append.
+    # Only the initial intent needs a locked Turn. The settled checkpoint
+    # serves the opening and later retrieval ballots.
     assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
-            for row in authorizations] == [1, 1, 0]
+            for row in authorizations] == [1, 0, 0]
     assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
     selections = {row['operation']: row['metrics']
                   for row in logged['app_storage'] if row['operation'] in {
@@ -1709,11 +1713,40 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     assert {name: metrics.get('turn_decode_validation', {}).get('count', 0)
             for name, metrics in selections.items()} == {
                 'record_plan_author_scope_observation': 1,
-                'record_plan_requested_work_selection': 1,
+                'record_plan_requested_work_selection': 0,
                 'record_plan_jev_retrieval_selection': 0,
             }
     assert selections['record_plan_requested_work_selection']['commit']['count'] == 1
+    for operation in ('record_plan_page_catalog', 'authorize_native_plan_request_search', 'observe_native_body_search'):
+        row, = [row for row in logged['app_storage'] if row['operation'] == operation]
+        assert row['metrics'].get('turn_decode_validation', {}).get('count', 0) == 0
+        assert row['metrics']['commit']['count'] == 1
     assert len(requested) >= 2
+
+
+def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeypatch):
+    from uuid import uuid4
+    from apps.live_control_server.services import build_related_pages
+    from application_state.agent_conversation import AgentConversationService, types as t
+
+    replacement = []
+
+    def switch_conversation(request):
+        world = request.owner_scope.world_id
+        service = AgentConversationService()
+        pointer = service.get_world_pointer(world)
+        replacement.append(service.new_conversation(t.ConversationCommand(
+            world_id=world, command_id=uuid4(), expected_pointer_revision=pointer.revision,
+            expected_active_conversation_id=pointer.active_conversation_id,
+        )).conversation_id)
+        return []
+
+    monkeypatch.setattr(build_related_pages, 'discover', switch_conversation)
+    failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
+        None, 'graph_opening_pointer_changed', False, ())
+    [active] = replacement
+    assert active != failed.conversation_id
+    assert AgentConversationService().get_world_pointer(failed.world_id).active_conversation_id == active
 
 
 def test_native_source_answer_with_synthetic_guest_principal(lane, tmp_path, monkeypatch, native_read_admission_probes):
