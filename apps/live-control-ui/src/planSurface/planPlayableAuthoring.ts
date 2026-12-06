@@ -266,8 +266,10 @@ export function previewPlanOutline(state: EditorState): string[] {
   const sections = planOutlineSections(state.doc);
   const numbered = sections.length ? [] : numberedOutlineSections(state.doc);
   if (numbered.length) return numbered.map(section => section.title);
-  const first = state.doc.firstChild;
-  const titleEnd = first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0;
+  const contextCount = planContextEntries(state.doc.toJSON().content ?? []).length;
+  const contextEnd = state.doc.content.content.slice(0, contextCount).reduce((size, node) => size + node.nodeSize, 0);
+  const first = state.doc.nodeAt(contextEnd);
+  const titleEnd = contextEnd + (first?.type.name === 'heading' && first.attrs.level === 1 ? first.nodeSize : 0);
   const titles = sections.map(section => section.title);
   if (!sections.length || sections[0].pos > titleEnd) titles.unshift('Opening');
   return titles;
@@ -308,23 +310,23 @@ export function prepareUnstructuredPlanForPlay(
   const markdown = tiptapJsonToSemanticMarkdown(json);
   if (!markdown.trim()) throw new Error('Add some adventure notes before preparing this Plan.');
   if (markdown.includes('dmb-playable-element:')) throw new Error('This Plan contains playable markers or marker examples. Review those in Document view before preparing it for Play.');
-  let hasBody = false;
-  original.forEach(node => {
-    if (node.type.name !== 'heading' && hasPlayableContent(node)) hasBody = true;
-  });
+  const contextCount = planContextEntries(json.content ?? []).length;
+  const hasBody = original.content.content.slice(contextCount)
+    .some(node => node.type.name !== 'heading' && hasPlayableContent(node));
   if (!hasBody) throw new Error('Add some adventure notes beneath the headings before preparing this Plan.');
-  let titleEnd = 0;
+  let titleEnd = original.content.content.slice(0, contextCount).reduce((size, node) => size + node.nodeSize, 0);
   const headings = planOutlineSections(original).map(section => section.pos);
   const numbered = headings.length ? [] : numberedOutlineSections(original);
   const firstBeatPosition = headings[0] ?? null;
   const bodyPositions: number[] = [];
   original.forEach((node, pos, index) => {
+    if (index < contextCount) return;
     if (node.type.name !== 'heading') {
       if (hasPlayableContent(node)) bodyPositions.push(pos);
       return;
     }
     if (node.attrs.level === 1) {
-      if (index !== 0) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
+      if (index !== contextCount) throw new Error('Keep one title at the top, or use the playable structure tools for this Plan.');
       titleEnd = pos + node.nodeSize;
     }
   });

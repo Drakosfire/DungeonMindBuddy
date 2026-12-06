@@ -6,7 +6,7 @@ import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from '../tiptap/MarkdownEditorCore
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
 import { tiptapJsonToSemanticMarkdown } from '../tiptap/markdown/calloutMarkdown';
 import { indexPlayableStructureV2 } from '../tiptap/playable/playableStructureIndex';
-import { addSceneContextReference, removeSceneContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
+import { addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertSceneWorldReference, insertSavedSceneStatblock, insertPreparedRollTable, insertPlanStructure, insertSceneOnPlanPath, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, suggestOutlineRoutes } from './planPlayableAuthoring';
 let editor: Editor;
 afterEach(()=>{editor?.destroy();document.body.replaceChildren();});
 function mount(markdown='', cardEditing = false) {editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:cardEditing ? [...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS, PlanCardEditing] : DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc(markdown).doc});return editor;}
@@ -154,6 +154,16 @@ it('converts pasted numbered labels and preserves the intervening bullet lists',
  editor.commands.undo();
  expect(editor.getJSON()).toEqual(before);
 });
+it("prepares a titled outline without counting Plan context as an opening scene", () => {
+  const editor = mount("# Adventure\n\n## Arrival\n\nRead the note.\n\n## Exit\n\nFollow the trail.");
+  updatePlanContextReference(editor, { nodeId: "loc:edge", label: "Edge", role: "Location" }, "add");
+  expect(previewPlanOutline(editor.state)).toEqual(["Arrival", "Exit"]);
+  prepareUnstructuredPlanForPlay(editor, editor.state, [[1], []]);
+  expect(worldContextReferences(editor.getJSON().content!.slice(0, 1)))
+    .toEqual([{ nodeId: "loc:edge", label: "Edge", role: "Location", explicit: true }]);
+  expect(editor.getJSON().content?.filter(node => node.attrs?.playableElementKind === "scene")).toHaveLength(2);
+});
+
 it('keeps an explicit section heading when its body has numbered questions and bullets', () => {
  mount('# Adventure\n\n## Opening\n\nAn NPC waits.\n\n1. First question\n\n- First answer.\n\n2. Second question\n\n- Second answer.');
  const original = editor.getJSON().content ?? [];
