@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useBuildExtraction } from "./useBuildExtraction";
 import {useSelectedWorld} from "../selectedWorld/SelectedWorldContext";
@@ -18,6 +18,9 @@ interface BuildIngestToolbarProps {
 
 export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIngestToolbarProps) {
   const menuRef=useRef<HTMLDetailsElement>(null);
+  const reviewPanelId=useId();
+  const reviewOpener=useRef<HTMLButtonElement>(null);
+  const reviewPanel=useRef<HTMLDivElement>(null);
   const selectedWorld=useSelectedWorld();
   const worldId=selectedWorld.kind==="managed"?selectedWorld.worldId:null;
   const [mode,setMode]=useState<"worldbuilding"|"recap">("worldbuilding");
@@ -28,9 +31,13 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   const [reviewOpen, setReviewOpen] = useState(false);
   const [reviewMounted, setReviewMounted] = useState(false);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const focusReview = useCallback(() => {
+    reviewPanel.current?.focus({preventScroll:true});
+    reviewTarget?.scrollIntoView?.({block:"start"});
+  }, [reviewTarget]);
   useEffect(() => {
-    if (reviewOpen) reviewTarget?.scrollIntoView?.({block:"start"});
-  }, [reviewOpen, reviewTarget]);
+    if (reviewOpen) focusReview();
+  }, [reviewOpen, focusReview]);
   const [selection, setSelection] = useState<{ documentId: string; profile: "pilot" | "gazetteer" }>({ documentId, profile: "pilot" });
   if (selection.documentId !== documentId) setSelection({ documentId, profile: "pilot" });
   const profile = selection.documentId === documentId ? selection.profile : "pilot";
@@ -48,6 +55,21 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
     launch,
     refresh, pendingWorldbuilding, recoverWorldbuilding, setAsideWorldbuilding, restoreWorldbuilding, savedWorldbuildingRequests, pendingRecap, recoverRecap, savedRecapRequests, setAsideRecap, restoreRecap,
   } = useBuildExtraction({ documentId, profile, worldId, recap:mode==="recap"?{worldId:worldId??"",campaignId,session:Number(session),evidence}:null });
+
+  const reviewAction = canOpenGraphReview && handoff ? (
+    <button ref={reviewOpener} type="button" className="surface-context-action"
+      aria-expanded={reviewOpen} aria-controls={reviewMounted ? reviewPanelId : undefined}
+      data-testid="build-open-graph-review" disabled={!reviewTarget || reviewBusy}
+      onClick={()=>{
+        if(menuRef.current)menuRef.current.open=false;
+        if (reviewOpen) {
+          focusReview();
+          return;
+        }
+        setReviewMounted(true);
+        setReviewOpen(true);
+      }}>Review extracted knowledge</button>
+  ) : null;
 
   const content = (
     <section className="build-ingest-toolbar" data-testid="build-ingest-toolbar" aria-label="Build extraction">
@@ -146,12 +168,8 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
           >
             Refresh run
           </button>
-          {canOpenGraphReview && handoff ? (
-            <button type="button" data-testid="build-open-graph-review" disabled={!reviewTarget || reviewBusy}
-              onClick={()=>{if(menuRef.current)menuRef.current.open=false;setReviewMounted(true);setReviewOpen(true);}}>Review extracted knowledge</button>
-          ) : (
-            <span data-testid="build-open-graph-review-disabled">Review extracted knowledge</span>
-          )}
+          {target === undefined && reviewAction}
+          {!reviewAction && <span data-testid="build-open-graph-review-disabled">Review extracted knowledge</span>}
         </div>
       </div>
       {run ? (
@@ -168,11 +186,14 @@ export function BuildIngestToolbar({ documentId, target, reviewTarget }: BuildIn
   // Portal only presentation; hooks keep the owning document session/context.
   // Keeping content mounted while collapsed also preserves the selected profile.
   const toolbar = target === undefined ? content : target ? createPortal(
-    <details ref={menuRef} className="build-extraction-menu"><summary>Extraction</summary>{content}</details>, target,
+    <div className="build-extraction-entry">
+      <details ref={menuRef} className="build-extraction-menu"><summary>Extraction</summary>{content}</details>
+      {reviewAction}
+    </div>, target,
   ) : null;
   return <>{toolbar}{reviewMounted && reviewTarget && canOpenGraphReview && document && snapshot && handoff && run && sourceContentSha256
-    ? createPortal(<div hidden={!reviewOpen}>
+    ? createPortal(<div id={reviewPanelId} ref={reviewPanel} role="group" aria-label="Extraction review" tabIndex={-1} hidden={!reviewOpen}>
       <BuildRunReview document={document} currentRevision={snapshot.loaded_revision} run={run} handoff={handoff}
-        sourceContentSha256={sourceContentSha256} onClose={()=>setReviewOpen(false)} onDerivedRun={adoptDerivedRun} onSemanticDecision={adoptSemanticDecision} onBusyChange={setReviewBusy} />
+        sourceContentSha256={sourceContentSha256} onClose={()=>{setReviewOpen(false);reviewOpener.current?.focus();}} onDerivedRun={adoptDerivedRun} onSemanticDecision={adoptSemanticDecision} onBusyChange={setReviewBusy} />
     </div>, reviewTarget) : null}</>;
 }

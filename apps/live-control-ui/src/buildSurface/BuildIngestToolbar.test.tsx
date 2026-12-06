@@ -218,7 +218,11 @@ describe("BuildIngestToolbar", () => {
       },
     });
 
-    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID} /></BuildCanvasTestProvider>);
+    render(<><div data-testid="extraction-entry" /><div data-testid="extraction-review" /></>);
+    render(<BuildCanvasTestProvider documentId={DOC_ID}><BuildIngestToolbar documentId={DOC_ID}
+      target={screen.getByTestId("extraction-entry")} reviewTarget={screen.getByTestId("extraction-review")} /></BuildCanvasTestProvider>);
+    const configuration = screen.getByText("Extraction", { exact: true });
+    await user.click(configuration);
     await waitFor(() => expect(screen.getByTestId("build-extract-button")).not.toBeDisabled());
     await user.click(screen.getByTestId("build-extract-button"));
     expect(await screen.findByTestId("build-extraction-run-id")).toHaveTextContent(RUN_ID);
@@ -233,6 +237,15 @@ describe("BuildIngestToolbar", () => {
     const link = await screen.findByTestId("build-open-graph-review");
     expect(link.tagName).toBe("BUTTON");
     expect(link).not.toHaveAttribute("href");
+    await user.click(configuration);
+    expect(link).toBeVisible();
+    await user.click(link);
+    const close = await screen.findByRole("button", { name: "Close review" });
+    expect(screen.getByRole("group", { name: "Extraction review" })).toHaveFocus();
+    await user.click(link);
+    expect(screen.getByRole("group", { name: "Extraction review" })).toHaveFocus();
+    await user.click(close);
+    expect(link).toHaveFocus();
   });
 
   it("keeps Graph Review disabled and shows diagnostics when launch fails model execution", async () => {

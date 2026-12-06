@@ -62,7 +62,10 @@ export function BuildRunReview(props: Props) {
   const scope = JSON.stringify([world.kind, world.kind === 'managed' ? world.worldId : null, props.document.document_id]);
   const currentScope = useRef(scope); currentScope.current = scope;
   if (world.kind !== 'managed' || !props.document.world_id || props.document.world_id !== world.worldId) {
-    return <p role="status">Select this document’s verified World to review its extracted knowledge.</p>;
+    return <section className="build-run-review" aria-label="Review extracted knowledge">
+      <header><h2>Review extracted knowledge</h2><button type="button" onClick={props.onClose}>Close review</button></header>
+      <p role="status">Select this document’s verified World to review its extracted knowledge.</p>
+    </section>;
   }
   return <ExactReview key={JSON.stringify([world.worldId,props.document.document_id,props.run.run_id,props.sourceContentSha256])}
     {...props} worldId={world.worldId} isScopeCurrent={() => currentScope.current === scope} />;
