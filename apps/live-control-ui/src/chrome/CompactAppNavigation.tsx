@@ -82,6 +82,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
 
     const revealActiveRoute = () => {
       const visible = strip.getBoundingClientRect();
+      if (!visible.width) return;
       const link = active.getBoundingClientRect();
       if (link.left < visible.left) strip.scrollLeft += link.left - visible.left;
       else if (link.right > visible.right) strip.scrollLeft += link.right - visible.right;

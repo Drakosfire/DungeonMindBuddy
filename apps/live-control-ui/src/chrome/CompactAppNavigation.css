@@ -46,6 +46,7 @@
   .app-site-nav.app-site-nav--compact { gap: 6px; padding: 6px; }
   .app-site-nav--compact .app-site-nav__routes:not([hidden]) { display: contents; }
   .app-nav-utilities { flex: 1 1 100%; justify-content: flex-start; gap: 6px; }
+  .app-nav-utilities .app-nav-account { margin-inline-start: auto; }
   .app-nav-world-context { display: contents; }
   .app-nav-world-context .app-world-selector { flex: 0 1 auto; }
   .app-site-nav--compact .app-site-nav__routes a { padding-inline: .45rem; }
