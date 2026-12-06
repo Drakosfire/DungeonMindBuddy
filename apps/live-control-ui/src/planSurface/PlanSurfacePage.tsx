@@ -2097,6 +2097,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
   const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
+  const canRetrySave = autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked;
   const offerPlayPreparation = Boolean(documentId && markdown.trim() && needsPlayPreparation);
   const playPreparationNeedsEditor = sourceEditing || composing || cardsViewActive;
   const canAddOpeningScene = playableStructure.status === "ready" && playableStructure.index.beats.length === 1
@@ -2645,12 +2646,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             saveDisabled={saving || fidelityBlocked || createUncertain || recoveryConflict
               || Boolean(uncertainCreateDraft && !documentId) || !markdown.trim()}
             onTitleChange={documentActions.onTitleChange}
-            saved={durableSaveState === "saved"}
-            onSave={autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked
+            saved={durableSaveState === "saved"} savedAt={lastSavedAt} retry={canRetrySave}
+            onSave={canRetrySave
               ? () => { setAutoSavePaused(false); void saveRef.current(); } : documentActions.onSave} />}
-          <span className={durableSaveState === "saved" ? "sr-only" : "world-plan-context-toolbar__save"}>
-            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact />
-          </span>
+          {durableSaveState === "saved" ? <span className="sr-only" role="status">Saved</span>
+            : <span className="world-plan-context-toolbar__save">
+              <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact />
+            </span>}
           {(offerPlayPreparation || navigationScenes.length > 0) && documentId && worldId && (
             <SurfaceContextPopover title={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"} className="surface-context-popover--wide"
               open={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
