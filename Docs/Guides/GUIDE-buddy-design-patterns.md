@@ -52,7 +52,10 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   surface toolbar’s **Context** button hides or reopens the whole column,
   including its resize handle, and gives the page the released space.
 - Put item actions beside their target. A saved reference can open its World
-  object from its own row. Keep the empty Play fork action compact and reveal
+  object from its own row in one dialog that stays open as it loads. Use a
+  document link for a confirmed page target. Label a same-title match as a
+  matching page and offer it only when it is unique in the active World.
+  Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.
 - Reserve menus for occasional actions that have a clear shared purpose.

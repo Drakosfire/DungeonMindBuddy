@@ -418,6 +418,8 @@ describe("PlayCurrentMomentCockpit", () => {
   });
 
   it("opens the saved card reference in the run World and keeps the card current when unavailable", async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
     const catalog = vi.spyOn(liveApi, "getNativeGraphCatalog").mockRejectedValueOnce(new Error("Reviewed object is unavailable."));
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     const markdown = MARKDOWN.replace("Tunnel unique body.", "[Lysandra](#dmb-ref:graph-node:ent:lysandra)");

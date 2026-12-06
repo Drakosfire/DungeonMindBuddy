@@ -7,15 +7,26 @@ import {sameInspectionPin,type InspectionPin,type NativeGraphEntity} from '../ap
 import {inspectNativeGraph} from '../api/liveApi';
 import {NodeDossier} from './NodeDossier';
 import {buildNodeExplorer} from './nodeExplorerModel';
+import { MatchingBuildPageLink } from './MatchingBuildPageLink';
 import '../statblocks/SavedStatblockDialog.css';
 
-/** Inspect the reference's captured pin, without changing selection or resolving latest. */
-export function NativeGraphObjectPreview({reference:ref,onClose,inlineHost}:{reference:AuthoredGraphReferenceV1;onClose:()=>void;inlineHost?:HTMLElement}) {
+type PreviewProps = {
+ onClose: () => void;
+ inlineHost?: HTMLElement;
+} & (
+ { reference: AuthoredGraphReferenceV1; pending?: never }
+ | { reference?: null; pending: { label: string; error: string | null; retry: () => void } }
+);
+
+/** Open one modal for both pin resolution and the exact object read. */
+export function NativeGraphObjectPreview({reference:ref,pending,onClose,inlineHost}:PreviewProps) {
  const dialog=useRef<HTMLDialogElement>(null);
  const [detail,setDetail]=useState<NativeGraphEntity|null>(null),[failure,setFailure]=useState<string|null>(null),[retry,setRetry]=useState(0);
  useEffect(()=>{const node=dialog.current;node?.showModal();return()=>node?.close();},[]);
  useEffect(()=>{
-  let active=true;const abort=new AbortController();setDetail(null);setFailure(null);
+  setDetail(null);setFailure(null);
+  if(!ref)return;
+  let active=true;const abort=new AbortController();
   const pin:InspectionPin={managed_world_id:ref.managed_world_id,native_world_id:ref.native_world_id,binding_version:ref.binding_version,revision_id:ref.graph_revision,scope_mode:'world',campaign_id:null};
   inspectNativeGraph(pin,{kind:'entity',entity_id:ref.node_id},abort.signal).then(packet=>{
    if(!active)return;
@@ -24,24 +35,21 @@ export function NativeGraphObjectPreview({reference:ref,onClose,inlineHost}:{ref
   }).catch(error=>{if(active&&!abort.signal.aborted)setFailure(error instanceof Error?error.message:'This object could not be opened.');});
   return()=>{active=false;abort.abort();};
  },[ref,retry]);
- const labels = new Map([[ref.node_id, ref.label]]);
- const dossier = detail?.entity.found ? buildNodeExplorer(detail, ref.node_id, labels) : null;
+ const label=ref && ref.label!==ref.node_id ? ref.label : pending?.label ?? 'World object';
+ const labels = new Map(ref ? [[ref.node_id, label]] : []);
+ const dossier = ref && detail?.entity.found ? buildNodeExplorer(detail, ref.node_id, labels) : null;
  const kind = dossier && displayClassification(dossier.identityAssertions.flatMap(assertion =>
   assertion.predicate.endsWith(':classification') && assertion.value.kind === 'term_ref' ? [assertion.value.term] : []
  ));
- return createPortal(<dialog ref={dialog} className="saved-statblock-dialog native-graph-object-preview" aria-label={`Object · ${ref.label}`} onClose={event=>{if(!event.currentTarget.open)onClose();}} onKeyDown={event=>{if(event.key==='Escape')event.stopPropagation();}}>
+ const error=pending?.error??failure;
+ const retryRead=pending?.retry??(()=>setRetry(value=>value+1));
+ return createPortal(<dialog ref={dialog} className="saved-statblock-dialog native-graph-object-preview" aria-label={ref?`Object · ${ref.label}`:"World Graph object"} onClose={event=>{if(!event.currentTarget.open)onClose();}} onKeyDown={event=>{if(event.key==='Escape')event.stopPropagation();}}>
   <div className="saved-statblock-dialog__body">
-  <GraphNodeViewer dialog label={ref.label} kind={kind || undefined} partial={detail?.entity.completeness.status === "partial"} controls={<button type="button" autoFocus aria-label="Close object preview" onClick={onClose}>×</button>}>
-   {failure?<><p role="alert">{failure}</p><button type="button" onClick={()=>setRetry(v=>v+1)}>Retry object preview</button></>:!detail?<p role="status">Loading selected object…</p>:dossier ? <>
-    {detail.scope.scope_mode === "world" && <a href={"/build?" + new URLSearchParams({
-      world: detail.scope.managed_world_id,
-      nativeWorld: detail.scope.native_world_id,
-      bindingVersion: String(detail.scope.binding_version),
-      graphRevision: detail.scope.revision_id,
-      graphNodeId: ref.node_id,
-    })}>Open object in Build</a>}
+  <GraphNodeViewer dialog label={label} kind={kind || undefined} partial={detail?.entity.completeness.status === "partial"} controls={<button type="button" autoFocus aria-label={ref?"Close object preview":"Close object"} onClick={onClose}>×</button>}>
+   {error?<><p role="alert">{error}</p><button type="button" onClick={retryRead}>{pending ? "Retry object" : "Retry object preview"}</button></>:!detail?<p role="status">{pending?"Opening object…":"Loading selected object…"}</p>:dossier && ref ? <>
+    {ref.label !== ref.node_id && <MatchingBuildPageLink worldId={ref.managed_world_id} label={ref.label} onOpen={onClose} />}
     <NodeDossier model={dossier} detail={detail} entityId={ref.node_id} labels={labels}
-      showStatblocks={kind !== "event"} eagerStatblocks inlineHost={inlineHost} onInlineOpened={onClose} />
+      showStatblocks={kind !== "event"} inlineHost={inlineHost} onInlineOpened={onClose} eagerStatblocks compactPreview />
    </> : <p>This object is unavailable in the selected revision.</p>}
   </GraphNodeViewer>
   </div>
