@@ -1993,7 +1993,7 @@ class AgentConversationService:
         return repo.lock_turn(conn, world_id, turn_id)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
-                                  locked_turn=None):
+                                  locked_turn=None, acknowledge_inline=False):
         """Reuse a locked Turn only while it remains private to admission."""
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
@@ -2008,6 +2008,8 @@ class AgentConversationService:
                     world_id, turn_id, expected_revision):
                 return None
             return repo.append_retrieval_checkpoint(conn, previous, execution)
+        if acknowledge_inline:
+            return repo.acknowledge_inline_jev_append(conn, locked_turn, execution)
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
             expected_revision=expected_revision, execution=execution)
 
@@ -2882,13 +2884,24 @@ class AgentConversationService:
                         updated = _detach_retrieval_suffix(updated, _runtime_view)
                 elif (
                     type(self) is AgentConversationService and type(turn) is Turn
+                    and turn.completion is None
+                    and native_source_materializer is None
+                    and (native_plan_decision
+                         or (native_surface_retrieval and type(execution.policy.action) is NativePlayActionV1))
+                ):
+                    updated = self._persist_execution_append(
+                        conn, world_id=world_id, turn_id=turn_id, expected_revision=expected_revision,
+                        execution=updated_execution, locked_turn=turn, acknowledge_inline=True,
+                    )
+                elif (
+                    type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None and type(event) is ProviderOutcomeEventV1
                     and event.outcome in {"sdk_entered", "response_received"}
                     and any(type(auth) in (NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1)
                             and auth.provider_attempt_id == event.provider_attempt_id
                             for auth in execution.events)
                 ):
-                    updated = repo.acknowledge_plan_opening_outcome(conn, turn, updated_execution)
+                    updated = repo.acknowledge_inline_jev_append(conn, turn, updated_execution)
                 elif (type(execution) is SurfaceNativeExecutionV1
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
                         and starts_source_checkpoint):
