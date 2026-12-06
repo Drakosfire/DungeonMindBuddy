@@ -1,3 +1,5 @@
+import { WorldContextPicker } from "../../worldContext/WorldContextPicker";
+import { addPlayPlanContext } from "./addPlayPlanContext";
 import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -25,6 +27,7 @@ export function PlaySessionContentEditor({
   currentSceneId,
   displayedSceneId,
   bodyTarget,
+  planContextTarget = null,
   imagesSlot,
   onAcceptedContent,
   onUnsubmittedChange,
@@ -39,6 +42,7 @@ export function PlaySessionContentEditor({
   currentSceneId: string | null;
   displayedSceneId: string | null;
   bodyTarget: HTMLDivElement | null;
+  planContextTarget?: HTMLDivElement | null;
   imagesSlot: HTMLDivElement | null;
   onAcceptedContent: (content: PlayRunContent) => void;
   onUnsubmittedChange: (hasUnsubmitted: boolean) => void;
@@ -150,6 +154,18 @@ export function PlaySessionContentEditor({
     <PlaySurfaceContext id="play-editor-context" order={30} identity={surfaceIdentity}>
       <SurfaceContextStatus data-testid="play-canvas-save-status" tone={controller.state.saveState === "saved" ? "neutral" : "warning"}><span tabIndex={0} title={savedLabel}>{controller.state.saveState === "saved" ? "Saved" : savedLabel}</span></SurfaceContextStatus>
     </PlaySurfaceContext>
+    {planContextTarget && createPortal(
+      <WorldContextPicker worldId={content.world_id} onAdd={(pin, nodeId, label, role) => {
+        if (pin.managed_world_id !== content.world_id || pin.scope_mode !== "world" || pin.campaign_id !== null) {
+          throw new Error("Choose an object from this session’s World.");
+        }
+        if (externalMutationBlocked || !["saved", "dirty"].includes(controller.state.saveState)
+          || controller.state.serializationIssues.length) {
+          throw new Error("Resolve the pending session change before adding context.");
+        }
+        const markdown = addPlayPlanContext(controller.state.draftMarkdown, { nodeId, label, role });
+        controller.changeDraft(markdown);
+      }} />, planContextTarget)}
     {imagesSlot && createPortal(
       <section aria-label="Play images">
         {!mediaCanEdit && <p>Open an editable scene and resolve any pending save or roll to add images.</p>}

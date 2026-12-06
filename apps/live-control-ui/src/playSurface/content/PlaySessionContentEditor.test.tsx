@@ -1,3 +1,4 @@
+import { addPlayPlanContext } from "./addPlayPlanContext";
 import { webcrypto } from "node:crypto";
 import { act, fireEvent, render as rtlRender, screen, waitFor, type RenderOptions } from "@testing-library/react";
 import type { ReactElement } from "react";
@@ -11,6 +12,13 @@ import { PlaySessionContentEditor } from "./PlaySessionContentEditor";
 import { SurfaceContextHost, SurfaceContextProvider } from "../../surfaceInteraction/contextHost";
 import { AgentInteractionProvider } from "../../agentInteraction/AgentInteractionProvider";
 import * as liveApi from "../../api/liveApi";
+
+vi.mock("../../graphLens/NativeGraphInspection", () => ({
+  NativeGraphInspection: ({ onChoose }: { onChoose: (pin: unknown, nodeId: string, label: string) => void }) => <>
+    <button onClick={() => onChoose({ managed_world_id: "other", scope_mode: "world", campaign_id: null }, "loc:edge", "Edge")}>Other World</button>
+    <button onClick={() => onChoose({ managed_world_id: "world", scope_mode: "world", campaign_id: null }, "loc:edge", "Edge")}>Choose Edge</button>
+  </>,
+}));
 
 const mediaWizardCapture = vi.hoisted(() => ({ props: null as any }));
 vi.mock("../../media/MediaImageWizard", () => ({ MediaImageWizard: (props: any) => { mediaWizardCapture.props = props; return <div aria-label="Synthetic Image Studio" />; } }));
@@ -40,17 +48,40 @@ beforeEach(async () => {
 
 function InlineEditor({ content, sceneId = "scene:gate" }: { content: PlayRunContent; sceneId?: string }) {
   const [target, setTarget] = useState<HTMLDivElement | null>(null);
+  const [planSlot, setPlanSlot] = useState<HTMLDivElement | null>(null);
   const [imagesSlot, setImagesSlot] = useState<HTMLDivElement | null>(null);
   return <>
     <div ref={setImagesSlot} />
+    <div ref={setPlanSlot} />
     <div data-scene-id={sceneId} ref={setTarget} />
     <div className="play-inline-scene-reader">Read scene</div>
     <PlaySessionContentEditor content={content} currentSceneId={sceneId} displayedSceneId={sceneId}
-      bodyTarget={target} imagesSlot={imagesSlot} onAcceptedContent={vi.fn()} onUnsubmittedChange={vi.fn()} />
+      bodyTarget={target} planContextTarget={planSlot} imagesSlot={imagesSlot} onAcceptedContent={vi.fn()} onUnsubmittedChange={vi.fn()} />
   </>;
 }
 
 describe("Inline Play card editor", () => {
+  it("treats an existing Plan context reference as a no-op", () => {
+    const markdown = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + content.markdown;
+    expect(addPlayPlanContext(markdown, { nodeId: "loc:edge", label: "Edge", role: "Location" })).toBe(markdown);
+  });
+
+  it("adds Plan context through the session writer and rejects another World", async () => {
+    const user = userEvent.setup();
+    const markdown = "---\ntitle: Session\n---\n" + content.markdown;
+    const rich = { ...content, markdown, content_sha256: await contentSha256(markdown) };
+    const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
+    vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
+    render(<InlineEditor content={rich} />);
+    await user.click(screen.getByRole("button", { name: "Add World reference" }));
+    await user.click(screen.getByRole("button", { name: "Other World" }));
+    expect(screen.getByRole("alert")).toHaveTextContent("Choose an object from this session’s World.");
+    expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
+    await user.click(screen.getByRole("button", { name: "Choose Edge" }));
+    await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
+      expect.any(String), expect.objectContaining({ markdown: markdown.replace(sceneHeading, "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + sceneHeading) })));
+  });
+
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {
     const user = userEvent.setup();
     const prefix = '---\r\ntitle: Session\r\n---\r\n' + sceneHeading +

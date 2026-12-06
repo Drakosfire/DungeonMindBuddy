@@ -687,13 +687,6 @@
 
 .play-context-rail .world-context-panel { margin: 0; padding: .65rem; }
 .play-cockpit-center .play-context-rail :is(h3, h4) { margin: 0; }
-.play-context-empty a {
-  justify-self: start;
-  margin-top: .3rem;
-  color: var(--play-accent);
-  text-underline-offset: .15em;
-}
-.play-context-empty a:focus-visible { outline-offset: .2rem; }
 .play-context-rail .world-context-panel__group { margin-top: .4rem; }
 .play-context-rail :is(select, button) { max-width: 100%; }
 .play-context-rail .world-context-panel__group > label {

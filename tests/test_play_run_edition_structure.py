@@ -35,6 +35,11 @@ def test_content_tables_callouts_media_titles_and_collapse_do_not_restructure():
     assert validate_edition_structure(SOURCE, candidate, manifest())
 
 
+def test_plan_context_reference_can_be_added_to_running_session():
+    candidate = "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + SOURCE
+    assert validate_edition_structure(SOURCE, candidate, manifest())
+
+
 @pytest.mark.parametrize(
     "candidate",
     [
