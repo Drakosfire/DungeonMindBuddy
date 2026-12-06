@@ -32,7 +32,7 @@ function acquirePickerCatalog(worldId: string) {
 }
 
 /** Native inspection and optional authored selection share the same catalogue. */
-export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
+export function NativeGraphInspection({worldId,onChoose,disabled=false,selectionAction='Use as context',compactPicker=false,autoFocusSearch=false}:{worldId:string;onChoose?:(pin:InspectionPin,entityId:string,label:string)=>void | false;autoFocusSearch?:boolean;disabled?:boolean;selectionAction?:'Use as context'|'Insert link';compactPicker?:boolean}) {
  const queryId=useId();
  const queryInput=useRef<HTMLInputElement>(null);
  const [catalog,setCatalog]=useState<NativeGraphCatalog|null>(null);
@@ -93,7 +93,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
   for (const {label} of results) occurrences.set(label, (occurrences.get(label) ?? 0) + 1);
   return <section className="native-graph-picker" aria-label="World objects">
    <label htmlFor={queryId}>Find an object</label>
-   <input id={queryId} className="surface-context-select" type="search" ref={queryInput} value={query} onChange={event=>setQuery(event.target.value)} />
+   <input id={queryId} className="surface-context-select" type="search" ref={queryInput} autoFocus={autoFocusSearch} value={query} onChange={event=>setQuery(event.target.value)} />
    {failure ? <>
     <p role="alert">{failure}</p>
     <button type="button" className="surface-context-action" onClick={()=>setRefresh(value=>value+1)}>Retry</button>
@@ -102,8 +102,7 @@ export function NativeGraphInspection({worldId,onChoose,disabled=false,selection
      <button type="button" className="surface-context-action" disabled={disabled}
       aria-label={`Add ${result.label}${(occurrences.get(result.label) ?? 0) > 1 ? ` (${result.id})` : ""}`}
       onClick={()=>{if(!disabled && catalog.scope.managed_world_id === worldId) {
-       onChoose(catalog.scope,result.id,result.label);
-       queryInput.current?.focus();
+       if (onChoose(catalog.scope,result.id,result.label) !== false) queryInput.current?.focus();
       }}}>
       <span title={result.id === result.label ? result.id : undefined}>{result.id === result.label ? "Unnamed object" : result.label}
        {(result.id === result.label || (occurrences.get(result.label) ?? 0) > 1) && <small>{result.id}</small>}
