@@ -558,9 +558,8 @@ def test_play_world_graph_http_freezes_native_binding_and_independent_pins(
     from apps.live_control_server.routes import agent as route
     from apps.live_control_server.services import agent_play_surface_context as play
     from apps.live_control_server.services.world_container_registry import (
-        NativeGraphBindingRecord, create_world_container,
+        NativeGraphBindingRecord, create_world_container, world_source_root_relpath,
     )
-    from application_state.world_catalog.service import world_source_root_relpath
     from apps.live_control_server.services import world_container_registry
     from apps.live_control_server.services import managed_world_graph_projection
     from dungeonmind.contracts.graph import PublishRevisionCommand
