@@ -67,6 +67,14 @@ def _require(condition, code):
         raise ReviewRefused(code)
 
 
+def _require_create_name(facts):
+    _require(
+        any(fact.predicate == "dnd5e:name" and isinstance(fact.value, wk.LiteralFactValue)
+            and isinstance(fact.value.value, str) and fact.value.value.strip() for fact in facts),
+        "recap_create_name_required",
+    )
+
+
 OBSERVATION_PUBLICATION = "reviewed_observation_publication_id"
 
 
@@ -412,6 +420,8 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
                 if kind == "node":
                     facts.extend(observation_facts.get(identifier, ()))
                 if action == "create":
+                    if producer == PRODUCER:
+                        _require_create_name(facts)
                     operation = f"record:{index}"
                     operations.append(wk.CreateObject(operation, tuple(facts)))
                     endpoint = wk.ResultOf(operation)
@@ -839,6 +849,10 @@ def confirm(request, principal):
     recovering = repo.get_publication_receipt(space, prepared.dungeonmind_publication_id) is not None
     if not recovering:
         _require(envelope.expires_at >= datetime.now(UTC), "candidate_review_expired")
+        if prepared.producer == PRODUCER:
+            for operation in prepared.prepared_operations:
+                if isinstance(operation, wk.CreateObject):
+                    _require_create_name(operation.facts)
         context, access = native.access_context(repo, space)
         _require(context["revision_id"] == prepared.expected_parent_revision_id,
                  "candidate_parent_stale")

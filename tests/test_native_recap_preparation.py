@@ -368,7 +368,10 @@ def test_all_current_kinds_and_explicit_action_fact(lane):
     assert "unsupported_candidate_kind" in lane.post().text
     lane.payload["nodes"][0]["node_type"] = "character"
     lane.refresh()
-    lane.body["selections"][0]["facts"] = [dict(field="session_actions", index=0, metadata=copy.deepcopy(META))]
+    lane.body["selections"][0]["facts"] = [
+        dict(field="session_actions", index=0, metadata=copy.deepcopy(META)),
+        *choice("new", fields=("label",))["facts"],
+    ]
     response = lane.post()
     assert response.status_code == 200, response.text
     fact = transport.decode_prepared(response.json()["prepared"]).prepared_operations[0].facts[0]
@@ -392,8 +395,39 @@ def test_whole_115_record_inventory_and_no_automatic_acceptance(lane):
     assert all(record["disposition"] == "held" for record in result["records"])
 
 
+@pytest.mark.parametrize("kind,record_id,fields", [
+    ("node", "new", ("node_type", "description")),
+    ("beat", "beat", ("node_type", "summary")),
+])
+def test_recap_create_requires_selected_name(lane, kind, record_id, fields):
+    lane.body["selections"] = [choice(record_id, kind=kind, fields=fields)]
+    response = lane.post()
+    assert response.status_code == 409 and "recap_create_name_required" in response.text
+    assert lane.repo.get_head(SPACE_ID).head_revision_id == lane.parent
+
+
+def test_nameless_legacy_packet_can_recover_but_cannot_first_commit(lane, monkeypatch):
+    lane.body["selections"] = [choice("beat", kind="beat", fields=("node_type", "summary"))]
+    with monkeypatch.context() as legacy:
+        legacy.setattr(service, "_require_create_name", lambda _: None)
+        packet = confirmation(lane)
+
+    refused = confirm(lane, packet)
+    assert refused.status_code == 409 and "recap_create_name_required" in refused.text
+    assert lane.repo.get_head(SPACE_ID).head_revision_id == lane.parent
+
+    with monkeypatch.context() as legacy:
+        legacy.setattr(service, "_require_create_name", lambda _: None)
+        published = confirm(lane, packet)
+    assert published.status_code == 200, published.text
+    replay = confirm(lane, packet)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["recovered"]
+    assert replay.json()["result"] == published.json()["result"]
+
+
 def test_reviewed_metadata_and_temporal_qualification_survive(lane):
-    lane.body["selections"] = [choice("new", fields=("description",))]
+    lane.body["selections"] = [choice("new", fields=("description", "label"))]
     metadata = lane.body["selections"][0]["facts"][0]["metadata"]
     metadata.update(claim_mode="dungeonbuddy.claim:belief", epistemic_basis="asserted",
         temporal_scope={"kind": "domain_ref", "schema_term": "dungeonbuddy.time:fictional_anchor_v1",
@@ -419,7 +453,7 @@ def test_owner_unavailable_error_keeps_failure_status(lane, monkeypatch):
 
 
 def test_native_contract_rejects_unknown_epistemic_basis(lane):
-    lane.body["selections"] = [choice("new", fields=("description",))]
+    lane.body["selections"] = [choice("new", fields=("description", "label"))]
     lane.body["selections"][0]["facts"][0]["metadata"]["epistemic_basis"] = "unregistered"
     response = lane.post()
     assert response.status_code == 409 and "malformed_semantic_contract" in response.text
@@ -1095,10 +1129,13 @@ def extent_fact(value=DESCRIPTION, start=0, end=None):
 def select_extent(x):
     x.payload["nodes"][0]["description"] = DESCRIPTION
     x.refresh()
-    x.body["selections"] = [{"kind": "node", "record_id": "new", "action": "create",
-                              "facts": [extent_fact()]}]
+    fact = extent_fact()
     if hasattr(x, "evidence_id"):
-        x.body["selections"][0]["facts"][0]["metadata"]["evidence_ref_ids"] = [x.evidence_id]
+        fact["metadata"]["evidence_ref_ids"] = [x.evidence_id]
+        facts = [fact]
+    else:
+        facts = [fact, *choice("new", fields=("label",))["facts"]]
+    x.body["selections"] = [{"kind": "node", "record_id": "new", "action": "create", "facts": facts}]
 
 
 def test_old_and_new_selector_variants_are_unambiguous():
@@ -1178,7 +1215,7 @@ def test_extent_commits_exact_bytes_and_owner_trace_without_accepting_whole_fiel
     packet = response.json()
     assert len(x.repo.head_events(SPACE_ID)) == before
     record = packet["records"][0]
-    assert record["selected_fields"] == []
+    assert record["selected_fields"] == (["label"] if fixture == "lane" else [])
     assert "description" in record["unselected_fields"]
     assert record["held_description_extents"] == [{"start_byte": len(PREFIX.encode()),
                                                    "end_byte": len(DESCRIPTION.encode())}]
@@ -1328,7 +1365,7 @@ def _source_order_candidate(lane):
         edge.update(edge_id=f"before-{identifier}", from_node_id=identifier,
                     to_node_id="departure", relationship_type="precedes")
         lane.payload["edges"].append(edge)
-    lane.body["selections"] = [choice(identifier, fields=("description",))
+    lane.body["selections"] = [choice(identifier, fields=("description", "label"))
                                for identifier in ("arrival", "discussion", "departure")]
     lane.body["selections"] += [dict(kind="edge", record_id=edge["edge_id"], action="create",
                                      metadata=copy.deepcopy(META)) for edge in lane.payload["edges"]]
@@ -1338,7 +1375,7 @@ def _source_order_candidate(lane):
 
 
 @pytest.mark.parametrize("lane", ["source_order", "source_order_observation", "source_order_manual"], indirect=True)
-def test_source_order_description_only_events_publish_and_open_real_evidence(lane):
+def test_source_order_named_events_publish_and_open_real_evidence(lane):
     _source_order_candidate(lane)
     from unittest.mock import patch
 
