@@ -1711,6 +1711,11 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
         native_read_admission_probes,extra_name='Bee')
     [logged] = [log for log in logs if log.get('jev_transport')]
     assert_app_base_reply_acceptance(logged)
+    authorizations = [row for row in logged['app_storage']
+                      if row['operation'] == 'authorize_plan_jev_provider']
+    assert authorizations
+    assert all(row['metrics']['turn_decode_validation']['count'] == 1
+               and row['metrics']['commit']['count'] == 1 for row in authorizations)
     [candidate] = [row['attributes'] for row in logged['spans']
                    if row['name'] == 'plan_opening_candidate_preparation' and row['status'] == 'ok']
     opening_client = next(row for row in logged['spans'] if row['name'] == 'jev_client_setup'

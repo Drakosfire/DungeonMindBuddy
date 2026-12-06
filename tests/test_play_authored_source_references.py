@@ -1307,6 +1307,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
     assert len(decisions.calls) == expected_decisions
     assert len(wire.calls) == 1
+    if mode in {'work', 'automatic'}:
+        authorizations = [row for row in logged['app_storage']
+                          if row['operation'] == 'authorize_plan_jev_provider']
+        assert len(authorizations) == expected_decisions
+        assert all(row['metrics']['turn_decode_validation']['count'] == 1
+                   and row['metrics']['commit']['count'] == 1 for row in authorizations)
     openings=[json.loads(call.content) for call in decisions.calls
               if 'requested_work' in json.loads(call.content)['questions']]
     assert len(openings) == 1
@@ -1412,6 +1418,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if mode == "automatic":
         conclusion, = [event for event in stored.graph_context_execution.events
                        if event.kind == "native_read_batch_concluded_v1"]
+        assert appended.count("native_retrieval_authorized_v1") == 1
+        assert [event.play_intent_opening for event in stored.graph_context_execution.events
+                if event.kind == "native_retrieval_authorized_v1"] == [True, None]
         assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
         assert "native_direct_source_authorized_v1" in appended
         assert "native_direct_source_observed_v1" in appended
