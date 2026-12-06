@@ -1446,6 +1446,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert len(outcomes) >= 4
         assert all('turn_decode_validation' not in row['metrics']
                    and row['metrics']['commit']['count'] == 1 for row in outcomes[2:4])
+        selections = [row['metrics'] for row in logged['app_storage']
+                      if row['operation'] == 'record_plan_jev_retrieval_selection']
+        assert [metrics.get('turn_decode_validation', {}).get('count', 0)
+                for metrics in selections] == [1, 0]
+        assert all(metrics['commit']['count'] == 1 for metrics in selections)
         assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
         assert "native_direct_source_authorized_v1" in appended
         assert "native_direct_source_observed_v1" in appended
@@ -1543,6 +1548,44 @@ def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(
         application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
         acquisition_timeout=True,
     )
+
+
+def test_play_checkpoint_refuses_a_changed_protected_selection_response(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request,
+):
+    from application_state.agent_conversation import AgentConversationService, context_trace_store
+    from application_state.agent_conversation.native_retrieval import (
+        NativeRetrievalAuthorizedV1, NATIVE_RETRIEVAL_SELECTION_TYPES,
+    )
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    read_capture = context_trace_store.read_selection_response_trace
+    challenged = []
+
+    def changed_capture(conn, turn, item_id):
+        capture = read_capture(conn, turn, item_id)
+        authorization = turn.graph_context_execution.events[-3]
+        assert type(authorization) is NativeRetrievalAuthorizedV1
+        if not authorization.play_intent_opening:
+            challenged.append((turn.world_id, turn.turn_id, authorization.provider_attempt_id))
+            [observation] = capture['observations']
+            [material] = observation['materials']
+            material['text'] += ' '
+        return capture
+
+    monkeypatch.setattr(context_trace_store, "read_selection_response_trace", changed_capture)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    [(world_id, turn_id, attempt_id)] = challenged
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    events = reopened.graph_context_execution.events
+    assert [event.outcome for event in events if type(event) is t.ProviderOutcomeEventV1
+            and event.provider_attempt_id == attempt_id] == ['sdk_entered', 'response_received']
+    assert not any(type(event) in NATIVE_RETRIEVAL_SELECTION_TYPES
+                   and event.controller_attempt_id == attempt_id for event in events)
+    assert not any(type(event) is t.NativeDirectSourceAuthorizedV1 for event in events)
 
 
 @pytest.mark.parametrize("mode", ["graph", "work"])

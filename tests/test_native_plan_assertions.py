@@ -1701,6 +1701,16 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
             for row in authorizations] == [1, 1, 0]
     assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
+    selections = {row['operation']: row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+                  for row in logged['app_storage'] if row['operation'] in {
+                      'record_plan_author_scope_observation', 'record_plan_requested_work_selection',
+                      'record_plan_jev_retrieval_selection',
+                  }}
+    # Requested work includes the following session admission. That is a
+    # separate locked decode from the inline selection's original admission.
+    assert selections == {'record_plan_author_scope_observation': 1,
+                          'record_plan_requested_work_selection': 2,
+                          'record_plan_jev_retrieval_selection': 0}
     assert len(requested) >= 2
 
 

@@ -381,27 +381,37 @@ def _detach_retrieval_suffix(updated, runtime_view):
     })
 
 
-def _take_jev_outcome_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
-                                 revision, attempt, outcome):
+def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
+                         revision, attempt, event):
     from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
     from .types import PlanJevProviderAuthorizedV1
 
     owned = handoff.take(world_id, conversation_id, turn_id, revision, attempt)
     if owned is None or type(runtime_view) is not Turn or owned[0] is runtime_view or owned[0] != runtime_view:
         return None
-    # Only the controller's immediate lifecycle can use this admission. A
-    # different attempt or an intervening record needs the current storage.
+    # Only the controller's immediate lifecycle or selection can use this
+    # admission. An intervening record needs the current storage.
     execution = owned[0].graph_context_execution
     if (type(execution) is not SurfaceNativeExecutionV1
             or type(execution.policy.action) not in (*NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1)
             or not execution.events):
         return None
     events = execution.events
-    last = events[-1]
-    if (type(last) is ProviderOutcomeEventV1 and last.outcome == "sdk_entered"
-            and last.provider_attempt_id == outcome.provider_attempt_id and len(events) > 1):
-        last = events[-2]
-    if isinstance(last, PlanJevProviderAuthorizedV1) and last.provider_attempt_id == outcome.provider_attempt_id:
+    if type(event) is ProviderOutcomeEventV1:
+        provider_attempt_id = event.provider_attempt_id
+        outcomes = ("sdk_entered",) if type(events[-1]) is ProviderOutcomeEventV1 else ()
+    else:
+        provider_attempt_id = event.controller_attempt_id
+        outcomes = ("sdk_entered", "response_received")
+    start = len(events) - len(outcomes) - 1
+    if start < 0:
+        return None
+    authorization = events[start]
+    if (isinstance(authorization, PlanJevProviderAuthorizedV1)
+            and authorization.provider_attempt_id == provider_attempt_id
+            and all(type(prior) is ProviderOutcomeEventV1 and prior.outcome == outcome
+                    and prior.provider_attempt_id == provider_attempt_id
+                    for prior, outcome in zip(events[start + 1:], outcomes, strict=True))):
         return owned
     return None
 
@@ -2237,8 +2247,15 @@ class AgentConversationService:
         world_id = _world_id(world_id)
         from .plan_authoring import lock_authoring_writer,validate_authoring_writer
         from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
+        from .native_execution import NATIVE_PLAN_WORK_SELECTION_TYPES
+        from .native_plan_opening import NativePlanAuthorScopeObservedV1
+        from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES
+
+        native_selection = type(event) in (
+            *NATIVE_RETRIEVAL_SELECTION_TYPES, *NATIVE_PLAN_WORK_SELECTION_TYPES, NativePlanAuthorScopeObservedV1,
+        )
         opening_checkpoint = None
-        outcome_checkpoint = None
+        jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
             owned = _checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision,
                 expected_attempt, final_event_types=(BuildOpeningIntentSelectedV1,))
@@ -2247,8 +2264,8 @@ class AgentConversationService:
                     and owned[0].graph_context_execution.events[-1].controller_attempt_id == event.controller_attempt_id):
                 opening_checkpoint = owned
         elif (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
-                and type(event) is ProviderOutcomeEventV1):
-            outcome_checkpoint = _take_jev_outcome_checkpoint(
+                and (native_selection or type(event) is ProviderOutcomeEventV1)):
+            jev_checkpoint = _take_jev_checkpoint(
                 _checkpoint_handoff, _runtime_view, world_id, conversation_id, turn_id,
                 expected_revision, expected_attempt, event,
             )
@@ -2274,13 +2291,13 @@ class AgentConversationService:
                     turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                         expected_revision=expected_revision, expected_attempt=expected_attempt,
                         guarded_prefix=opening_checkpoint)
-                elif outcome_checkpoint is not None:
-                    turn, image = outcome_checkpoint
+                elif jev_checkpoint is not None:
+                    turn, image = jev_checkpoint
                     pointer = repo.lock_world_state(conn, world_id)
                     conversation = repo.lock_conversation(conn, world_id, conversation_id)
                     if (pointer.active_conversation_id != conversation_id
                             or conversation is None or conversation.status != "active"):
-                        raise ApplicationStateConflictError("Jev outcome lost its active conversation")
+                        raise ApplicationStateConflictError("Jev append lost its active conversation")
                     repo.guard_retrieval_checkpoint(conn, turn, image)
                 else:
                     turn = (_claimed_draft_turn if _connection is not None and _claimed_draft_turn is not None
@@ -2308,6 +2325,9 @@ class AgentConversationService:
                 and type(turn.graph_context_execution.policy.action) in NATIVE_PLAN_ACTION_TYPES
                 and isinstance(event, PlanJevProviderAuthorizedV1)
                 and plan_jev_input_proof is not None)
+            native_jev_selection = (
+                native_selection and type(turn.graph_context_execution) is SurfaceNativeExecutionV1
+                and type(turn.graph_context_execution.policy.action) in (*NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1))
             # Build retains its actual mode-bound prepared-input owner below.
             # A shared root must not replace it with a Plan authorization codec.
             native_build_decision = (
@@ -2638,11 +2658,9 @@ class AgentConversationService:
                         "Plan packet final writer forbids later Graph reads or providers"
                     )
             from .types import PlanJevRetrievalSelectionV1, PlanRequestedWorkSelectedV1
-            from .native_plan_opening import NativePlanAuthorScopeObservedV1
             if isinstance(event, (PlanJevRetrievalSelectionV1, PlanRequestedWorkSelectedV1,
                     NativePlanAuthorScopeObservedV1)):
                 from .context_trace_store import read_selection_response_trace
-                from .native_retrieval import NATIVE_RETRIEVAL_SELECTION_TYPES
                 from .plan_jev_decision import verify_selection
                 try:
                     label = ("unvalidated-native-retrieval-result" if type(event) in NATIVE_RETRIEVAL_SELECTION_TYPES
@@ -2880,13 +2898,13 @@ class AgentConversationService:
                 if opening_checkpoint is not None:
                     with measure("first_jev_send_prospective_validation"):
                         updated_execution = self._validate_pending_retrieval_suffix(conn, turn, (event,))
-                elif outcome_checkpoint is not None:
+                elif jev_checkpoint is not None:
                     from .native_execution import _validate_owned_context_binding
 
                     with storage_phase("execution_validation"), measure("first_jev_send_prospective_validation"):
-                        owned_outcome = ProviderOutcomeEventV1.model_validate(event.model_dump(mode="python"))
+                        owned_event = type(event).model_validate(event.model_dump(mode="python", by_alias=True))
                         updated_execution = _validate_owned_context_binding(turn.graph_context_receipt,
-                            execution.model_copy(update={"events": [*execution.events, owned_outcome]}))
+                            execution.model_copy(update={"events": [*execution.events, owned_event]}))
                 elif type(execution) in (SurfaceNativeExecutionV1, BuildPendingExecutionV1):
                     with measure("first_jev_send_prospective_validation"):
                         updated_execution = self._bind_execution_append(turn.graph_context_receipt,
@@ -2930,11 +2948,11 @@ class AgentConversationService:
                     retain_work_checkpoint = pending_work_requests_evidence(event, execution.policy, allow_missing_target=True)
                     if retain_work_checkpoint and work_checkpoint is None:
                         work_checkpoint = repo.capture_retrieval_checkpoint(conn, turn)
-                guarded_image = outcome_checkpoint[1] if outcome_checkpoint is not None else work_checkpoint
+                guarded_image = jev_checkpoint[1] if jev_checkpoint is not None else work_checkpoint
                 if guarded_image is not None:
                     updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
                         conn, turn, updated_execution, guarded_image=guarded_image)
-                    if updated is not None and (outcome_checkpoint is not None or retain_work_checkpoint):
+                    if updated is not None and (jev_checkpoint is not None or retain_work_checkpoint):
                         if checkpoint is None:
                             raise ApplicationStateIntegrityError('Retrieval append has no committed checkpoint image')
                         committed = (updated, checkpoint)
@@ -2943,7 +2961,7 @@ class AgentConversationService:
                     type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None
                     and native_source_materializer is None
-                    and (native_plan_decision
+                    and (native_plan_decision or native_jev_selection
                          or (native_surface_retrieval and type(execution.policy.action) is NativePlayActionV1))
                 ):
                     updated, checkpoint = self._persist_execution_append_with_checkpoint(
@@ -3081,31 +3099,37 @@ class AgentConversationService:
             _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_plan_jev_retrieval_selection(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof):
+            expected_revision, expected_attempt, selection, producer_proof,
+            checkpoint_handoff=None, runtime_view=None):
         from .types import PlanJevRetrievalSelectionV1
         if not isinstance(selection, PlanJevRetrievalSelectionV1):
             raise ApplicationStateValidationError("Typed Plan Jev selection required")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=selection, duplicate_key="event_id", plan_jev_selection_proof=producer_proof)
+            event=selection, duplicate_key="event_id", plan_jev_selection_proof=producer_proof,
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_plan_requested_work_selection(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, selection, producer_proof):
+            expected_revision, expected_attempt, selection, producer_proof,
+            checkpoint_handoff=None, runtime_view=None):
         from .types import PlanRequestedWorkSelectedV1
         if not isinstance(selection, PlanRequestedWorkSelectedV1):
             raise ApplicationStateValidationError('Typed Plan requested-work selection required')
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=selection, duplicate_key='event_id', plan_jev_selection_proof=producer_proof)
+            event=selection, duplicate_key='event_id', plan_jev_selection_proof=producer_proof,
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_plan_author_scope_observation(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, observation, producer_proof):
+            expected_revision, expected_attempt, observation, producer_proof,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_plan_opening import NativePlanAuthorScopeObservedV1
         if type(observation) is not NativePlanAuthorScopeObservedV1:
             raise ApplicationStateValidationError('Typed Plan author-scope observation required')
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=observation, duplicate_key='event_id', plan_jev_selection_proof=producer_proof)
+            event=observation, duplicate_key='event_id', plan_jev_selection_proof=producer_proof,
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_build_jev_action_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection):
