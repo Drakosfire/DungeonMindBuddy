@@ -118,4 +118,5 @@
 .world-plan-context-layout > .world-plan-visual-editor { min-width: 0; }
 
 .world-plan-context-rail { display: grid; gap: .5rem; min-width: 0; }
-.world-plan-context-rail:empty { display: none; }
+.world-plan-context-rail:empty,
+.world-plan-context-rail[hidden] { display: none; }
