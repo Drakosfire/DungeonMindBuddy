@@ -218,7 +218,7 @@ def test_attached_graph_support_spends_from_the_attempt_recap_allowance(
     from tests.test_source_statements import BODY, commit, make_lane
 
     lane = make_lane(tmp_path, monkeypatch, multiple=True,
-        source_classification='dungeonbuddy.source:session_recap', published_recap_passages=True)
+        source_classification='dungeonbuddy.source:session_recap', publish_last_passage=True)
     if support_kind == 'statement':
         commit(lane)
     else:
