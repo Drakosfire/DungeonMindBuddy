@@ -65,6 +65,7 @@ def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, m
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, False, False, False,
         requested_work="discuss", source_need="source_lookup", dispatch=capture, capture_pending=True,
+        real_world_binding=True,
     )
     ready = json.loads((directory / "context-ready.json").read_text())
     request = json.loads((directory / "context-request.json").read_text())
