@@ -2649,10 +2649,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             saved={durableSaveState === "saved"} savedAt={lastSavedAt} retry={canRetrySave}
             onSave={canRetrySave
               ? () => { setAutoSavePaused(false); void saveRef.current(); } : documentActions.onSave} />}
-          {durableSaveState === "saved" ? <span className="sr-only" role="status">Saved</span>
-            : <span className="world-plan-context-toolbar__save">
-              <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact />
-            </span>}
+          <span className={durableSaveState === "saved" ? "sr-only" : "world-plan-context-toolbar__save"}>
+            <DurableSaveStatus state={durableSaveState} savedAt={lastSavedAt} compact
+              focusable={durableSaveState !== "saved"} />
+          </span>
           {(offerPlayPreparation || navigationScenes.length > 0) && documentId && worldId && (
             <SurfaceContextPopover title={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"} className="surface-context-popover--wide"
               open={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
