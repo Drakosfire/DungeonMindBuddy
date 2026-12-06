@@ -433,7 +433,7 @@ def _persist_provider_execution_locked(conn, current, updated):
 
 
 def admit_native_writer_input_locked(conn, turn, graph_execution, authorization, *,
-                                      expected_revision, prepared_request_json, work_proof):
+                                      expected_revision, prepared_request_json, work_proof, admitted_prefix=None):
     """Join and seal existing generic Rules events in the caller's Turn UOW.
 
     This grants no independent SDK dispatch. The service commits the shared
@@ -488,7 +488,7 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
             idempotency_key=turn.idempotency_key,submitted_intent_fingerprint=turn.submitted_intent_fingerprint_v2,
             world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
             provenance=turn.provenance,work_proof=work_proof,play_context_receipt=turn.play_context_receipt,
-            allow_retained_format=replay, admitted_prefix=None if replay else turn.graph_context_execution)
+            allow_retained_format=replay, admitted_prefix=None if replay else admitted_prefix)
     if replay:
         return graph_execution, False
     with storage_phase("native_writer_rules_persist"):
