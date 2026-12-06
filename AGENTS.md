@@ -18,6 +18,10 @@ Prove the changed behavior and failure cases at their owning boundary. Use the r
 
 Assigned work and goals that require independent blind audits authorize spawning fresh Codex subagents for those audits without separate approval. Give each reviewer only the assigned source material and review instructions. Withhold candidate outputs, gold, expected answers, and prior findings until the independent review is recorded. Keep the audit within the assigned scope.
 
+## Buddy design patterns
+
+For UI work, start with the [Buddy design patterns](Docs/Guides/GUIDE-buddy-design-patterns.md). Reuse its shared components and follow the linked surface contracts. Update the guide when a change establishes a shared pattern.
+
 ## Local verification standard and hosted pause
 
 Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run full backend contracts, frontend suites or project suites locally. Use owned disposable test data. Preserve branch protections and the [hosted CI rollback gate](Docs/Plans/HANDOFF-CI-local-verification-standard.md).

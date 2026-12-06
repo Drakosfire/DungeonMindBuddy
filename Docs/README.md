@@ -17,6 +17,7 @@ describes is implemented or deployed.
 | Understand source ingestion, evidence and publication | [Source ingestion contributor map](Guides/GUIDE-source-ingestion-and-evidence.md) and [source-to-World authoring contract](Design/DESIGN-source-to-world-authoring-interaction-contract.md) |
 | Trace Buddy’s extraction passes and their use in the SRD pilot | [Buddy corpus ingestion and the rules pilot](Guides/GUIDE-corpus-ingestion-and-rules-pilot.md) |
 | Understand and improve the conversation experience | [Experience and architecture](Design/DESIGN-conversation-experience.md), [product goals](Design/GOALS-conversation-experience.md), and [delivery roadmap](Roadmaps/ROADMAP-conversation-experience.md) |
+| Design or change Buddy UI | [Buddy design patterns](Guides/GUIDE-buddy-design-patterns.md) |
 | Work on shared surfaces and interaction | [Surface contributor map](Guides/GUIDE-surface-contributor-map.md), [interaction architecture](Design/ARCHITECTURE-surface-interaction-layer.md), and [frontend guide](../apps/live-control-ui/README.md) |
 | Understand Agent orchestration and context | [Agent context and runtime guide](Guides/GUIDE-agent-context-and-runtime.md), the [context compilation decision](Design/DECISION-agent-context-compilation.md), and the dated [runtime design direction](Design/DECISION-agent-runtime-and-semantic-adjudication.md) |
 | Choose verification for a change | [Development and verification guide](Guides/GUIDE-development-verification.md), [agent policy](../AGENTS.md#review-and-verification), and the owning contract |
