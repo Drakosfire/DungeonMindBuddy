@@ -546,7 +546,7 @@ and the Core query uncertain. Retrying cannot silently read Graph again.
 
 For a source-requiring Plan discussion with a settled Graph decision, App
 starts the existing retrieval checkpoint in the Graph outcome commit. The
-ordinary opening adopts that fork of the typed Turn before recording the
+ordinary opening adopts that acknowledged, private Turn before recording the
 saved-page catalog, granting and settling source discovery, and committing
 the opening ballot. These writes check the current conversation, World
 access, claim, and exact stored checkpoint. Require zero full Turn decodes

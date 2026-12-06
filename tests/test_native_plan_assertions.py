@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, recover_after_graph=False, graph_choice='require_graph'):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -852,7 +852,6 @@ def _ordinary_native_case(
             if set(body["questions"]) == {"graph_need"}:
                 assert not saved_page_only
                 assert len(decision_requests) == 2
-                graph_choice = "no_graph" if saved_page_only else "require_graph"
                 return httpx2.Response(200, request=req, json={
                     "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
                     "answers": {"graph_need": {"type": "choice", "choice": graph_choice, "confidence": 1,
@@ -1039,14 +1038,39 @@ def _ordinary_native_case(
             return await super().handle_async_request(req)
     wire=Writer(None,'')
     interrupted = None
+    fresh_graph_acquisitions = []
 
     class WorkerLost(Exception):
         pass
 
+    if recover_after_graph:
+        from apps.live_control_server.services import agent_turn_service
+
+        begin = agent_turn_service._ClaimFence.begin_plan_opening
+        interrupt = agent_turn_service._interrupt_policy_delivery
+
+        def lose_worker_at_handoff(fence):
+            nonlocal interrupted
+            if interrupted is None:
+                interrupted = fence.turn
+                assert interrupted.graph_context_execution.events[-1].kind == 'native_plan_graph_query_settled_v1'
+                assert fence.matches_pending_retrieval_checkpoint(interrupted)
+                raise WorkerLost()
+            return begin(fence)
+
+        def preserve_lost_claim(service, turn, **kwargs):
+            if turn is not interrupted:
+                return interrupt(service, turn, **kwargs)
+            # Emulate a stopped process that never runs delivery cleanup.
+            raise WorkerLost()
+
+        monkeypatch.setattr(agent_turn_service._ClaimFence, 'begin_plan_opening', lose_worker_at_handoff)
+        monkeypatch.setattr(agent_turn_service, '_interrupt_policy_delivery', preserve_lost_claim)
+
     class Harness(PlanJevHarness):
         def execute_response(self, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
             nonlocal interrupted
-            if recovery_dsn and interrupted is None:
+            if recovery_dsn and not recover_after_graph and interrupted is None:
                 import psycopg
 
                 adapter.claim_native_plan_request(dialogue=dialogue)
@@ -1064,6 +1088,15 @@ def _ordinary_native_case(
                 retained_navigation=retained_navigation)
         def execute(self, adapter, **kwargs):
             wire.adapter=adapter
+            if recover_after_graph:
+                prepare_graph = adapter.prepare_deferred_plan_query
+
+                def count_graph_acquisition(retained_authority=None, *, source_only=False):
+                    if retained_authority is None and not source_only:
+                        fresh_graph_acquisitions.append(adapter.fence.turn.attempt)
+                    return prepare_graph(retained_authority, source_only=source_only)
+
+                adapter.prepare_deferred_plan_query = count_graph_acquisition
             try:
                 return super().execute(adapter,**kwargs)
             except BaseException:
@@ -1174,13 +1207,25 @@ def _ordinary_native_case(
         if recovery_dsn:
             with pytest.raises(WorkerLost):
                 client.post('/api/live/agent/turn', json=wire_request)
-            assert interrupted is not None and len(decision_requests) == 1 and not wire.calls
+            assert interrupted is not None and len(decision_requests) == (2 if recover_after_graph else 1) and not wire.calls
+            if recover_after_graph:
+                import psycopg
+
+                assert AgentConversationService().inspect_turn(world_id=world, turn_id=interrupted.turn_id) == interrupted
+                with psycopg.connect(recovery_dsn) as conn:
+                    conn.execute(
+                        "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
+                        "WHERE world_id=%s AND turn_id=%s", (world, interrupted.turn_id),
+                    )
         response=client.post('/api/live/agent/turn',json=wire_request)
         if recovery_dsn:
             assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
             assert wire.adapter.turn.attempt == interrupted.attempt + 1
             assert wire.adapter.turn.graph_context_execution.events[:len(interrupted.graph_context_execution.events)] == interrupted.graph_context_execution.events
             assert sum(json.loads(req.content)['state'].get('surface') == 'plan' for req in decision_requests) == 1
+            if recover_after_graph:
+                assert sum(set(json.loads(req.content)['questions']) == {'graph_need'} for req in decision_requests) == 1
+                assert fresh_graph_acquisitions == [interrupted.attempt]
     if synthetic_guest:
         assert guarded
     if connected_mutation:
@@ -1216,8 +1261,13 @@ def _ordinary_native_case(
         failed=AgentConversationService().inspect_turn(world_id=world,turn_id=wire.adapter.turn.turn_id)
         assert failed.status=='interrupted' and failed.completion is None
         if failure == 'graph_opening_pointer_changed':
+            from application_state.agent_conversation.native_plan_graph_need import (
+                NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1,
+            )
+
             assert len(decision_requests) == 2 and not wire.calls and not opened_with_grant
-            assert failed.graph_context_execution.events[-1].kind == 'native_plan_graph_query_settled_v1'
+            graph_outcome = NativePlanGraphQuerySettledV1 if graph_choice == 'require_graph' else NativePlanGraphQueryClosedV1
+            assert type(failed.graph_context_execution.events[-1]) is graph_outcome
             return failed
         if failure == 'opening_timeout':
             from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
@@ -1724,7 +1774,8 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     assert len(requested) >= 2
 
 
-def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('graph_choice', ['require_graph', 'no_graph'])
+def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeypatch, graph_choice):
     from uuid import uuid4
     from apps.live_control_server.services import build_related_pages
     from application_state.agent_conversation import AgentConversationService, types as t
@@ -1743,10 +1794,16 @@ def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeyp
 
     monkeypatch.setattr(build_related_pages, 'discover', switch_conversation)
     failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
-        None, 'graph_opening_pointer_changed', False, ())
+        None, 'graph_opening_pointer_changed', False, (), graph_choice=graph_choice)
     [active] = replacement
     assert active != failed.conversation_id
     assert AgentConversationService().get_world_pointer(failed.world_id).active_conversation_id == active
+
+
+def test_plan_reclaims_the_committed_graph_opening_checkpoint(
+        lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn):
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+        native_read_admission_probes, recovery_dsn=application_state_dsn, recover_after_graph=True)
 
 
 def test_native_source_answer_with_synthetic_guest_principal(lane, tmp_path, monkeypatch, native_read_admission_probes):
