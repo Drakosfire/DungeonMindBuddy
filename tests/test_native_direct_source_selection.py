@@ -1577,12 +1577,12 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
 
 @pytest.mark.parametrize('outcome', [
     'complete', 'unavailable', 'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
-    'integrity-error', 'nomination-error',
+    'middle-deferred', 'deferred-integrity-error', 'integrity-error', 'nomination-error',
 ])
-def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
+def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     publication_lane, tmp_path, monkeypatch, outcome,
 ):
-    """A single ballot acquires two registered recap passages after both grants."""
+    """A single ballot acquires registered recap passages after their grants."""
     from dataclasses import replace
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
@@ -1599,14 +1599,20 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
         f'---\ntitle: First recap\n---\n\nÉphanna repaired the bridge.{detail}\n\nUnrelated first detail.\n',
         f'---\ntitle: Second recap\n---\n\nThe guard repaired the bridge.{detail}\n\nUnrelated second detail.\n',
     )
-    second_digest = sha256(bodies[1].encode()).hexdigest()
+    deferred_middle = outcome in {'middle-deferred', 'deferred-integrity-error'}
+    if deferred_middle:
+        bodies += ('---\ntitle: Third recap\n---\n\nThe patrol repaired the bridge.\n\nUnrelated third detail.\n',)
+    extra_sources = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
+    admission_positions = {'human-selected-source': 0} | {
+        digest: index for index, (digest, _) in enumerate(extra_sources, 1)
+    }
     published = {}
     publish_original = vnext.publish_native_text_source_evidence
 
     def publish(*args, **kwargs):
         request = kwargs['request']
-        if request.admission_id in ('human-selected-source', second_digest):
-            index = 0 if request.admission_id == 'human-selected-source' else 1
+        if request.admission_id in admission_positions:
+            index = admission_positions[request.admission_id]
             raw = bodies[index].encode()
             request = type(request).model_validate(request.model_dump() | {
                 'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
@@ -1665,7 +1671,7 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
 
     def open_spans(access, evidence_ids, **kwargs):
         nonlocal advance_epoch
-        if len(evidence_ids) == 2:
+        if len(evidence_ids) == len(bodies):
             adapter = adapters[-1]
             turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.turn.turn_id)
             selected = current_selection(turn)
@@ -1673,7 +1679,7 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                       if type(e) is NativeDirectSourceAuthorizedV1
                       and e.provider_attempt_id == selected.controller_attempt_id
                       and e.source_artifact_id in published]
-            assert len(grants) == 2
+            assert len(grants) == len(bodies)
             assert {g.source_artifact_id for g in grants} == set(published)
             assert not any(type(e) is NativeDirectSourceObservedV1
                            and e.authorization_event_id in {g.event_id for g in grants}
@@ -1690,19 +1696,20 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                     return reserve_actual(artifact, revision, proof, body_size)
 
                 kwargs['reserve_transfer'] = charge_before_first
-            if outcome == 'revoked-after-defer':
+            if outcome == 'revoked-after-defer' or deferred_middle:
                 selected_grants.extend(grants)
                 reserve_actual = kwargs['reserve_transfer']
+                deferred_ref = evidence_ids[1 if deferred_middle else 0]
 
-                def defer_first(artifact, revision, proof, body_size):
-                    if proof.evidence_ref_id == evidence_ids[0]:
+                def defer_one(artifact, revision, proof, body_size):
+                    if proof.evidence_ref_id == deferred_ref:
                         body_size = 2 * (proof.end_byte - proof.start_byte)
                     return reserve_actual(artifact, revision, proof, body_size)
 
-                kwargs['reserve_transfer'] = defer_first
+                kwargs['reserve_transfer'] = defer_one
         elif passage_batches and evidence_ids[0] in passage_batches[0]:
             retries.append(evidence_ids[0])
-            if outcome == 'integrity-error' and evidence_ids[0] == passage_batches[0][1]:
+            if outcome in {'integrity-error', 'deferred-integrity-error'} and evidence_ids[0] == passage_batches[0][1]:
                 raise PersistenceIntegrityError('Fixture second source integrity error')
         opened = original_spans(access, evidence_ids, **kwargs)
         if outcome == 'revoked-after-defer' and passage_batches and evidence_ids == (passage_batches[0][0],):
@@ -1711,15 +1718,17 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
                 space_id=access.space_id, source_artifact_id=revoked.source_artifact_id,
                 source_revision_id=revoked.source_revision_id,
             )
-        if len(evidence_ids) == 2:
+        if len(evidence_ids) == len(bodies):
             if outcome == 'integrity-error':
                 raise PersistenceIntegrityError('Fixture group integrity error after transfer')
             if outcome == 'epoch-changed':
                 advance_epoch = True
-            if outcome in {'wide-passage', 'revoked-after-defer'}:
+            if outcome == 'wide-passage':
                 assert opened.passages == (None, None)
-            if outcome == 'byte-limit-refusal':
+            if outcome in {'byte-limit-refusal', 'revoked-after-defer'}:
                 assert opened.passages[0] is None and opened.passages[1] is not None
+            if deferred_middle:
+                assert tuple(p is not None for p in opened.passages) == (True, False, True)
             if outcome == 'unavailable':
                 return replace(opened, passages=(opened.passages[0], None), complete=False)
         return opened
@@ -1745,15 +1754,16 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
         return client.post('/api/live/agent/turn', json=body)
 
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-        message='Who repaired the bridge?', native_body='direct_support', direct_source='session-9-and-10-recaps',
-        native_source_text=bodies[0], native_corpus_sources=((second_digest, bodies[1]),),
+        message='Who repaired the bridge?', native_body='direct_support',
+        direct_source='session-9-through-11-recaps' if deferred_middle else 'session-9-and-10-recaps',
+        native_source_text=bodies[0], native_corpus_sources=extra_sources,
         before_provider=lambda adapter, _: adapters.append(adapter), capture_pending=True, dispatch=send)
     events = case.turn.graph_context_execution.events
     grants = [e for e in events if type(e) is NativeDirectSourceAuthorizedV1
               and e.source_artifact_id in published]
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1
                 and e.authorization_event_id in {g.event_id for g in grants}]
-    assert len(published) == len(grants) == 2
+    assert len(published) == len(grants) == len(bodies)
     if outcome == 'nomination-error':
         assert not passage_batches
         assert nominations == [g.source_artifact_id for g in grants] * 2
@@ -1764,17 +1774,21 @@ def test_ordinary_two_direct_recaps_share_passage_read_and_reopen_citations(
     assert len(passage_batches) == 1
     if outcome == 'revoked-after-defer':
         assert retries == [passage_batches[0][0]]
+    elif deferred_middle:
+        assert retries == [passage_batches[0][1]]
     else:
         assert retries == (list(passage_batches[0])
                            if outcome in {'epoch-changed', 'wide-passage', 'integrity-error'} else [])
-    if outcome == 'integrity-error':
+    if outcome in {'integrity-error', 'deferred-integrity-error'}:
         first, = observed
         assert first.authorization_event_id == grants[0].event_id
         assert first.catalog.span_pin.evidence_ref_id == passage_batches[0][0]
         assert case.turn.status == 'interrupted' and case.turn.completion is None
         return
     assert [e.authorization_event_id for e in observed] == [g.event_id for g in grants]
-    expected_availability = (outcome != 'byte-limit-refusal', outcome not in {'unavailable', 'revoked-after-defer'})
+    expected_availability = (True,) * len(bodies) if deferred_middle else (
+        outcome != 'byte-limit-refusal', outcome not in {'unavailable', 'revoked-after-defer'},
+    )
     assert tuple(e.excerpt is not None for e in observed) == expected_availability
     available = [e for e in observed if e.excerpt is not None]
     if outcome == 'wide-passage':

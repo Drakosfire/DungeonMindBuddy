@@ -1378,10 +1378,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     if candidate['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'
                     or (read_optional_page and candidate['kind'] == 'Saved authored Worldbuilding page'
                         and candidate['label'] in optional_contents)}
-            if direct_source in {'session-9-recap', 'session-9-and-10-recaps'}:
+            if direct_source in {'session-9-recap', 'session-9-and-10-recaps', 'session-9-through-11-recaps'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
-                labels = ('Session 9 recap', 'Session 10 recap') if direct_source == 'session-9-and-10-recaps' else ('Session 9 recap',)
+                labels = {
+                    'session-9-recap': ('Session 9 recap',),
+                    'session-9-and-10-recaps': ('Session 9 recap', 'Session 10 recap'),
+                    'session-9-through-11-recaps': ('Session 9 recap', 'Session 10 recap', 'Session 11 recap'),
+                }[direct_source]
                 selected = {i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == DIRECT_RECAP_PASSAGE_KIND
                     and any(label in candidate['label'] for label in labels)}

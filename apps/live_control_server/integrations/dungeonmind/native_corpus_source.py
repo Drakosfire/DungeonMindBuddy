@@ -35,7 +35,9 @@ from application_state.agent_conversation.native_statement_input import canonica
 from application_state.agent_conversation.native_corpus import (
     NativeCorpusAuthorityV1,
     NativeCorpusCapture,
+    NativeCorpusExcerptV1,
     NativeCorpusMemberV1,
+    NativePublishedRecapCatalogV1,
     verify_native_source_body,
 )
 from application_state.world_catalog.service import reuse_world_read_connection
@@ -909,6 +911,13 @@ def _registered_recap_passage(prepared, source, passage):
         planning=_recap_passage_planning(prepared.access, pin))
 
 
+@dataclass(frozen=True)
+class _DirectRecapGroup:
+    epoch: int
+    results: tuple[tuple[NativePublishedRecapCatalogV1, NativeCorpusExcerptV1] | None, ...]
+    deferred_slots: frozenset[int]
+
+
 class DirectNativeSourceBatch:
     """Resolve consecutive direct grants against the admitted source catalog."""
 
@@ -952,8 +961,8 @@ class DirectNativeSourceBatch:
         source = self.prepared.direct_source_index.get(key)
         return source is not None and is_registered_recap(source)
 
-    def read_published_group(self, keys, *, user_text):
-        """Return a verified prefix, leaving deferred sources to single reads."""
+    def read_published_group(self, keys, *, user_text) -> _DirectRecapGroup | None:
+        """Read replayable slots together and leave single-only slots for fresh reads."""
         if not 2 <= len(keys) <= self.published_group_limit:
             raise ValueError("Direct recap group exceeds its single-wave limit")
         try:
@@ -963,12 +972,12 @@ class DirectNativeSourceBatch:
             # a later nomination or passage read fails.
             return None
 
-    def _read_published_group(self, keys, user_text):
+    def _read_published_group(self, keys, user_text) -> _DirectRecapGroup | None:
         from application_state.agent_conversation.corpus_source_search import terms
 
         query = set(terms(user_text))
         result = [None] * len(keys)
-        first_deferred = len(keys)
+        deferred_slots: set[int] = set()
 
         with ExitStack() as scope:
             fresh = _refresh_native_context(
@@ -995,12 +1004,9 @@ class DirectNativeSourceBatch:
                 positions = {pin.evidence_ref_id: index for index, _, _, pin in selected}
 
                 def reserve_replayable(artifact, revision, proof, body_size):
-                    nonlocal first_deferred
-                    if first_deferred < len(keys):
-                        return False
                     reserved = self.transfer_budget.reserve_with_replay(artifact, revision, proof, body_size)
                     if reserved is None:
-                        first_deferred = positions[proof.evidence_ref_id]
+                        deferred_slots.add(positions[proof.evidence_ref_id])
                     return reserved is True
 
                 passages = open_admitted_native_evidence_spans(
@@ -1008,21 +1014,27 @@ class DirectNativeSourceBatch:
                     reserve_transfer=reserve_replayable if self.transfer_budget is not None else None,
                 ).passages
                 for (index, source, selected_context, pin), passage in zip(selected, passages, strict=True):
-                    if index < first_deferred and passage is not None:
+                    if passage is not None:
                         if passage.pin != pin:
                             raise ValueError('Direct recap passage differs from its exact nomination')
                         result[index] = _registered_recap_passage(selected_context, source, passage)
         # A single fresh epoch brackets the whole group. Never settle a result
         # produced across a binding or authority change.
+        epoch = fresh.access.source_view.epoch
+        if not self.published_group_is_current(epoch):
+            return None
+        return _DirectRecapGroup(epoch, tuple(result), frozenset(deferred_slots))
+
+    def published_group_is_current(self, epoch: int) -> bool:
         with refresh_native_text_source_access_scope(
             repository=self.prepared.repository, context=self.prepared.access,
         ) as current:
-            if current.source_view.epoch != fresh.access.source_view.epoch:
-                return None
-        if fresh.resolve_identity(self.authority.managed_world_id) != fresh.binding:
+            if current.source_view.epoch != epoch:
+                return False
+        if self.prepared.resolve_identity(self.authority.managed_world_id) != self.prepared.binding:
             raise ValueError('Native source ownership changed during the selected recap read')
         _guest_access(self.prepared.principal, self.authority.managed_world_id)
-        return tuple(result[:first_deferred])
+        return True
 
     def _read_fresh(self, fresh, source_artifact_id, source_revision_id, content_sha256, user_text):
         from application_state.agent_conversation.native_corpus import build_native_full_document
