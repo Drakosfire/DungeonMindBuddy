@@ -97,7 +97,10 @@ smaller of 4,096 bytes and 80% of its substantive bytes. Use the published
 extent for that exact revision and content digest. Missing or conflicting
 metadata leaves the span unavailable. A reclaimed turn carries forward
 coverage recorded in its checkpoint. Its physical transfer count measures
-the current attempt. When ranges compete for the remaining allowance, keep
+the current attempt. A saved Graph statement may contain a shorter clause
+than the span it transferred. Reclaim restores that exact transfer extent
+with one pinned metadata batch for recorded recap statements. Ordinary turns
+take no such read. When ranges compete for the remaining allowance, keep
 split landmarks in a uniquely supported route window and favor the stronger
 later passage over a shorter adjacent candidate whose matched terms it
 already covers. [Held nomination and coverage evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)

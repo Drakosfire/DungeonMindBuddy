@@ -1373,6 +1373,55 @@ identical Graph records and zero previously covered items lost. Q06 reached
 saved a reply with no writer-selection vote. The rebased cap still needs
 ordinary cohort qualification before activation. [Live receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6168#issuecomment-7452597690)
 
+### Rebased cap cohort met the timing gate and missed ten evidence items
+
+At Buddy `7405d985676f`, the writer-off Build cohort reached **15/15 verified
+packets**, **62/72 evidence items**, **3,576 exact citation reopens**, and a
+**5.345 s** median to writer-ready. The retained `66fc64e9530` run had 53/72
+and a 9.248 s median. All 53 previously covered items survived and nine were
+added. The runs shared registered questions, Core `88c56794a85a`, Graph
+`rev:5c052d7d5bd8e97bfa06fcf161278905`, epoch 388, and their ordinary route.
+The different Buddy revisions and live Jev selections limit causal timing
+claims. The candidate made 1,965 bounded recap range reads, with zero whole
+recap requests and zero individual or union cap violations.
+
+| Case | Evidence | Exact reopens | Writer bytes | Jev calls | Source grant groups | App commit tags | Dispatch to ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q01 | 1/1 | 21 | 33,933 | 3 | 3 | 47 | 4.702 s |
+| Q02 | 2/2 | 369 | 228,718 | 6 | 6 | 89 | 7.950 s |
+| Q03 | 5/5 | 273 | 126,089 | 3 | 4 | 49 | 4.783 s |
+| Q04 | 4/4 | 487 | 206,827 | 3 | 4 | 49 | 5.647 s |
+| Q05 | 4/4 | 427 | 187,381 | 3 | 3 | 47 | 5.302 s |
+| Q06 | 6/8 | 443 | 243,613 | 5 | 6 | 71 | 7.007 s |
+| Q07 | 3/4 | 27 | 81,553 | 3 | 3 | 49 | 3.920 s |
+| Q08 | 5/5 | 542 | 262,236 | 7 | 8 | 95 | 11.201 s |
+| Q09 | 8/8 | 66 | 82,148 | 6 | 8 | 81 | 6.317 s |
+| Q10 | 3/6 | 36 | 78,117 | 3 | 4 | 52 | 3.981 s |
+| Q12 | 3/4 | 8 | 40,142 | 5 | 4 | 65 | 4.919 s |
+| Q13 | 2/3 | 67 | 83,433 | 3 | 4 | 52 | 4.062 s |
+| Q14 | 3/4 | 258 | 124,738 | 8 | 7 | 100 | 8.182 s |
+| Q15 | 9/9 | 515 | 206,421 | 5 | 5 | 71 | 6.963 s |
+| Q16 | 4/5 | 37 | 88,540 | 5 | 5 | 70 | 5.345 s |
+
+Source groups count contiguous authorization runs. App tags include recorded
+read-only commits. Q08 was slowest. The 68 metered Jev calls used 738,149
+input and 179,035 output tokens. Writer calls were intercepted locally. The
+run removed all 15 test conversations and both owned fixtures.
+
+The exact evidence set acquired physically and the set verified in the
+writer packet match in every case. The ten deficits are all acquisition
+gaps. The retained held run had all ten items. Four came from direct
+passages in Q06, Q07 and Q13, five came from lexical passages in Q10, Q14
+and Q16, and Q12 required both acquisition paths. For Q06, the held 8/8
+run acquired both missing items through direct
+reads. The rebased run granted both of the same exact source revisions and
+successfully read other passages. Both held ranges fit even when added to
+all recorded transfers for their revisions. One held range is a primary
+proof with one matching query term versus two for the chosen range. The
+other is absent from the retained primary nomination list. Reuse the held
+same-ballot direct passage behavior and verify proof eligibility before
+altering the cap. The 72/72 evidence gate remains open.
+
 ### The held keyword-window change did not repair the newer misses
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
