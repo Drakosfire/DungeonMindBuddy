@@ -2013,6 +2013,7 @@ class _ClaimFence:
                             "authorize_plan_jev_provider", "record_provider_outcome",
                             "record_plan_jev_retrieval_selection", "record_plan_requested_work_selection",
                             "record_plan_author_scope_observation",
+                            "_authorize_plan_graph_need", "_record_plan_graph_need_result",
                             "_transition_plan_graph_need",
                         }:
                             fields["checkpoint_handoff"] = self._checkpoint_handoff

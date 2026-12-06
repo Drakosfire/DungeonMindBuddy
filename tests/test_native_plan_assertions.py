@@ -852,6 +852,8 @@ def _ordinary_native_case(
             if set(body["questions"]) == {"graph_need"}:
                 assert not saved_page_only
                 assert len(decision_requests) == 2
+                if failure == 'graph_need_timeout':
+                    raise httpx2.ReadTimeout('synthetic Graph-need response unknown', request=req)
                 return httpx2.Response(200, request=req, json={
                     "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
                     "answers": {"graph_need": {"type": "choice", "choice": graph_choice, "confidence": 1,
@@ -1272,19 +1274,28 @@ def _ordinary_native_case(
                 graph_outcome = NativePlanGraphQuerySettledV1 if graph_choice == 'require_graph' else NativePlanGraphQueryClosedV1
             assert type(failed.graph_context_execution.events[-1]) is graph_outcome
             return failed
-        if failure == 'opening_timeout':
-            from application_state.agent_conversation.native_retrieval import NativePlanAuthorScopeAuthorizedV1
+        if failure in {'opening_timeout', 'graph_need_timeout'}:
+            from application_state.agent_conversation.native_retrieval import (
+                NativePlanAuthorScopeAuthorizedV1, NativePlanGraphNeedAuthorizedV1,
+            )
+            from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
             from application_state.agent_conversation.native_execution import NativePlanOpeningSelectedV1
+
+            graph_need = failure == 'graph_need_timeout'
+            authorization_type = NativePlanGraphNeedAuthorizedV1 if graph_need else NativePlanAuthorScopeAuthorizedV1
+            call_count = 2 if graph_need else 1
             events = failed.graph_context_execution.events
-            assert len(decision_requests) == 1 and not wire.calls
-            opening, = [e for e in events if type(e) is NativePlanAuthorScopeAuthorizedV1]
-            assert opening.intent_opening
+            assert len(decision_requests) == call_count and not wire.calls
+            authorization, = (e for e in events if type(e) is authorization_type)
+            if not graph_need:
+                assert authorization.intent_opening
             assert [e.outcome for e in events if type(e) is t.ProviderOutcomeEventV1
-                    and e.provider_attempt_id == opening.provider_attempt_id] == ['sdk_entered', 'outcome_unknown']
-            assert not any(type(e) in (NativePlanOpeningSelectedV1, NativeWriterAuthorizedV1) for e in events)
+                    and e.provider_attempt_id == authorization.provider_attempt_id] == ['sdk_entered', 'outcome_unknown']
+            assert not any(type(e) in (NativePlanGraphQueryStartedV1, NativePlanOpeningSelectedV1,
+                                       NativeWriterAuthorizedV1) for e in events)
             replay = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
             assert replay.status_code == 409
-            assert len(decision_requests) == 1 and not wire.calls
+            assert len(decision_requests) == call_count and not wire.calls
             assert AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
             assert lane.repo.get_head(world) == original_head
             return
@@ -1785,6 +1796,19 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
             for row in authorizations] == [1, 0, 0]
     assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
+    storage = logged['app_storage']
+    names = [row['operation'] for row in storage]
+    graph_need = storage[names.index('_authorize_plan_graph_need'):names.index('_record_plan_graph_need_result') + 1]
+    decision_appends = [row for row in graph_need if row['operation'] in {
+        '_authorize_plan_graph_need', 'record_provider_outcome', '_record_plan_graph_need_result',
+    }]
+    assert [row['operation'] for row in decision_appends] == [
+        '_authorize_plan_graph_need', 'record_provider_outcome', 'record_provider_outcome',
+        '_record_plan_graph_need_result',
+    ]
+    assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+            for row in decision_appends] == [1, 0, 0, 0]
+    assert all(row['metrics']['commit']['count'] == 1 for row in decision_appends)
     selections = {row['operation']: row['metrics']
                   for row in logged['app_storage'] if row['operation'] in {
                       'record_plan_author_scope_observation', 'record_plan_requested_work_selection',
@@ -2494,10 +2518,11 @@ def test_opening_app_proof_rejects_forged_accounting_with_unchanged_actual_sdk_b
         None, None, False, native_read_admission_probes, prospective=True, opening_accounting_probe=True)
 
 
+@pytest.mark.parametrize('failure', ['opening_timeout', 'graph_need_timeout'])
 def test_interrupted_actual_opening_retains_unknown_attempt_without_provider_replay(
-        lane, tmp_path, monkeypatch, native_read_admission_probes):
+        lane, tmp_path, monkeypatch, native_read_admission_probes, failure):
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
-        None, 'opening_timeout', False, native_read_admission_probes)
+        None, failure, False, native_read_admission_probes)
 
 
 def test_citation_closure_counts_distinct_evidence_across_reads(monkeypatch):

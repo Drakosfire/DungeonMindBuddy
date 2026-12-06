@@ -99,11 +99,8 @@ def eligible(turn):
             and choices[0].requested_work in {'discuss', 'clarify'} and not is_question(execution))
 
 
-def _after_graph_opening_event(execution, *, started):
+def _after_graph_opening_event(execution, *opening_events):
     from .build_related_pages import PlanPageCatalogObservedV1
-    from .native_plan_graph_need import (
-        NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryStartedV1,
-    )
     from .native_plan_opening import NativePlanAuthorScopeObservedV1
 
     if type(execution) is not SurfaceNativeExecutionV1:
@@ -111,17 +108,14 @@ def _after_graph_opening_event(execution, *, started):
     events = execution.events
     if events and type(events[-1]) is PlanPageCatalogObservedV1:
         events = events[:-1]
-    opening_events = ((NativePlanGraphQueryStartedV1,) if started
-                      else (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1))
     return (bool(events) and type(events[-1]) in opening_events
             and any(type(event) is NativePlanAuthorScopeObservedV1
                     and event.scope_observation.requested_work == 'discuss' for event in events))
 
 
-def eligible_opening(turn, *, graph_started=False):
+def _eligible_opening_turn(turn):
     from .authored_graph_references import native_references
     from .native_context import NativePlanRequestAdmissionV1
-    from .native_corpus import NativeBodySearchObservedV1, NativePlanRequestSearchAuthorizedV1
 
     execution = turn.graph_context_execution
     if (type(execution) is not SurfaceNativeExecutionV1
@@ -130,10 +124,30 @@ def eligible_opening(turn, *, graph_started=False):
             or turn.status != "running"):
         return False
     references = native_references(execution)
-    if references is not None and references.references:
+    return references is None or not references.references
+
+
+def eligible_graph_opening_checkpoint(turn, prospective):
+    from .native_plan_graph_need import (
+        NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryStartedV1,
+    )
+    from .native_retrieval import NativePlanGraphNeedAuthorizedV1
+
+    return _eligible_opening_turn(turn) and _after_graph_opening_event(
+        prospective, NativePlanGraphNeedAuthorizedV1, NativePlanGraphQueryStartedV1,
+        NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1,
+    )
+
+
+def eligible_opening(turn):
+    from .native_corpus import NativeBodySearchObservedV1, NativePlanRequestSearchAuthorizedV1
+    from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+
+    if not _eligible_opening_turn(turn):
         return False
-    return _after_graph_opening_event(execution, started=graph_started) or (
-        not graph_started and type(execution.policy.action) is NativePlanActionV3
+    execution = turn.graph_context_execution
+    return _after_graph_opening_event(execution, NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1) or (
+        type(execution.policy.action) is NativePlanActionV3
         and tuple(type(event) for event in execution.events) in (
             (), (NativePlanRequestSearchAuthorizedV1, NativeBodySearchObservedV1),
         )
@@ -288,7 +302,10 @@ class NativePlanSession:
                  authorize_transaction=None, validate_transaction=None):
         self.opening = opening
         self.build_ballot = build_ballot
-        self._graph_opening = opening and _after_graph_opening_event(expected.graph_context_execution, started=False)
+        from .native_plan_graph_need import NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1
+
+        self._graph_opening = opening and _after_graph_opening_event(
+            expected.graph_context_execution, NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)
         self._authorize_transaction = authorize_transaction
         self._validate_transaction = validate_transaction
         accepts = eligible_opening if opening else eligible

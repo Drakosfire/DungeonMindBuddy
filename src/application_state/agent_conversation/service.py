@@ -382,6 +382,16 @@ def _detach_retrieval_suffix(updated, runtime_view):
     })
 
 
+def _persist_plan_graph_step_locked(conn, turn, execution, *, image=None, start_checkpoint=False):
+    if image is None and not start_checkpoint:
+        image = repo.capture_retrieval_checkpoint(conn, turn)
+    if image is not None or start_checkpoint:
+        return repo.append_retrieval_checkpoint_with_image(
+            conn, turn, execution, start_checkpoint=start_checkpoint and image is None, guarded_image=image,
+        )
+    return repo.acknowledge_inline_jev_append(conn, turn, execution), None
+
+
 def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
                          revision, attempt, event):
     from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
@@ -2071,63 +2081,34 @@ class AgentConversationService:
         return validate_context_binding(context, execution)
 
     def _authorize_plan_graph_need(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, authorization, prepared_request):
+            expected_revision, expected_attempt, authorization, prepared_request,
+            checkpoint_handoff=None, runtime_view=None):
         """Admit one exact prepared Graph-need request under the live claim."""
         from .native_plan_graph_producer import validate_prepared_authorization
-        world_id = _world_id(world_id)
-        with _execution_append_transaction(lambda _name: nullcontext(),
-                validate_transaction=self._validate_transaction) as conn:
-            if self._authorize_transaction is not None:
-                self._authorize_transaction(conn, read_only=False)
-            turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
-            if turn is None or turn.conversation_id != conversation_id:
-                raise ApplicationStateNotFoundError('turn not found in verified World conversation')
-            if turn.status != 'running' or turn.revision != expected_revision or turn.attempt != expected_attempt:
-                raise ApplicationStateConflictError('Graph-need authorization is fenced by a stale claim')
-            now = repo.database_clock(conn)
-            if turn.claim_expires_at is None or turn.claim_expires_at <= now:
-                raise ApplicationStateConflictError('Graph-need claim has expired')
-            try:
-                prospective = validate_prepared_authorization(turn.graph_context_receipt,
-                    turn.graph_context_execution, authorization, prepared_request)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
-            if updated is None:
-                raise ApplicationStateConflictError('Graph-need claim expired during authorization')
-        return updated, True
+
+        def produce(receipt, execution):
+            return validate_prepared_authorization(receipt, execution, authorization, prepared_request)
+
+        return self._append_plan_graph_step(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt, produce=produce,
+            checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
 
     def _record_plan_graph_need_result(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, sdk_result):
+            expected_revision, expected_attempt, event_id, sdk_result,
+            checkpoint_handoff=None, runtime_view=None):
         """Persist the callback's typed result under the existing live claim.
 
         This private owner accepts no caller-selected choice or serialized result.
         Its only production caller must be the actual decision SDK callback.
         """
         from .native_plan_graph_producer import execution_with_sdk_result
-        world_id = _world_id(world_id)
-        with _execution_append_transaction(lambda _name: nullcontext(),
-                validate_transaction=self._validate_transaction) as conn:
-            if self._authorize_transaction is not None:
-                self._authorize_transaction(conn, read_only=False)
-            turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
-            if turn is None or turn.conversation_id != conversation_id:
-                raise ApplicationStateNotFoundError('turn not found in verified World conversation')
-            if turn.status != 'running' or turn.revision != expected_revision or turn.attempt != expected_attempt:
-                raise ApplicationStateConflictError('Graph-need result is fenced by a stale claim')
-            now = repo.database_clock(conn)
-            if turn.claim_expires_at is None or turn.claim_expires_at <= now:
-                raise ApplicationStateConflictError('Graph-need claim has expired')
-            try:
-                with storage_phase("execution_validation"):
-                    prospective = execution_with_sdk_result(turn.graph_context_receipt, turn.graph_context_execution,
-                        event_id=event_id, result=sdk_result)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
-            if updated is None:
-                raise ApplicationStateConflictError('Graph-need claim expired during result admission')
-        return updated, True
+
+        def produce(receipt, execution):
+            return execution_with_sdk_result(receipt, execution, event_id=event_id, result=sdk_result)
+
+        return self._append_plan_graph_step(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt, produce=produce,
+            checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
 
     def _complete_plan_graph_need_clarification(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):
@@ -2155,6 +2136,7 @@ class AgentConversationService:
                     turn.graph_context_execution, event_id=event_id)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
+            repo.finish_retrieval_checkpoint(conn, turn)
             updated = repo.complete_claimed_turn(conn, world_id=world_id, turn_id=turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 assistant_text=GRAPH_NEED_CLARIFICATION_QUESTION, completion=completion,
@@ -2167,15 +2149,27 @@ class AgentConversationService:
             expected_revision, expected_attempt, action, event_id, query=None, reason=None, source_authority=None,
             grant_event_id=None, checkpoint_handoff=None, runtime_view=None):
         """Commit the pending Graph transition under the live claim."""
-        from .native_plan_graph_need import NativePlanGraphQueryStartedV1
         from .native_plan_graph_producer import query_transition
-        from .native_plan_session import eligible_opening
+
+        def produce(receipt, execution):
+            _, prospective = query_transition(receipt, execution, action=action, event_id=event_id,
+                query=query, reason=reason, source_authority=source_authority, grant_event_id=grant_event_id)
+            return prospective
+
+        return self._append_plan_graph_step(world_id, conversation_id, turn_id,
+            expected_revision=expected_revision, expected_attempt=expected_attempt, produce=produce,
+            checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+
+    def _append_plan_graph_step(self, world_id, conversation_id, turn_id, *,
+            expected_revision, expected_attempt, produce, checkpoint_handoff, runtime_view):
+        """Own the committed prefix for consecutive Plan Graph-need and query appends."""
+        from .native_plan_session import eligible_graph_opening_checkpoint
+
         world_id = _world_id(world_id)
         can_handoff = type(checkpoint_handoff) is NativeCheckpointHandoff and type(runtime_view) is Turn
         owned = None
-        if can_handoff and action in {'settle', 'fail'}:
-            checkpoint = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision,
-                expected_attempt, final_event_types=(NativePlanGraphQueryStartedV1,))
+        if can_handoff:
+            checkpoint = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
             if checkpoint is not None and runtime_view is not checkpoint[0] and runtime_view == checkpoint[0]:
                 owned = checkpoint
         committed = None
@@ -2183,13 +2177,14 @@ class AgentConversationService:
                 validate_transaction=self._validate_transaction) as conn:
             if self._authorize_transaction is not None:
                 self._authorize_transaction(conn, read_only=False)
-            guarded_image = None
-            if owned is not None:
+            if can_handoff:
                 pointer = repo.lock_world_state(conn, world_id)
                 conversation = repo.lock_conversation(conn, world_id, conversation_id)
                 if (pointer is None or pointer.active_conversation_id != conversation_id
                         or conversation is None or conversation.status != 'active'):
-                    raise ApplicationStateConflictError('Graph transition lost its active conversation')
+                    raise ApplicationStateConflictError('Plan Graph append lost its active conversation')
+            guarded_image = None
+            if owned is not None:
                 turn, guarded_image = owned
                 repo.guard_retrieval_checkpoint(conn, turn, guarded_image)
             else:
@@ -2197,36 +2192,25 @@ class AgentConversationService:
             if turn is None or turn.conversation_id != conversation_id:
                 raise ApplicationStateNotFoundError('turn not found in verified World conversation')
             if turn.status != 'running' or turn.revision != expected_revision or turn.attempt != expected_attempt:
-                raise ApplicationStateConflictError('Graph transition is fenced by a stale claim')
+                raise ApplicationStateConflictError('Plan Graph append is fenced by a stale claim')
             now = repo.database_clock(conn)
             if turn.claim_expires_at is None or turn.claim_expires_at <= now:
-                raise ApplicationStateConflictError('Graph transition claim has expired')
+                raise ApplicationStateConflictError('Plan Graph claim has expired')
             try:
-                _event, prospective = query_transition(turn.graph_context_receipt, turn.graph_context_execution,
-                    action=action, event_id=event_id, query=query, reason=reason, source_authority=source_authority,
-                    grant_event_id=grant_event_id)
+                with storage_phase("execution_validation"):
+                    prospective = produce(turn.graph_context_receipt, turn.graph_context_execution)
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             matched_view = can_handoff and runtime_view is not turn and runtime_view == turn
-            start_checkpoint = (action in {'start', 'settle', 'close'} and matched_view
-                and eligible_opening(turn.model_copy(update={'graph_context_execution': prospective}),
-                                     graph_started=action == 'start'))
-            if guarded_image is None and not start_checkpoint and action in {'settle', 'fail'}:
-                # Recovery can finish a durable start without its in-process handoff.
-                guarded_image = repo.capture_retrieval_checkpoint(conn, turn)
-            if guarded_image is not None or start_checkpoint:
-                updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
-                    conn, turn, prospective, start_checkpoint=start_checkpoint and guarded_image is None,
-                    guarded_image=guarded_image)
-                if updated is not None and matched_view:
-                    if checkpoint is None:
-                        raise ApplicationStateIntegrityError('Plan opening has no committed Graph checkpoint')
-                    committed = updated, checkpoint
-                    updated = _detach_retrieval_suffix(updated, runtime_view)
-            else:
-                updated = repo.acknowledge_inline_jev_append(conn, turn, prospective)
+            start_checkpoint = (matched_view and guarded_image is None
+                and eligible_graph_opening_checkpoint(turn, prospective))
+            updated, checkpoint = _persist_plan_graph_step_locked(
+                conn, turn, prospective, image=guarded_image, start_checkpoint=start_checkpoint)
             if updated is None:
-                raise ApplicationStateConflictError('Graph claim expired during transition admission')
+                raise ApplicationStateConflictError('Plan Graph claim expired during append')
+            if checkpoint is not None and matched_view:
+                committed = updated, checkpoint
+                updated = _detach_retrieval_suffix(updated, runtime_view)
         if committed is not None:
             checkpoint_handoff.committed = committed
         return updated, True
@@ -2338,7 +2322,7 @@ class AgentConversationService:
                 if jev_checkpoint is not None or start_jev_checkpoint:
                     pointer = repo.lock_world_state(conn, world_id)
                     conversation = repo.lock_conversation(conn, world_id, conversation_id)
-                    if (pointer.active_conversation_id != conversation_id
+                    if (pointer is None or pointer.active_conversation_id != conversation_id
                             or conversation is None or conversation.status != "active"):
                         raise ApplicationStateConflictError("Jev append lost its active conversation")
                 # Fresh draft capture still holds the claim's row lock. The trace insert
@@ -3031,9 +3015,21 @@ class AgentConversationService:
                 elif (
                     type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None and type(event) is ProviderOutcomeEventV1
+                    and any(type(auth) is NativePlanGraphNeedAuthorizedV1
+                            and auth.provider_attempt_id == event.provider_attempt_id
+                            for auth in execution.events)
+                ):
+                    updated, checkpoint = _persist_plan_graph_step_locked(conn, turn, updated_execution)
+                    if (updated is not None and checkpoint is not None
+                            and type(_checkpoint_handoff) is NativeCheckpointHandoff
+                            and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
+                        committed = updated, checkpoint
+                        updated = _detach_retrieval_suffix(updated, _runtime_view)
+                elif (
+                    type(self) is AgentConversationService and type(turn) is Turn
+                    and turn.completion is None and type(event) is ProviderOutcomeEventV1
                     and event.outcome in {"sdk_entered", "response_received"}
-                    and any(type(auth) in (NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1,
-                                           NativePlanGraphNeedAuthorizedV1)
+                    and any(type(auth) in (NativePlanAuthorScopeAuthorizedV1, NativePlanOpeningAuthorizedV1)
                             and auth.provider_attempt_id == event.provider_attempt_id
                             for auth in execution.events)
                 ):

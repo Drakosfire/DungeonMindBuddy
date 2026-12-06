@@ -1193,6 +1193,7 @@ def test_shared_legacy_plan_action_builder_keeps_historical_mode(monkeypatch):
 @pytest.mark.parametrize('interrupted', [False, True])
 def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarification(
         source_adapter, lane, monkeypatch, tmp_path, application_state_dsn, interrupted):
+    import psycopg
     from fastapi import FastAPI
     from fastapi.testclient import TestClient
     from apps.live_control_server.routes import agent
@@ -1201,6 +1202,7 @@ def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarifi
     from apps.live_control_server.services.plan_graph_need_dispatch import PlanGraphNeedDispatch
     from apps.live_control_server.services import managed_world_graph_projection as managed, native_graph_reads
     from apps.live_control_server.integrations.dungeonmind import native_registry_source
+    from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_plan_graph_need import GRAPH_NEED_CLARIFICATION_QUESTION
 
     a = source_adapter
@@ -1249,6 +1251,15 @@ def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarifi
         async def handle_async_request(self, wire):
             pytest.fail('Uncertain Graph decision dispatched a writer')
     holder = {}
+    checkpoints_at_completion = []
+    finish = repository.finish_retrieval_checkpoint
+
+    def finish_clarification(conn, turn):
+        if turn.graph_context_execution.events[-1].kind == 'native_plan_graph_need_observed_v1':
+            checkpoints_at_completion.append(repository.capture_retrieval_checkpoint(conn, turn) is not None)
+        return finish(conn, turn)
+
+    monkeypatch.setattr(repository, 'finish_retrieval_checkpoint', finish_clarification)
     class Harness(PlanJevHarness):
         def execute(self, adapter, **kwargs):
             holder['adapter'] = adapter
@@ -1264,7 +1275,6 @@ def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarifi
     app = FastAPI(); app.include_router(agent.router, prefix='/api/live')
     with TestClient(app, client=('127.0.0.1', 42000), headers={'Authorization': 'Bearer ' + token}) as client:
         if interrupted:
-            import psycopg
             from apps.live_control_server.services import plan_graph_need_dispatch, agent_turn_service
             from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
             original = plan_graph_need_dispatch.settle_graph_need
@@ -1276,12 +1286,14 @@ def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarifi
             assert stopped.status_code == 503 and len(calls) == 2
             current = holder['adapter'].turn
             assert current.graph_context_execution.events[-1].kind == 'native_plan_graph_need_observed_v1'
+            assert holder['adapter'].fence.matches_pending_retrieval_checkpoint(current)
             with psycopg.connect(application_state_dsn) as conn:
                 conn.execute("UPDATE agent.turn SET claim_expires_at = clock_timestamp() - interval '1 second' WHERE world_id=%s AND turn_id=%s", (current.world_id, current.turn_id))
             monkeypatch.setattr(plan_graph_need_dispatch, 'settle_graph_need', original)
             monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare)
         first = client.post('/api/live/agent/turn', json=request.model_dump(mode='json', by_alias=True))
         assert first.status_code == 200, first.text + holder.get("failure", "")
+        assert checkpoints_at_completion == [not interrupted]
         monkeypatch.setattr(PlanGraphNeedDispatch, '__init__', prepare)
         data = first.json()
         assert data['answer']['text'] == GRAPH_NEED_CLARIFICATION_QUESTION
