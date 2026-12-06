@@ -2,9 +2,9 @@ import { createPlaySceneEditBridge } from "../agentEdit/playSceneEditBridge";
 import { usePublishPlaySceneEditBridge } from "../../agentInteraction/WorldAgentConversation";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
-import { PLAYABLE_ELEMENT_ID_HTML_ATTR, PLAYABLE_ELEMENT_KIND_HTML_ATTR } from "../../tiptap/playable/playableElementIdentity";
+import { createPortal } from "react-dom";
+import { playInlineSceneBody } from "./playInlineSceneBody";
 import { markdownToTiptapDoc } from "../../tiptap/markdown/markdownToTiptap";
-import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { tiptapJsonToSemanticMarkdown } from "../../tiptap/markdown/calloutMarkdown";
 import { semanticMarkdownSerializationDiagnostics } from "../../tiptap/markdown/semanticMarkdownSafety";
 import { SurfaceContextAction, SurfaceContextStatus } from "../../surfaceInteraction/contextHost";
@@ -22,7 +22,8 @@ const PlaySessionImageStudio = deferredComponent(() => import("./PlaySessionImag
 export function PlaySessionContentEditor({
   content,
   currentSceneId,
-  originLabel,
+  displayedSceneId,
+  bodyTarget,
   onAcceptedContent,
   onUnsubmittedChange,
   runRevision,
@@ -34,21 +35,17 @@ export function PlaySessionContentEditor({
   canPropose?: boolean;
   externalMutationBlocked?: boolean;
   currentSceneId: string | null;
-  originLabel: string;
+  displayedSceneId: string | null;
+  bodyTarget: HTMLDivElement | null;
   onAcceptedContent: (content: PlayRunContent) => void;
   onUnsubmittedChange: (hasUnsubmitted: boolean) => void;
 }) {
   const controller = usePlayRunContentController(content, onAcceptedContent, onUnsubmittedChange);
-  const [open, setOpen] = useState(false);
-  const [hasOpened, setHasOpened] = useState(false);
-  const [mode, setMode] = useState<"visual" | "markdown">("visual");
   const [editorEpoch, setEditorEpoch] = useState(0);
-  const [jumpCount, setJumpCount] = useState(0);
-  const editorRef = useRef<Editor | null>(null);
   const [visualEditor, setVisualEditor] = useState<Editor | null>(null);
-  const bindEditor = useCallback((editor: Editor | null) => { editorRef.current = editor; setVisualEditor(editor); }, []);
-  const split = useMemo(() => splitLeadingYamlFrontmatter(controller.state.draftMarkdown), [controller.state.draftMarkdown]);
-  const imported = useMemo(() => markdownToTiptapDoc(controller.state.draftMarkdown), [controller.state.draftMarkdown]);
+  const slice = useMemo(() => displayedSceneId ? playInlineSceneBody(controller.state.draftMarkdown, displayedSceneId) : null,
+    [controller.state.draftMarkdown, displayedSceneId]);
+  const imported = useMemo(() => slice ? markdownToTiptapDoc(slice.markdown) : null, [slice]);
   const identityKey = `${content.world_id}:${content.run_id}:${content.origin.playable_work_revision_id}:${content.origin.playable_content_sha256}`;
   const sceneEditorState = useRef({ content: controller.state.accepted, runRevision: runRevision ?? content.observed_run_revision,
     sceneId: currentSceneId, clean: !controller.hasUnsubmittedContent, allowed: canPropose && !externalMutationBlocked,
@@ -60,60 +57,70 @@ export function PlaySessionContentEditor({
   usePublishPlaySceneEditBridge(sceneEditBridge);
   const surfaceIdentity = buildSurfaceInteractionIdentity({ surfaceId: "play", instanceParts: ["play", content.world_id, content.run_id, content.origin.playable_artifact_id, String(content.origin.playable_revision), content.origin.playable_work_revision_id, content.origin.playable_content_sha256] });
 
-  const diagnostics = useCallback((doc: unknown): string[] => {
-    const semantic = semanticMarkdownSerializationDiagnostics(doc).map(item => item.message);
+  const updateFromVisual = useCallback((json: JSONContent, editor: Editor, meta: { programmatic: boolean }) => {
+    if (meta.programmatic || !slice || editor !== visualEditor) return;
     try {
-      const serialized = preserveLeadingYamlFrontmatter(
-        controller.state.accepted.markdown,
-        tiptapJsonToSemanticMarkdown(doc),
-      );
-      const importIssues = markdownToTiptapDoc(serialized).diagnostics.filter(item => item.level === "warning").map(item => item.message);
-      return [...new Set([...semantic, ...importIssues])];
+      const diagnostics = semanticMarkdownSerializationDiagnostics(json).map(item => item.message);
+      const body = tiptapJsonToSemanticMarkdown(json).trim();
+      const original = controller.state.draftMarkdown;
+      const markdown = original.slice(0, slice.start) + (body ? "\n\n" + body : "") + "\n\n" + original.slice(slice.end);
+      controller.changeDraft(markdown, diagnostics);
     } catch (error) {
-      return [...new Set([...semantic, error instanceof Error ? error.message : "Markdown could not be serialized safely."])];
+      controller.changeDraft(controller.state.draftMarkdown, [error instanceof Error ? error.message : "Could not save this scene edit."]);
     }
-  }, [controller.state.accepted.markdown]);
+  }, [slice, visualEditor, controller.changeDraft, controller.state.draftMarkdown]);
 
-  const updateFromVisual = useCallback((json: JSONContent, _editor: Editor, meta: { programmatic: boolean }) => {
-    if (meta.programmatic) return;
-    try {
-      const body = tiptapJsonToSemanticMarkdown(json);
-      const markdown = preserveLeadingYamlFrontmatter(controller.state.accepted.markdown, body);
-      controller.changeDraft(markdown, diagnostics(json));
-    } catch (error) {
-      controller.changeDraft(controller.state.draftMarkdown, [error instanceof Error ? error.message : "Markdown could not be serialized safely."]);
-    }
-  }, [controller.changeDraft, controller.state.accepted.markdown, controller.state.draftMarkdown, diagnostics]);
-
-  useEffect(() => {
-    if (!open || !hasOpened || jumpCount === 0 || !currentSceneId || !editorRef.current) return;
-    const editor = editorRef.current;
-    let selection: number | null = null;
-    editor.state.doc.descendants((node, position) => {
-      if (node.type.name === "heading" && node.attrs.playableElementKind === "scene" && node.attrs.playableElementId === currentSceneId) {
-        selection = position + 1;
-        return false;
-      }
-      return true;
-    });
-    if (selection === null) return;
-    editor.commands.setTextSelection(selection);
-    editor.commands.focus();
-    const heading = Array.from(editor.view.dom.querySelectorAll(`[${PLAYABLE_ELEMENT_KIND_HTML_ATTR}="scene"]`))
-      .find(element => element.getAttribute(PLAYABLE_ELEMENT_ID_HTML_ATTR) === currentSceneId);
-    heading?.scrollIntoView({ block: "center", behavior: "smooth" });
-  }, [currentSceneId, hasOpened, jumpCount, mode, open]);
-
-  const openEditor = () => {
-    setOpen(value => !value);
-    setHasOpened(true);
-  };
-  const mediaIdentity = `${identityKey}:${currentSceneId ?? "none"}`;
+  const mediaIdentity = `${identityKey}:${displayedSceneId ?? "none"}`;
   const [mediaTarget, setMediaTarget] = useState<string | null>(null);
   useEffect(() => { setMediaTarget(null); }, [mediaIdentity]);
   const mediaVersion = `${controller.state.accepted.edition_revision_id ?? "pinned"}:${controller.state.draftGeneration}:${controller.state.editorRevision}:${runRevision ?? content.observed_run_revision}`;
-  const mediaCanEdit = !externalMutationBlocked && open && mode === "visual" && ["saved", "dirty"].includes(controller.state.saveState)
+  const canRender = bodyTarget && bodyTarget.dataset.sceneId === displayedSceneId && imported
     && !imported.diagnostics.some(item => item.level === "warning");
+  const clickPosition = useRef<{ left: number; top: number } | null>(null);
+  const [activeBody, setActiveBody] = useState<HTMLDivElement | null>(null);
+  const editEnabled = Boolean(canRender && !externalMutationBlocked && controller.state.saveState !== "recovering");
+  useEffect(() => {
+    if (!editEnabled || !bodyTarget) return;
+    const reader = bodyTarget.nextElementSibling;
+    if (!(reader instanceof HTMLElement)) return;
+    reader.tabIndex = 0;
+    reader.setAttribute("aria-label", "Scene body. Press Enter to edit.");
+    const activate = (event: MouseEvent | KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("a, button, input, select, summary, [role=button]")) return;
+      if (event instanceof KeyboardEvent && event.key !== "Enter") return;
+      clickPosition.current = event instanceof MouseEvent && event.detail > 0
+        ? { left: event.clientX, top: event.clientY } : null;
+      setActiveBody(bodyTarget);
+    };
+    const exit = (event: KeyboardEvent) => {
+      if (event.key !== "Escape" || event.defaultPrevented) return;
+      setActiveBody(null);
+      setMediaTarget(null);
+      requestAnimationFrame(() => reader.focus());
+    };
+    reader.addEventListener("click", activate);
+    reader.addEventListener("keydown", activate);
+    bodyTarget.addEventListener("keydown", exit);
+    return () => {
+      reader.removeAttribute("tabindex");
+      reader.removeAttribute("aria-label");
+      reader.removeEventListener("click", activate);
+      reader.removeEventListener("keydown", activate);
+      bodyTarget.removeEventListener("keydown", exit);
+    };
+  }, [bodyTarget, editEnabled]);
+  const editing = activeBody === bodyTarget && bodyTarget !== null;
+  useEffect(() => {
+    if (!visualEditor || !editing || mediaTarget !== null) return;
+    const frame = requestAnimationFrame(() => {
+      if (visualEditor.isDestroyed) return;
+      const position = clickPosition.current;
+      clickPosition.current = null;
+      visualEditor.commands.focus((position && visualEditor.view.posAtCoords(position)?.pos) || "start");
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [visualEditor, editing, mediaTarget]);
+  const mediaCanEdit = Boolean(canRender && !externalMutationBlocked && ["saved", "dirty"].includes(controller.state.saveState));
 
   const discardDraftForLatest = () => {
     controller.useLatestDiscardingDraft();
@@ -133,15 +140,19 @@ export function PlaySessionContentEditor({
   return (
     <>
     <PlaySurfaceContext id="play-editor-context" order={30} identity={surfaceIdentity}>
-      <SurfaceContextAction disabled={externalMutationBlocked} type="button" aria-label={open ? "Close editor" : "Edit session"} title={open ? "Close editor" : "Edit session"} aria-expanded={open} onClick={openEditor}>{open ? "Close" : "Edit"}</SurfaceContextAction>
-      <SurfaceContextAction type="button" aria-label="Open Image Studio" aria-expanded={mediaTarget === mediaIdentity} disabled={externalMutationBlocked || ["recovering", "unknown", "conflict", "storage-error"].includes(controller.state.saveState)}
-        onClick={() => { setOpen(true); setHasOpened(true); setMode("visual"); setJumpCount(value => value + 1); setMediaTarget(mediaIdentity); }}>Images</SurfaceContextAction>
+      {canRender && <SurfaceContextAction type="button" aria-label="Open Image Studio" aria-expanded={mediaTarget === mediaIdentity}
+        disabled={!mediaCanEdit} onClick={() => { setActiveBody(bodyTarget); setMediaTarget(mediaIdentity); }}>Images</SurfaceContextAction>}
       <SurfaceContextStatus data-testid="play-canvas-save-status" tone={controller.state.saveState === "saved" ? "neutral" : "warning"}><span tabIndex={0} title={savedLabel}>{controller.state.saveState === "saved" ? "Saved" : savedLabel}</span></SurfaceContextStatus>
     </PlaySurfaceContext>
     {mediaTarget === mediaIdentity && visualEditor ? (
         <PlaySessionImageStudio key={mediaIdentity} editor={visualEditor} identity={mediaIdentity} version={mediaVersion}
           canEdit={mediaCanEdit} onClose={() => setMediaTarget(null)} />
     ) : null}
+    {canRender && editing && createPortal(<PlaySessionVisualEditor
+      content={imported.doc}
+      editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
+      documentKey={`${mediaIdentity}:${controller.state.editorRevision}:${editorEpoch}`}
+      onUpdate={updateFromVisual} onEditorChange={setVisualEditor} />, bodyTarget)}
     <section className="play-session-content" data-save-state={controller.state.saveState} aria-label="Play session copy">
 
       {controller.state.message ? <p className="play-session-content__message" role={controller.state.saveState === "invalid" || controller.state.saveState === "rejected" || controller.state.saveState === "storage-error" ? "alert" : "status"}>{controller.state.message}</p> : null}
@@ -166,51 +177,9 @@ export function PlaySessionContentEditor({
         </section>
       ) : null}
 
-      {hasOpened ? (
-        <div className="play-session-content__editor" hidden={!open} data-testid="play-session-copy-editor">
-          <div className="play-session-content__toolbar">
-            <div role="group" aria-label="Session editor mode">
-              <button type="button" aria-pressed={mode === "visual"} onClick={() => setMode("visual")}>Visual</button>
-              <button type="button" aria-pressed={mode === "markdown"} onClick={() => setMode("markdown")}>Markdown</button>
-            </div>
-            {mode === "visual" ? currentSceneId ? <button type="button" onClick={() => setJumpCount(value => value + 1)}>Go to current scene</button> : <span>No current scene selected</span> : null}
-          </div>
-          {split.frontmatter ? <details className="play-session-content__frontmatter"><summary>Preserved document metadata</summary><pre>{split.frontmatter}</pre></details> : null}
-          {mode === "visual" ? (
-            imported.diagnostics.some(item => item.level === "warning") ? (
-              <div className="play-session-content__blocked" role="alert">
-                <p>This session copy contains Markdown that the visual editor cannot preserve safely. Edit its body in Markdown mode.</p>
-                <ul>{imported.diagnostics.filter(item => item.level === "warning").map((item, index) => <li key={`${item.message}:${index}`}>{item.message}</li>)}</ul>
-              </div>
-            ) : (
-                <PlaySessionVisualEditor
-                  content={imported.doc}
-                  editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
-                  documentKey={`${identityKey}:${controller.state.editorRevision}:${editorEpoch}:visual`}
-                  onUpdate={updateFromVisual}
-                  onEditorChange={bindEditor}
-                />
-            )
-          ) : (
-            <textarea
-              aria-label="Session copy Markdown"
-              data-testid="play-session-copy-markdown"
-              value={split.markdown}
-              disabled={externalMutationBlocked || controller.state.saveState === "recovering"}
-              onChange={event => {
-                const markdown = preserveLeadingYamlFrontmatter(controller.state.accepted.markdown, event.target.value);
-                const parsed = markdownToTiptapDoc(markdown);
-                controller.changeDraft(markdown, parsed.diagnostics.filter(item => item.level === "warning").map(item => item.message));
-              }}
-              spellCheck={false}
-            />
-          )}
-          <div className="play-session-content__footer">
-            <span>Session copy · revision {controller.state.accepted.edition_revision} · {originLabel.replace(/^Created from saved /, "From ")}</span>
-            {controller.state.saveState === "invalid" || controller.state.saveState === "rejected" ? <button type="button" onClick={() => { controller.resetDraftFromAccepted(); setEditorEpoch(value => value + 1); }}>Discard draft</button> : null}
-          </div>
-        </div>
-      ) : null}
+      {controller.state.saveState === "invalid" || controller.state.saveState === "rejected"
+        ? <button type="button" onClick={() => { controller.resetDraftFromAccepted(); setEditorEpoch(value => value + 1); }}>Discard draft</button>
+        : null}
     </section>
     </>
   );

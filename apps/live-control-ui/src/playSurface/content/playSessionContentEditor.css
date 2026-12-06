@@ -35,15 +35,15 @@
 .play-session-content__toolbar [role="group"] { display: flex; gap: .4rem; }
 .play-session-content__frontmatter { margin: .4rem 0 .8rem; border: 1px solid #43536b; border-radius: .5rem; padding: .55rem .7rem; color: #aebed2; }
 .play-session-content__frontmatter pre { max-height: 12rem; overflow: auto; white-space: pre-wrap; }
-.play-session-content__visual { max-width: 100%; min-height: 22rem; overflow: auto; border: 1px solid #57667b; border-radius: .5rem; background: #f7ebd4; color: #29251e; padding: clamp(1rem, 3vw, 2rem); }
-.play-session-content__visual .ProseMirror { min-height: 20rem; outline: none; }
-.play-session-content__visual .ProseMirror :is(h1, h2, h3, h4, h5, h6) { color: inherit; }
-.play-session-content__visual .ProseMirror:focus { outline: 2px solid #d7a83f; outline-offset: .35rem; }
-.play-session-content__visual .ProseMirror > *:first-child { margin-top: 0; }
-.play-session-content__visual .ProseMirror > *:last-child { margin-bottom: 0; }
-.play-session-content__editor textarea { display: block; width: 100%; min-height: 55vh; resize: vertical; box-sizing: border-box; border: 1px solid #718096; border-radius: .5rem; background: #10151d; color: #e8edf4; padding: .8rem; font: .92rem/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; }
-.play-session-content__blocked { border: 1px solid #bd7957; border-radius: .5rem; padding: .6rem .9rem; background: #422f2b; color: #ffe2d4; }
-.play-session-content__footer { margin-top: .65rem; color: #9baec5; font-size: .8rem; }
+.play-inline-scene-reader[tabindex="0"] { min-height: 1.5em; cursor: text; }
+.play-inline-scene-target:empty { display: none; }
+.play-inline-scene-target:has([data-markdown-editor-status="ready"]) + .play-inline-scene-reader { display: none; }
+.play-session-content__visual,
+.play-session-content__visual .ProseMirror { min-width: 0; padding: 0; }
+.play-session-content__visual .ProseMirror { min-height: 1.5em; }
+.play-session-content__visual .ProseMirror:focus-visible { outline: 2px solid #896626; outline-offset: .25rem; }
+.play-session-content__visual .ProseMirror > :first-child { margin-top: 0; }
+.play-session-content__visual .ProseMirror > :last-child { margin-bottom: 0; }
 .play-session-content__review { margin: .7rem 1rem 1rem; padding: .8rem; border: 1px solid #bd7957; border-radius: .55rem; background: #2a2430; }
 .play-session-content__review h2 { margin: 0; font-size: 1rem; }
 .play-session-content__review details { margin: .6rem 0; border: 1px solid #536279; border-radius: .4rem; padding: .45rem; }

@@ -265,18 +265,6 @@ function playPublicationAuthority(input: {
   };
 }
 
-function pinnedSourceCue(
-  run: AnyPlayRunRecord,
-  snapshot: NativeRunbookReadyV2["snapshot"],
-): string {
-  const sourceKind = "kind" in snapshot ? snapshot.kind : "record" in snapshot ? snapshot.record.kind : null;
-  const version = run.playable_revision;
-  if (sourceKind === "plan") return `Created from saved Plan version ${version}`;
-  if (sourceKind === "runbook") return `Created from saved Runbook version ${version}`;
-  if (sourceKind === "worldbuilding_source") return `Created from saved Worldbuilding source version ${version}`;
-  return `Created from saved source version ${version}`;
-}
-
 function PlaySurfacePublisher({
   admittedRun,
   runQuery,
@@ -1176,6 +1164,7 @@ function PlayRuntimePage() {
   const onInspectedSceneChange = useCallback((sceneId: string | null) => {
     setInspected(activeRunId && sceneId ? { runId: activeRunId, sceneId } : null);
   }, [activeRunId]);
+  const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
     ? inspected.sceneId : undefined;
   const publication = playPublicationAuthority({ admittedRun, runQuery });
@@ -1239,7 +1228,8 @@ function PlayRuntimePage() {
             key={sessionCopyIdentity}
             content={v2Deck.effectiveContent}
             currentSceneId={v2Deck.currentSceneId}
-            originLabel={pinnedSourceCue(v2Deck.run, v2Deck.snapshot)}
+            displayedSceneId={inspectedSceneId ?? v2Deck.currentSceneId}
+            bodyTarget={sceneBodyTarget}
             onAcceptedContent={onAcceptedSessionContent}
             onUnsubmittedChange={onSessionDraftStateChange}
             runRevision={v2Deck.run.run_revision}
@@ -1252,6 +1242,7 @@ function PlayRuntimePage() {
           ) : null}
           <PlayCurrentMomentCockpit
             onInspectedSceneChange={onInspectedSceneChange}
+            onSceneBodyTarget={v2Deck.effectiveContent ? setSceneBodyTarget : undefined}
             key={v2Deck.run.run_id}
             deck={v2Deck}
             externalMutationBlocked={tableHeld}
