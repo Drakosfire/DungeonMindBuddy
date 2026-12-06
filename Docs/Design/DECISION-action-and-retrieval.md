@@ -838,11 +838,20 @@ Ordinary Plan now settles consecutive saved-page choices from one ballot togethe
 In a local fixed-response pair against `ad48353567f`, two Plan pages used **four to two** Content body reads, **38 to 18** SELECT tags, **six to one** commit tags, and **two to one** full Turn copies in acquisition. Neither arm decoded a full Turn in those scopes. The totals include the old host reads before App append. All three Jev requests, the ordered evidence, and the 4,209-byte writer request matched exactly. The ordinary completion check reopened both cited passages. The measured read scopes totaled **39.9 → 7.8 ms**. Dispatch to writer-ready was **990.4 → 969.3 ms** in the single local pair.
 
 The ordinary mixed Plan ballot also selects Graph support and a bounded
-source section. The Graph observation commits first, the two pages settle in
-one ordered batch, and the source section keeps its own grant and outcome.
-The writer-off pair preserved all four Jev requests and the 5,213-byte
-writer packet. The ordinary saved reply reopened both page passages, the
-Graph support, and the source section exactly. [Mixed-ballot check](../../tests/test_plan_authored_references.py)
+source section. The Graph observation commits first. Complete page settlement
+can append the existing passage grants for the immediately following run from
+the same ballot. Core reads only those exact committed grants and writes their
+outcomes afterward. A failed page settles the successful page prefix without
+granting further reads. An interruption after the combined commit retains the
+pages and outstanding grants, and ordinary replay refuses to reopen them.
+
+Two alternating writer-off pairs held the four Jev requests, ordered evidence,
+and 5,213-byte writer packet exact. Page settlement and passage admission fell
+from **two commits to one**, **27 SELECTs to 15**, and **four mutations to two**.
+Their combined App time fell from **15.2 to 7.8 ms** in both run orders.
+Dispatch-to-writer-ready moved in opposite directions across the pairs. The
+ordinary saved reply reopened both page passages, the Graph support, and the
+source section exactly. [Mixed-ballot and interruption checks](../../tests/test_plan_authored_references.py)
 
 A second-hop variant settles the Graph and pages first. A different
 controller attempt selects the source section only after that first
