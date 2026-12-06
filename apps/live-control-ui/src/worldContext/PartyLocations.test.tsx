@@ -19,6 +19,11 @@ it("moves a member independently and leaves the group's location intact", () => 
   const onChange = vi.fn();
   render(<PartyLocations references={references} progress={progress} disabled={false} onChange={onChange} onOpen={vi.fn()} />);
   fireEvent.change(screen.getByLabelText("Move Baergrom"), { target: { value: "ent:edge" } });
-  expect(onChange).toHaveBeenCalledWith({ party_positions: { "ent:baergrom": { group: null, location: "ent:edge" } } });
+  expect(onChange).toHaveBeenCalledWith({ party_positions: { "ent:baergrom": { group: "Salvage", location: "ent:edge" } } });
   expect(progress.group_locations).toEqual({ Salvage: "ent:exchange" });
+  fireEvent.change(screen.getByLabelText("Move Salvage"), { target: { value: "ent:edge" } });
+  expect(onChange).toHaveBeenLastCalledWith({
+    group_locations: { Salvage: "ent:edge" },
+    party_positions: { "ent:baergrom": { group: "Salvage", location: null } },
+  });
 });

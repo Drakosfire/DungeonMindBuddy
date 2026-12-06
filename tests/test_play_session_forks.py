@@ -115,7 +115,7 @@ def test_party_locations_save_individual_and_group_positions_without_moving_curr
         "group_locations": {"Exchange": "ent:exchange", "Bath House": "ent:bathhouse"},
         "party_positions": {
             "ent:bonogo": {"group": "Exchange", "location": None},
-            "ent:baergrom": {"group": None, "location": "ent:edge"},
+            "ent:baergrom": {"group": "Exchange", "location": "ent:edge"},
         },
     }
     saved = admit(progress)
@@ -127,7 +127,7 @@ def test_party_locations_save_individual_and_group_positions_without_moving_curr
 @pytest.mark.parametrize("change, field", [
     ({"group_locations": {"Unknown": "ent:edge"}}, "group_locations"),
     ({"party_positions": {"ent:bonogo": {"group": "Unknown", "location": None}}}, "party_positions"),
-    ({"party_positions": {"ent:bonogo": {"group": "Exchange", "location": "ent:edge"}}}, "party_positions"),
+    ({"party_positions": {"ent:bonogo": {"group": None, "location": None}}}, "party_positions"),
     ({"party_positions": {"ent:bonogo": {"group": None, "location": "not a graph ID"}}}, "party_positions"),
 ])
 def test_party_locations_reject_unknown_groups_or_invalid_assignments(change, field):

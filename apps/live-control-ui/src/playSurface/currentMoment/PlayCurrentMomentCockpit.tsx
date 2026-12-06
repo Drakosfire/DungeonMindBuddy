@@ -227,7 +227,7 @@ function WorldReferenceSceneCard({ partyContext, ...props }: ComponentProps<type
   return <>
     <SceneCard {...props} onActivateGraphNode={activateNode} />
     {(references.length > 0 || partyContext) && <WorldContextPanel title="Scene context" references={references} onOpen={activateNode}>
-      {partyContext && <PartyLocations {...partyContext} onOpen={activateNode} />}
+      {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
     </WorldContextPanel>}
   </>;
 }

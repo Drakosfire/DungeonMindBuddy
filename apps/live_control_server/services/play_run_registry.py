@@ -697,7 +697,7 @@ def _admit_progress_v2(
             not graph_id(actor)
             or (position.group is not None and position.group not in canonical.group_scene_ids)
             or (position.location is not None and not graph_id(position.location))
-            or ((position.group is None) == (position.location is None))
+            or (position.group is None and position.location is None)
         ):
             reject("party_positions")
     forks = {fork.fork_id: fork for fork in canonical.session_forks}
