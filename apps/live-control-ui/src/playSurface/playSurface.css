@@ -685,6 +685,7 @@
   font: .85rem/1.4 var(--ui-font-body, system-ui, sans-serif);
 }
 
+.play-context-rail[hidden] { display: none; }
 .play-context-rail .world-context-panel { margin: 0; padding: .65rem; }
 .play-cockpit-center .play-context-rail :is(h3, h4) { margin: 0; }
 .play-context-rail .world-context-panel__group { margin-top: .4rem; }
@@ -697,7 +698,7 @@
 }
 
 @media (min-width: 65rem) {
-  .play-context-layout:has(> .play-context-rail) {
+  .play-context-layout:has(> .play-context-rail:not([hidden])) {
     grid-template-columns: minmax(0, 1fr) min(var(--context-width, max(12rem, 27%)), 32%);
   }
   .play-context-rail {

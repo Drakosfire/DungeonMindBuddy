@@ -799,7 +799,17 @@ it("keeps Plan context available across cards and removes it without changing th
   window.history.replaceState({}, "", location);
   vi.spyOn(liveApi, "getNativeGraphCatalog").mockResolvedValue(nativeGraphActivationFixture().catalog);
   render(<SelectedWorldProvider locationSnapshot={location}><GraphEnabledAgentPlanPage owner={owner} /></SelectedWorldProvider>);
-  const context = within(await screen.findByRole("complementary", { name: "Plan context" }));
+  const panel = await screen.findByRole("complementary", { name: "Plan context" });
+  const context = within(panel);
+  const toggle = screen.getByRole("button", { name: "Context", exact: true });
+  expect(toggle).toHaveAttribute("aria-controls", panel.closest(".world-plan-context-rail")?.id);
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "false");
+  expect(panel).not.toBeVisible();
+  expect(panel.closest(".world-plan-context-layout")).not.toHaveClass("has-scene-context");
+  fireEvent.click(toggle);
+  expect(toggle).toHaveAttribute("aria-expanded", "true");
+  expect(panel).toBeVisible();
   expect(context.queryByRole("searchbox")).not.toBeInTheDocument();
   fireEvent.click(context.getByRole("button", { name: "Add World reference" }));
   expect(context.getByRole("searchbox", { name: "Find an object" })).toBeVisible();

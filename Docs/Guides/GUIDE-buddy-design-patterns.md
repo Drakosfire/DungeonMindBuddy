@@ -48,7 +48,9 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
 - Put common actions where the work happens. In Plan and Play context, show
   a direct **+ Add** action even when the panel is empty. It opens
   search and results inside the corresponding Plan or Scene context panel.
-  Keep attached references visible and bound the initial result list.
+  Keep attached references visible and bound the initial result list. The
+  surface toolbar’s **Context** button hides or reopens the whole column,
+  including its resize handle, and gives the page the released space.
 - Put item actions beside their target. A saved reference can open its World
   object from its own row. Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned

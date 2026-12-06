@@ -1,5 +1,6 @@
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
+import { WorldContextRailToggle } from "../worldContext/WorldContextRailToggle";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
 import { planContextEntries, worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
@@ -38,7 +39,7 @@ import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
 import type { Editor, JSONContent } from "@tiptap/core";
 import { EditorContent } from "@tiptap/react";
 import { PAGE_COMPOSER_EXTENSIONS, PageComposerTools, pageComposerActions } from "../tiptap/pageComposer/PageRow";
@@ -446,6 +447,8 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 }
 
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
+  const contextRailId = useId();
+  const [contextExpanded, setContextExpanded] = useState(true);
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -2609,6 +2612,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
           Toolbox
         </button>}
+        {status === "ready" && !sourceEditing && <WorldContextRailToggle expanded={contextExpanded}
+          controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} />}
         {sceneEncounterContext && !cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
           && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
           <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
@@ -2959,7 +2964,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!pendingRecovery) setError(null);
               setMessage(null);
             }} /> : null}
-          <div className={status === "ready" && !sourceEditing ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
+          <div className={status === "ready" && !sourceEditing && contextExpanded ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
           <div className="world-plan-visual-editor" hidden={sourceEditing && !cardsViewActive}>
           {!composing && !cardsViewActive && !sourceEditing && documentId && savedBasis.status === "verified"
             && !savedPlanDirty && !fidelityBlocked && !composerDisabledReason(markdown) ? (
@@ -3130,7 +3135,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </EditablePlanCitationContext.Provider>
           </PlanSurfaceCanvasFrame>
           </div>
-          <div className="world-plan-context-rail">
+          <div id={contextRailId} className="world-plan-context-rail" hidden={!contextExpanded}>
           {status === "ready" && !sourceEditing && <RailResizeHandle label="Resize Plan context" owner=".world-plan-context-layout"
             property="--context-width" edge="left" min={176} />}
           {status === "ready" && !sourceEditing && <PlanContextPanel title="Plan context" worldId={worldId}
