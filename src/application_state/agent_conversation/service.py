@@ -381,6 +381,31 @@ def _detach_retrieval_suffix(updated, runtime_view):
     })
 
 
+def _take_jev_outcome_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
+                                 revision, attempt, outcome):
+    from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
+    from .types import PlanJevProviderAuthorizedV1
+
+    owned = handoff.take(world_id, conversation_id, turn_id, revision, attempt)
+    if owned is None or type(runtime_view) is not Turn or owned[0] is runtime_view or owned[0] != runtime_view:
+        return None
+    # Only the controller's immediate lifecycle can use this admission. A
+    # different attempt or an intervening record needs the current storage.
+    execution = owned[0].graph_context_execution
+    if (type(execution) is not SurfaceNativeExecutionV1
+            or type(execution.policy.action) not in (*NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1)
+            or not execution.events):
+        return None
+    events = execution.events
+    last = events[-1]
+    if (type(last) is ProviderOutcomeEventV1 and last.outcome == "sdk_entered"
+            and last.provider_attempt_id == outcome.provider_attempt_id and len(events) > 1):
+        last = events[-2]
+    if isinstance(last, PlanJevProviderAuthorizedV1) and last.provider_attempt_id == outcome.provider_attempt_id:
+        return owned
+    return None
+
+
 def _pending_provider_checkpoint(owned, provider_attempt_id, *, context_phase='writer_selection', prior_outcomes=()):
     """Reuse only the exact predecessor of the pending provider step."""
     from .types import ProviderAttemptAuthorizedEventV5
@@ -1993,8 +2018,17 @@ class AgentConversationService:
         return repo.lock_turn(conn, world_id, turn_id)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
-                                  locked_turn=None, acknowledge_inline=False):
-        """Reuse a locked Turn only while it remains private to admission."""
+                                  locked_turn=None):
+        updated, _ = self._persist_execution_append_with_checkpoint(
+            conn, world_id=world_id, turn_id=turn_id, expected_revision=expected_revision,
+            execution=execution, locked_turn=locked_turn,
+        )
+        return updated
+
+    def _persist_execution_append_with_checkpoint(self, conn, *, world_id, turn_id,
+                                                   expected_revision, execution, locked_turn=None,
+                                                   acknowledge_inline=False):
+        """Return the existing checkpoint acknowledgement when the append has one."""
         from .native_execution import BuildPendingExecutionV1, NativeBuildActionV1, NativePlayActionV1, SurfaceNativeExecutionV1
 
         checkpoint_surface = (type(execution) is BuildPendingExecutionV1
@@ -2006,12 +2040,12 @@ class AgentConversationService:
             previous = locked_turn if locked_turn is not None else self._lock_execution_append_turn(conn, world_id, turn_id)
             if previous is None or (previous.world_id, previous.turn_id, previous.revision) != (
                     world_id, turn_id, expected_revision):
-                return None
-            return repo.append_retrieval_checkpoint(conn, previous, execution)
+                return None, None
+            return repo.append_retrieval_checkpoint_with_image(conn, previous, execution)
         if acknowledge_inline:
-            return repo.acknowledge_inline_jev_append(conn, locked_turn, execution)
+            return repo.acknowledge_inline_jev_append(conn, locked_turn, execution), None
         return repo.update_graph_execution(conn, world_id=world_id, turn_id=turn_id,
-            expected_revision=expected_revision, execution=execution)
+            expected_revision=expected_revision, execution=execution), None
 
     def _materialize_execution_source(self, materialize, conn, turn):
         return materialize(conn, turn)
@@ -2204,13 +2238,20 @@ class AgentConversationService:
         from .plan_authoring import lock_authoring_writer,validate_authoring_writer
         from .types import BuildOpeningIntentSelectedV1, BuildRequestedWorkResolutionV1
         opening_checkpoint = None
-        if type(_checkpoint_handoff) is NativeCheckpointHandoff:
+        outcome_checkpoint = None
+        if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
             owned = _checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision,
                 expected_attempt, final_event_types=(BuildOpeningIntentSelectedV1,))
-            if (owned is not None and type(event) is BuildRequestedWorkResolutionV1
+            if (owned is not None
                     and type(_runtime_view) is Turn and _runtime_view is not owned[0] and _runtime_view == owned[0]
                     and owned[0].graph_context_execution.events[-1].controller_attempt_id == event.controller_attempt_id):
                 opening_checkpoint = owned
+        elif (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
+                and type(event) is ProviderOutcomeEventV1):
+            outcome_checkpoint = _take_jev_outcome_checkpoint(
+                _checkpoint_handoff, _runtime_view, world_id, conversation_id, turn_id,
+                expected_revision, expected_attempt, event,
+            )
         measure = _measure or (lambda _name: nullcontext())
         if _connection is not None:
             transaction = nullcontext(_connection)
@@ -2233,6 +2274,14 @@ class AgentConversationService:
                     turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                         expected_revision=expected_revision, expected_attempt=expected_attempt,
                         guarded_prefix=opening_checkpoint)
+                elif outcome_checkpoint is not None:
+                    turn, image = outcome_checkpoint
+                    pointer = repo.lock_world_state(conn, world_id)
+                    conversation = repo.lock_conversation(conn, world_id, conversation_id)
+                    if (pointer.active_conversation_id != conversation_id
+                            or conversation is None or conversation.status != "active"):
+                        raise ApplicationStateConflictError("Jev outcome lost its active conversation")
+                    repo.guard_retrieval_checkpoint(conn, turn, image)
                 else:
                     turn = (_claimed_draft_turn if _connection is not None and _claimed_draft_turn is not None
                             else self._lock_execution_append_turn(conn, world_id, turn_id))
@@ -2831,6 +2880,13 @@ class AgentConversationService:
                 if opening_checkpoint is not None:
                     with measure("first_jev_send_prospective_validation"):
                         updated_execution = self._validate_pending_retrieval_suffix(conn, turn, (event,))
+                elif outcome_checkpoint is not None:
+                    from .native_execution import _validate_owned_context_binding
+
+                    with storage_phase("execution_validation"), measure("first_jev_send_prospective_validation"):
+                        owned_outcome = ProviderOutcomeEventV1.model_validate(event.model_dump(mode="python"))
+                        updated_execution = _validate_owned_context_binding(turn.graph_context_receipt,
+                            execution.model_copy(update={"events": [*execution.events, owned_outcome]}))
                 elif type(execution) in (SurfaceNativeExecutionV1, BuildPendingExecutionV1):
                     with measure("first_jev_send_prospective_validation"):
                         updated_execution = self._bind_execution_append(turn.graph_context_receipt,
@@ -2874,12 +2930,13 @@ class AgentConversationService:
                     retain_work_checkpoint = pending_work_requests_evidence(event, execution.policy, allow_missing_target=True)
                     if retain_work_checkpoint and work_checkpoint is None:
                         work_checkpoint = repo.capture_retrieval_checkpoint(conn, turn)
-                if work_checkpoint is not None:
+                guarded_image = outcome_checkpoint[1] if outcome_checkpoint is not None else work_checkpoint
+                if guarded_image is not None:
                     updated, checkpoint = repo.append_retrieval_checkpoint_with_image(
-                        conn, turn, updated_execution, guarded_image=work_checkpoint)
-                    if updated is not None and retain_work_checkpoint:
+                        conn, turn, updated_execution, guarded_image=guarded_image)
+                    if updated is not None and (outcome_checkpoint is not None or retain_work_checkpoint):
                         if checkpoint is None:
-                            raise ApplicationStateIntegrityError('Work resolution has no committed checkpoint image')
+                            raise ApplicationStateIntegrityError('Retrieval append has no committed checkpoint image')
                         committed = (updated, checkpoint)
                         updated = _detach_retrieval_suffix(updated, _runtime_view)
                 elif (
@@ -2889,10 +2946,14 @@ class AgentConversationService:
                     and (native_plan_decision
                          or (native_surface_retrieval and type(execution.policy.action) is NativePlayActionV1))
                 ):
-                    updated = self._persist_execution_append(
+                    updated, checkpoint = self._persist_execution_append_with_checkpoint(
                         conn, world_id=world_id, turn_id=turn_id, expected_revision=expected_revision,
                         execution=updated_execution, locked_turn=turn, acknowledge_inline=True,
                     )
+                    if (checkpoint is not None and type(_checkpoint_handoff) is NativeCheckpointHandoff
+                            and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
+                        committed = updated, checkpoint
+                        updated = _detach_retrieval_suffix(updated, _runtime_view)
                 elif (
                     type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None and type(event) is ProviderOutcomeEventV1
@@ -3009,13 +3070,15 @@ class AgentConversationService:
             event=authorization, duplicate_key="provider_attempt_id", plan_jev_writer_proof=producer_proof,plan_authoring_reservation=authoring_reservation)
 
     def authorize_plan_jev_provider(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, authorization, producer_proof):
+            expected_revision, expected_attempt, authorization, producer_proof,
+            checkpoint_handoff=None, runtime_view=None):
         from .types import PlanJevProviderAuthorizedV1
         if not isinstance(authorization, PlanJevProviderAuthorizedV1):
             raise ApplicationStateValidationError("Typed Plan Jev authorization required")
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            event=authorization, duplicate_key="provider_attempt_id", plan_jev_input_proof=producer_proof)
+            event=authorization, duplicate_key="provider_attempt_id", plan_jev_input_proof=producer_proof,
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def record_plan_jev_retrieval_selection(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, selection, producer_proof):
@@ -3115,11 +3178,14 @@ class AgentConversationService:
         outcome: ProviderOutcomeEventV1,
         opening_authorization=None,
         measure=None,
+        checkpoint_handoff=None,
+        runtime_view=None,
     ) -> tuple[Turn, bool]:
         return self._append_graph_execution_event(
             world_id, conversation_id, turn_id, expected_revision=expected_revision,
             expected_attempt=expected_attempt, event=outcome, duplicate_key="event_id",
             opening_authorization=opening_authorization, _measure=measure,
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view,
         )
 
     def record_build_section_inclusion(

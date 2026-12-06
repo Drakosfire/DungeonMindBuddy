@@ -1819,10 +1819,18 @@ class _ClaimFence:
     """Serialize event appends with renewals through one moving APP fence."""
 
     def __init__(self, service: AgentTurnExecutionPersistencePort, turn: Turn, *, trace=None, pending_build_access=None) -> None:
+        from application_state.agent_conversation.native_execution import (
+            NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1,
+        )
+
         self.service = service
         self.trace = trace
         self.pending_build_access = pending_build_access
-        self._checkpoint_handoff = NativeCheckpointHandoff() if pending_build_access is not None else None
+        execution = turn.graph_context_execution
+        ordinary_jev = (type(service) is AgentConversationService
+            and type(execution) is SurfaceNativeExecutionV1
+            and type(execution.policy.action) in (*NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1))
+        self._checkpoint_handoff = NativeCheckpointHandoff() if pending_build_access is not None or ordinary_jev else None
         self.renewer = _TurnClaimRenewer(service, turn, trace=trace, checkpoint_handoff=self._checkpoint_handoff)
 
     @property
@@ -1997,7 +2005,12 @@ class _ClaimFence:
                         return updated, fresh
                 else:
                     if self._checkpoint_handoff is not None and type(self.service) is AgentConversationService:
-                        if method_name in {
+                        if self.pending_build_access is None and method_name in {
+                            "authorize_plan_jev_provider", "record_provider_outcome",
+                        }:
+                            fields["checkpoint_handoff"] = self._checkpoint_handoff
+                            fields["runtime_view"] = current
+                        elif method_name in {
                             "authorize_native_direct_sources", "observe_native_direct_sources",
                             "authorize_native_body_reads", "observe_native_body_reads",
                             "authorize_native_body_search", "observe_native_body_search",

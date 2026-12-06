@@ -1421,6 +1421,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert appended.count("native_retrieval_authorized_v1") == 1
         assert [event.play_intent_opening for event in stored.graph_context_execution.events
                 if event.kind == "native_retrieval_authorized_v1"] == [True, None]
+        outcomes = [row for row in logged['app_storage'] if row['operation'] == 'record_provider_outcome']
+        # The first ballot is inline. The acquisition ballot follows the
+        # durable source preparation and owns a checkpoint through transport.
+        assert len(outcomes) >= 4
+        assert all('turn_decode_validation' not in row['metrics']
+                   and row['metrics']['commit']['count'] == 1 for row in outcomes[2:4])
         assert appended.index("native_direct_source_observed_v1") < appended.index(conclusion.kind)
         assert "native_direct_source_authorized_v1" in appended
         assert "native_direct_source_observed_v1" in appended
@@ -1462,6 +1468,53 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             Path(destination).write_text(json.dumps(dict(response={key:response.model_dump(mode='json',by_alias=True)[key] for key in ('play_context','graph')},
                 request=request.model_dump(mode='json',by_alias=True),
                 provenance=stored.provenance.model_dump(mode='json',by_alias=True)),ensure_ascii=False,indent=2)+'\n')
+
+
+@pytest.mark.parametrize("drift", ["marker", "expiry"])
+def test_play_checkpoint_fences_the_next_jev_before_sdk_entry(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, drift,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_retrieval_checkpoint
+    clock = repository.database_clock
+    refused = []
+
+    def inject_drift(conn, turn, image):
+        authorization = turn.graph_context_execution.events[-1]
+        assert type(authorization) is NativeRetrievalAuthorizedV1 and not authorization.play_intent_opening
+        refused.append((turn.world_id, turn.turn_id, authorization.provider_attempt_id))
+        if drift == "marker":
+            with conn.transaction(force_rollback=True):
+                assert conn.execute(
+                    "UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                    (turn.turn_id,),
+                ).rowcount == 1
+                return guard(conn, turn, image)
+        guard(conn, turn, image)
+
+        def expired(connection):
+            monkeypatch.setattr(repository, "database_clock", clock)
+            assert connection is conn
+            return turn.claim_expires_at
+
+        monkeypatch.setattr(repository, "database_clock", expired)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", inject_drift)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    [(world_id, turn_id, attempt_id)] = refused
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"interrupted", "failed"}
+    assert not any(
+        type(event) is t.ProviderOutcomeEventV1 and event.provider_attempt_id == attempt_id
+        and event.outcome in {"sdk_entered", "response_received"}
+        for event in reopened.graph_context_execution.events
+    )
 
 
 @pytest.mark.parametrize("mode", ["graph", "work"])
