@@ -153,14 +153,15 @@ const HIDDEN_PLAN_TOOLBAR_SECTIONS = [
 ] as const;
 const DeferredSessionStart=deferredComponent(()=>import('../playSurface/StartRunPanel').then(module=>({default:module.StartRunPanel})),'Start session');
 
-function PlanSceneContext({ scene, controls, onRemove }: {
+function PlanSceneContext({ scene, worldId, controls, onRemove }: {
+  worldId: string;
   scene: { bodyContent: JSONContent[] };
   controls?: ReactNode;
   onRemove?: (reference: WorldContextReference) => void;
 }) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   return <WorldContextPanel title="Scene context" references={worldContextReferences(scene.bodyContent)}
-    onOpen={activateNode} controls={controls} onRemove={onRemove} />;
+    onOpen={activateNode} controls={controls} onRemove={onRemove} content={scene.bodyContent} worldId={worldId} />;
 }
 
 function markdownFidelityWarnings(
@@ -2984,7 +2985,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </form>
           </details>}
           {focusedCardEditable && navigationScenes.filter(scene => scene.id === navigationSceneId).map(scene => (
-            <PlanSceneContext key={scene.id} scene={scene} onRemove={editor?.isEditable ? reference => {
+            <PlanSceneContext key={scene.id} scene={scene} worldId={worldId} onRemove={editor?.isEditable ? reference => {
               const active = editorRef.current;
               if (!active || !isCurrentEditTarget() || structureProtectionRef.current || fidelityBlocked
                 || authoringHoldRef.current) return;

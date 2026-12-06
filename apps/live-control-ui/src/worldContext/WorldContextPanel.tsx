@@ -1,15 +1,23 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
+import type { JSONContent } from "@tiptap/core";
+import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
+import { worldContextMaterial } from "./worldContextMedia";
 import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextReferences";
 import "./worldContextPanel.css";
 
-export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children }: {
+export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId }: {
   title: "Scene context" | "Document context";
   references: readonly WorldContextReference[];
   onOpen: (nodeId: string, trigger: HTMLElement) => void;
   onRemove?: (reference: WorldContextReference) => void;
   controls?: ReactNode;
+  content?: readonly JSONContent[];
+  worldId?: string | null;
   children?: ReactNode;
 }) {
+  const [mapsOpen, setMapsOpen] = useState(false);
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const { maps, sources } = worldContextMaterial(content ?? []);
   return (
     <aside className="world-context-panel" aria-label={title}>
       <h3>{title}</h3>
@@ -27,7 +35,17 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
           </ul>
         </div>;
       })}
-      {!references.length && <p>No World references yet.</p>}
+      {maps.length > 0 && <details className="world-context-panel__group"
+        onToggle={event => setMapsOpen(event.currentTarget.open)}>
+        <summary>Maps</summary>
+        {mapsOpen && <ReadOnlyBodyContent content={maps} sceneWorldId={worldId} />}
+      </details>}
+      {sources.length > 0 && <details className="world-context-panel__group"
+        onToggle={event => setSourcesOpen(event.currentTarget.open)}>
+        <summary>Source passages</summary>
+        {sourcesOpen && <ReadOnlyBodyContent content={sources} sceneWorldId={worldId} />}
+      </details>}
+      {!references.length && !maps.length && !sources.length && <p>No World references yet.</p>}
       {children}
       {controls}
     </aside>
