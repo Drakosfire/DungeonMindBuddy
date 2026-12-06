@@ -7,8 +7,8 @@ from .native_plan_graph_need import NativePlanGraphNeedInputV1, NativePlanGraphN
 from .native_retrieval import NativePlanGraphNeedAuthorizedV1
 
 
-def observed_from_sdk_result(context, execution, *, event_id, result):
-    """Construct an observation only from a typed SDK result and admitted prefix.
+def execution_with_sdk_result(context, execution, *, event_id, result):
+    """Validate the execution extended by a typed SDK result.
 
     The transaction owner must call this from its trusted SDK callback; this
     function cannot establish that an arbitrary caller supplied the SDK result.
@@ -32,8 +32,7 @@ def observed_from_sdk_result(context, execution, *, event_id, result):
         envelope_sha256=auth.envelope_sha256, result_json=raw,
         result_sha256=sha256(raw.encode('utf-8')).hexdigest(), choice=choice)
     prospective = execution.model_copy(update={'events': [*execution.events, observed]})
-    validate_context_binding(context, prospective)
-    return observed
+    return validate_context_binding(context, prospective)
 
 
 def clarification_terminal(context, execution, *, event_id):
