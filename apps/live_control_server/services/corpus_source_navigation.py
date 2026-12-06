@@ -1077,21 +1077,23 @@ class NativeBodyNavigation:
                             grant = row[1]
                             return grant.source_artifact_id, grant.source_revision_id, grant.content_sha256
 
-                        for published, selected_group in groupby(
-                            direct_group, key=lambda row: batch.published_choice(source_key(row)),
+                        for kind, selected_group in groupby(
+                            direct_group, key=lambda row: batch.group_kind(source_key(row)),
                         ):
                             for chunk in batched(selected_group, batch.published_group_limit):
                                 issued = observed_native_source_reads(chunk)
                                 group = None
-                                keys = tuple(source_key(row) for row in chunk)
-                                if published and len(chunk) > 1:
+                                if kind == 'published_recap' and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
-                                        group = batch.read_published_group(keys, user_text=user_text)
-                                elif len(keys) >= 3:
+                                        group = batch.read_published_group(
+                                            tuple(source_key(row) for row in chunk), user_text=user_text,
+                                        )
+                                elif kind == 'body' and len(chunk) >= 3:
                                     announced = []
                                     with measure('native_source_materialization'), measure('native_direct_body_shared_scope'):
-                                        group = batch.read_body_group(keys, before_read=lambda: announced.append(next(issued)))
+                                        group = batch.read_body_group(tuple(source_key(row) for row in chunk),
+                                            before_read=lambda: announced.append(next(issued)))
                                     issued = chain(announced, issued)
                                 read_since_batch = False
                                 for slot, (_, grant, _) in enumerate(issued):

@@ -1620,20 +1620,21 @@ class DirectNativeSourceBatch:
             self.fresh_epoch = epoch
         return self.fresh_index.get(key)
 
-    def published_choice(self, key):
-        if self.reserve_transfer is not None and self.transfer_budget is None:
-            return False
+    def group_kind(self, key):
         source = self.prepared.direct_source_index.get(key)
-        return source is not None and is_registered_recap(source)
+        if source is None:
+            return 'single'
+        if not is_recap_artifact(source.source_artifact):
+            return 'body'
+        if is_registered_recap(source) and (self.reserve_transfer is None or self.transfer_budget is not None):
+            return 'published_recap'
+        return 'single'
 
     def read_body_group(self, keys, *, before_read) -> _DirectSourceGroup | None:
         """Reuse one exact source epoch for consecutive direct non-recap reads."""
         # Opening and rechecking a shared scope only removes work with three
         # or more sources. Use the existing direct wave bound for retained bodies.
-        if not 3 <= len(keys) <= self.published_group_limit or any(
-            (source := self.prepared.direct_source_index.get(key)) is None
-            or is_recap_artifact(source.source_artifact) for key in keys
-        ):
+        if not 3 <= len(keys) <= self.published_group_limit:
             return None
         results = []
         failure = None

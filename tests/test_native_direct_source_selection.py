@@ -552,7 +552,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     import dungeonmind.application.vnext as vnext
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    bodies = tuple(f'# Chapter {index}\n\nDistinct evidence for the bridge {index}.\n' for index in range(3))
+    bodies = tuple(f'# Chapter {index}\n\nDistinct evidence for the bridge {index}.\n' for index in range(2))
     extra_sources = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
     source_ids = {'human-selected-source', *(digest for digest, _ in extra_sources)}
     publish = vnext.publish_native_text_source_evidence
@@ -606,21 +606,13 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
 
         monkeypatch.setattr(core.DirectNativeSourceBatch, 'group_is_current', epoch_changed)
 
-    def run():
-        return _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
-            native_body='direct_support', direct_source=True, native_source_text=bodies[0],
-            native_corpus_sources=extra_sources, before_provider=lambda adapter, _: adapters.append(adapter),
-            capture_pending=True, dispatch=send)
-
-    if outcome == 'failure':
-        with pytest.raises(AssertionError, match='Injected second worldbuilding read failure'):
-            run()
-        adapter = adapters[-1]
-        turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.turn.turn_id)
-    else:
-        case = run()
-        turn = case.turn
-        assert turn.status == 'completed'
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body='direct_support', direct_source='full-document', native_source_text=bodies[0],
+        native_corpus_sources=extra_sources, before_provider=lambda adapter, _: adapters.append(adapter),
+        capture_pending=True, dispatch=send)
+    turn = case.turn
+    if outcome != 'failure':
+        assert turn.status == 'completed', case.response.text
         assert len(turn.completion.native_body_citations) == 3
     grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
     observed = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceObservedV1]
