@@ -73,7 +73,7 @@ describe("Inline Play card editor", () => {
     const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
     vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
     render(<InlineEditor content={rich} />);
-    await user.click(screen.getByRole("button", { name: "Add World reference" }));
+    expect(screen.getByRole("button", { name: "Choose Edge" })).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Other World" }));
     expect(screen.getByRole("alert")).toHaveTextContent("Choose an object from this session’s World.");
     expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
