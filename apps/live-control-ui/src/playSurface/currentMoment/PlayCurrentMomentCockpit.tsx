@@ -463,6 +463,8 @@ export function PlayCurrentMomentCockpit({
   const [beatCollapsed, setBeatCollapsed] = useState(narrowPlayViewport);
   const [glanceCollapsed, setGlanceCollapsed] = useState(true);
   const [moreOpen, setMoreOpen] = useState(false);
+  const [partyOpen, setPartyOpen] = useState(false);
+  const partyTrigger = useRef<HTMLButtonElement>(null);
   const [notesOpen, setNotesOpen] = useState(false);
   const [progressRejection, setProgressRejection] = useState<string | null>(null);
   const [exactRereadSucceeded, setExactRereadSucceeded] = useState(false);
@@ -837,6 +839,8 @@ export function PlayCurrentMomentCockpit({
   const groupCheckpoints = Object.entries(run.progress.group_scene_ids ?? {});
   const switchGroup = (name: string, scene: NativeRunbookSceneV2) => {
     if (!mutationsOpen || mutationStatus === "saving" || activeFork) return;
+    const trigger = partyTrigger.current;
+    const panel = trigger?.parentElement?.querySelector('[role="dialog"]');
     const saved = { ...run.progress.group_scene_ids };
     if (run.progress.active_group && currentScene) saved[run.progress.active_group] = currentScene.id;
     void replaceProgress({
@@ -845,7 +849,12 @@ export function PlayCurrentMomentCockpit({
       active_group: name,
       current_beat_id: scene.beatId,
       current_scene_id: scene.id,
-    });
+    }, { onSaved: () => {
+      if (!panel?.isConnected) return;
+      const focused = panel.ownerDocument.activeElement;
+      if (panel.contains(focused) || focused === panel.ownerDocument.body) trigger?.focus();
+      setPartyOpen(false);
+    } });
   };
 
   const makeSceneCurrent = (scene: NativeRunbookSceneV2, focusAfterSave = false) => {
@@ -1046,21 +1055,32 @@ export function PlayCurrentMomentCockpit({
 
       <PlaySurfaceContext id="play-cockpit-context" order={20} identity={surfaceIdentity}>
         <ContentsToggle buttonRef={scenesNavbarToggleRef} className="surface-context-action play-surface-context__outline" label="Contents" controls="play-outline-body" onKeyDown={event => dismissSurfacePanelOnEscape(event, "scenes")} onToggle={toggleOutline} expanded={!beatCollapsed} />
+        <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
+            hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
+            onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
         <SurfaceContextSelect data-guided-control="progress" className="play-surface-context__scene" aria-label="Inspect scene" value={inspectedScene?.id ?? currentScene?.id ?? ""}
           onChange={event => { const scene = sceneInAnyBeat(deck, event.target.value); if (scene) openInspect(scene); }}>
           {!currentScene ? <option value="">Choose scene</option> : null}
           {deck.beats.map(beat => <optgroup key={beat.id} label={beat.title}>{beat.scenes.map(scene => <option key={scene.id} value={scene.id}>{!activeFork && scene.id === currentScene?.id ? "Current: " : ""}{scene.title}</option>)}</optgroup>)}
         </SurfaceContextSelect>
         {workspace.kind === "scene-inspect" ? <SurfaceContextAction className="play-surface-context__return" type="button" aria-label="Return to current" title={`Return to current scene: ${currentTitle ?? "none"}`} onClick={closeToCurrent}>Current</SurfaceContextAction> : null}
-        {worldOwnedRun && <details>
-          <summary>Party groups{run.progress.active_group ? ` · ${run.progress.active_group}` : ""}</summary>
+        {worldOwnedRun && <SurfaceContextPopover
+          open={partyOpen} onOpenChange={setPartyOpen} title="Party groups" className="play-party-menu"
+          trigger={<button className="surface-context-action play-party-menu__trigger" ref={partyTrigger} type="button" aria-haspopup="dialog" aria-expanded={partyOpen}
+            aria-label={run.progress.active_group ? `Party groups · ${run.progress.active_group}` : "Party groups"}
+            title={run.progress.active_group ? `Active group: ${run.progress.active_group}` : "Party groups"}
+            onClick={() => setPartyOpen(open => !open)}>Party{run.progress.active_group ? ` · ${run.progress.active_group}` : ""}</button>}>
+          <div className="play-party-menu__groups">
           {groupCheckpoints.map(([name, sceneId]) => {
             const scene = sceneInAnyBeat(deck, sceneId);
-            return scene && <SurfaceContextAction key={name} disabled={!mutationsOpen || saving || Boolean(activeFork) || name === run.progress.active_group}
-              onClick={() => switchGroup(name, scene)}>Resume {name}</SurfaceContextAction>;
+            return scene && <SurfaceContextAction key={name} aria-label={`Resume ${name}`} disabled={!mutationsOpen || saving || Boolean(activeFork) || name === run.progress.active_group}
+              onClick={() => switchGroup(name, scene)}>
+              Resume {name}<span className="play-party-menu__scene">{scene.title}</span>
+            </SurfaceContextAction>;
           })}
+          </div>
           {(inspectedScene ?? currentScene) && groupCheckpoints.length < 12 && (
-            <form onSubmit={event => {
+            <form className="play-party-menu__form" onSubmit={event => {
               event.preventDefault();
               const form = event.currentTarget;
               const input = form.elements.namedItem("partyGroup");
@@ -1074,14 +1094,15 @@ export function PlayCurrentMomentCockpit({
               }
               switchGroup(name, scene);
             }}>
+              <p>Start at {(inspectedScene ?? currentScene)?.title}</p>
               <label>Group name <input name="partyGroup" maxLength={60} required onInput={event => event.currentTarget.setCustomValidity("")} /></label>
-              <SurfaceContextAction type="submit" disabled={!mutationsOpen || saving || Boolean(activeFork)}>
-                Start group at {(inspectedScene ?? currentScene)?.title}
+              <SurfaceContextAction type="submit" aria-label={`Start group at ${(inspectedScene ?? currentScene)?.title}`} disabled={!mutationsOpen || saving || Boolean(activeFork)}>
+                Start group
               </SurfaceContextAction>
             </form>
           )}
           {activeFork && <p>Rejoin the prepared scene before switching groups.</p>}
-        </details>}
+        </SurfaceContextPopover>}
         <button ref={notesNavbarToggleRef} className="surface-context-action play-surface-context__notes" type="button" aria-expanded={notesOpen} aria-label={`Notes · ${workspace.kind === "scene-inspect" ? "current scene " : ""}${currentTitle ?? "no current scene"}`} title={`Notes for current scene: ${currentTitle ?? "none"}`} onClick={() => setNotesOpen(value => !value)} disabled={!sceneNoteId}>
           Notes{workspace.kind === "scene-inspect" ? " (current)" : ""}
         </button>
@@ -1132,9 +1153,6 @@ export function PlayCurrentMomentCockpit({
           inert={compactOverlayOpen}
           aria-hidden={compactOverlayOpen ? true : undefined}
         >
-          <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
-            hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
-            onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
           {workspaceKind === "current" && activeFork ? (
             <PlaySceneCard planReferences={planReferences} identity={sceneCardIdentity(activeFork.fork_id)}
               scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}

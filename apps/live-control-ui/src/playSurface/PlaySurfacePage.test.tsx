@@ -306,7 +306,8 @@ describe("Play selected-World admission", () => {
     window.history.replaceState({}, "", "/play?world=world-b&choose=1");
     render(<PlaySurfacePage />);
     expect(getRulesCatalog).not.toHaveBeenCalled();
-    fireEvent.click(await within(screen.getByTestId("surface-context-host")).findByRole("button", { name: "Rules Lookup", exact: true }));
+    fireEvent.click(await within(screen.getByTestId("surface-context-host")).findByRole("button", { name: "Toolbox", exact: true }));
+    fireEvent.click(within(screen.getByRole("dialog", { name: "Play toolbox" })).getByRole("button", { name: "Rules Lookup", exact: true }));
     expect(await screen.findByText("No rules source is available.")).toBeInTheDocument();
     expect(getRulesCatalog).toHaveBeenCalledTimes(1);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();

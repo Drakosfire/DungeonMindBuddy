@@ -698,7 +698,7 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(screen.getByTestId("play-workspace-current")).toHaveTextContent("Tunnel Breach");
     expect(inspect).toHaveBeenLastCalledWith(null);
     expect(screen.getByRole("button", { name: "Previous scene" })).toBeDisabled();
-    expect(screen.getByRole("navigation", { name: "Card navigation" }).closest('[data-testid="play-central-workspace"]')).not.toBeNull();
+    expect(screen.getByRole("navigation", { name: "Card navigation" }).closest('[data-testid="surface-context-host"]')).not.toBeNull();
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
     expect(liveApi.putWorldPlayRunProgress).not.toHaveBeenCalled();
     await user.click(screen.getByRole("button", { name: "More Play controls" }));
@@ -808,26 +808,58 @@ describe("PlayCurrentMomentCockpit", () => {
       return saved;
     });
     const view = render(<WorldHarness initialRun={initialRun} />);
-    await user.click(screen.getByText("Party groups", { exact: true }));
-    const name = screen.getByRole("textbox", { name: "Group name" });
-    await user.type(name, "Tunnel team");
+    await user.click(screen.getByRole("button", { name: "Party groups", exact: true }));
+    const dialog = screen.getByRole("dialog", { name: "Party groups" });
+    const name = within(dialog).getByRole("textbox", { name: "Group name" });
+    name.focus();
+    await user.keyboard("{Escape}");
+    expect(dialog).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Party groups", exact: true })).toHaveFocus();
+    await user.click(screen.getByRole("button", { name: "Party groups", exact: true }));
+    await user.type(screen.getByRole("textbox", { name: "Group name" }), "Tunnel team");
     await user.click(screen.getByRole("button", { name: "Start group at Tunnel Breach" }));
     await waitFor(() => expect(saved.progress.active_group).toBe("Tunnel team"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:north-gate");
     await user.click(screen.getByRole("button", { name: "Make North Gate current" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:north-gate"));
     await user.selectOptions(screen.getByRole("combobox", { name: "Inspect scene" }), "scene:courtyard");
-    await user.clear(name);
-    await user.type(name, "Courtyard team");
+    await user.click(screen.getByRole("button", { name: "Party groups · Tunnel team" }));
+    await user.type(screen.getByRole("textbox", { name: "Group name" }), "Courtyard team");
     await user.click(screen.getByRole("button", { name: "Start group at Courtyard" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
     view.unmount();
     render(<WorldHarness initialRun={saved} />);
-    await user.click(screen.getByText("Party groups · Courtyard team", { exact: true }));
+    await user.click(screen.getByRole("button", { name: "Party groups · Courtyard team", exact: true }));
     await user.click(screen.getByRole("button", { name: "Resume Tunnel team" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:north-gate"));
+    await user.click(screen.getByRole("button", { name: "Party groups · Tunnel team" }));
     await user.click(screen.getByRole("button", { name: "Resume Courtyard team" }));
     await waitFor(() => expect(saved.progress.current_scene_id).toBe("scene:courtyard"));
+  });
+
+  it("leaves toolbar focus alone if Party is dismissed during a save", async () => {
+    const user = userEvent.setup();
+    const run = worldRunRecord({ progress: progress({
+      current_scene_id: "scene:tunnel",
+      group_scene_ids: { Exchange: "scene:tunnel", Bath: "scene:courtyard" },
+      active_group: "Exchange",
+    }) });
+    let complete!: () => void;
+    vi.mocked(liveApi.putWorldPlayRunProgress).mockImplementationOnce(async (_id, _world, request) => {
+      await new Promise<void>(resolve => { complete = resolve; });
+      return { ...run, run_revision: run.run_revision + 1, progress: request.progress };
+    });
+    render(<WorldHarness initialRun={run} />);
+    await user.click(screen.getByRole("button", { name: "Party groups · Exchange" }));
+    await user.click(screen.getByRole("button", { name: "Resume Bath" }));
+    await waitFor(() => expect(complete).toBeTypeOf("function"));
+    await user.keyboard("{Escape}");
+    const more = screen.getByRole("button", { name: "More Play controls" });
+    more.focus();
+    complete();
+    await waitFor(() => expect(screen.getByRole("button", { name: "Party groups · Bath" })).toBeVisible());
+    expect(more).toHaveFocus();
+    expect(screen.queryByRole("dialog", { name: "Party groups" })).not.toBeInTheDocument();
   });
 
   it("saves a session fork for later, enters it, reopens it, and rejoins the prepared scene", async () => {
