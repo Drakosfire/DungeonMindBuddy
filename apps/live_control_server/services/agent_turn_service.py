@@ -2005,6 +2005,7 @@ class _ClaimFence:
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
                             "authorize_pending_build_opening_with_prompt",
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
+                            "record_pending_build_opening_intent",
                             "record_pending_build_writer_selection", "read_pending_app_pages",
                             "observe_pending_build_app_catalog", "settle_pending_build_source",
                             "record_build_requested_work_resolution",
