@@ -1675,8 +1675,12 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
 
 def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from apps.live_control_server.services import agent_turn_trace
     from apps.live_control_server.services import native_graph_reads as native
 
+    logs = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     requested = []
     install_passage_reader(
         monkeypatch, type(lane.repo.open_native_source_view(lane.world.world_id)), requested,
@@ -1689,6 +1693,14 @@ def test_ordinary_plan_assertion_passages_preserve_saved_citation_reopen(
     _ordinary_native_case(
         lane, tmp_path, monkeypatch, False, False, None, None, False, native_read_admission_probes,
     )
+    [logged] = [log for log in logs if log.get('jev_transport')]
+    authorizations = [row for row in logged['app_storage']
+                      if row['operation'] == 'authorize_plan_jev_provider']
+    # The session-owned ballot already skips the full load. Inline ballots
+    # each need one locked Turn before the append.
+    assert [row['metrics'].get('turn_decode_validation', {}).get('count', 0)
+            for row in authorizations] == [1, 1, 0]
+    assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
     assert len(requested) >= 2
 
 
@@ -1714,13 +1726,6 @@ def test_recorded_name_ambiguity_reaches_actual_ordinary_controller_and_keeps_ci
         native_read_admission_probes,extra_name='Bee')
     [logged] = [log for log in logs if log.get('jev_transport')]
     assert_app_base_reply_acceptance(logged)
-    authorizations = [row for row in logged['app_storage']
-                      if row['operation'] == 'authorize_plan_jev_provider']
-    # The active Plan session already avoids the full load. Its inline
-    # authorizations still need one locked Turn before the append.
-    assert {row['metrics'].get('turn_decode_validation', {}).get('count', 0)
-            for row in authorizations} == {0, 1}
-    assert all(row['metrics']['commit']['count'] == 1 for row in authorizations)
     [candidate] = [row['attributes'] for row in logged['spans']
                    if row['name'] == 'plan_opening_candidate_preparation' and row['status'] == 'ok']
     opening_client = next(row for row in logged['spans'] if row['name'] == 'jev_client_setup'
