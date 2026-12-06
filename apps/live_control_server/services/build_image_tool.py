@@ -85,7 +85,6 @@ class BuildImageTool:
             reply = {
                 "schema": "dmb_build_image_tool_result_v1",
                 "status": "prepared",
-                "action_id": str(record.action_id),
                 "message": "The image prompt is ready in this conversation. The user can open the Image Studio to review it, choose model/settings, Generate, Save and explicitly Insert. No image has been generated or inserted. Do not repeat this tool automatically.",
             }
         except (ValueError, TypeError, ApplicationStateError):
