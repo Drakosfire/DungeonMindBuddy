@@ -572,15 +572,24 @@ class NativeRecapTransferBudget:
         self._charged = {}
         self._lock = Lock()
 
-    def reserve(self, artifact, revision, proof, body_size, *, allow_replay=False):
+    def reserve(self, artifact, revision, proof, body_size) -> bool:
+        return self._reserve(artifact, revision, proof, body_size, allow_replay=False) is True
+
+    def reserve_with_replay(self, artifact, revision, proof, body_size) -> bool | None:
+        """Reserve a transfer with room for replay. None requires a single read."""
+        return self._reserve(artifact, revision, proof, body_size, allow_replay=True)
+
+    def _reserve(self, artifact, revision, proof, body_size, *, allow_replay):
         if not is_recap_artifact(artifact):
             return True
         key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
         width = proof.end_byte - proof.start_byte
         with self._lock:
             total = self._charged.get(key, 0) + width
-            if total + (width if allow_replay else 0) >= body_size:
+            if total >= body_size:
                 return False
+            if allow_replay and total + width >= body_size:
+                return None
             self._charged[key] = total
             return True
 
@@ -989,10 +998,10 @@ class DirectNativeSourceBatch:
                     nonlocal first_deferred
                     if first_deferred < len(keys):
                         return False
-                    if self.transfer_budget.reserve(artifact, revision, proof, body_size, allow_replay=True):
-                        return True
-                    first_deferred = positions[proof.evidence_ref_id]
-                    return False
+                    reserved = self.transfer_budget.reserve_with_replay(artifact, revision, proof, body_size)
+                    if reserved is None:
+                        first_deferred = positions[proof.evidence_ref_id]
+                    return reserved is True
 
                 passages = open_admitted_native_evidence_spans(
                     fresh.access, refs,
