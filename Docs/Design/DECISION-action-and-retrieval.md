@@ -152,6 +152,16 @@ An optional Event match needs a verified containing passage before it can
 nominate that span. Historical citation reopens keep their original evidence.
 [Preparation and rollout gate](../Reports/REPORT-retrieval-rebuilds.md#whole-body-lexical-fallback-retirement)
 
+When the lexical shortlist exceeds its passage limit, rank by matched-term
+count before using an inferred chronological window to break ties. An
+explicit route request still gives its matched window priority. In the Q06
+replay, the same 158 nominated ranges covered all eight local witnesses.
+Keeping the exact preceding Graph transfers and restoring this order admitted
+27 passages instead of 14. The admitted lexical passages covered four
+witnesses instead of zero. The result measures first-batch access. Later
+selections, writer use and cohort acceptance require their own evidence.
+[Exact shortlist factor check](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924#issuecomment-7449704587)
+
 Jev selects a passage by its ordinary section handle. The current grant names
 its exact catalog and section. One ordered Core batch reopens each consecutive
 run of selected published ranges under refreshed access. A legacy read keeps
