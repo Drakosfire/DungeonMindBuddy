@@ -1363,9 +1363,15 @@ to 241,537 bytes and from 60,114 to 114,994 bytes respectively. This
 establishes envelope room for these captures. Before changing eligibility,
 verify the matching App writer proof, exact citation reopening, and the
 handling of bounded passages derived from an exploration-only document.
-The ordinary Q09 packet regression holds [#6161](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161)
-at draft. The next check belongs at writer admission instead of recap
-nomination.
+The ordinary Q09 packet regression held [#6161](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161)
+at draft. [#6167](https://github.com/Drakosfire/DungeonMindBuddy/pull/6167)
+and [#6168](https://github.com/Drakosfire/DungeonMindBuddy/pull/6168)
+shipped the writer change and preserved whole documents explicitly attached
+by the author. The App verifier accepted both fixed-prefix packets with
+identical Graph records and zero previously covered items lost. Q06 reached
+6/8 and Q09 reached 8/8 on those captures. A signed-in mixed Build turn
+saved a reply with no writer-selection vote. The rebased cap still needs
+ordinary cohort qualification before activation. [Live receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6168#issuecomment-7452597690)
 
 ### The held keyword-window change did not repair the newer misses
 
