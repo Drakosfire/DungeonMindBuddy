@@ -39,7 +39,7 @@ export function PartyLocations({ references, startingReferences = [], progress, 
       {groups.map(name => (
         <li key={name} className="party-location-row">
           <strong>{name}</strong>{placeLink(groupLocations[name])}
-          <details name={moveGroup} className="party-location-move">
+          {locations.size > 0 && <details name={moveGroup} className="party-location-move">
             <summary aria-label={`Move ${name}`}>Move</summary>
             <label>Move {name}
               <select value={groupLocations[name] ?? ""} disabled={disabled || !locations.size}
@@ -54,7 +54,7 @@ export function PartyLocations({ references, startingReferences = [], progress, 
                 {locationOptions}
               </select>
             </label>
-          </details>
+          </details>}
         </li>
       ))}
       {[...people.values()].map(person => {
@@ -65,9 +65,9 @@ export function PartyLocations({ references, startingReferences = [], progress, 
           <span><button className="party-location-link" type="button" onClick={event => onOpen(person.nodeId, event.currentTarget)}>{person.label}</button>
             {position?.group && <small>{position.group}</small>}</span>
           {placeLink(effectiveLocation)}
-          <details name={moveGroup} className="party-location-move">
+          {(locations.size > 0 || groups.length > 0) && <details name={moveGroup} className="party-location-move">
             <summary aria-label={`Move ${person.label}`}>Move</summary>
-            <label>Move {person.label}
+            {locations.size > 0 && <label>Move {person.label}
               <select value={position?.location ?? ""} disabled={disabled || !locations.size}
                 onChange={event => {
                   const location = event.currentTarget.value;
@@ -76,7 +76,7 @@ export function PartyLocations({ references, startingReferences = [], progress, 
                 <option value="" disabled>Choose a location</option>
                 {locationOptions}
               </select>
-            </label>
+            </label>}
             {groups.length > 0 && <label>Group for {person.label}
               <select value={position?.group ?? ""} disabled={disabled}
                 onChange={event => {
@@ -87,7 +87,7 @@ export function PartyLocations({ references, startingReferences = [], progress, 
                 {groups.map(group => <option key={group}>{group}</option>)}
               </select>
             </label>}
-          </details>
+          </details>}
         </li>;
       })}
     </ul>
