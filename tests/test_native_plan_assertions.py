@@ -825,7 +825,11 @@ def _ordinary_native_case(
     seen_name_requests=[]
     decision_requests=[]
     class Decisions(httpx2.AsyncBaseTransport):
+        def __init__(self):
+            self.request_count = 0
+
         async def handle_async_request(self, req):
+            self.request_count += 1
             decision_requests.append(req)
             if failure == 'opening_timeout':
                 raise httpx2.ReadTimeout('synthetic opening response unknown', request=req)
@@ -833,7 +837,7 @@ def _ordinary_native_case(
             if body["state"].get("surface") == "plan":
                 from application_state.agent_conversation.surface_action_catalog import opening_action_menu
 
-                assert len(decision_requests) == 1
+                assert self.request_count == 1
                 assert set(body["questions"]) in ({"requested_work"}, {"requested_work", "source_use"})
                 criteria = body["questions"]["requested_work"]["criteria"]
                 assert criteria == opening_action_menu("plan", plan_operation=plan_operation)
@@ -851,7 +855,7 @@ def _ordinary_native_case(
                 })
             if set(body["questions"]) == {"graph_need"}:
                 assert not saved_page_only
-                assert len(decision_requests) == 2
+                assert self.request_count == 2
                 graph_choice = "no_graph" if saved_page_only else "require_graph"
                 return httpx2.Response(200, request=req, json={
                     "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
