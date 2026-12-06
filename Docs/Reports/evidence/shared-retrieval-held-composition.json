@@ -423,5 +423,88 @@
       "owned_app_cleaned_up": true,
       "disposition": "One alternating sequence with overlapping guard times. No evidence for changing the guard shape. The fixture reached writer-ready with the same four Jev hashes, ordered evidence hash and writer packet. No serving or causal latency estimate."
     }
+  },
+  "latest_held_acceptance": {
+    "commit": "a4ed412f81573ed0bb34949ea0c8ca24f21c9a0e",
+    "tree": "5ba7d4e661a2011f4b3944c7e0599dc16c8c5aa4",
+    "runtime_parent": "42589c6dcfb36d4ad423861d263c5640e25e571b",
+    "runtime_parent_tree": "6684334a0d8e5e9a18b866565ad891b578bee5e3",
+    "ancestor_pr_heads": {
+      "6206": "3f3ca5e2996febfc4ec89b0b560f440a7be6f80d",
+      "6209": "48fe0bdfc30cc14b7eb06ccc7b07962e3343d9f9",
+      "6211": "89ccdf2424f2495e0aebb11938c11fe5f4327e94",
+      "6212": "6877141585eed641d066a19022a9262672fb2cd7",
+      "6214": "ad48353567f2155c8930ea5307cbd197da0078ba",
+      "6215": "d5b92e95110c787197d44c0771953ebc2e745672",
+      "6216": "774c5403c1089c987a48d64f15fb413c15ce0067",
+      "6217": "e403d418f207a51f8ee851e54b57c49c63219ee2",
+      "6218": "81203295774a96e456d5a21fe3a419be973c704f",
+      "6219": "2e98f5be43b190b79dd8169e9d496c59a12ee939",
+      "6220": "56c5d9e272e2b444b41c51d822d8b9e03fb27788",
+      "6221": "f6686f7abaa152e91574adf9b9c7953d7ac350b3",
+      "6222": "f3d826c2c82152819f069fde7a35618fa114d3e0",
+      "6223": "64c5f2e6261742942b9205c58addebff5d0b194c",
+      "6224": "bfcc0b26f50766ef49e473a2a2a7e501ad82cce0",
+      "6225": "ac0a614b3e95d4f81ca4ac79577099b27a77799f",
+      "6227": "6e737255aac342dd3a09f41369cf07dd47805b2e",
+      "6229": "2ec59d66289d539e2cdc27f3c0f64f49ed256060",
+      "6230": "249336894fc5458d04c696246c7f26c8ffd41168",
+      "6231": "3a5663c68d91f7805f5be20a24ac391be3b46e6c",
+      "6232": "f7866b4969e88cb407f481c14556b35ea59ac6ad",
+      "6233": "64a6a225189f8505f9e6b2d734a0822c05cec858",
+      "6234": "cbaf1ed1eb6dac0b8f430c941cc6a1ba631827c5",
+      "6236": "fba597dea031a7d771a0cd1c18c5e7b6615cd412",
+      "6237": "f8175f9544decb4cb3f0bdaa4210620be8464f19",
+      "6238": "33d8c731a1ad0b303514da8c2adb1bad4d89808d",
+      "6239": "3112213323a3dcb1bccf483ee71acda129588460",
+      "6240": "ef4d3e5402ef0d95138f3db494000abf41a69b09",
+      "6241": "a5dcba5e0b878440a949f9decf1eae344691c06e"
+    },
+    "held_executable_overlays": {
+      "6228": {
+        "head": "6f95c677f05bca08729b8277019a5387b2875a5b",
+        "local": "5a8c9f0e069",
+        "note": "Adapted result-proof reuse in the #6229 stack. It changes inline acknowledgement to fit that parent."
+      },
+      "6235": {
+        "head": "795fedd8d2fac6b04d1c23260aca30a85225c9ae",
+        "local": "4b70bc62a3fdf04d5405ab05c869c6416053665d",
+        "stable_patch_id": "b4a0a000515868ffa08383301bf73de6c5f144f1"
+      },
+      "6242": {
+        "head": "243873f2d4525d9e61391253c0c60c6bfb5a496a",
+        "local": "ca7068624da93cbf9e6e873e6e2530a5b19ec032",
+        "note": "All runtime and tests are included. The remaining head commit changes design prose only."
+      }
+    },
+    "local_test_overlays": {
+      "6243": {
+        "head": "f37495680046c7f38d3af9cd6b8c7ce400e4a4e5",
+        "local": "5934d57ae4923f22b3a7a02e30902f4b063050a6",
+        "note": "Per-transport call order preserves the held Graph-need timeout fixture."
+      },
+      "writer_marker_refusal": {
+        "local": "a4ed412f81573ed0bb34949ea0c8ca24f21c9a0e",
+        "note": "Replace the old #6232 test hook for the deleted inline writer function with the shared suffix append. Require refusal of a replaced physical marker and no full execution model_dump, then complete the ordinary turn."
+      }
+    },
+    "focused_tests": {
+      "passed": 13,
+      "failed": 0,
+      "nodes": [
+        "tests/test_native_plan_assertions.py::test_benchmark_context_boundary_uses_actual_sdk_admission_without_writer_io",
+        "tests/test_native_plan_assertions.py::test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation",
+        "tests/test_surface_native_build_ordinary.py::test_ordinary_anchored_discussion_uses_one_opening_without_preparation[None]",
+        "tests/test_play_authored_source_references.py::test_play_ordinary_selective_preparation_follows_admitted_intent",
+        "tests/test_plan_authored_references.py::test_ordinary_plan_batches_pages_selected_with_graph_and_source[second-hop]",
+        "tests/test_native_plan_assertions.py::test_plan_reclaims_the_committed_graph_opening_checkpoint",
+        "tests/test_play_authored_source_references.py::test_play_checkpoint_reopens_unknown_acquisition_without_reposting",
+        "tests/test_native_direct_source_selection.py::test_ordinary_direct_recaps_share_passage_read_and_reopen_citations[byte-limit-refusal]",
+        "tests/test_native_plan_assertions.py::test_recap_refused_by_transfer_budget_skips_source_metadata_recheck",
+        "tests/test_native_plan_assertions.py::test_prospective_batch_reaches_ordinary_writer_frontier_without_synthetic_finish"
+      ],
+      "owned_app_cleaned_up": true
+    },
+    "limits": "Local fixed responses and disposable Core/App fixtures. The benchmark's prior second-turn synthetic transport failure was shared by the parent and candidate. Signed-in ordinary routes, final production cohort, serving latency, and clean release rebases remain open. No paid calls or Gold."
   }
 }
