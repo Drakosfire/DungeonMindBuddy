@@ -506,5 +506,125 @@
       "owned_app_cleaned_up": true
     },
     "limits": "Local fixed responses and disposable Core/App fixtures. The benchmark's prior second-turn synthetic transport failure was shared by the parent and candidate. Signed-in ordinary routes, final production cohort, serving latency, and clean release rebases remain open. No paid calls or Gold."
+  },
+  "later_play_preparation": {
+    "pr": "6244",
+    "head": "53c4daaa6ff601e6d0375a7e0f3cf70608da644c",
+    "executable_head": "9e25c9ee57dfcd06c325350dca0ffb420ad2e8ab",
+    "stack_base": "774c5403c1089c987a48d64f15fb413c15ce0067",
+    "held_parent": "a4ed412f81573ed0bb34949ea0c8ca24f21c9a0e",
+    "held_candidate": "2bceb5c633d8a39efda7bcae6733d6cc20f55810",
+    "held_candidate_tree": "ebcacf0bd42ed3cbae76d7a8a1b9994a685c5144",
+    "matched_packets": [
+      {
+        "kind": "jev",
+        "sha256": "dfaae286f88acaddf034e73c037cc52653daa253c9fd274384be4606f673bad0",
+        "utf8_bytes": 1165
+      },
+      {
+        "kind": "jev",
+        "sha256": "6935c27473746dde863965f4e84b1cacbdea8d910295978525528a2cfa9f224f",
+        "utf8_bytes": 6494
+      },
+      {
+        "kind": "writer",
+        "sha256": "079d5b6dad4ea8e09ea3ab45506add9844f8215793eec8b385a0fba426cae1e5",
+        "utf8_bytes": 5963
+      }
+    ],
+    "preparation_and_authorization_scopes": {
+      "parent": [
+        {
+          "operation": "NativePlaySourceStartedV1",
+          "elapsed_ms": 7.976,
+          "counts": {
+            "turn_decode_validation": 1,
+            "sql_select": 15,
+            "sql_mutation": 2,
+            "commit": 1,
+            "connection": 1
+          },
+          "turn_deep_copies": 0,
+          "checkpoint_reused": false
+        },
+        {
+          "operation": "NativePlaySourceSettledV1",
+          "elapsed_ms": 7.685,
+          "counts": {
+            "turn_decode_validation": 1,
+            "sql_select": 16,
+            "sql_mutation": 2,
+            "commit": 1,
+            "connection": 1
+          },
+          "turn_deep_copies": 0,
+          "checkpoint_reused": false
+        },
+        {
+          "operation": "NativeRetrievalAuthorizedV1",
+          "elapsed_ms": 10.862,
+          "counts": {
+            "turn_decode_validation": 1,
+            "sql_select": 17,
+            "sql_mutation": 2,
+            "commit": 1,
+            "connection": 1
+          },
+          "turn_deep_copies": 0,
+          "checkpoint_reused": false
+        }
+      ],
+      "candidate": [
+        {
+          "operation": "NativePlaySourceStartedV1",
+          "elapsed_ms": 6.547,
+          "counts": {
+            "turn_decode_validation": 0,
+            "sql_select": 14,
+            "sql_mutation": 2,
+            "commit": 1,
+            "connection": 1
+          },
+          "turn_deep_copies": 0,
+          "checkpoint_reused": true
+        },
+        {
+          "operation": "NativePlaySourceSettledV1",
+          "elapsed_ms": 5.876,
+          "counts": {
+            "turn_decode_validation": 0,
+            "sql_select": 14,
+            "sql_mutation": 2,
+            "commit": 1,
+            "connection": 1
+          },
+          "turn_deep_copies": 0,
+          "checkpoint_reused": true
+        },
+        {
+          "operation": "NativeRetrievalAuthorizedV1",
+          "elapsed_ms": 8.986,
+          "counts": {
+            "turn_decode_validation": 0,
+            "sql_select": 15,
+            "sql_mutation": 2,
+            "commit": 1,
+            "connection": 1
+          },
+          "turn_deep_copies": 0,
+          "checkpoint_reused": true
+        }
+      ]
+    },
+    "trace_to_writer_authorization_ms": [
+      645.602,
+      645.911
+    ],
+    "focused_checks": {
+      "exact_head_passed": 7,
+      "held_composition_passed": 8,
+      "app_clones_cleaned_up": true
+    },
+    "limits": "Fixed synthetic replies, writer transport off. Separate ordinary fixture reopens the exact citation. Local component timing and unchanged writer authorization wait are one observation per arm."
   }
 }
