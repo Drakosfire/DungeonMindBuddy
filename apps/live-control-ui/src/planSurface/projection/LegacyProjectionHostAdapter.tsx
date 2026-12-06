@@ -286,7 +286,7 @@ export function LegacyProjectionHostAdapter() {
         closeLabel: "Close toolbox",
         toolKicker: surfaceLabel,
         contentKicker: "Reference",
-        toolTitle: policy.publication.surfaceId === "plan" ? "Plan Toolbox" : "Toolbox",
+        toolTitle: ["plan", "play"].includes(policy.publication.surfaceId) ? `${surfaceLabel} Toolbox` : "Toolbox",
         contentTitle: "Reference",
       };
     }

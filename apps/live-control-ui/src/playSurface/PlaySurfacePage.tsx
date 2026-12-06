@@ -6,7 +6,6 @@ import {TourRunProvider} from '../guidedTour/RunScope';
 import {RunStateTourObservations} from '../guidedTour/RunObservations';
 import {PlayTourObservation} from '../guidedTour/OwnerObservations';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
-import {SceneEncounterLauncher} from '../combat/SceneEncounterLauncher';
 import {TABLE_TOOL,TABLE_PROJECTION,TABLE_BINDING_ID,pendingTableKey,usePreparedTablesProjection,type PreparedTablesBinding} from "../preparedTables/preparedTablesProjection";
 import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
 import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
@@ -62,7 +61,7 @@ import { SessionReviewPanel } from "./review/SessionReviewPanel";
 import {readSessionReview} from "./review/sessionReviewApi";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { StartRunPanel } from "./StartRunPanel";
-import { SurfaceContextAction, SurfaceContextPopover } from "../surfaceInteraction/contextHost";
+import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 import { PlaySurfaceContext, playSurfaceContextIdentity } from "./components/PlaySurfaceContext";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import {
@@ -265,6 +264,14 @@ function playPublicationAuthority(input: {
   };
 }
 
+const playImagesProjection = { id: "play-images", kind: "tool", preferredSize: "wide", bindingIds: [] } as const;
+const playImagesTool = {
+  id: playImagesProjection.id, label: "Images",
+  placement: { groupId: "play", groupLabel: "Play", groupOrder: 50, itemOrder: 0 },
+  availability: { status: "enabled" },
+  activation: { kind: "projection", projectionId: playImagesProjection.id },
+} as const;
+
 function PlaySurfacePublisher({
   admittedRun,
   runQuery,
@@ -273,7 +280,9 @@ function PlaySurfacePublisher({
   sessionCopy = false,
   contentBasis = null,
   preparedTables = null,
+  onImagesSlot,
 }: {
+  onImagesSlot?: (slot: HTMLDivElement | null) => void;
   preparedTables?: PreparedTablesBinding | null;
   sessionCopy?: boolean;
   contentBasis?: import("../api/types").WorldPlayContentBasis | null;
@@ -307,10 +316,10 @@ function PlaySurfacePublisher({
       ...agentContextContribution,
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
-    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [COMBAT_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : [])],
-    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(preparedTables ? [TABLE_PROJECTION] : [])],
+    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [{ ...COMBAT_TOOL, label: "Scene encounter" }] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
+    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
     projectionBindings: preparedTables ? [{id:TABLE_BINDING_ID,value:preparedTables}] : [],
-  }), [authority, agentContextContribution, sessionCopy, activeForkId, preparedTables]);
+  }), [authority, agentContextContribution, sessionCopy, activeForkId, preparedTables, onImagesSlot]);
 
   usePublishWorldPlayConversation(!conversationBlocked && contentBasis != null && admittedRun?.schema_version === "dmb_world_play_run_record_v2"
     ? {
@@ -348,13 +357,15 @@ function PlaySurfacePublisher({
   useCombatProjection("play", true,runEncounterContext);
   usePreparedTablesProjection();
   usePublishAgentSurfaceContext(agentContext);
-  const [toolboxOpen, setToolboxOpen] = useState(false);
-  const toolboxTrigger = useRef<HTMLButtonElement>(null);
-  const {activateProjectionTool,setPaneOpen}=useAgentInteraction();
-  const openToolboxTool = async (tool: string) => {
-    toolboxTrigger.current?.focus();
-    if (await activateProjectionTool(tool)) setToolboxOpen(false);
-  };
+  const { activateProjectionTool, setPaneOpen, active, close, registerProjectionCatalog } = useAgentInteraction();
+  const toolboxOpen = active?.kind === "tool";
+  useEffect(() => {
+    if (!onImagesSlot) return;
+    return registerProjectionCatalog({
+      projectionId: playImagesProjection.id, surfaceId: "play", kind: "tool", preferredSize: "wide",
+      requiredBindingIds: [], render: () => <div ref={onImagesSlot} />,
+    });
+  }, [onImagesSlot, registerProjectionCatalog]);
   const navigationRun=admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).target:null;
   useTourNavigationOwner(navigationRun?{role:'panel',worldId:navigationRun.worldId,surface:'play',objectId:navigationRun.objectId,parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:[
     ...([{step:'combat',tool:'combat',label:'Open scene encounter'},{step:'roll',tool:'prepared-tables',label:'Open prepared tables'}] as const).map(({step,tool,label})=>({id:`play-${tool}`,step,label,target:navigationRun,impact:'projection' as const,perform:async(request:import('../guidedTour/Navigation').InspectionRequest)=>{if(request.isCurrent()&&!await activateProjectionTool(tool))throw new Error('These controls are not available for the current Run.');}})),
@@ -362,16 +373,10 @@ function PlaySurfacePublisher({
   ]}:null);
   return (
     <PlaySurfaceContext id="play-scene-tools" order={20} identity={publication.identity}>
-      {runEncounterContext ? <SceneEncounterLauncher onOpen={() => void activateProjectionTool(COMBAT_TOOL.id)} />
-        : !activeForkId && <button className="surface-context-action" type="button"
-          onClick={() => void activateProjectionTool(COMBAT_TOOL.id)}>{COMBAT_TOOL.label}</button>}
-      <SurfaceContextPopover open={toolboxOpen} onOpenChange={setToolboxOpen}
-        title="Play toolbox" className="play-toolbox" align="end"
-        trigger={<button ref={toolboxTrigger} className="surface-context-action" type="button" aria-haspopup="dialog" aria-expanded={toolboxOpen}
-          onClick={() => setToolboxOpen(open => !open)}>Toolbox</button>}>
-        {preparedTables && <SurfaceContextAction type="button" onClick={() => void openToolboxTool(TABLE_TOOL.id)}>{TABLE_TOOL.label}</SurfaceContextAction>}
-        <SurfaceContextAction type="button" onClick={() => void openToolboxTool(RULES_LOOKUP_TOOL.id)}>{RULES_LOOKUP_TOOL.label}</SurfaceContextAction>
-      </SurfaceContextPopover>
+      <SurfaceContextAction type="button" aria-expanded={toolboxOpen}
+        onClick={() => { if (toolboxOpen) close(); else void activateProjectionTool(RULES_LOOKUP_TOOL.id); }}>
+        Toolbox
+      </SurfaceContextAction>
     </PlaySurfaceContext>
   );
 }
@@ -1164,6 +1169,7 @@ function PlayRuntimePage() {
   const onInspectedSceneChange = useCallback((sceneId: string | null) => {
     setInspected(activeRunId && sceneId ? { runId: activeRunId, sceneId } : null);
   }, [activeRunId]);
+  const [imagesSlot, setImagesSlot] = useState<HTMLDivElement | null>(null);
   const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
     ? inspected.sceneId : undefined;
@@ -1189,6 +1195,7 @@ function PlayRuntimePage() {
       </PlaySurfaceContext> : null}
       <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
         inspectedSceneId={inspectedSceneId}
+        onImagesSlot={v2Deck?.effectiveContent && !admittedRun?.progress.active_fork_id ? setImagesSlot : undefined}
         sessionCopy={sessionCopyBlocked}
         contentBasis={v2Deck?.effectiveContent ? { edition_revision: v2Deck.effectiveContent.edition_revision, edition_revision_id: v2Deck.effectiveContent.edition_revision_id, content_sha256: v2Deck.effectiveContent.content_sha256 } : null}
         currentMoment={currentWorldBeat ? { beatId: currentWorldBeat.id, beatTitle: currentWorldBeat.title,
@@ -1230,6 +1237,7 @@ function PlayRuntimePage() {
             currentSceneId={v2Deck.currentSceneId}
             displayedSceneId={inspectedSceneId ?? v2Deck.currentSceneId}
             bodyTarget={sceneBodyTarget}
+            imagesSlot={imagesSlot}
             onAcceptedContent={onAcceptedSessionContent}
             onUnsubmittedChange={onSessionDraftStateChange}
             runRevision={v2Deck.run.run_revision}
