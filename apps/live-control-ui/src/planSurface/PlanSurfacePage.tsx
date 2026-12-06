@@ -2968,6 +2968,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               }
             }}>
             <MarkdownEditorCore
+              readAloudContextMenu
               content={editorContent}
               documentKey={editorIdentity}
               editable={status === "ready" && !fidelityBlocked && (!composing || (!saving && !recoveryConflict))}

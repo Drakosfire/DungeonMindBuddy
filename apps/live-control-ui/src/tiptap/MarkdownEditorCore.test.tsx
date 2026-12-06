@@ -1,4 +1,4 @@
-import { act, render, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { Extension } from "@tiptap/core";
 import type { Content } from "@tiptap/core";
 import type { Editor } from "@tiptap/core";
@@ -20,6 +20,38 @@ const starterContent: Content = {
 };
 
 describe("MarkdownEditorCore", () => {
+  it("inserts Read Aloud at a right-click location without replacing the selected text", async () => {
+    const change = vi.fn<(editor: Editor | null) => void>();
+    const { container } = render(<MarkdownEditorCore content={starterContent} readAloudContextMenu onEditorChange={change} />);
+    await waitFor(() => expect(change).toHaveBeenCalled());
+    const editor = change.mock.calls.at(-1)?.[0]!;
+    const target = container.querySelector(".ProseMirror p")!;
+    vi.spyOn(editor.view, "posAtCoords").mockReturnValue({ pos: editor.state.doc.content.size - 1, inside: 0 });
+    const rightClick = () => fireEvent.contextMenu(target, { clientX: 30, clientY: 40 });
+    expect(rightClick()).toBe(false);
+    fireEvent.keyDown(screen.getByRole("menuitem", { name: "Insert Read Aloud block" }), { key: "Escape" });
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    vi.spyOn(editor.view, "coordsAtPos").mockReturnValue({ left: 30, right: 30, top: 20, bottom: 40 });
+    fireEvent.keyDown(target, { key: "F10", shiftKey: true });
+    expect(screen.getByRole("menuitem")).toHaveFocus();
+    fireEvent.pointerDown(document.body);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+    rightClick();
+    expect(screen.getByRole("menuitem")).toHaveFocus();
+    fireEvent.click(screen.getByRole("menuitem"));
+    expect(editor.getJSON().content).toMatchObject([
+      ...((starterContent as { content: unknown[] }).content),
+      expect.objectContaining({ type: "callout", attrs: expect.objectContaining({ kind: "read-aloud" }) }),
+    ]);
+  });
+
+  it("leaves the native context menu available for read-only content", async () => {
+    const { container } = render(<MarkdownEditorCore content={starterContent} readAloudContextMenu editable={false} />);
+    await waitFor(() => expect(container.querySelector(".ProseMirror p")).toBeInTheDocument());
+    expect(fireEvent.contextMenu(container.querySelector(".ProseMirror p")!)).toBe(true);
+    expect(screen.queryByRole("menu")).not.toBeInTheDocument();
+  });
+
   it("mounts with content and exposes editor via onEditorChange", async () => {
     const handleEditorChange = vi.fn<(editor: Editor | null) => void>();
 
