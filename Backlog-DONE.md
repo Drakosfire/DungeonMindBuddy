@@ -38,6 +38,15 @@ and the owning issues and PRs. Repository operating policy lives in
 - [#6184](https://github.com/Drakosfire/DungeonMindBuddy/pull/6184)
   records the shared action placement and normal-entry review pattern in the
   [design guide](Docs/Guides/GUIDE-buddy-design-patterns.md).
+- [#6185](https://github.com/Drakosfire/DungeonMindBuddy/pull/6185)
+  surfaces ready extraction reviews beside Build's Extraction control.
+  At 1280 and 390 px, hosted keyboard entry opened and focused the saved
+  review with configuration collapsed. Repeat entry refocused the panel,
+  and Close returned focus to the opener.
+- [#6187](https://github.com/Drakosfire/DungeonMindBuddy/pull/6187)
+  gives conversation history and options distinct symbols with visible
+  keyboard labels. Hosted Enter opened each destination at 1280 and 390 px.
+  The history label also appeared in floating placement.
 
 ## [DONE] Remove the shared Edit and Tools drawers — 2026-12-05
 
