@@ -1373,6 +1373,17 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source == 'lexical-then-direct':
+                from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
+
+                scanned = any(c['kind'].startswith('Navigation scan:')
+                              for c in body['state'].get('examined_subjects', []))
+                if scanned:
+                    selected = {i for i, c in enumerate(candidates) if c['kind'] == DIRECT_RECAP_PASSAGE_KIND
+                                and 'Session 9 recap' in c['label']}
+                else:
+                    selected = {i for i, c in enumerate(candidates)
+                                if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
             if direct_source == 'full-document':
                 selected = {i for i, candidate in enumerate(candidates)
                     if candidate['kind'] == 'Explicit admitted full-source read; metadata choice, not evidence'

@@ -666,7 +666,7 @@ class NativeBodyNavigation:
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
         self._captured_recap_passages = {
-            catalog.catalog_sha256: (catalog, excerpt.text)
+            catalog.source.evidence_ref_id: (catalog, excerpt.text)
             for catalog, excerpt in capture.published_recaps
         }
 
@@ -1054,6 +1054,7 @@ class NativeBodyNavigation:
                             context, direct_group[0][1].authority, direct_scope,
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                             transfer_budget=getattr(a, 'recap_transfer_budget', None),
+                            captured_passages=self._captured_recap_passages,
                         )
                         def source_key(row):
                             grant = row[1]
