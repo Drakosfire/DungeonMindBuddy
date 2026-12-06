@@ -32,9 +32,10 @@ def publish(lane, *, qualified=False, extra_name=None):
     ))), confirmed_by=GM.subject)
 
 
-def admit_unrelated(lane, identity, *, evidence_role="context"):
+def admit_unrelated(lane, identity, *, evidence_role="context", passage=False):
     body = "An unrelated later session."
     raw = body.encode()
+    end = len(raw) - 1 if passage else len(raw)
     return publish_native_text_source_evidence(
         repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
         semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
@@ -45,7 +46,7 @@ def admit_unrelated(lane, identity, *, evidence_role="context"):
             source_classification="dungeonbuddy.source:session_recap", authority="primary",
             visibility={"kind":"labels_any", "labels":["dungeonbuddy.visibility:gm"]},
             spans=[dict(client_ref="context", evidence_role=evidence_role, start_byte=0,
-                        end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())],
+                        end_byte=end, expected_slice_sha256=sha256(raw[:end]).hexdigest())],
         ),
     )
 
@@ -511,6 +512,40 @@ def test_refused_whole_support_only_reopens_a_nonrecap(lane, monkeypatch, recap)
     else:
         assert reads[0].spans[0].text == BODY and not unavailable
         assert fallback == list(lane.meta.evidence_ref_ids)
+
+
+def test_recap_refused_by_transfer_budget_skips_source_metadata_recheck(lane, monkeypatch):
+    from apps.live_control_server.integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget
+    from apps.live_control_server.services import native_graph_reads as native
+
+    receipt = admit_unrelated(lane, 'fixture:recap-passage', evidence_role='support', passage=True)
+    identity = receipt.bindings[0].evidence_ref_id
+    lane.meta = replace(lane.meta, evidence_ref_ids=(identity,))
+    publish(lane)
+    context, result = query(lane)
+    account, = [match for match in result.assertion_matches if match.label.endswith('dnd5e:summary')]
+    authorization = grant(context, ids=(account.assertion_id,))
+    access = context.pinned[1]
+    install_passage_reader(monkeypatch, type(access.source_view), [])
+    [read], unavailable = read_selected(context, authorization, GM)
+    assert not unavailable and read.spans[0].evidence_ref_id == identity
+
+    budget = NativeRecapTransferBudget(lambda: access)
+    attempts = []
+
+    def reserve(artifact, revision, proof, body_size):
+        assert native.is_recap_artifact(artifact)
+        assert 0 < proof.end_byte - proof.start_byte < body_size
+        attempts.append(proof.evidence_ref_id)
+        return budget.reserve(artifact, revision, proof, body_size)
+
+    def no_fallback(*_args, **_kwargs):
+        pytest.fail('Core already classified and refused the recap')
+
+    monkeypatch.setattr(native, 'list_admitted_native_text_sources', no_fallback)
+    monkeypatch.setattr(native, 'open_admitted_native_text', no_fallback)
+    assert read_selected(context, authorization, GM, reserve_transfer=reserve) == ((), authorization.assertion_ids)
+    assert attempts == [identity]
 
 
 def test_omitted_proper_nonrecap_support_cannot_reopen_a_body(lane, monkeypatch):

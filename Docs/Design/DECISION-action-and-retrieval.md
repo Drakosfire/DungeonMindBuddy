@@ -287,15 +287,27 @@ support in one Core snapshot. Core plans up to four physical transfers from
 one proof lookup. Each transfer is bounded by 128 spans and 256 KiB. The
 source-wide byte count spans all four transfers and stays below each body's
 size. The consumer settles in grant order and keeps recap evidence omitted
-by a limit unexplored. An integrity or storage failure refuses the read without
-retrying individual spans. Authorized non-recap support can still reopen from
-the exact-read owner when its published proof covers the entire source. A user
+by a limit unexplored. When the reservation receives exact source metadata
+from Core and refuses a recap span, that slot skips the fallback catalog
+lookup. Keep the metadata check for other empty slots and require a whole
+proof before opening non-recap support through the fallback. An integrity or
+storage failure refuses the read without retrying individual spans. A user
 reopening an existing saved citation can see the exact originally cited bytes
 under current access. That explicit viewer path is outside retrieval and
 writer inputs.
 [Matched assertion acquisition](../Reports/REPORT-retrieval-rebuilds.md#exact-graph-assertion-batches)
 
-Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before claiming the passage route is ready. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract. Passage-only acquisition is live. Near-whole coverage across passages and Graph support remains the cap release gate. [Serving-branch audit](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep) · [Current release evidence](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
+The held Q06 grant replay first proved this refusal shortcut. It preserved
+402 ordered assertion packets and 80 ordered unavailable assertions while
+removing 80 fallback catalog calls. This comparison measured the Graph read
+component with fixed grants and prior reservations. Keep zero fallback
+catalog lookups for confirmed recap refusals, equivalent partial outcomes,
+and exact reopening of admitted support as regression checks.
+[Retained fixed-grant evidence](https://github.com/Drakosfire/DungeonMindBuddy/blob/b7a8c17aaef1407fc180902908dc6232fdd6e24e/Docs/Reports/evidence/shared-recap-source-prevalence-79738a904ba.json)
+
+Check both acquisition and admission on fresh ordinary routes. The first ballot has zero whole-recap offers, the committed grants and observed extents have zero whole-recap reads, and the exact provider inputs contain zero whole-recap text, including reassembly through adjacent selections. Count distinct and cumulative admitted bytes per source, and compare total writer packet size. Report partial coverage when bounded evidence leaves an unresolved gap. Qualify required evidence, a productive second hop and exact citation reopening before calling a release complete. The historical #5260 writer guard and #5320 geometry are evidence for parts of this contract.
+
+Shared substantive coverage shipped in #6161. The attempt budgets the union of source passages and Graph support by exact artifact, revision and content digest at the smaller of 4,096 bytes or 80% of the substantive recap. Physical transfer has its own limit. The isolated Build cohort reached 72/72 required items with 2,031 bounded transfers, zero cap violations and a 5.101 s median dispatch to writer-ready. The production receipt separately records exact passage reopens and anchored skips across Build, Plan and Play, and a cited second-hop passage in Build and Play. Requalify the shared cap and remaining acceptance gates on the final release. [Isolated cohort](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7453847740) · [Production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7459896272)
 
 ### What every successor must preserve
 
