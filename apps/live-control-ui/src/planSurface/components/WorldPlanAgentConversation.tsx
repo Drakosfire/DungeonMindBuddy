@@ -8246,7 +8246,14 @@ export function WorldPlanAgentConversation({
       }} />
   </BuddyTurnInspection> : activityBusy ? <div className="world-plan-agent-conversation__working" role="status">Getting things ready…</div> : null;
   const newConversationButton = (
-    <><button type="button" className="conversation-dock__icon-button" aria-label="Conversation history" title="Conversations" onClick={()=>setLibraryOpen(true)}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M5 4h14a2 2 0 0 1 2 2v10a2 2 0 0 1-2 2h-9l-5 3v-3a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2Z" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round"/></svg></button><span ref={setReferenceTriggerHost}/><button
+    <><button type="button" className="conversation-dock__icon-button"
+      aria-label="Conversation history" title="Conversation history" data-focus-label="Conversation history"
+      onClick={()=>setLibraryOpen(true)}>
+      <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true" fill="none" stroke="currentColor"
+        strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+        <path d="M3 12a9 9 0 1 1 2.6 6.4M3 12V6m0 6h6m3-4v4l3 2" />
+      </svg>
+    </button><span ref={setReferenceTriggerHost}/><button
       className={presentationHosts || isReadOnly ? "conversation-dock__icon-button" : undefined}
       type="button"
       onClick={startNewConversation}
