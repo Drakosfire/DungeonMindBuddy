@@ -150,7 +150,15 @@ and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.
   use an existing disclosure when space runs short. Preserve visible and
   reachable navigation, World selection, plan title, and Save.
 
-In both cases, judge the space a control takes in the surrounding workflow.
+- **Play party locations.** Keep reference search behind the visible Add
+  action in each context panel. Give each character or group a compact row
+  with its name, current location, and a proportionate Move control. Use
+  one destination picker for the active move. Repeating full-width character
+  buttons, status lines, and destination selectors makes the roster hard to
+  scan. Allow long names to wrap within their own row and keep click and tap
+  areas comfortable.
+
+In these cases, judge the space a control takes in the surrounding workflow.
 Check what remains visible before scrolling and keep control targets easy to
 activate.
 
