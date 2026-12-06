@@ -26,6 +26,8 @@ Review every implemented UI change in the rendered interface. Verify that it wor
 
 Use screen space deliberately. Keep controls sized to their purpose and easy to activate. Review desktop and narrow layouts for oversized buttons, excess gaps, and control groups that wrap awkwardly or push meaningful content down. Keep primary content and actions easy to find, with enough spacing for readable text and comfortable interaction.
 
+Use a simple, recognizable symbol for every button whose action it can convey clearly. Follow the [button guidance](Docs/Guides/GUIDE-buddy-design-patterns.md#button-symbols).
+
 ## Local verification standard and hosted pause
 
 Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run full backend contracts, frontend suites or project suites locally. Use owned disposable test data. Preserve branch protections and the [hosted CI rollback gate](Docs/Plans/HANDOFF-CI-local-verification-standard.md).

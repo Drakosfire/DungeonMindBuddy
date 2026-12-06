@@ -115,6 +115,16 @@ Follow the [appearance and authored-content contract](../Design/ARCHITECTURE-sur
 [semantic tokens](../../apps/live-control-ui/src/ui/tokens.css),
 and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.md).
 
+## Button symbols
+
+- Use a shared, recognizable symbol alone when it clearly communicates the
+  action in context. Save, close, and open document are examples.
+- Give every symbol button an accessible name that describes the action.
+  Reveal the label on hover and keyboard focus. Keep the activation area
+  comfortable even when the symbol is small.
+- Use a visible text label when the action needs wording to be understood,
+  especially when a user must distinguish between consequential choices.
+
 ## Layout counterexamples from Play and Plan
 
 - **Play with no session forks.** A full-width card with a heading, generous
