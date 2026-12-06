@@ -87,6 +87,25 @@ describe("Inline Play card editor", () => {
       expect.any(String), expect.objectContaining({ markdown: markdown.replace(sceneHeading, "Location: [Edge](#dmb-ref:graph-node:loc:edge)\n\n" + sceneHeading) })));
   });
 
+  it("edits Read Aloud prose in place and saves the block intact", async () => {
+    const markdown = sceneHeading + "\n> [!READ-ALOUD]\n> The road to Edge was narrow.\n";
+    const rich = { ...content, markdown, content_sha256: await contentSha256(markdown) };
+    const { putWorldPlayRunContentCommand } = await import("../../api/playRunContentApi");
+    vi.mocked(putWorldPlayRunContentCommand).mockClear().mockImplementation(() => new Promise(() => undefined));
+    render(<InlineEditor content={rich} />);
+    fireEvent.click(screen.getByText("Read scene"));
+    const surface = await screen.findByTestId("play-session-copy-visual");
+    const tiptap = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: import("@tiptap/core").Editor }).editor;
+    let end = 0;
+    tiptap.state.doc.descendants((node, position) => {
+      if (node.isText && node.text?.includes("The road to Edge")) end = position + node.nodeSize;
+    });
+    expect(end).toBeGreaterThan(0);
+    act(() => { tiptap.commands.insertContentAt(end, " Mist rises."); });
+    await waitFor(() => expect(putWorldPlayRunContentCommand).toHaveBeenCalledWith(identity.runId, identity.worldId,
+      expect.any(String), expect.objectContaining({ markdown: expect.stringContaining("> [!READ-ALOUD]\n> The road to Edge was narrow. Mist rises.") })));
+  });
+
   it("opens a scene and saves its prose without changing the context, decisions, or neighboring cards", async () => {
     const user = userEvent.setup();
     const prefix = '---\r\ntitle: Session\r\n---\r\n' + sceneHeading +

@@ -17,9 +17,9 @@ import { usePlayRunContentController } from "./usePlayRunContentController";
 import type { PlayRunContent } from "../playRunContentTypes";
 import "./playSessionContentEditor.css";
 
-import { deferredComponent } from "../../ui/deferredComponent";
+import { ComponentLoadBoundary, deferredComponent } from "../../ui/deferredComponent";
+import { PlaySessionVisualEditor } from "./PlaySessionVisualEditor";
 
-const PlaySessionVisualEditor = deferredComponent(() => import("./PlaySessionVisualEditor").then(module => ({ default: module.PlaySessionVisualEditor })), "visual editor");
 const PlaySessionImageStudio = deferredComponent(() => import("./PlaySessionImageStudio").then(module => ({ default: module.PlaySessionImageStudio })), "Image Studio");
 
 export function PlaySessionContentEditor({
@@ -188,11 +188,14 @@ export function PlaySessionContentEditor({
     ) : null}
     {bodyTarget && bodyTarget.dataset.sceneId === displayedSceneId && !canRender &&
       createPortal(<p className="play-inline-scene-notice">Edit the source document to change this card’s structure or content.</p>, bodyTarget)}
-    {canRender && editing && createPortal(<PlaySessionVisualEditor
+    {canRender && editing && createPortal(
+      <ComponentLoadBoundary key={`${mediaIdentity}:${editorEpoch}`} label="scene editor" retry={() => setEditorEpoch(value => value + 1)}>
+      <PlaySessionVisualEditor
       content={imported.doc}
       editable={!externalMutationBlocked && controller.state.saveState !== "recovering"}
       documentKey={`${mediaIdentity}:${controller.state.editorRevision}:${editorEpoch}`}
-      onUpdate={updateFromVisual} onEditorChange={setVisualEditor} />, bodyTarget)}
+      onUpdate={updateFromVisual} onEditorChange={setVisualEditor} />
+      </ComponentLoadBoundary>, bodyTarget)}
     <section className="play-session-content" data-save-state={controller.state.saveState} aria-label="Play session copy">
 
       {controller.state.message ? <p className="play-session-content__message" role={controller.state.saveState === "invalid" || controller.state.saveState === "rejected" || controller.state.saveState === "storage-error" ? "alert" : "status"}>{controller.state.message}</p> : null}
