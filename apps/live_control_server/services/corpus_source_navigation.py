@@ -1064,21 +1064,30 @@ class NativeBodyNavigation:
                         ):
                             for chunk in batched(selected_group, batch.published_group_limit):
                                 issued = observed_native_source_reads(chunk)
-                                results = ()
+                                group = None
                                 if published and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
-                                        results = batch.read_published_group(
+                                        group = batch.read_published_group(
                                             tuple(source_key(row) for row in chunk), user_text=user_text,
-                                        ) or ()
+                                        )
+                                read_since_batch = False
                                 for slot, (_, grant, _) in enumerate(issued):
-                                    if slot < len(results):
-                                        result = results[slot]
+                                    if group is not None and slot not in group.deferred_slots and read_since_batch:
+                                        # A fresh single can cross an authority change. Discard any
+                                        # unconsumed batch results before using them at the new epoch.
+                                        with measure('native_direct_recap_group_freshness'):
+                                            if not batch.published_group_is_current(group.epoch):
+                                                group = None
+                                        read_since_batch = False
+                                    if group is not None and slot not in group.deferred_slots:
+                                        result = group.results[slot]
                                     else:
                                         with measure('native_source_materialization'):
                                             result = batch.read(source_artifact_id=grant.source_artifact_id,
                                                 source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
                                                 user_text=user_text)
+                                        read_since_batch = True
                                     reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
                     if reads:
