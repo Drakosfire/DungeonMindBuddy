@@ -3590,7 +3590,7 @@ def pending_writer_dispatch_case(monkeypatch, *, source_free_work=None, lore_pag
                 wire.append(request.content)
                 return httpx.Response(200, request=request, json={'id': 'resp_synthetic', 'object': 'response',
                     'created_at': 1, 'model': writer.model, 'status': 'completed', 'output': []})
-            async with AsyncOpenAI(api_key='synthetic', max_retries=0, http_client=httpx.AsyncClient(
+            async with AsyncOpenAI(api_key='synthetic', http_client=httpx.AsyncClient(
                     transport=httpx.MockTransport(response))) as client:
                 await client.responses.create(**body)
             assert len(wire) == 1

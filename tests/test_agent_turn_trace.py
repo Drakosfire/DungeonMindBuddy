@@ -740,19 +740,18 @@ def assert_writer_post_app_authorization_trace(trace):
     work = {row["operation"]: row for row in trace["retrieval_work"]}
     post = work["writer_post_app_authorization"]
     wait = work["writer_rules_claim_lock_wait"]
-    binding = work["writer_rules_owner_binding"]
-    reload = work["writer_rules_ledger_reload"]
+    adoption = work["writer_rules_committed_admission"]
     writer = trace["writer_timing"]
     [capture] = [row for row in app if row["operation"] == "capture_prepared_prompt"
                  and post["end_offset_ms"] <= row["start_offset_ms"] <= writer["ready_offset_ms"]]
-    assert not any(row["failed"] for row in (authorization, post, rules, wait, binding, reload, capture))
+    assert not any(row["failed"] for row in (authorization, post, rules, wait, adoption, capture))
     assert (authorization["end_offset_ms"] <= post["start_offset_ms"]
             <= rules["start_offset_ms"] <= wait["start_offset_ms"] <= wait["end_offset_ms"]
-            <= binding["start_offset_ms"] <= binding["end_offset_ms"]
-            <= reload["start_offset_ms"] <= reload["end_offset_ms"] <= rules["end_offset_ms"]
+            <= adoption["start_offset_ms"] <= adoption["end_offset_ms"] <= rules["end_offset_ms"]
             <= post["end_offset_ms"] <= capture["start_offset_ms"] <= capture["end_offset_ms"]
             <= writer["ready_offset_ms"] <= writer["dispatch_offset_ms"])
-    assert rules["metrics"]["sql_select"]["count"] > 0
+    assert not any(rules["metrics"].get(metric, {}).get("count", 0)
+                   for metric in ("connection", "sql_select", "commit"))
 
 
 def test_writer_work_survives_retrieval_work_count_and_byte_limits(monkeypatch):
