@@ -1489,6 +1489,42 @@ That replay opened 31 passages and retained 19 of the original 32. It
 shows where the current path drops the evidence and why the ranking
 change alone needs broader retention checks before adoption.
 
+The 15-case fixed replay reproduced every current lexical transfer in
+order and every recorded later recap transfer under the same cap. The
+held selector on the same Core, Graph, epoch, and queries took projected
+physical coverage from 62/72 to 67/72. It recovered three Q10 items and
+one each in Q14 and Q16, with zero covered items lost. Q10 and Q16 used
+proofs from the first term wave. Q14 used one already-published
+1,623-byte section tail found in a second, bounded term lookup. The fixed
+comparison reused the later recorded requests subject to the cap.
+
+The narrower port at `fbe0764f759` restores source-revision term
+frequency and same-source refill for a cap-refused shortlist slot.
+An offline projection through the changed code took Q10 from 3/6 to 6/6
+and the control cohort from 62/72 to 65/72, with zero losses. The
+restored Q06, Q07, and Q13 evidence still fit when charged alongside this
+lexical selection in their retained ordinary captures. Q10 still uses one
+term lookup and 32 bounded passages. The cutoff-specific selection that
+recovered Q14 and Q16 is a separate remaining step.
+
+The ordinary Q10 writer-off capture at that head covered **6/6** and reopened
+38 citations exactly. The retained Q10 covered **3/6** and reopened 36.
+Packet size fell from 78,117 to 72,054 bytes. Both used three Jev calls,
+four source grant groups, and 52 App commit tags. All 40 candidate recap
+transfers were bounded, with zero cap violations. The prior turn made 37.
+Dispatch to first Jev was 310 ms versus 233 ms, and dispatch to writer-ready
+was 4.709 s versus 3.981 s. The ordinary difference includes the live
+ballots and changes in downstream work. The fixed comparison isolates the
+selection change. The test conversation and both owned fixtures were removed.
+
+Q12's first witness already reopened in the retained packet. Its missing
+direct witness is covered by the same published 834-byte proof restored
+in Q07. The restored lexical shortlist admits the 550-byte neighbor
+that was present in the held Q12 ballot and absent from the rebased
+capture. Both direct passages match the same literal there. The held
+same-ballot equal-match companion rule needs a separate exact replay
+with the neighbor selected.
+
 ### The held keyword-window change did not repair the newer misses
 
 On `a841f5b43fd`, a projection of the guarded window supplement against the
