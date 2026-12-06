@@ -1,30 +1,43 @@
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import "./railResizeHandle.css";
 
-export function RailResizeHandle({ label, owner, property, edge = "right", min = 144, max = 360 }: {
+export function RailResizeHandle({ label, owner, property, edge = "right", min = 144, max = 360, fraction = .32 }: {
   label: string;
   owner: string;
   property: string;
   edge?: "left" | "right";
   min?: number;
   max?: number;
+  fraction?: number;
 }) {
   const drag = useRef<{ x: number; width: number } | null>(null);
-  const [width, setWidth] = useState<number>();
+  const handleRef = useRef<HTMLDivElement>(null);
+  const [measurement, setMeasurement] = useState({ width: min, limit: max });
+  const limit = (layout: HTMLElement) => Math.min(max, Math.max(min, Math.floor(layout.clientWidth * fraction) || max));
   const direction = edge === "right" ? 1 : -1;
   const currentWidth = (handle: HTMLElement) => handle.parentElement?.getBoundingClientRect().width ?? min;
   const resize = (handle: HTMLElement, requested: number) => {
     const layout = handle.closest<HTMLElement>(owner);
     if (!layout) return;
-    const available = Math.min(max, Math.max(min, layout.clientWidth * .4 || max));
+    const available = limit(layout);
     const next = Math.round(Math.min(available, Math.max(min, requested)));
     layout.style.setProperty(property, `${next}px`);
-    setWidth(next);
+    setMeasurement({ width: next, limit: available });
   };
-  return <div className="rail-resize-handle" data-edge={edge}
+  useLayoutEffect(() => {
+    const handle = handleRef.current;
+    const layout = handle?.closest<HTMLElement>(owner);
+    if (!handle || !layout || !handle.parentElement) return;
+    const measure = () => setMeasurement({ width: Math.round(currentWidth(handle)) || min, limit: limit(layout) });
+    measure();
+    const observer = typeof ResizeObserver === "function" ? new ResizeObserver(measure) : null;
+    observer?.observe(layout);
+    observer?.observe(handle.parentElement);
+    return () => observer?.disconnect();
+  }, [owner, min, max, fraction]);
+  return <div ref={handleRef} className="rail-resize-handle" data-edge={edge}
     role="separator" aria-orientation="vertical" aria-label={label}
-    aria-valuemin={min} aria-valuemax={max} aria-valuenow={width} tabIndex={0}
-    onFocus={event => setWidth(Math.round(currentWidth(event.currentTarget)))}
+    aria-valuemin={min} aria-valuemax={measurement.limit} aria-valuenow={measurement.width} tabIndex={0}
     onPointerDown={event => {
       if (event.button !== 0) return;
       event.preventDefault();

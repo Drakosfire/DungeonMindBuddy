@@ -125,7 +125,7 @@ export function Contents({ entries, selectedId, onSelect, visible, expanded: con
         event.preventDefault(); event.stopPropagation(); dismiss();
       }
     }}>
-    {expanded && !compact && <RailResizeHandle label="Resize Contents" owner={resizeOwner ?? ".plan-cards-workspace"} property="--contents-width" />}
+    {expanded && !compact && <RailResizeHandle label="Resize Contents" owner={resizeOwner ?? ".plan-cards-workspace"} property="--contents-width" fraction={resizeOwner ? .22 : .27} />}
     <div className="surface-contents__toolbar">
       <ContentsToggle buttonRef={toggleRef} expanded={expanded}
         controls={contentsId} testId={toggleTestId} onToggle={() => expanded ? dismiss() : setExpanded(true)} />

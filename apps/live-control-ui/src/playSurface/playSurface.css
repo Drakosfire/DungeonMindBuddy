@@ -558,8 +558,8 @@
 }
 
 .play-cockpit-shell {
-  --play-outline-rail: var(--contents-width, 13rem);
-  --play-outcomes-rail: var(--run-record-width, 14rem);
+  --play-outline-rail: min(var(--contents-width, 13rem), 22%);
+  --play-outcomes-rail: min(var(--run-record-width, 14rem), 22%);
   display: grid;
   grid-template-columns: var(--play-outline-rail) minmax(0, 1fr) var(--play-outcomes-rail);
   grid-template-areas: "outline center outcomes";
@@ -694,7 +694,7 @@
 
 @media (min-width: 65rem) {
   .play-context-layout:has(> .play-context-rail) {
-    grid-template-columns: minmax(0, 1fr) var(--context-width, minmax(12rem, 27%));
+    grid-template-columns: minmax(0, 1fr) min(var(--context-width, max(12rem, 27%)), 32%);
   }
   .play-context-rail {
     position: sticky;
@@ -1300,6 +1300,7 @@
 }
 
 @container play-cockpit (max-width: 60rem) {
+  .play-cockpit-shell .rail-resize-handle { display: none; }
   .play-compact-tools {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));

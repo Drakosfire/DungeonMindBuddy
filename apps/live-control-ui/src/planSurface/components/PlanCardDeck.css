@@ -1,4 +1,5 @@
 .plan-cards-workspace {
+  container-type: inline-size;
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: .75rem;
@@ -100,7 +101,7 @@
 @media (min-width: 1050px) {
   .world-plan-context-layout.has-scene-context {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) var(--context-width, minmax(13rem, 27%));
+    grid-template-columns: minmax(0, 1fr) min(var(--context-width, max(13rem, 27%)), 32%);
     align-items: start;
     gap: .75rem;
   }

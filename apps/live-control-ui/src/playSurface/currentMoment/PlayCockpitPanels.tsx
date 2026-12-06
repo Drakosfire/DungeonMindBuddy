@@ -98,7 +98,7 @@ export function PlayRecordedOutcomes({
       className={`play-cockpit-rail play-recorded-outcomes${collapsed ? " is-collapsed" : ""}`}
       data-testid="play-at-a-glance"
     >
-      {!collapsed && <RailResizeHandle label="Resize Run record" owner=".play-cockpit-shell" property="--run-record-width" edge="left" />}
+      {!collapsed && <RailResizeHandle label="Resize Run record" owner=".play-cockpit-shell" property="--run-record-width" edge="left" fraction={.22} />}
       <button
         type="button"
         className="play-rail-toggle"

@@ -2,7 +2,7 @@
   position: sticky;
   top: .5rem;
   min-width: 0;
-  width: var(--contents-width, 13.5rem);
+  width: min(var(--contents-width, 13.5rem), 27cqw);
   color: #e8eaef;
   font: .85rem/1.4 ui-sans-serif, system-ui, sans-serif;
 }
