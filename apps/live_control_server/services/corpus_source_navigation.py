@@ -486,18 +486,9 @@ class NativeBodyNavigation:
             addresses[row.handle] not in known or addresses[row.handle] in pairs]
         if search is not None:
             from application_state.agent_conversation.native_corpus import native_body_handle
-            from .native_source_candidate_scope import as_of_passage_handles
+            from .native_source_candidate_scope import as_of_passage_handles, has_source_scope_besides_cutoff
             hits = {native_body_handle(hit.catalog_sha256, hit.section_id): set(hit.matched_terms)
                 for hit in search.matches}
-            if not keywords:
-                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display)
-                if as_of:
-                    as_of_pairs = {addresses[handle] for handle in as_of}
-                    preferred = {row.handle for row in narrowed}
-                    narrowed = [row for row in rows if row.handle in as_of or row.handle not in addresses
-                        or (row.handle in event_nominations and addresses[row.handle] in as_of_pairs
-                            and row.handle in preferred)]
-                    rank_opening = False
             # A positive hit can prioritize known sections. Unknown metadata and
             # all full-document/Graph/Rules choices remain reachable. No literal
             # match is not semantic absence, so retain the current view then.
@@ -506,6 +497,21 @@ class NativeBodyNavigation:
                     if opening_session_end(scope_text) is not None else set())
                 narrowed = [row for row in narrowed if row.handle not in hits
                     or keywords & hits[row.handle] or addresses.get(row.handle) in explicit]
+            if cutoff is not None and (not keywords or not any(
+                    has_source_scope_besides_cutoff(text, self._source_display)
+                    for text in {turn.user_text, scope_text})):
+                as_of = as_of_passage_handles(scope_text, hits, addresses, self._source_display,
+                                              excluded_pairs=excluded)
+                if as_of:
+                    # Keep the eligible keyword choices alongside the confirmed window.
+                    preferred = {row.handle for row in narrowed}
+                    if not keywords:
+                        as_of_pairs = {addresses[handle] for handle in as_of}
+                        preferred = {handle for handle in preferred & event_nominations
+                                     if addresses.get(handle) in as_of_pairs}
+                    narrowed = [row for row in rows if row.handle in as_of or row.handle in preferred
+                                or row.handle not in addresses]
+                    rank_opening = False
         if rank_opening:
             sections = [row for row in narrowed if row.kind == 'Exact source section'
                         and row.handle not in event_nominations]
@@ -658,10 +664,17 @@ class NativeBodyNavigation:
             cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
         trace = getattr(self.adapter, "trace", None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
+            cutoff_balance_request = None
+            if cutoff is not None:
+                owners = (turn.graph_context_receipt, *turn.graph_context_execution.events)
+                named_bound = any(getattr(getattr(owner, field, None), 'named_recap_bound', None) is not None
+                    for owner in owners for field in ('native_query', 'query'))
+                if not named_bound:
+                    cutoff_balance_request = turn.user_text
             capture = capture_native_sources(managed_world_id=world_id,
                 principal=context.principal, prepared=context, user_text=query,
                 source_scope_text=contextual.query if contextual is not None else query,
-                recap_session_cutoff=cutoff,
+                recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
                 reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
@@ -1055,6 +1068,10 @@ class NativeBodyNavigation:
                             reserve_transfer=getattr(a, 'reserve_recap_transfer', None),
                             transfer_budget=getattr(a, 'recap_transfer_budget', None),
                             captured_passages=self._captured_recap_passages,
+                            pending_section_handles=frozenset(
+                                h for h in handles[index + len(direct_group):]
+                                if h.startswith('native-body:') and h in offered and h not in completed_handles
+                            ),
                         )
                         def source_key(row):
                             grant = row[1]

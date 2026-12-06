@@ -37,12 +37,85 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     monkeypatch.setattr(view_type, 'get_native_text_span', reopen, raising=False)
 
 
+@pytest.mark.parametrize('mode', ['fallback', 'no-pending', 'parent-fits', 'geometry-mismatch', 'unavailable'])
+def test_direct_adjacent_passage_uses_only_a_budget_refused_nomination(monkeypatch, mode):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+    from application_state.agent_conversation.native_corpus import native_body_handle
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    cached, allocated = pin('cached', 250, 650), pin('graph', 2584, 2800)
+    parent, shorter = pin('parent', 2000, 2584), pin('shorter', 2097, 2635)
+    tail = pin('tail', 3100, 5950 if mode == 'parent-fits' else 6067)
+    for record in (cached, allocated, tail):
+        assert budget.reserve(artifact, revision, record, 6500)
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision,
+                             evidence_ref_ids=('shorter', 'parent', 'cached'))
+    catalog = SimpleNamespace(span_pin=cached, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256='cached-catalog', sections=(SimpleNamespace(section_id=cached.span_id),),
+        body_bytes=6500, authority=authority)
+    captured = {'cached': (catalog, '')}
+    pending = () if mode == 'no-pending' else (native_body_handle(catalog.catalog_sha256, cached.span_id),)
+    records = {p.evidence_ref_id: p for p in (cached, parent, shorter)}
+    calls = []
+
+    def search(_access, refs, tokens, *, max_matches):
+        calls.append(tuple(refs))
+        return SimpleNamespace(matches=tuple(SimpleNamespace(
+            pin=records[ref], matched_terms=('gate', 'wall') if ref == 'cached' else ('gate',),
+        ) for ref in refs))
+
+    def open_span(_access, refs, *, reserve_transfer):
+        ref, = refs
+        calls.append(ref)
+        proof = records[ref]
+        assert reserve_transfer(artifact, revision, proof, 6500)
+        return SimpleNamespace(passages=(None if mode == 'unavailable' else SimpleNamespace(pin=proof),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda _, ref: {
+        core.ADJACENT_RECAP_PASSAGE if ref == 'shorter' else 'recap_passage'})
+    monkeypatch.setattr(core, '_recap_annotations', lambda *_: ({
+        'context_type': core.ADJACENT_RECAP_PASSAGE,
+        'parent_start_byte': parent.start_byte, 'parent_end_byte': parent.end_byte,
+        'start_byte': shorter.start_byte, 'end_byte': shorter.end_byte + (mode == 'geometry-mismatch'),
+    },))
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_span)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    def read():
+        return core._read_recap_passage(fresh, source, 'what happened at the gate wall?',
+            reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending)
+
+    if mode == 'geometry-mismatch':
+        with pytest.raises(ValueError, match='differs from its published geometry'):
+            read()
+        assert calls == [('cached', 'parent'), ('shorter',)]
+    elif mode in {'fallback', 'unavailable'}:
+        assert read() == ('cached' if mode == 'unavailable' else 'shorter')
+        assert calls == [('cached', 'parent'), ('shorter',), 'shorter']
+    else:
+        assert read() == 'cached'
+        assert calls == [('cached', 'parent')]
+
+
 @pytest.mark.parametrize('match', [True, False], ids=['published-support', 'no-match'])
 @pytest.mark.parametrize('registered', [True, False])
 def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, match, registered):
     from hashlib import sha256
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from graph_memory.vnext.domain_runtime import GM_LABEL
     from tests.test_native_corpus_source_access import NOW
 
@@ -61,7 +134,8 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
             origin=({'namespace': 'dungeonbuddy.app-recap-source.v1',
                      'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'} if registered else None),
             spans=[dict(client_ref='support', evidence_role='support', start_byte=start,
-                        end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest())],
+                        end_byte=start + len(fragment), expected_slice_sha256=sha256(fragment).hexdigest()),
+                   _recap_source_spans(body, raw, sha256(raw).hexdigest())[0]],
         ),
     )
     context = prepared(lane)
@@ -90,7 +164,7 @@ def test_direct_recap_reads_only_matching_published_passage(lane, monkeypatch, m
     from contextlib import ExitStack, nullcontext
     from apps.live_control_server.services.native_graph_reads import _bounded_assertion_passages
 
-    reservation = core.NativeRecapTransferBudget().reserve
+    reservation = core.NativeRecapTransferBudget(lambda: context.access).reserve
     proof = receipt.bindings[0].evidence_ref_id
     graph = _bounded_assertion_passages(
         context.access, (proof,), nullcontext, reserve_transfer=reservation,
@@ -152,10 +226,10 @@ def test_direct_recap_group_reuses_only_current_admitted_exact_passages(lane, mo
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    budget = core.NativeRecapTransferBudget()
+    budget = core.NativeRecapTransferBudget(lambda: context.access)
     north = context.direct_source_index[keys[0]]
-    published, _ = core._direct_recap_refs(context, north)
-    nominated = core._nominate_direct_recap(context, north, {'drawbridge', 'raised'}, published)
+    published, _, _ = core._direct_recap_refs(context, north)
+    nominated = core._nominate_direct_recap(context, north, {'drawbridge', 'raised'}, published).pin
     reference = nominated.evidence_ref_id
     ((catalog, excerpt),), complete = core._open_recap_passages(
         context, context.access, {reference: north}, (reference,), reserve_transfer=budget.reserve,
@@ -224,7 +298,7 @@ def test_direct_published_recap_opens_one_nominated_range_and_keeps_followup_bud
     context = prepared(lane)
     requested = []
     install_recap_passage_reader(monkeypatch, type(context.access.source_view), requested)
-    transfers = core.NativeRecapTransferBudget()
+    transfers = core.NativeRecapTransferBudget(lambda: context.access)
     with ExitStack() as scope:
         direct = core.DirectNativeSourceBatch(context, context.authority, scope, reserve_transfer=transfers.reserve)
         pin = dict(source_artifact_id=receipt.source_artifact_id,
@@ -593,6 +667,7 @@ def test_ordinary_build_direct_source_selection_delivers_and_reopens(publication
     pytest.param('broad-after-direct-oversized', False, id='broad-after-direct-oversized'),
     pytest.param('broad-with-attachment', False, id='broad-with-attachment'),
     pytest.param('lexical-then-direct', False, id='lexical-then-direct'),
+    pytest.param('lexical-then-direct-with-body', False, id='lexical-then-direct-with-body'),
     pytest.param('broad-oversized', False, id='broad-oversized'),
     pytest.param('broad', True, id='broad-draft'),
     pytest.param('broad-oversized', True, id='broad-draft-oversized'),
@@ -618,7 +693,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         return client.post("/api/live/agent/turn", json=body)
 
     lexical = not route.startswith('direct')
-    lexical_then_direct = route == 'lexical-then-direct'
+    lexical_then_direct = route.startswith('lexical-then-direct')
+    prefix_case = route == 'lexical-then-direct-with-body'
     after_direct = route.startswith('broad-after-direct')
     mixed_hint = route == 'direct-published-hint'
     published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
@@ -632,15 +708,17 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             return 128_000
 
         monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', exceed_forwarding_bound)
+    lead = 'The ferryman lowered the bridge before sunrise.\n\n' if prefix_case else ''
     body = (('---\ntitle: Fixture recap\n---\n\n' if published_geometry else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
-            + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
+            + lead + ('The guard inspected the bridge.\n\n' if lexical else '') + 'A later unrelated detail.\n')
     additional = '# Travel notes\n\nThe ferryman sold a brass bell.\n'
     additional_digest = sha256(additional.encode()).hexdigest()
     recap_digest = sha256(body.encode()).hexdigest()
     recap_admission = recap_digest if authored_full else 'human-selected-source'
     fragment = ('Éphanna repaired the bridge.\n' + ('\n' if published_geometry else '')).encode()
     second = ('The guard inspected the bridge.\n' + ('\n' if published_geometry else '')).encode()
+    prefix = lead.encode() + second
     start = body.encode().index(fragment)
     published = []
     original_publish = vnext.publish_native_text_source_evidence
@@ -656,6 +734,16 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
                      expected_slice_sha256=sha256(part).hexdigest())
                 for i, part in enumerate((fragment, second) if lexical else (fragment,))
             ])
+            if prefix_case:
+                from dungeonmind.contracts.vnext.native_source import NativeTextEvidenceSpanRequestV1
+
+                position = body.encode().index(prefix)
+                spans = (*spans, NativeTextEvidenceSpanRequestV1(
+                    client_ref='earlier-prefix', evidence_role='context', start_byte=position,
+                    end_byte=position + len(prefix), expected_slice_sha256=sha256(prefix).hexdigest(),
+                    domain_metadata=[dict(schema_term='dungeonbuddy.domain_metadata:world_context_v1',
+                        payload={'context_type': 'recap_passage', 'planned': False})],
+                ))
             request = type(request).model_validate(request.model_dump() | {
                 'origin': {'namespace': 'dungeonbuddy.app-recap-source.v1',
                            'object_id': 'fixture-recap', 'revision_id': 'fixture-revision'},
@@ -729,6 +817,12 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     original_search = core.search_admitted_native_spans
     def nominate(access, evidence_ids, tokens, **kwargs):
         result = original_search(access, evidence_ids, tokens, **kwargs)
+        if prefix_case and 'transfer_waves' in kwargs:
+            from dataclasses import replace
+
+            covered_digests = {sha256(lead.encode()).hexdigest(), sha256(prefix).hexdigest()}
+            result = replace(result, complete=False, matches=tuple(
+                match for match in result.matches if match.pin.slice_sha256 not in covered_digests))
         nominations.append((tuple(evidence_ids), result))
         return result
     monkeypatch.setattr(core, 'search_admitted_native_spans', nominate)
@@ -748,7 +842,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             raise ValueError('Synthetic interruption after the first selected read')
 
         monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', interrupt_after_first)
-    selection = ('direct-then-passages' if after_direct else 'lexical-then-direct' if lexical_then_direct
+    selection = ('direct-then-passages' if after_direct else route if lexical_then_direct
                  else 'lexical-sections' if lexical
                  else 'session-9-recap' if mixed_hint else True)
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
@@ -844,7 +938,10 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert len(nominations) == (2 if lexical_then_direct else 1)
         evidence_ids, result = nominations[0]
         assert set(evidence_ids) == {binding.evidence_ref_id for binding in published[0].bindings[1:]}
-        assert result.complete and result.scanned_spans == (4 if lexical else 3)
+        if prefix_case:
+            assert not result.complete
+        else:
+            assert result.complete and result.scanned_spans == (4 if lexical else 3)
         assert len(result.matches) == (2 if lexical else 1)
     else:
         assert not nominations
@@ -853,9 +950,16 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         grant, = (e for e in execution.events if isinstance(e, NativeDirectSourceAuthorizedV1))
         read, = (e for e in execution.events if isinstance(e, NativeDirectSourceObservedV1))
         assert search.sequence < grant.sequence < read.sequence
-        assert read.authorization_event_id == grant.event_id and read.catalog in search.catalogs
-        assert read.excerpt.text.encode() in {fragment, second}
-        assert len(requested) == 1 and len(requested[0]) == 2
+        assert read.authorization_event_id == grant.event_id
+        if prefix_case:
+            assert read.catalog not in search.catalogs and read.excerpt.text.encode() == prefix
+            assert {e.excerpt.text.encode() for e in execution.events
+                    if type(e) is t.NativeBodyReadObservedV1} == {fragment, second}
+            assert [len(batch) for batch in requested] == [2, 1]
+            assert all(not physical_batches for _, physical_batches in selected_batches)
+        else:
+            assert read.catalog in search.catalogs and read.excerpt.text.encode() in {fragment, second}
+            assert len(requested) == 1 and len(requested[0]) == 2
     elif lexical:
         events = case.turn.graph_context_execution.events
         searches = [e for e in events if e.kind == 'native_body_search_observed_v1']
@@ -869,14 +973,19 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         assert len(catalogs) == 2 and not physical_batches
         assert {c.span_pin.start_byte for c in catalogs} == {start, body.encode().index(second)}
     citations = case.turn.completion.native_body_citations
-    index, citation = next((i, c) for i, c in enumerate(citations)
-                           if c.source_artifact_id == published[0].source_artifact_id)
-    opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
-    assert opened.status_code == 200, opened.text
-    expected = {sha256(part).hexdigest(): part for part in ((fragment, second) if lexical else (fragment,))}
-    assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
-    assert citation.selector_policy == 'native_published_recap_passage_v1'
-    assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
+    expected_parts = (fragment, second, prefix) if prefix_case else (fragment, second) if lexical else (fragment,)
+    expected = {sha256(part).hexdigest(): part for part in expected_parts}
+    recap_citations = [(i, c) for i, c in enumerate(citations)
+                       if c.source_artifact_id == published[0].source_artifact_id]
+    assert recap_citations
+    if prefix_case:
+        assert {c.excerpt_sha256 for _, c in recap_citations} == set(expected)
+    for index, citation in recap_citations if prefix_case else recap_citations[:1]:
+        opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}')
+        assert opened.status_code == 200, opened.text
+        assert opened.json()['content'].encode() == expected[citation.excerpt_sha256]
+        assert citation.selector_policy == 'native_published_recap_passage_v1'
+        assert opened.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
 
     if authored_full:
         request = json.loads(case.writer.calls[0].content)
@@ -1149,6 +1258,45 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     assert direct['metrics'].get('turn_decode_validation', {}).get('count', 0) == int(drop_handoff)
     assert 'turn_decode_validation' not in lexical['metrics']
     assert direct['metrics']['commit']['count'] == lexical['metrics']['commit']['count'] == 1
+
+
+def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publication_lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_corpus import native_corpus_search_handle
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
+    install_recap_passage_reader(monkeypatch, type(view), [])
+    capture_search = NativeBodyNavigation._capture_search
+
+    def capture_once(nav, grant, world_id, context):
+        with pytest.raises(ValueError, match='search has an unresolved durable grant'):
+            nav.offered()
+        capture_search(nav, grant, world_id, context)
+        assert native_corpus_search_handle(grant.query_sha256) not in {row.handle for row in nav.offered()}
+
+    monkeypatch.setattr(NativeBodyNavigation, '_capture_search', capture_once)
+
+    def send(client, _world, body, _decisions):
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
+        native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
+        dispatch=send, capture_pending=True)
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    selection = next(e for e in events if e.kind.startswith('native_retrieval_selected_'))
+    assert any(handle.startswith('native-object:') for handle in selection.selected_handles)
+    assert any(handle.startswith('native-corpus-search:') for handle in selection.selected_handles)
+    search_grant, = [e for e in events if e.kind == 'native_body_search_authorized_v1']
+    search_observation, = [e for e in events if e.kind == 'native_body_search_observed_v1']
+    graph_grant = next(e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1')
+    direct_grant = next(e for e in events if e.kind == 'native_direct_source_authorized_v1')
+    assert selection.sequence < search_grant.sequence < search_observation.sequence < graph_grant.sequence
+    assert graph_grant.sequence < direct_grant.sequence
+    assert search_observation.authorization_event_id == search_grant.event_id
+    assert all(g.provider_attempt_id == selection.controller_attempt_id for g in (search_grant, graph_grant))
+    assert case.turn.status == 'completed' and case.turn.completion.native_assertion_citations
 
 
 def test_ordinary_batch_full_read_fulfills_selected_sections_without_false_failure(publication_lane,tmp_path,monkeypatch):
@@ -1765,14 +1913,22 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     nominations = []
     original_nominate = core._nominate_direct_recap
 
-    def nominate(fresh, source, query, refs):
+    def nominate(fresh, source, query, refs, **options):
         artifact_id = source.source_artifact.source_artifact_id
         nominations.append(artifact_id)
         if outcome == 'nomination-error' and len(nominations) >= 2 and artifact_id == nominations[1]:
             raise PersistenceIntegrityError('Fixture second source nomination error')
-        return original_nominate(fresh, source, query, refs)
+        return original_nominate(fresh, source, query, refs, **options)
 
     monkeypatch.setattr(core, '_nominate_direct_recap', nominate)
+
+    def charge_prior_transfers(artifact, revision, proof, body_size, *, final_room):
+        # Prior exact bounded reads can overlap, but they still charge
+        # physical bytes. Keep the verified source size intact.
+        for offset in range(0, body_size - final_room, proof.end_byte - proof.start_byte):
+            prior = SimpleNamespace(start_byte=proof.start_byte,
+                end_byte=min(proof.end_byte, proof.start_byte + body_size - final_room - offset))
+            assert adapters[-1].recap_transfer_budget.reserve(artifact, revision, prior, body_size)
 
     def open_spans(access, evidence_ids, **kwargs):
         nonlocal advance_epoch
@@ -1795,9 +1951,8 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
 
                 def charge_before_first(artifact, revision, proof, body_size):
                     if proof.evidence_ref_id == evidence_ids[0]:
-                        remaining = proof.end_byte - proof.start_byte
-                        prior = SimpleNamespace(start_byte=0, end_byte=body_size - remaining)
-                        assert adapter.recap_transfer_budget.reserve(artifact, revision, prior, body_size)
+                        charge_prior_transfers(artifact, revision, proof, body_size,
+                            final_room=proof.end_byte - proof.start_byte)
                     return reserve_actual(artifact, revision, proof, body_size)
 
                 kwargs['reserve_transfer'] = charge_before_first
@@ -1808,7 +1963,8 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
 
                 def defer_one(artifact, revision, proof, body_size):
                     if proof.evidence_ref_id == deferred_ref:
-                        body_size = 2 * (proof.end_byte - proof.start_byte)
+                        charge_prior_transfers(artifact, revision, proof, body_size,
+                            final_room=2 * (proof.end_byte - proof.start_byte))
                     return reserve_actual(artifact, revision, proof, body_size)
 
                 kwargs['reserve_transfer'] = defer_one
@@ -1935,3 +2091,224 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
         assert response.status_code == 200, response.text
         assert response.json()['content'] == observed_read.excerpt.text
         assert response.json()['citation']['excerpt_sha256'] == citation.excerpt_sha256
+
+
+@pytest.mark.parametrize('condition,expected', [
+    ('pending-exact-section', 'adjacent'),
+    ('no-novel-term', 'cached'),
+    ('no-pending-section', 'cached'),
+    ('different-pending-section', 'cached'),
+    ('overlap', 'cached'),
+    ('gap', 'cached'),
+    ('unavailable-alternative', 'cached'),
+])
+def test_direct_recap_cached_ballot_prefers_adjacent_novel_term(monkeypatch, condition, expected):
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+    from application_state.agent_conversation.native_corpus import native_body_handle
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    cached, peer = pin('cached', 250, 1188), pin('peer', 1900, 2450)
+    adjacent_start = {'overlap': 2449, 'gap': 2451}.get(condition, 2450)
+    adjacent = pin('adjacent', adjacent_start, adjacent_start + 834)
+    pins = {p.evidence_ref_id: p for p in (cached, peer, adjacent)}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
+    for p in (cached, peer):
+        assert budget.reserve(artifact, revision, p, 6500)
+    captured = {p.evidence_ref_id: (SimpleNamespace(span_pin=p, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256=p.evidence_ref_id, sections=(SimpleNamespace(section_id=p.span_id),),
+        body_bytes=6500, authority=authority), '') for p in (cached, peer)}
+    hits = {'cached': ('gate', 'wall'), 'peer': ('river',),
+            'adjacent': ('gate',) if condition == 'no-novel-term' else ('signal',)}
+    calls = []
+
+    def search(_access, refs, tokens, *, max_matches):
+        calls.append('terms')
+        assert set(tokens) >= set(term for match in hits.values() for term in match)
+        return SimpleNamespace(matches=tuple(SimpleNamespace(pin=pins[ref], matched_terms=hits[ref]) for ref in refs))
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        calls.append(ref)
+        p = pins[ref]
+        if ref == 'adjacent' and condition == 'unavailable-alternative':
+            return SimpleNamespace(passages=(None,))
+        assert reserve_transfer(artifact, revision, p, 6500)
+        return SimpleNamespace(passages=(SimpleNamespace(pin=p),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    selected = peer if condition == 'different-pending-section' else cached
+    pending = () if condition == 'no-pending-section' else (
+        native_body_handle(selected.evidence_ref_id, selected.span_id),
+    )
+    assert core._read_recap_passage(fresh, source, 'what happened at the gate wall river signal?',
+        reserve_transfer=budget, captured_passages=captured, pending_section_handles=pending) == expected
+    assert calls == (['terms', 'adjacent'] if condition in {'pending-exact-section', 'unavailable-alternative'}
+                     else ['terms'])
+
+
+@pytest.mark.parametrize('condition, expected_opens, expected', [
+    ('disjoint', ['disjoint'], 'disjoint'),
+    ('touching-only', ['incumbent'], 'incumbent'),
+    ('overlapping-alternative', ['incumbent'], 'incumbent'),
+    ('fewer-matches', ['incumbent'], 'incumbent'),
+    ('unavailable', ['disjoint', 'incumbent'], 'incumbent'),
+    ('unavailable-and-charged', ['disjoint'], None),
+])
+def test_direct_recap_uncached_ballot_prefers_equal_count_disjoint_text(
+    monkeypatch, condition, expected_opens, expected,
+):
+    key = ('artifact', 'revision', 'a' * 64)
+    artifact = SimpleNamespace(source_artifact_id=key[0], source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id=key[1], content_sha256=key[2])
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents[key[:2]] = (key[2], 6500, 0)
+
+    def pin(ref, start, end):
+        return SimpleNamespace(evidence_ref_id=ref, source_artifact_id=key[0], source_revision_id=key[1],
+            content_sha256=key[2], start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    prior_start = 900 if condition == 'touching-only' else 800
+    assert budget.reserve(artifact, revision, pin('prior', prior_start, 1100), 6500)
+    if condition == 'overlapping-alternative':
+        assert budget.reserve(artifact, revision, pin('overlap', 1500, 1620), 6500)
+    if condition == 'unavailable-and-charged':
+        assert budget.reserve(artifact, revision, pin('spent', 2800, 5550), 6500)
+    incumbent, alternative = pin('incumbent', 100, 900), pin('disjoint', 1600, 1960)
+    pins = {p.evidence_ref_id: p for p in (incumbent, alternative)}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(pins))
+    fresh = SimpleNamespace(access=object(), source_presentation={})
+    term_calls, opened = [], []
+
+    def search(_access, refs, tokens, *, max_matches):
+        term_calls.append(tuple(refs))
+        alternative_terms = ('bell',) if condition == 'fewer-matches' else ('tower', 'bell')
+        return SimpleNamespace(matches=(
+            SimpleNamespace(pin=incumbent, matched_terms=('tower', 'river')),
+            SimpleNamespace(pin=alternative, matched_terms=alternative_terms),
+        ))
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        opened.append(ref)
+        if ref == 'disjoint' and condition == 'unavailable':
+            return SimpleNamespace(passages=(None,))
+        assert reserve_transfer(artifact, revision, pins[ref], 6500)
+        if ref == 'disjoint' and condition == 'unavailable-and-charged':
+            return SimpleNamespace(passages=(None,))
+        return SimpleNamespace(passages=(SimpleNamespace(pin=pins[ref]),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    assert core._read_recap_passage(fresh, source, 'tower river bell', reserve_transfer=budget) == expected
+    assert len(term_calls) == 1 and opened == expected_opens
+
+
+@pytest.mark.parametrize('deferred', [False, True])
+def test_direct_recap_group_only_falls_back_for_unavailable_slots(monkeypatch, deferred):
+    pin_a, pin_b, incumbent = (
+        SimpleNamespace(evidence_ref_id=ref) for ref in ('replacement', 'unchanged', 'incumbent')
+    )
+    scope = object()
+    deferred_refs = set()
+    opened = []
+
+    def open_spans(access, refs, *, reserve_transfer):
+        assert access is scope
+        opened.append(refs)
+        if refs == ('replacement', 'unchanged'):
+            if deferred:
+                deferred_refs.add('replacement')
+            return SimpleNamespace(passages=(None, SimpleNamespace(pin=pin_b)))
+        assert refs == ('incumbent',)
+        return SimpleNamespace(passages=(SimpleNamespace(pin=incumbent),))
+
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_spans)
+    nominations = (core._DirectRecapNomination(pin_a, None, fallback=incumbent),
+                   core._DirectRecapNomination(pin_b, None))
+    result = core._open_direct_recap_nominations(scope, nominations,
+        reserve_transfer=None, budget=SimpleNamespace(allows_pin=lambda pin: pin is incumbent),
+        deferred_refs=deferred_refs)
+    assert result[1].pin is pin_b
+    if deferred:
+        assert result[0] is None
+        assert opened == [('replacement', 'unchanged')]
+    else:
+        assert result[0].pin is incumbent
+        assert opened == [('replacement', 'unchanged'), ('incumbent',)]
+
+
+@pytest.mark.parametrize('mode, expected', [
+    ('exact', ('companion',)),
+    ('other-section', ('incumbent',)),
+    ('stale', ('incumbent',)),
+    ('different-terms', ('incumbent',)),
+    ('unavailable', ('companion', 'incumbent')),
+])
+def test_direct_recap_prefers_shorter_neighbor_on_same_ballot(monkeypatch, mode, expected):
+    from application_state.agent_conversation.native_corpus import native_body_handle
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    authority = object()
+    fresh = SimpleNamespace(access=object(), authority=authority, source_presentation={})
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 6500, 0)}
+
+    def pin(ref, start, end):
+        return NativeTextSpanPin(evidence_ref_id=ref, span_id='span-' + ref, source_artifact_id='artifact',
+            source_revision_id='revision', content_sha256=revision.content_sha256,
+            start_byte=start, end_byte=end, slice_sha256='b' * 64)
+
+    incumbent = pin('incumbent', 250, 1188)
+    cached = pin('cached', 1900, 2450)
+    companion = pin('companion', 2450, 3284)
+    assert budget.reserve(artifact, revision, cached, 6500)
+    section = SimpleNamespace(section_id='section')
+    catalog = SimpleNamespace(span_pin=cached, source=SimpleNamespace(proof_epoch=1),
+        catalog_sha256='catalog', sections=(section,), body_bytes=6500,
+        authority=object() if mode == 'stale' else authority)
+    pending = native_body_handle(catalog.catalog_sha256, 'other' if mode == 'other-section' else section.section_id)
+    hits = (
+        SimpleNamespace(pin=incumbent, matched_terms=('gate', 'wall')),
+        SimpleNamespace(pin=cached, matched_terms=('river',)),
+        SimpleNamespace(pin=companion, matched_terms=('gate', 'signal') if mode == 'different-terms' else ('gate', 'wall')),
+    )
+    by_ref = {hit.pin.evidence_ref_id: hit.pin for hit in hits}
+    source = SimpleNamespace(source_artifact=artifact, source_revision=revision, evidence_ref_ids=tuple(by_ref))
+    opened = []
+
+    def open_passage(_access, refs, *, reserve_transfer):
+        ref, = refs
+        opened.append(ref)
+        proof = by_ref[ref]
+        assert reserve_transfer(artifact, revision, proof, 6500)
+        return SimpleNamespace(passages=(None if mode == 'unavailable' and ref == 'companion'
+                                         else SimpleNamespace(pin=proof),))
+
+    monkeypatch.setattr(core, '_recap_context_types', lambda *_: {'recap_passage'})
+    monkeypatch.setattr(core, 'search_admitted_native_spans', lambda *_args, **_kwargs: SimpleNamespace(matches=hits))
+    monkeypatch.setattr(core, 'open_admitted_native_evidence_spans', open_passage)
+    monkeypatch.setattr(core, '_registered_recap_passage', lambda _fresh, _source, passage: passage.pin.evidence_ref_id)
+
+    assert core._read_recap_passage(fresh, source, 'gate wall river signal', reserve_transfer=budget,
+        captured_passages={'cached': (catalog, '')}, pending_section_handles={pending}) == expected[-1]
+    assert tuple(opened) == expected

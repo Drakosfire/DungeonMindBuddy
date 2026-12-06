@@ -2107,11 +2107,23 @@ class _PolicyExecutionAdapter:
         prepared = getattr(getattr(self, 'work', None), 'play_authored_sources', None)
         if prepared is not None and prepared.recap_transfer_budget is not None:
             return prepared.recap_transfer_budget
-        return NativeRecapTransferBudget()
+
+        def recap_access():
+            if self.native_corpus_context is not None:
+                return self.native_corpus_context.access
+            if self.native_query_context is not None:
+                return self.native_query_context.pinned[1]
+            return None
+
+        budget = NativeRecapTransferBudget(recap_access)
+        fence = self.fence
+        if fence is not None and fence.turn.attempt > 1:
+            budget.restore_checkpoint(fence.turn.graph_context_execution)
+        return budget
 
     @property
     def reserve_recap_transfer(self):
-        return self.recap_transfer_budget.reserve
+        return self.recap_transfer_budget
 
     def _broker_receipt(self) -> Any:
         """Frozen authority exposed to the shared Graph/source broker."""

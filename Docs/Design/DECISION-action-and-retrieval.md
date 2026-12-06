@@ -92,12 +92,25 @@ they acquire text. Frontmatter cannot increase the allowance. Keep a separate
 physical transfer count so repeated bytes remain visible. [Priority and
 acceptance cases](../Roadmaps/ROADMAP-shared-retrieval.md#prevent-near-whole-recap-reads)
 
-When a ballot selects both lexical search and Graph reads, qualify any order
-change against the exact required evidence already present in the packet. A
-net coverage gain can conceal the loss of previously covered items. The
-three-case Build replay gained five items and lost two. The losses first
-appeared in lexical discovery and in a committed Graph selection. The cap
-draft remains held while those boundaries are isolated. [Ordinary comparison](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
+Limit both the individual range and the union for one recap revision to the
+smaller of 4,096 bytes and 80% of its substantive bytes. Use the published
+extent for that exact revision and content digest. Missing or conflicting
+metadata leaves the span unavailable. A reclaimed turn carries forward
+coverage recorded in its checkpoint. Its physical transfer count measures
+the current attempt. A saved Graph statement may contain a shorter clause
+than the span it transferred. Reclaim restores that exact transfer extent
+with one pinned metadata batch for recorded recap statements. Ordinary turns
+take no such read. When ranges compete for the remaining allowance, keep
+split landmarks in a uniquely supported route window and favor the stronger
+later passage over a shorter adjacent candidate whose matched terms it
+already covers. [Held nomination and coverage evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
+
+On a fresh mixed ballot that selects lexical search and a Graph object with
+unread support, settle the selected search before committing the first Graph
+grant. Reuse the same selection for both. With no fresh Graph grant, keep the
+regular source-batch order, including co-granting a following search with a
+direct-source observation. Qualify the order against every previously covered
+evidence item, exact citation reopening, and App commits. [Mixed-ballot replay and remaining gates](../Reports/REPORT-retrieval-rebuilds.md#replaying-lexical-search-before-graph-under-the-cap)
 
 Use an indexed passage or another bounded Core read path for discovery and acquisition. Build the index at publication or preparation independently of live corpus search. Preserve exact original byte ranges and revision identity. Split heading-free recaps into bounded passages, keep frontmatter out of offers, and retain the distinction between played and planned text. A reference to a recap can scope lookup to that document. The explicit document viewer remains available to the user. Historical replies reopen the evidence they actually cited.
 
