@@ -89,7 +89,12 @@ def test_pinned_tokenizer_counts_common_ballot_state_once(accounting):
     assert list(optimized._question_estimates(body)) == list(complete_questions._question_estimates(body))
     assert sum("State witness" in text for text in counted) == 1
     assert len(counted) == 1 + len(body["questions"])
-    assert optimized.measure_capacity(body, host_phase=None) == complete_questions.measure_capacity(body, host_phase=None)
+    assert optimized.measure_capacity(body) == complete_questions.measure_capacity(body)
+
+    single = {**body, "questions": {"only": body["questions"]["🐐é質問"]}}
+    counted.clear()
+    assert optimized.question_estimate(single) == complete_questions.question_estimate(single)
+    assert len(counted) == 1
 
 
 def test_full_question_and_full_request_independent_limits():
