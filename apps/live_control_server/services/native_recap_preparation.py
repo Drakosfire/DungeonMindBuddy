@@ -412,6 +412,9 @@ def _intent(preview, selections, space, campaign, admitted, data, access, *,
                 if kind == "node":
                     facts.extend(observation_facts.get(identifier, ()))
                 if action == "create":
+                    if producer == PRODUCER:
+                        name_field = "label" if kind == "node" else "title"
+                        _require(name_field in selected, "recap_create_name_required")
                     operation = f"record:{index}"
                     operations.append(wk.CreateObject(operation, tuple(facts)))
                     endpoint = wk.ResultOf(operation)

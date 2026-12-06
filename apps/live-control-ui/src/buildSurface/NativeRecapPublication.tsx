@@ -137,7 +137,9 @@ function FreshRecap({review,run,worldId,busy,onOperation,onBusy}:Props&{busy:boo
       const m=metadata(d,loaded.snapshot.sessionId);
       if(r.kind==='node'||r.kind==='beat'){
         if(d.action==='use_existing'&&!d.entity.trim())throw new Error('An exact existing entity ID is required.');
-        if(d.action==='create'&&!d.fields.length)throw new Error('Choose explicit facts for each created record.');
+        const nameField=r.kind==='node'?'label':'title';
+        if(d.action==='create'&&!d.fields.includes(nameField))
+          throw new Error(`Select the ${nameField} for ${r.kind==='node'?'each new node':'each new beat'}.`);
         if(d.fields.length&&!m)throw new Error('Choose source support and metadata explicitly.');
         return {kind:r.kind,record_id:r.record_id,action:d.action,...(d.action==='use_existing'?{entity_id:d.entity}:{}),
           facts:(r.selectable_facts??[]).filter(f=>d.fields.includes(fieldKey(f))).map(f=>({field:f.field,...(f.index===undefined?{}:{index:f.index}),metadata:m!}))};
