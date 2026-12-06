@@ -376,15 +376,41 @@ def run_writer(case, *, timeout=False):
 
 
 @pytest.mark.parametrize("used", [False, True])
+@pytest.mark.parametrize("prefix_matches", [True, False], ids=["exact-prefix", "changed-prefix"])
 def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
-    application_state_dsn, used
+    application_state_dsn, used, prefix_matches, monkeypatch,
 ):
+    from application_state.agent_conversation import native_writer, rules_authority_plan_packet, rules_authority_store
+    from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
     from application_state.storage_observation import StorageIntervals, observe_storage
 
     case = prepared_case(application_state_dsn, used=used)
+    bindings = []
+    verify = rules_authority_plan_packet._verify_bound_native_rules_packet_input
+    bind = native_writer._validate_writer_binding
+    admit_locked = rules_authority_store.admit_native_writer_input_locked
+
+    def record_binding(receipt, execution):
+        bindings.append(any(type(event) in NATIVE_WRITER_TYPES for event in execution.events))
+        return bind(receipt, execution)
+
+    def verify_prefix(*args, **kwargs):
+        prefix = kwargs.get("admitted_prefix")
+        if prefix is not None and not prefix_matches:
+            kwargs["admitted_prefix"] = prefix.model_copy(update={"events": prefix.events[:-1]})
+        return verify(*args, **kwargs)
+
+    def record_locked_admission(*args, **kwargs):
+        with monkeypatch.context() as patch:
+            patch.setattr(native_writer, "_validate_writer_binding", record_binding)
+            patch.setattr(rules_authority_plan_packet, "_verify_bound_native_rules_packet_input", verify_prefix)
+            return admit_locked(*args, **kwargs)
+
+    monkeypatch.setattr(rules_authority_store, "admit_native_writer_input_locked", record_locked_admission)
     intervals = StorageIntervals()
     with observe_storage(intervals=intervals):
         run_writer(case)
+    assert bindings == ([True] if prefix_matches else [True, False])
     writer_phases = [(name, failed) for name, _, _, failed in intervals.rows
                      if name.startswith("native_writer_")]
     assert writer_phases == [(name, False) for name in (
@@ -402,7 +428,9 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
         == case.auth.provider_attempt_id
     )
     before = snapshot(case)
+    bindings.clear()
     assert not admit(case, case.prepared.body.decode(), case.auth)
+    assert bindings == [True, False]
     assert snapshot(case) == before and len(case.writer_calls) == 1
     assert (
         AgentConversationService().inspect_turn(

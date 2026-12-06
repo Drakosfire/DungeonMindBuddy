@@ -412,7 +412,7 @@ def verify_input_records(receipt, execution, authorization, raw, **identity):
 
 def _verify_bound_input_records(receipt, execution, authorization, raw, *, provenance, idempotency_key,
                                 work_proof, world_id, conversation_id, turn_id, attempt, play_context_receipt=None,
-                                retained_build_proof=False):
+                                retained_build_proof=False, admitted_prefix=None):
     """Verify the packet using the same pair checked at the execution boundary."""
     from .native_execution import NativePlanActionV2, NativePlanActionV3
 
@@ -421,7 +421,11 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
             or writers != [authorization] or execution.events[authorization.sequence] != authorization):
         raise ValueError("Native writer proof differs from its unique stored authorization")
     prefix = execution.model_copy(update={"events": execution.events[:authorization.sequence]})
-    receipt, prefix = _validate_writer_binding(receipt, prefix)
+    # Fresh locked admission already proved this prefix on the preceding Turn.
+    # Use the detached slice when it matches exactly. Replay and independent
+    # consumers verify their reconstructed prefix at this boundary.
+    if admitted_prefix is None or prefix != admitted_prefix:
+        receipt, prefix = _validate_writer_binding(receipt, prefix)
     expected_work = _model_work_frame_from_validated_prefix(
         receipt,prefix,provenance=provenance,idempotency_key=idempotency_key,
         work_proof=work_proof,world_id=world_id,conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
