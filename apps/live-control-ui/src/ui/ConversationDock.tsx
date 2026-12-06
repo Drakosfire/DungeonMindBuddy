@@ -291,7 +291,7 @@ export function ConversationDock({
           {showTitle && <strong>{title}</strong>}
           <div className="conversation-dock__actions">{headerActions}
             <details ref={menu} className="conversation-dock__menu" aria-label="Conversation options" onToggle={event => setMenuOpen(event.currentTarget.open)}>
-              <summary aria-label="Conversation options" title="Conversation options" onClick={event => { event.preventDefault(); if (menu.current) { menu.current.open = !menu.current.open; setMenuOpen(menu.current.open); } }}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M4 6h16M4 12h16M4 18h16" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round"/></svg></summary>
+              <summary aria-label="Conversation options" title="Conversation options" data-focus-label="Conversation options" onClick={event => { event.preventDefault(); if (menu.current) { menu.current.open = !menu.current.open; setMenuOpen(menu.current.open); } }}><svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><circle cx="5" cy="12" r="1.6" fill="currentColor"/><circle cx="12" cy="12" r="1.6" fill="currentColor"/><circle cx="19" cy="12" r="1.6" fill="currentColor"/></svg></summary>
               <div hidden={!menuOpen}>
                 <div role="group" aria-label="Conversation placement" className="conversation-dock__placement">
                   {(["side", "bottom", "float"] as const).map(value => <button key={value} type="button"
