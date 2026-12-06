@@ -8,9 +8,9 @@ import { assertionStatus, type NodeExplorerModel } from "./nodeExplorerModel";
 import { nativeObjectEvidenceChoices } from "./nativeObjectEvidence";
 
 /** A read-only dossier over admitted records; no canonicalization or inferred biography. */
-export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, eagerStatblocks = false, onExplore }: {
+export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks, labels, entityOnly = false, sourceReads = false, navigationDisabled = false, inlineHost, onInlineOpened, eagerStatblocks = false, compactPreview = false, onExplore }: {
   model: NodeExplorerModel; detail: NativeGraphEntity; entityId: string; nodeLabel?: string; showStatblocks: boolean; labels: ReadonlyMap<string, string>;
-  entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; eagerStatblocks?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
+  compactPreview?: boolean; entityOnly?: boolean; sourceReads?: boolean; partial?: boolean; navigationDisabled?: boolean; eagerStatblocks?: boolean; inlineHost?: HTMLElement; onInlineOpened?: () => void; onExplore?: (entityId: string) => void;
 }) {
   const [statblocksOpen, setStatblocksOpen] = useState(false);
   if (!detail.entity.found) return <p>This object is unavailable in the selected revision.</p>;
@@ -59,6 +59,12 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
       }]).map(choice => ({ ...choice, title: `${choice.title} · ${metadata}`, number: ++citationNumber })),
     };
   });
+  const sourceSummaries = model.summaries.map(({ assertion, text, contexts }) => <article key={assertion.assertion_id}>
+        <p className="graph-node-explorer__context">{contexts.length ? contexts.join(" · ") : "Source episode not recorded"}</p>
+        <p className="graph-node-explorer__status">{assertionStatus(assertion)}</p>
+        <details><summary>{text.length > 140 ? `${text.slice(0, 140)}…` : text}</summary><p>{text}</p>
+        <Evidence records={[assertion]} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={model.commonStatus} /></details>
+      </article>);
   return <div className="native-node-dossier">
     <NodeOverview>{statements.length ? <SourceCitationEvidence inlineProse
       identity={JSON.stringify([detail.scope, entityId, overview.map(item => item.records.map(record => record.assertion_id))])}
@@ -79,16 +85,16 @@ export function NodeDossier({ model, detail, entityId, nodeLabel, showStatblocks
         </li>)}</ul>
       </details>; })}
     </section>
-    {model.summaries.length ? <section className="graph-node-explorer__summaries" aria-label="Source summaries">
-      <h3>From the source material</h3>
-      <p className="graph-node-explorer__context">Recorded summaries, not additional graph connections. Source episodes are not a fictional timeline or a current-state claim.</p>
-      {model.summaries.map(({ assertion, text, contexts }) => <article key={assertion.assertion_id}>
-        <p className="graph-node-explorer__context">{contexts.length ? contexts.join(" · ") : "Source episode not recorded"}</p>
-        <p className="graph-node-explorer__status">{assertionStatus(assertion)}</p>
-        <details><summary>{text.length > 140 ? `${text.slice(0, 140)}…` : text}</summary><p>{text}</p>
-        <Evidence records={[assertion]} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={model.commonStatus} /></details>
-      </article>)}
-    </section> : null}
+    {model.summaries.length ? (compactPreview
+      ? <details className="graph-node-explorer__secondary graph-node-explorer__summaries">
+          <summary>From the source material ({model.summaries.length})</summary>
+          {sourceSummaries}
+        </details>
+      : <section className="graph-node-explorer__summaries" aria-label="Source summaries">
+          <h3>From the source material</h3>
+          <p className="graph-node-explorer__context">Recorded summaries, not additional graph connections. Source episodes are not a fictional timeline or a current-state claim.</p>
+          {sourceSummaries}
+        </section>) : null}
     {model.otherRecords.length ? <details className="graph-node-explorer__secondary"><summary>Other recorded information ({model.otherRecords.length})</summary>
       {model.otherRecords.map(({ assertion, text, contexts }) => <article key={assertion.assertion_id}><p>{text}</p><p className="graph-node-explorer__context">{contexts.join(" · ")}</p><Evidence records={[assertion]} detail={detail} entityOnly={entityOnly && !sourceReads} commonStatus={model.commonStatus} /></article>)}
     </details> : null}
