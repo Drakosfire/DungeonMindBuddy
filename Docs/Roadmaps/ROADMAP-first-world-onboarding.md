@@ -220,6 +220,39 @@ On that release, the operator selected Noke’s tower in Plan Cards and sent a r
 
 **Remaining trial limitation.** The fresh author and GMs controlled decisions, with the operator executing UI actions and relaying material. No direct-browser independent trial was recorded. The saved test conversation `[TEST] Sheep author direct-edit timeout` shows that the broad authoring request asked where to place the result and the follow-up did not finish. It is retained for diagnosis until the incomplete turn can be traced, then it can be archived. The product trace reader reported no execution trace for that turn, so its terminal cause and provider usage were unverified.
 
+## December 6 live-session dogfood
+
+In Session 31, the GM reported three breaks in the Build → Graph → Plan →
+Play workflow. Saved Build documents and Graph nodes were hard to open at
+the table, Buddy in Plan felt limited to source lookup and could not
+reliably answer beyond the active scene in Play, and editing a live card
+interrupted the session. The GM switched to PRIMUS for the Exchange map
+description, safe puzzle, loot table, and quartz weight follow-up. This is
+user-reported live-session evidence. Combat was not exercised in this
+session. Earlier encounter rehearsals establish specific paths but leave
+the same live-session handoff to be tested.
+
+Use the [shared workspace design](../Design/DESIGN-first-world-onboarding.md#one-workspace-for-prep-and-live-play)
+as the delivery target. Work through these slices in order and qualify each
+in the ordinary desktop UI.
+
+1. Open Graph nodes and saved Build pages from the active Exchange card
+   or a World search. Verify that the document opens directly and closing
+   either viewer preserves the scene and the GM's place.
+2. Use the same Buddy conversation in Prep and Run. Ask what Fellinor told
+   Bonogo, develop a puzzle and roll table from the Exchange, then correct
+   the quartz dimensions in a follow-up. Check that evidence opens, authored
+   facts are distinguishable from suggestions, and the conversation survives
+   switching modes.
+3. Run from the same workspace. Edit one read-aloud line in place, add an
+   improvised fork, and reconnect it to a prepared card. Reopen and verify
+   the edit, fork, and party position. Start a fresh run and verify it uses
+   the intended prep with fresh party state.
+4. Exercise Combat in the same flow. Open the scene's prepared encounter,
+   start it once, make a turn or HP change, reopen it, then return to the
+   same scene and party position. Record any friction and repeat the
+   affected part after fixing it.
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
