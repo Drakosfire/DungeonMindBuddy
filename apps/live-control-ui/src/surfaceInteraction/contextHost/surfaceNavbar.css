@@ -4,6 +4,8 @@
 .build-surface-context > .surface-context-module__body, .plan-surface-context > .surface-context-module__body,
 .build-surface-context__row, .plan-surface-context__row, .world-plan-context-toolbar, .build-document-create--context) { display:contents; }
 .app-chrome-header .surface-context-host :where(button, summary, select) { font-size:.78rem; }
+.adventure-transport-controls { display:inline-flex; flex:0 0 auto; align-items:center; gap:.25rem; }
+.adventure-transport-controls:empty { display:none; }
 .app-chrome-header .surface-context-host :where(.surface-context-action, .world-plan-context-toolbar > button, .build-source-actions > summary, .surface-navbar-recovery > summary) { min-height:2rem; box-sizing:border-box; display:inline-flex; align-items:center; justify-content:center; padding:.3rem .45rem; border-radius:6px; white-space:nowrap; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon { display:inline-flex; flex:0 0 2rem; align-items:center; justify-content:center; width:2rem; min-width:2rem; height:2rem; padding:0; border:1px solid transparent; border-radius:6px; background:transparent; cursor:pointer; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon--labeled { flex:0 0 auto; width:auto; gap:.25rem; padding:0 .5rem; font-family:inherit; }
@@ -34,6 +36,7 @@
 }
 @media (max-width:600px) {
   .app-chrome-header .surface-context-host :where(.build-document-selector--context, #world-plan-document-select) { max-width:none; flex-basis:calc(100% - 3rem); }
+  .app-chrome-header .surface-context-host:has(.adventure-transport-controls:not(:empty)) #world-plan-document-select { flex-basis:8rem; }
   .surface-navbar-recovery__panel { position:fixed; top:auto; right:1rem; left:1rem; width:auto; }
 }
 

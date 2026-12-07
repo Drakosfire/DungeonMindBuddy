@@ -12,6 +12,7 @@ type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   toolbarHost: HTMLDivElement | null;
   transportHost: HTMLDivElement | null;
+  setTransportHost: (element: HTMLDivElement | null) => void;
   requestTransportFocus: (route: "plan" | "play") => void;
   focusTransport: (button: HTMLButtonElement | null) => void;
   rememberAdventure: (selection: AdventureSelection) => void;
@@ -149,7 +150,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, transportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, transportHost, setTransportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
       stopPlay: () => {
         if (!stoppedRunKey || !selectedAdventure?.runId) return;
@@ -163,7 +164,6 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
-          {isAdventureRoute(route) && <div className="surface-context-host__slot" ref={setTransportHost} />}
           <div ref={setToolbarHost} style={{ display: "contents" }} />
         </header>
         <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>
