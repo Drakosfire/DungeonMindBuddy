@@ -45,3 +45,15 @@
 .graph-node-explorer__group-count { float: right; font-size: 11px; font-weight: 400; color: #b9b8ab; margin-left: 8px; }
 
 .graph-node-explorer__warning { color: #e2c98d; font-size: 11px; }
+
+.saved-statblock-dialog.native-graph-object-preview {
+  width: min(45rem, calc(100vw - 2rem));
+  max-height: min(78dvh, 48rem);
+}
+.native-graph-object-preview__page {
+  display: inline-block;
+  margin-block: .15rem .45rem;
+  text-underline-offset: .2em;
+}
+.native-graph-object-preview .native-node-dossier { font-size: .9rem; }
+.native-graph-object-preview .native-node-dossier h3 { margin-block: .85rem .35rem; }

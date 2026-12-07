@@ -150,6 +150,7 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     [showContext, contextExpanded, contextRailId]);
     const hasContextToolbar = Boolean(useOptionalSurfaceContext());
     const canEditContext = insertionAllowed && owner.editor?.isEditable;
+    if (!documentId && !children) return null;
     return <GraphNodeChipRuntimeProvider value={runtime}>
   {hasContextToolbar && showContext && <ContextToolbar contribution={{
     id: "build-document-context", order: 20, surfaceIdentity: publication.identity, content: contextToolbar,
@@ -192,7 +193,11 @@ export function BuildReferenceCapability({ documentId, children }: BuildReferenc
     {contextError && <p role="alert">{contextError}</p>}
   </WorldContextPanel></div>}
   </div>
-  {opening && <section aria-label="Document object preview">{opening.error ? <><p role="alert">{opening.error}</p><button type="button" onClick={() => void openNode(opening.nodeId, owner.editor ?? undefined)}>Retry object</button></> : <p role="status">Opening object…</p>}<button type="button" onClick={closeContextObject}>Close object</button></section>}
-  {preview && <NativeGraphObjectPreview reference={preview} onClose={closeContextObject}/>}
+  {preview ? <NativeGraphObjectPreview reference={preview} onClose={closeContextObject} />
+    : opening ? <NativeGraphObjectPreview pending={{
+        label: contextTrigger.current?.textContent?.trim() || "World object",
+        error: opening.error,
+        retry: () => { void openNode(opening.nodeId, owner.editor ?? undefined); },
+      }} onClose={closeContextObject} /> : null}
  </GraphNodeChipRuntimeProvider>;
 }

@@ -1,6 +1,6 @@
+import { adventureHref, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
-import { WorldContextRailToggle } from "../worldContext/WorldContextRailToggle";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
 import { WorldContextPanel } from "../worldContext/WorldContextPanel";
 import { planContextEntries, worldContextReferences, type WorldContextReference } from "../worldContext/worldContextReferences";
@@ -17,15 +17,16 @@ import {planPin} from '../guidedTour/ownerPins';
 import {PlanTourObservation,type TourPlanSave} from '../guidedTour/OwnerObservations';
 import {capturePlanPlacementCatalog} from './agentEdit/planPlacementCatalog';
 import {readPlanAuthoringReview,type PlanReviewApplication} from "../api/planAuthoringReviewApi";
-import {SurfaceContextPopover} from '../surfaceInteraction/contextHost';
+import {SurfaceContextAction,SurfaceContextPopover} from '../surfaceInteraction/contextHost';
 import {deferredComponent} from '../ui/deferredComponent';
 import { useAskPluginSlotOptional } from '../agentInteraction/AskPluginSlot';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import { readPlanScenePosition, writePlanScenePosition } from "./planScenePosition";
-import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
+import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
+import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
-import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
+import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope, withPlanStructureEditing } from "./planCardEditing";
 import { PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
@@ -73,7 +74,7 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { AppChrome } from "../chrome/AppChrome";
+import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -209,26 +210,24 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
   throw new Error('The exact bound Plan version is unavailable. Your current Plan and draft were retained.');
 }
 
-export function PlanSurfacePage() {
+export function PlanWorkspace() {
   const selectedWorld = useSelectedWorld();
   const managedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   if (selectedWorld.kind === "loading") {
-    return <AppChrome activeRoute="plan"><main className="app-status"><p>Resolving selected World…</p></main></AppChrome>;
+    return <main className="app-status"><p>Resolving selected World…</p></main>;
   }
   if (selectedWorld.kind === "error") {
-    return <AppChrome activeRoute="plan"><main className="app-status app-error"><h1>Plan</h1><p>{selectedWorld.message}</p></main></AppChrome>;
+    return <main className="app-status app-error"><h1>Plan</h1><p>{selectedWorld.message}</p></main>;
   }
   if (managedWorldId) return (
     <WorldOwnedPlanPage key={managedWorldId} worldId={managedWorldId} worldName={selectedWorld.kind === "managed" ? selectedWorld.name : managedWorldId} />
   );
 
   return (
-    <AppChrome activeRoute="plan">
-      <main className="app-status plan-world-entry" aria-label="Plan workspace">
-        <h1>Plan your next session</h1>
-        <SurfaceWorldPicker surface="plan" />
-      </main>
-    </AppChrome>
+    <main className="app-status plan-world-entry" aria-label="Plan workspace">
+      <h1>Plan your next session</h1>
+      <SurfaceWorldPicker surface="plan" />
+    </main>
   );
 }
 
@@ -448,7 +447,6 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
   const contextRailId = useId();
-  const [contextExpanded, setContextExpanded] = useState(true);
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -512,10 +510,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const [editorGeneration, setEditorGeneration] = useState(0);
   const [selectionGeneration, setSelectionGeneration] = useState(0);
   const [editor, setEditor] = useState<Editor | null>(null);
-  const [routeCardsViewRequested, setRouteCardsViewRequested] = useState(
-    () => new URLSearchParams(window.location.search).get("view") === "cards",
-  );
-  const [selectedCardViewIdentity, setSelectedCardViewIdentity] = useState<string | null>(null);
+  const [choiceFormSceneId, setChoiceFormSceneId] = useState<string | null>(null);
   const [sceneNavigation, setSceneNavigation] = useState<{ identity: string; sceneId: string | null } | null>(null);
   const [documentSceneJump, setDocumentSceneJump] = useState<{ identity: string; sceneId: string; preparation?: "review" | "choice" | "source" } | null>(null);
   const [sceneNavigationNotice, setSceneNavigationNotice] = useState<{ identity: string; message: string } | null>(null);
@@ -565,6 +560,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     return () => { cancelled = true; };
   }, [worldId, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
+  useAdventureSelection(status === "ready" ? worldId : null, documentId);
+  const adventureNavigation = useWorkspacePrimaryNavigation();
+  const resumeRunHref = guidance?.tracking ? undefined : adventureNavigation?.resumeRunHref;
   const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [retryTarget, setRetryTarget] = useState<
     { kind: "initial" } | { kind: "document"; documentId: string } | null
@@ -632,7 +630,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       workObject,
     },
     agentContext: null,
-    tools: [RULES_LOOKUP_TOOL, { ...COMBAT_TOOL, label: "Scene encounter" }, STATBLOCK_WORKBENCH_TOOL, PLAN_SOURCE_TOOL, PLAN_IMAGES_TOOL],
+    tools: [RULES_LOOKUP_TOOL, ADVENTURE_SCENE_ENCOUNTER_TOOL, STATBLOCK_WORKBENCH_TOOL, PLAN_SOURCE_TOOL, PLAN_IMAGES_TOOL],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, STATBLOCK_WORKBENCH_PROJECTION, ...PLAN_TOOLBOX_PROJECTIONS],
     projectionBindings: [],
   } : null, [status, surfaceIdentity, workObject]);
@@ -651,9 +649,22 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     && documentIdRef.current === expectedDocumentId;
 
   const navigationIdentity = `${worldId}:${documentId ?? localDraftId}:${selectionEpochRef.current}`;
-  const cardsViewActive = Boolean(documentId) && status === "ready"
-    && (selectedCardViewIdentity === navigationIdentity
-      || (routeCardsViewRequested && documentId === initialDocumentId));
+  const visualDocument = editor?.getJSON() ?? editorContent;
+  const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
+  const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
+  const currentCardProjection = useMemo(
+    () => buildWorldPlanCardProjectionModel({
+      document: cardProjectionDocument,
+      markdown,
+      sourceWarnings: fidelityWarnings,
+    }),
+    [cardProjectionDocument, markdown, fidelityWarnings],
+  );
+  const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
+    ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
+  const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
+  const cardsViewActive = status === "ready" && !sourceEditing && !composing
+    && currentCardProjection.status === "ready" && navigationScenes.length > 0;
   const editorIdentityRef = useRef(editorIdentity);
   editorIdentityRef.current = editorIdentity;
   const isCurrentEditTarget = useMemo(() => {
@@ -848,7 +859,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const structureState = editor?.state;
     const structureDraftGeneration = editGenerationRef.current;
     const structureSelectionGeneration = selectionGenerationRef.current;
-    const structureActions = planStructureActions(editor);
+    const structureActions = planStructureActions(editor, true);
     const sceneCueReady = canInsertAfterSceneCue(editor);
     const structureProtected = saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
     const indexed = editor ? indexPlayableStructureV2(editor.getJSON()) : null;
@@ -864,14 +875,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const destinationPanel = indexed?.status === "ready" && indexed.index.options.length ? (
       <details>
         <summary>Option destinations</summary>
-        {cardsViewActive ? <p>Turn off Cards to change option destinations.</p> : null}
         {indexed.index.options.map(option => (
           <details key={option.optionId}>
             <summary>{titles.get(option.choiceId) || "Choice"} · {titles.get(option.optionId) || "Option"}</summary>
             {destinations.map(target => (
               <label key={target.id} style={{ display: "block" }}>
                 <input type="checkbox" checked={option.activates.includes(target.id)}
-                  disabled={cardsViewActive || sourceEditing || status !== "ready" || structureProtected || fidelityBlocked
+                  disabled={sourceEditing || status !== "ready" || structureProtected || fidelityBlocked
                     || !editor?.isEditable || option.suppresses.includes(target.id)}
                   onChange={event => {
                     const active = editorRef.current;
@@ -880,7 +890,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                     try {
                       const next = event.currentTarget.checked ? [...option.activates, target.id]
                         : option.activates.filter(id => id !== target.id);
-                      setPlanOptionDestinations(active, option.optionId, next);
+                      withPlanStructureEditing(active, () => setPlanOptionDestinations(active, option.optionId, next));
                       setError(null);
                     } catch (cause) {
                       setError(cause instanceof Error ? cause.message : "Could not change the option destination.");
@@ -929,8 +939,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!structureState || structureProtectionRef.current || !active.isEditable || active.isDestroyed) return;
               try {
                 if (structureDraftGeneration !== editGenerationRef.current || structureSelectionGeneration !== selectionGenerationRef.current) throw new Error("The Plan or cursor changed. Choose the structure action again.");
-                if(item.operation==='promote')promotePlanHeading(active,item.kind,structureState);
-                else insertPlanStructure(active, item.kind, structureState, item.operation==='insert-before' ? 'before-scene' : 'default');
+                withPlanStructureEditing(active, () => {
+                  if (item.operation === 'promote') promotePlanHeading(active, item.kind, structureState);
+                  else insertPlanStructure(active, item.kind, structureState, item.operation === 'insert-before' ? 'before-scene' : 'default');
+                });
                 setError(null);
               }
               catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add playable structure."); }
@@ -1167,9 +1179,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       url.searchParams.set("world", worldId);
       url.searchParams.set("documentId", nextDocumentId);
       url.searchParams.delete("view");
+      url.searchParams.delete("card");
       window.history.pushState({}, "", `${url.pathname}${url.search}`);
-      setRouteCardsViewRequested(false);
-      setSelectedCardViewIdentity(null);
       documentIdRef.current = nextDocumentId;
       revisionRef.current = snapshot.loaded_revision;
       titleRef.current = snapshot.record.title;
@@ -1267,9 +1278,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     url.searchParams.set("world", worldId);
     url.searchParams.delete("documentId");
     url.searchParams.delete("view");
+    url.searchParams.delete("card");
     window.history.pushState({}, "", `${url.pathname}${url.search}`);
-    setRouteCardsViewRequested(false);
-    setSelectedCardViewIdentity(null);
     setDocumentId(null);
     setTitle("Plan");
     setMarkdown("");
@@ -2073,34 +2083,11 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const focusFollowedScene = useRef<string | null>(null);
   const editCardSceneButton = useRef<(id: string, label: string) => void>(() => {});
   const followCardScene = useRef<(id: string) => void>(() => {});
-  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onEditSceneButton: (id, label) => editCardSceneButton.current(id, label), onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Turn off Cards to make it in the editor.") })], [worldId]);
+  const cardEditingExtensions = useMemo(() => [SemanticMarkdownPaste, MarkdownLinkTyping, PlanCardEditing.configure({ worldId, onFollowScene: id => followCardScene.current(id), onEditSceneButton: (id, label) => editCardSceneButton.current(id, label), onBlocked: () => setCardEditNotice("This change reaches outside the selected scene or changes its structure. Use the card’s structure controls.") })], [worldId]);
   const documentEditingExtensions = useMemo(
     () => composing ? [SemanticMarkdownPaste, MarkdownLinkTyping, ...PAGE_COMPOSER_EXTENSIONS] : cardEditingExtensions,
     [composing, cardEditingExtensions],
   );
-  const selectPlanView = (view: "cards" | "document") => {
-    if (view !== (cardsViewActive ? "cards" : "document")) planViewEpochRef.current += 1;
-    const url = new URL(window.location.href);
-    if (view === "cards") {
-      url.searchParams.set("view", "cards");
-      if (sceneNavigation?.identity !== navigationIdentity) {
-        setSceneNavigation({ identity: navigationIdentity, sceneId: navigationSceneId });
-        const target = navigationSceneId ? { kind: "scene" as const, id: navigationSceneId } : null;
-        selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
-      }
-    }
-    else url.searchParams.delete("view");
-    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-    setRouteCardsViewRequested(false);
-    setSelectedCardViewIdentity(view === "cards" ? navigationIdentity : null);
-    if (view === "document" && cardsViewActive && navigationSceneId) {
-      setSceneNavigation({ identity: navigationIdentity, sceneId: navigationSceneId });
-      setDocumentSceneJump({ identity: editorIdentity, sceneId: navigationSceneId });
-    }
-  };
-  const visualDocument = editor?.getJSON() ?? editorContent;
-  const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
-  const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
   const needsPlayPreparation = playableStructure.status === "ready" && playableStructure.index.beats.length === 0;
   const canRetrySave = autoSavePaused && !createUncertain && !recoveryConflict && !fidelityBlocked;
   const offerPlayPreparation = Boolean(documentId && markdown.trim() && needsPlayPreparation);
@@ -2205,7 +2192,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     if(!tourIsCurrent())return;
     if (!canStartPlayFromSavedPlan || !documentId) return;
     if (playableStructure.status !== "ready") {
-      setStartPlayError("This Plan's playable structure needs attention. Turn off Cards and review the editor headings before starting Play.");
+      setStartPlayError("This Plan's playable structure needs attention. Review the adventure headings before starting Play.");
       return;
     }
     if (needsPlayPreparation) {
@@ -2235,28 +2222,21 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       if (startPlayRequestRef.current === request && selectedViewIsCurrent(selectionEpoch, selectedDocumentId)) setStartingPlay(false);
     }
   };
-  const currentCardProjection = useMemo(
-    () => buildWorldPlanCardProjectionModel({
-      document: cardProjectionDocument,
-      markdown,
-      sourceWarnings: fidelityWarnings,
-    }),
-    [cardProjectionDocument, markdown, fidelityWarnings],
-  );
-  const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
-    ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
-  const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
-  const rememberedSceneId = useMemo(() => documentId
-    ? readPlanScenePosition(worldId, documentId) : null, [worldId, documentId, navigationIdentity]);
-  const requestedSceneId = sceneNavigation?.identity === navigationIdentity
-    ? sceneNavigation.sceneId : rememberedSceneId;
+  const query = new URLSearchParams(window.location.search);
+  const cardHint = documentId && query.get("documentId") === documentId ? query.get("card") : null;
+  const handedOffSceneId = navigationScenes.some(scene => scene.id === cardHint) ? cardHint : null;
+  const rememberedSceneId = useMemo(() => documentId ? readPlanScenePosition(worldId, documentId) : null,
+    [worldId, documentId, navigationIdentity]);
+  const requestedSceneId = handedOffSceneId ?? (sceneNavigation?.identity === navigationIdentity
+    ? sceneNavigation.sceneId : rememberedSceneId);
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
-  const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox, active: activeProjection}=useAgentInteraction();
+  const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox}=useAgentInteraction();
   const { sourcesSlot, imagesSlot } = usePlanToolboxSlots(status === "ready");
-  const toolboxOpen = activeProjection?.kind === "tool";
   const askSlot = useAskPluginSlotOptional();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
+  useAdventureCardFocus("plan", status === "ready" ? worldId : null, documentId,
+    requestedSceneId === navigationSceneId ? navigationSceneId : null);
   const cardScopeEpoch = useRef({ key: "", generation: 0 });
   const navigationSceneTitle=navigationScenes.find(scene=>scene.id===navigationSceneId)?.title ?? "Scene";
   const currentTourPlan=canStartPlayFromSavedPlan&&!savedPlanDirty&&savedBasis.status==="verified"&&tourVerifiedPlan?.documentId===documentId&&tourVerifiedPlan.worldId===worldId&&tourVerifiedPlan.objectRevision===savedBasis.revision&&tourVerifiedPlan.pin.contentSha256===savedBasis.contentSha256?tourVerifiedPlan:null;
@@ -2314,11 +2294,21 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setCardEditNotice(null);
   }, [editor, cardsViewActive, composing, navigationSceneId, navigationIdentity]);
 
+  const rememberPlanScene = (sceneId: string | null) => {
+    if (!documentId) return;
+    writePlanScenePosition(worldId, documentId, sceneId);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("documentId") === documentId && url.searchParams.has("card")) {
+      url.searchParams.delete("card");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  };
+
   const navigatePlanScene = (sceneId: string | null) => {
     if (!isCurrentEditTarget(true) || (sceneId !== null && !navigationScenes.some(scene => scene.id === sceneId))) return;
     if (sceneId !== navigationSceneId) planViewEpochRef.current += 1;
     setSceneNavigation({ identity: navigationIdentity, sceneId });
-    if (documentId) writePlanScenePosition(worldId, documentId, sceneId);
+    rememberPlanScene(sceneId);
     setSceneNavigationNotice(null);
     const target = sceneId ? { kind: "scene" as const, id: sceneId } : null;
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
@@ -2341,9 +2331,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const openPlanScenePreparation = (sceneId: string, preparation?: "review" | "choice" | "source") => {
     if (!isCurrentEditTarget(true) || !navigationScenes.some(scene => scene.id === sceneId)) return false;
     setSourceEditing(false);
-    selectPlanView("document");
     navigatePlanScene(sceneId);
-    setDocumentSceneJump({ identity: editorIdentity, sceneId, preparation });
+    if (preparation === "choice") setChoiceFormSceneId(sceneId);
+    else setDocumentSceneJump({ identity: editorIdentity, sceneId, preparation });
     return true;
   };
 
@@ -2353,10 +2343,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       || navigationScenes.some(scene => scene.id === sceneNavigation.sceneId)) return;
     setSceneNavigation({ identity: navigationIdentity, sceneId: null });
     if (documentId) writePlanScenePosition(worldId, documentId, null);
-    setSceneNavigationNotice({ identity: navigationIdentity, message: "The selected scene is no longer in this draft. Choose another scene or use Document." });
+    setSceneNavigationNotice({ identity: navigationIdentity, message: "The selected scene is no longer in this draft. Choose another scene." });
   }, [currentCardProjection, navigationIdentity, sceneNavigation]);
   useLayoutEffect(() => {
-    if (!documentSceneJump || cardsViewActive || sourceEditing || !editor
+    if (!documentSceneJump || sourceEditing || !editor
       || documentSceneJump.identity !== editorIdentity || !isCurrentEditTarget(true)) return;
     const heading = Array.from(editor.view.dom.querySelectorAll('[data-dmb-playable-kind="scene"]'))
       .find(element => element.getAttribute("data-dmb-playable-id") === documentSceneJump.sceneId);
@@ -2480,15 +2470,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, [documentId, savedBasis, selectableTargetKeys, worldId]);
 
   useLayoutEffect(() => {
+    const restoreSceneId = cardsViewActive ? navigationSceneId : rememberedSceneId;
     if (status !== "ready" || currentCardProjection.status !== "ready" || !documentId
-      || sceneNavigation?.identity === navigationIdentity || !rememberedSceneId
-      || !navigationScenes.some(scene => scene.id === rememberedSceneId)) return;
-    setSceneNavigation({ identity: navigationIdentity, sceneId: rememberedSceneId });
-    const target = { kind: "scene" as const, id: rememberedSceneId };
+      || !restoreSceneId || !navigationScenes.some(scene => scene.id === restoreSceneId)
+      || (sceneNavigation?.identity === navigationIdentity
+        && (cardsViewActive ? sceneNavigation.sceneId === restoreSceneId : true))) return;
+    setSceneNavigation({ identity: navigationIdentity, sceneId: restoreSceneId });
+    const target = { kind: "scene" as const, id: restoreSceneId };
     selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
-    if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: rememberedSceneId });
+    if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: restoreSceneId });
   }, [status, currentCardProjection, documentId, navigationIdentity, rememberedSceneId,
-    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget]);
+    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget, navigationSceneId]);
 
   const selectPlayableEditTarget = useCallback((target: WorldPlanCardTarget) => {
     if (savedBasis.status !== "verified" || !documentId
@@ -2522,7 +2514,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const state=worldEditStateGetterRef.current(),editor=state.editor;
     if(!state.canEdit||!editor||editor.isDestroyed||!Number.isSafeInteger(position)||position<0||position>editor.state.doc.content.size)
       throw new Error('Choose a valid position in the editable Plan.');
-    if(cardsViewActive)throw new Error('Switch to Document view to move this suggestion. Its current placement is retained.');
+    if(!planCardSelectionAllowed(editor, position))throw new Error('Choose a position within the current card. The suggestion’s current placement is retained.');
     clearPlayableEditTarget();selectedPlayableTargetRef.current=null;setSelectedPlayableTarget(null);
     if(!editor.commands.setTextSelection(position))throw new Error('The Plan could not select that placement.');
     return captureWorldPlanAuthoringTarget(worldEditStateGetterRef.current(),()=>worldEditStateGetterRef.current(),identity);
@@ -2594,7 +2586,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     } : undefined;
   return (
     <WorldPlanGraphReferenceActivationProvider worldId={worldId} ownerKey={editorIdentity} editor={editor} enabled={status==='ready'}>
-    <TourImageProvider worldId={worldId} documentId={documentId} blockedReason={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict ? "Open a ready Plan and resolve its recovery or fidelity block before using Image Studio." : null} verified={currentTourPlan?{pin:planPin(worldId,currentTourPlan.documentId,currentTourPlan.pin),assetIds:currentTourPlan.assetIds}:null}><AppChrome activeRoute="plan" workspaceLayout="bounded">
+    <TourImageProvider worldId={worldId} documentId={documentId} blockedReason={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict ? "Open a ready Plan and resolve its recovery or fidelity block before using Image Studio." : null} verified={currentTourPlan?{pin:planPin(worldId,currentTourPlan.documentId,currentTourPlan.pin),assetIds:currentTourPlan.assetIds}:null}>
       <PlanTourObservation label={title} verified={currentTourPlan} error={startPlayError} saved={tourPlanSave} registryRevision={savedBasis.status==="verified"?savedBasis.revision:null}/>
       <WorldPlanSurfaceContext
         worldId={worldId}
@@ -2606,46 +2598,16 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
-        {status === "ready" && <button ref={toolboxLauncherRef} className="surface-context-action" type="button"
-          data-guided-control={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined}
-          aria-expanded={toolboxOpen} aria-controls={toolboxOpen ? "surface-projection-drawer" : undefined}
-          onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
-          Toolbox
-        </button>}
-        {status === "ready" && !sourceEditing && (!cardsViewActive || focusedCardEditable) && <WorldContextRailToggle expanded={contextExpanded}
-          controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} />}
-        {sceneEncounterContext && !cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"
-          && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
-          <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
-            <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
-              openRequested={documentSceneJump?.identity === editorIdentity
-                && documentSceneJump.sceneId === sceneEncounterContext.sceneId && documentSceneJump.preparation === "choice"}
-              disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
-              onSave={(label, outcomes) => {
-                const active = editorRef.current;
-                if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
-                  || authoringHoldRef.current || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
-                const issues = getLiveFidelityWarnings(active.getJSON());
-                if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-                addConnectedSceneChoice(active, active.state, sceneEncounterContext.sceneId, label, outcomes);
-                setMessage("Choice added. Follow either outcome in Flow outline.");
-              }} />
-          </section>
-        )}
+        {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
+          guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
           {cardsViewActive && focusedCardEditable && <CardSceneNavigation
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
-          <nav className="world-plan-view-switch" role="group" aria-label="Plan view" data-testid="world-plan-view-switch">
-            <button type="button" aria-pressed={cardsViewActive}
-              disabled={!documentId || status !== "ready" || !editor}
-              onClick={() => { setSourceEditing(false); selectPlanView(cardsViewActive ? "document" : "cards"); }}
-            >Cards</button>
-          </nav>
           <WorkspaceTrashControl showTrash={false} worldId={worldId}
             current={documentId && revisionRef.current ? {kind:"document", id:documentId, title, surface:"plan", revision:revisionRef.current} : null}
             blocked={durableSaveState !== "saved" || startingPlay || pendingWriteRef.current !== null}
             onTrashed={() => {
               if (planTrashCacheBasis) clearTrashedPlanRecovery(worldId, planTrashCacheBasis);
-              window.location.assign(`/plan?world=${encodeURIComponent(worldId)}`);
+              window.location.assign(adventureHref("prep", new URLSearchParams({world:worldId})));
             }}
             />
           {status === "ready" && <PlanDocumentNavbarControls
@@ -2731,7 +2693,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                             if (!isCurrentEditTarget(true)) return;
                             setOutlinePreview(null);
                             setSourceEditing(false);
-                            selectPlanView("cards");
                             navigatePlanScene(sceneId);
                           }}>{scene?.title}</button>
                           <button type="button" aria-label={`Add a choice to ${scene?.title}`}
@@ -2739,7 +2700,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                             onClick={() => {
                               if (openPlanScenePreparation(sceneId, "choice")) setOutlinePreview(null);
                             }}>Add a choice</button>
-                          {!cardsViewActive && !sourceEditing && <details>
+                          {!sourceEditing && <details>
                             <summary>Insert a card before {scene?.title}</summary>
                             <form onSubmit={event => {
                               event.preventDefault();
@@ -2748,9 +2709,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                                 || authoringHoldRef.current || sourceEditingRef.current || fidelityBlocked) return;
                               const title = String(new FormData(event.currentTarget).get("title") ?? "");
                               try {
-                                const inserted = insertSceneBeforeOutlineCard(active, sceneId, title);
+                                const inserted = withPlanStructureEditing(active, () => insertSceneBeforeOutlineCard(active, sceneId, title));
                                 setSceneNavigation({ identity: navigationIdentity, sceneId: inserted });
-                                writePlanScenePosition(worldId, documentId, inserted);
+                                rememberPlanScene(inserted);
                                 setDocumentSceneJump({ identity: editorIdentity, sceneId: inserted });
                                 setOutlinePreview(null);
                                 setStartPlayError(null);
@@ -2778,7 +2739,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               )}
             </SurfaceContextPopover>
           )}
-          <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" showLabel={offerPlayPreparation}
+          {status === "ready" && documentId && <SurfaceContextAction onClick={() => navigatePrimaryAppHref(
+            adventureHref("run", new URLSearchParams({world: worldId, plan: documentId, choose: "1"}))
+          )}>Saved sessions</SurfaceContextAction>}
+          <AdventureTransport>
+          {resumeRunHref && status === "ready" && !offerPlayPreparation
+            ? <SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" label="Resume play" className="world-plan-context-toolbar__start"
+                disabled={savedPlanDirty} onClick={() => {
+                  adventureNavigation?.requestTransportFocus("play");
+                  navigatePrimaryAppHref(resumeRunHref);
+                }} />
+            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" showLabel={offerPlayPreparation}
             label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
@@ -2792,9 +2763,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} onStarted={runId=>{
-              const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
+              adventureNavigation?.requestTransportFocus("play");
+              const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
-          </SurfaceContextPopover>
+          </SurfaceContextPopover>}
+          <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!navigationScenes.length}
+            onClick={() => navigatePlanScene(navigationScenes[0]?.id ?? null)} />
+          </AdventureTransport>
           {offerPlayPreparation && playPreparationNeedsEditor && (
             <span id="world-plan-prepare-play-reason" className="sr-only">Return to the editor to prepare the whole Plan.</span>
           )}
@@ -2859,15 +2834,15 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         {forkRequest && documentId && documentId === initialDocumentId ? <KeepSessionForkPanel
           key={`${worldId}:${documentId}:${forkRequest.runId}:${forkRequest.forkId}`}
           worldId={worldId} documentId={documentId} runId={forkRequest.runId} forkId={forkRequest.forkId} scenes={navigationScenes}
-          disabledReason={cardsViewActive || sourceEditing ? "Return to the editor to add this fork."
+          disabledReason={sourceEditing ? "Return to the editor to add this fork."
             : !editor || status !== "ready" || structureProtectionRef.current ? "Wait for the Plan to be ready to edit." : null}
           onKeep={fork=>{
             const active = editorRef.current;
             if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
-              || sourceEditingRef.current || cardsViewActive) throw new Error("Open the intended editable Plan Document first.");
+              || sourceEditingRef.current) throw new Error("Open the intended editable Plan first.");
             const issues=getLiveFidelityWarnings(active.getJSON());
             if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-            return keepPlayedFork(active,fork);
+            return withPlanStructureEditing(active, () => keepPlayedFork(active, fork));
           }} /> : null}
         {documentId && canAddOpeningScene ? (
           <section aria-label="Add opening Scene">
@@ -2927,19 +2902,18 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             onOpenFlowScene={sceneId => {
               if (!isCurrentEditTarget(true)) return;
               setSourceEditing(false);
-              selectPlanView("cards");
               navigatePlanScene(sceneId);
             }}
-            onInsertOnPath={!cardsViewActive && !sourceEditing && editor && !structureProtectionRef.current
+            onInsertOnPath={!sourceEditing && editor && !structureProtectionRef.current
               ? (optionId, targetId, title) => {
                 const active = editorRef.current;
                 if (!active || !isCurrentEditTarget() || structureProtectionRef.current || authoringHoldRef.current
                   || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
                 const issues = getLiveFidelityWarnings(active.getJSON());
                 if (issues.length) throw new Error(markdownFidelityWarningText(issues));
-                const sceneId = insertSceneOnPlanPath(active, optionId, targetId, title);
+                const sceneId = withPlanStructureEditing(active, () => insertSceneOnPlanPath(active, optionId, targetId, title));
                 setSceneNavigation({ identity: navigationIdentity, sceneId });
-                writePlanScenePosition(worldId, documentId, sceneId);
+                rememberPlanScene(sceneId);
                 setDocumentSceneJump({ identity: editorIdentity, sceneId });
               } : undefined} /> : null}
         <div
@@ -2964,7 +2938,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!pendingRecovery) setError(null);
               setMessage(null);
             }} /> : null}
-          <div className={status === "ready" && !sourceEditing && contextExpanded ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
+          <div className={status === "ready" && !sourceEditing ? "world-plan-context-layout has-scene-context" : "world-plan-context-layout"}>
           <div className="world-plan-visual-editor" hidden={sourceEditing && !cardsViewActive}>
           {!composing && !cardsViewActive && !sourceEditing && documentId && savedBasis.status === "verified"
             && !savedPlanDirty && !fidelityBlocked && !composerDisabledReason(markdown) ? (
@@ -2981,6 +2955,23 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                   ? "Recover the Plan before editing its layout." : null} />
             </>
           ) : null}
+        {sceneEncounterContext && !sourceEditing && !composing && playableStructure.status === "ready"
+          && playableStructure.index.scenes.some(scene => scene.sceneId === sceneEncounterContext.sceneId) && (
+          <section className="plan-scene-encounter-entry" aria-label={`Prepare ${navigationSceneTitle}`}>
+            <SceneChoiceForm key={cardScopeKey} scenes={navigationScenes}
+              openRequested={choiceFormSceneId === sceneEncounterContext.sceneId}
+              disabled={!editor?.isEditable || saving || structureProtectionRef.current || fidelityBlocked}
+              onSave={(label, outcomes) => {
+                const active = editorRef.current;
+                if (!active || active !== editor || !isCurrentEditTarget() || structureProtectionRef.current
+                  || authoringHoldRef.current || sourceEditingRef.current) throw new Error("Open the intended editable Plan Document first.");
+                const issues = getLiveFidelityWarnings(active.getJSON());
+                if (issues.length) throw new Error(markdownFidelityWarningText(issues));
+                withPlanStructureEditing(active, () => addConnectedSceneChoice(active, active.state, sceneEncounterContext.sceneId, label, outcomes));
+                setMessage("Choice added. Follow either outcome in Flow outline.");
+              }} />
+          </section>
+        )}
           {sceneButtonForm && focusedCardEditable && navigationSceneId && (
             <form key={sceneButtonForm.option?.id ?? "add"} className="plan-card-path-insert" aria-label={sceneButtonForm.option ? "Edit scene button label" : "Add scene button"} onSubmit={event => {
               event.preventDefault();
@@ -3135,7 +3126,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </EditablePlanCitationContext.Provider>
           </PlanSurfaceCanvasFrame>
           </div>
-          <div id={contextRailId} className="world-plan-context-rail" hidden={!contextExpanded}>
+          <div id={contextRailId} className="world-plan-context-rail">
           {status === "ready" && !sourceEditing && <RailResizeHandle label="Resize Plan context" owner=".world-plan-context-layout"
             property="--context-width" edge="left" min={176} />}
           {status === "ready" && !sourceEditing && <PlanContextPanel title="Plan context" worldId={worldId}
@@ -3196,7 +3187,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             sourceWarnings={fidelityWarnings}
             basis={savedBasis}
             isDirty={cardProjectionDirty}
-            onReturnToDocument={() => selectPlanView("document")}
             editableTargetKeys={editableTargetKeys}
             selectedEditTarget={selectedPlayableEditTarget?.target ?? null}
             onSelectEditTarget={selectPlayableEditTarget}
@@ -3204,7 +3194,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           /> : null}
           </div>
         </div>
-        {cardEditNotice ? <p role="status">{cardEditNotice} <button type="button" onClick={() => selectPlanView("document")}>Open Document</button></p> : null}
+        {cardEditNotice ? <p role="status">{cardEditNotice}</p> : null}
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         {message ? <p role="status">{message}</p> : null}
         {error ? <p role="alert">{error}</p> : null}
@@ -3262,7 +3252,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onClearPlayableEditTarget={clearPlayableEditTarget}
       />}
       </PlanConversationDockAdapter>
-    </AppChrome></TourImageProvider>
+    </TourImageProvider>
     </WorldPlanGraphReferenceActivationProvider>
   );
 }

@@ -25,6 +25,10 @@ describe('document reference identity', () => {
     expect(parseDocumentReference(`${href}&revision=8`, origin)).toMatchObject({kind:'document',target:{registryRevision:8}});
     expect(parseDocumentReference(`${origin}/plan?world=elderwyld&documentId=${ID}&revision_n=3`, origin))
       .toMatchObject({kind:'document',target:{surface:'plan',revisionN:3}});
+    expect(parseDocumentReference(`/adventure?world=elderwyld&documentId=${ID}&revision_n=3`, origin))
+      .toMatchObject({kind:'document',target:{surface:'plan',revisionN:3}});
+    expect(parseDocumentReference(`/adventure?world=elderwyld&documentId=${ID}&mode=run`, origin).kind)
+      .toBe('invalid');
     expect(admittedDocumentHref(href)).toBe(true);
     expect(admittedDocumentHref('../source.md')).toBe(false);
   });

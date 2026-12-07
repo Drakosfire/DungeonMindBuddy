@@ -5,7 +5,6 @@ import {GraphNodeChipRuntimeProvider} from '../../graphReference/GraphNodeChipRu
 import {NativeGraphObjectPreview} from '../../graphLens/NativeGraphObjectPreview';
 import {readCurrentNativeObjectReference} from '../../graphLens/readCurrentNativeObjectReference';
 import {isValidGraphNodeId} from '../../tiptap/references/runbookReferences';
-import './WorldPlanGraphReferenceActivation.css';
 
 interface ActivationValue {activateNode:(nodeId:string,trigger?:HTMLElement)=>void}
 const ActivationContext=createContext<ActivationValue|null>(null);
@@ -34,8 +33,7 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
   const clickedReferenceRef = useRef<HTMLElement | null>(null);
   const currentOwnerWorldIdRef = useRef(worldId);
   currentOwnerWorldIdRef.current = worldId;
-  const closeButtonRef=useRef<HTMLButtonElement|null>(null);
-  const hadRequestRef=useRef(false);
+   const hadRequestRef=useRef(false);
   const activateNode=useCallback(async(nodeId:string,trigger?:HTMLElement)=>{
     if(live.current!==owner||!owner.enabled)return;
     const clickedReference=clickedReferenceRef.current;clickedReferenceRef.current=null;
@@ -101,7 +99,7 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
   }, []);
 
   useEffect(()=>{
-    if(currentRequest){hadRequestRef.current=true;closeButtonRef.current?.focus({preventScroll:true});return;}
+    if(currentRequest){hadRequestRef.current=true;return;}
     if (hadRequestRef.current) {
       hadRequestRef.current = false;
       const triggerOwnerWorldId = triggerOwnerWorldIdRef.current;
@@ -121,11 +119,7 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
         const page = triggerPageRef.current;
         const pageIdentity = triggerPageIdentityRef.current;
         if (page?.isConnected && pageIdentity && page.dataset.planSurfaceIdentity === pageIdentity) {
-          const toolbars = Array.from(page.ownerDocument.querySelectorAll<HTMLElement>("[data-plan-toolbar-identity]"))
-            .filter((candidate) => candidate.dataset.planToolbarIdentity === pageIdentity && !candidate.closest("[hidden]"));
-          trigger = toolbars.length === 1 ? toolbars[0]!.querySelector<HTMLElement>(
-            '.world-plan-view-switch button[aria-pressed="true"]',
-          ) : null;
+          trigger = page.querySelector<HTMLElement>('nav[aria-label="Contents"] button[aria-current="true"]');
         } else {
           trigger = null;
         }
@@ -147,9 +141,12 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
   },exactGraphScope:null}),[owner,currentRequest?.nodeId,activateNode]);
   return <ActivationContext.Provider value={{activateNode}}><GraphNodeChipRuntimeProvider value={runtime}>
     {children}
-    {currentRequest?.reference?<NativeGraphObjectPreview reference={currentRequest.reference} onClose={close}/>:currentRequest?<section className="world-plan-graph-reference-inspector" role="dialog" aria-modal="false" aria-label="World Graph object" onKeyDown={e=>{if(e.key==='Escape'){e.stopPropagation();close();}}}>
-      <header><h2>{currentRequest.nodeId}</h2><button ref={closeButtonRef} type="button" onClick={close} aria-label="Close object">Close</button></header>
-      {currentRequest.error?<><p role="alert">{currentRequest.error}</p><button type="button" onClick={()=>void activateNode(currentRequest.nodeId)}>Retry object</button></>:<p role="status">Opening object…</p>}
-    </section>:null}
+    {currentRequest && (currentRequest.reference
+      ? <NativeGraphObjectPreview reference={currentRequest.reference} onClose={close} />
+      : <NativeGraphObjectPreview pending={{
+          label: triggerRef.current?.textContent?.trim() || "World object",
+          error: currentRequest.error,
+          retry: () => { void activateNode(currentRequest.nodeId); },
+        }} onClose={close} />)}
   </GraphNodeChipRuntimeProvider></ActivationContext.Provider>;
 }

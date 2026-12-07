@@ -193,7 +193,7 @@ describe("BuildSurfaceContext", () => {
       expect(clipboard).toHaveBeenCalledWith("The ferryman wants his bell back.");
       expect(session.saveMarkdown).not.toHaveBeenCalled();
       if (scenario === "copied") {
-        expect(await screen.findByRole("link", { name: "Open Plan" })).toHaveAttribute("href", "/plan?world=elderwyld");
+        expect(await screen.findByRole("link", { name: "Open Plan" })).toHaveAttribute("href", "/adventure?world=elderwyld");
       } else {
         expect(await screen.findByText(/Could not copy the page/)).toBeInTheDocument();
         expect(screen.queryByRole("link", { name: "Open Plan" })).not.toBeInTheDocument();

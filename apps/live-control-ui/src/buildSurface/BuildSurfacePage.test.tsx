@@ -295,6 +295,7 @@ describe("BuildSurfacePage", () => {
     expect(await within(landing).findByRole("textbox", { name: "Page text" })).toHaveAttribute("contenteditable", "true");
     expect(within(landing).queryByRole("button", { name: /save page|open (a saved page|document)|bring existing notes|import source|delete draft/i })).not.toBeInTheDocument();
     expect(container.querySelector(".plan-conversation-dock")).toBeInTheDocument();
+    expect(container.querySelector(".build-document-context-layout")).not.toBeInTheDocument();
     expect(screen.queryByText("Page details")).not.toBeInTheDocument();
     const toolbar = within(screen.getByTestId("surface-context-host"));
     expect(toolbar.getByRole("button", { name: "Save page" })).toBeEnabled();

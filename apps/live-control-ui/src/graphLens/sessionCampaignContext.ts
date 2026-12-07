@@ -356,7 +356,7 @@ export function syncReviewCampaignUrl(campaignId: string): void {
   const params = new URLSearchParams(window.location.search);
   params.set("campaign", campaignId);
   const path = window.location.pathname.replace(/\/+$/, "") || "/plan";
-  const surfacePath = path === "/ingest" ? "/ingest" : "/plan";
+  const surfacePath = path === "/ingest" || path === "/adventure" ? path : "/plan";
   window.history.replaceState({}, "", `${surfacePath}?${params.toString()}`);
 }
 

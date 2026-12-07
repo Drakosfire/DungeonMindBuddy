@@ -4,6 +4,7 @@
   "lanes": {
     "fast": [
       "apps/live-control-ui/src/worldContext/PartyLocations.test.tsx",
+      "apps/live-control-ui/src/worldContext/WorldContextPanel.test.tsx",
       "apps/live-control-ui/src/worldContext/worldContextMedia.test.ts",
       "apps/live-control-ui/src/worldContext/worldContextReferences.test.ts",
       "apps/live-control-ui/src/api/nativeManualKnowledgeApi.test.ts",
@@ -191,6 +192,7 @@
       "apps/live-control-ui/src/graphLens/GraphLoadPanel.test.tsx",
       "apps/live-control-ui/src/graphLens/LoadedWorldGraphExplorer.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeGraphInspection.test.tsx",
+      "apps/live-control-ui/src/graphLens/MatchingBuildPageLink.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeGraphObjectPreview.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeObjectStatblock.test.tsx",
       "apps/live-control-ui/src/graphLens/NativeSourceInspection.test.tsx",
@@ -306,7 +308,6 @@
       "apps/live-control-ui/src/planSurface/components/ConversationReplyDetails.test.tsx",
       "apps/live-control-ui/src/planSurface/components/ConversationWorkbook.test.tsx",
       "apps/live-control-ui/src/planSurface/components/DurableWorkPlan.test.tsx",
-      "apps/live-control-ui/src/planSurface/components/LegacyPlanNavbarActions.test.tsx",
       "apps/live-control-ui/src/planSurface/components/NativeStatementAnswer.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanCardDeck.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanConversationDockAdapter.test.tsx",

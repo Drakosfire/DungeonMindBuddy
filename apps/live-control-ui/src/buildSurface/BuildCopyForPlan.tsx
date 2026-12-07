@@ -26,7 +26,7 @@ export function BuildCopyForPlan({
       onClick={() => void copySavedPage()}
     >Copy for Plan</SurfaceContextAction>
     {!disabled && status === "copied" ? <span role="status">
-      Page copied. <a href={worldScopedSurfaceHref("/plan", worldId)} onClick={interceptPrimaryNavigationClick}>Open Plan</a>
+      Page copied. <a href={worldScopedSurfaceHref("/adventure", worldId)} onClick={interceptPrimaryNavigationClick}>Open Plan</a>
       , choose New Plan, then paste in Markdown.
     </span> : null}
     {!disabled && status === "error" ? <span role="alert">

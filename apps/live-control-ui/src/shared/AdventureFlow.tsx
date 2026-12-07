@@ -72,34 +72,38 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
   const dialog = useRef<HTMLDialogElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
+  const openingViewport = useRef<{ zoom: number; pan: { left: number; top: number } | null } | null>(null);
   const titleId = useId();
   useEffect(() => {
     if (!open || !dialog.current) return;
     if (!dialog.current.open) dialog.current.showModal();
-    try {
-      const offset = memoryKey && sessionStorage.getItem(memoryKey);
-      if (offset && viewport.current) {
-        const [left, top, savedZoom] = offset.split(",").map(Number);
-        if (savedZoom >= 50 && savedZoom <= 125) {
-          viewport.current.style.setProperty("--flow-zoom", String(savedZoom / 100));
-          setZoom(savedZoom);
-        }
-        viewport.current.scrollLeft = left;
-        viewport.current.scrollTop = top;
-      } else {
-        const node = viewport.current?.querySelector<HTMLElement>('[aria-pressed="true"]');
-        if (node && viewport.current) {
-          viewport.current.scrollLeft = Math.max(0, node.offsetLeft - 30);
-          viewport.current.scrollTop = Math.max(0, node.offsetTop - 30);
-        }
+    const view = viewport.current;
+    if (!view) return;
+    const saved = openingViewport.current;
+    const scale = (saved?.zoom ?? 100) / 100;
+    if (saved) {
+      view.style.setProperty("--flow-zoom", String(scale));
+      setZoom(saved.zoom);
+    }
+    if (saved?.pan) {
+      view.scrollLeft = saved.pan.left;
+      view.scrollTop = saved.pan.top;
+    } else {
+      const node = view.querySelector<HTMLElement>('[aria-pressed="true"]');
+      if (node) {
+        view.scrollLeft = Math.max(0, node.offsetLeft * scale - 30);
+        view.scrollTop = Math.max(0, node.offsetTop * scale - 30);
       }
-    } catch { /* The flow remains usable when browser storage is unavailable. */ }
-  }, [open, memoryKey]);
+    }
+  }, [open]);
 
   if (!entries.length) return null;
   const close = () => {
     if (memoryKey && viewport.current) {
-      try { sessionStorage.setItem(memoryKey, `${viewport.current.scrollLeft},${viewport.current.scrollTop},${zoom}`); }
+      try {
+        const savedFocus = encodeURIComponent(focused.id);
+        sessionStorage.setItem(memoryKey, `${viewport.current.scrollLeft},${viewport.current.scrollTop},${zoom},${savedFocus}`);
+      }
       catch { /* Browser storage is optional. */ }
     }
     dialog.current?.close();
@@ -111,7 +115,26 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
   const byId = new Map(nodes.map(node => [node.entry.id, node]));
   return <>
     <button type="button" ref={trigger} className="adventure-flow-trigger" onClick={() => {
-      setFocusId(selectedId);
+      let initialFocus = selectedId;
+      openingViewport.current = null;
+      setZoom(100);
+      if (memoryKey) {
+        try {
+          const offset = sessionStorage.getItem(memoryKey);
+          if (offset) {
+            const [rawLeft, rawTop, rawZoom, savedFocus] = offset.split(",", 4);
+            const [left, top, storedZoom] = [rawLeft, rawTop, rawZoom].map(Number);
+            const restoredId = savedFocus ? decodeURIComponent(savedFocus) : null;
+            const focusAvailable = restoredId !== null && entries.some(entry => entry.id === restoredId);
+            if (focusAvailable) initialFocus = restoredId;
+            openingViewport.current = {
+              zoom: storedZoom >= 50 && storedZoom <= 125 ? storedZoom : 100,
+              pan: (!restoredId || focusAvailable) && Number.isFinite(left) && Number.isFinite(top) ? { left, top } : null,
+            };
+          }
+        } catch { /* Keep the current scene when the saved outline cannot be read. */ }
+      }
+      setFocusId(initialFocus);
       setOpen(true);
     }}>Flow outline</button>
     {open && <dialog className="adventure-flow" ref={dialog} aria-labelledby={titleId}

@@ -54,11 +54,39 @@ it("uses authored labels and opens a lookahead card without selecting it while b
   fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
   const reopened = screen.getByLabelText("Scene map");
   expect(reopened.scrollLeft).toBe(offset);
+  expect(within(reopened).getByRole("button", { name: /Caretaker raid/ })).toHaveAttribute("aria-pressed", "true");
+  expect(within(reopened).getByRole("button", { name: /Opening Current scene/ })).toHaveAttribute("aria-pressed", "false");
   fireEvent.change(screen.getByRole("slider", { name: /Zoom/ }), { target: { value: "75" } });
   fireEvent.keyDown(reopened, { key: "Escape" });
   expect(railKeyDown).not.toHaveBeenCalled();
   expect(screen.queryByRole("dialog")).toBeNull();
   expect(screen.getByRole("button", { name: "Flow outline" })).toHaveFocus();
   fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+  expect(screen.getByRole("slider", { name: /Zoom/ })).toHaveValue("75");
+});
+
+it("restores outline focus from the other workspace view and falls back after a scene is removed", () => {
+  Object.defineProperty(HTMLDialogElement.prototype, "showModal", { configurable: true,
+    value(this: HTMLDialogElement) { this.setAttribute("open", ""); } });
+  Object.defineProperty(HTMLDialogElement.prototype, "close", { configurable: true,
+    value(this: HTMLDialogElement) { this.removeAttribute("open"); } });
+  const onSelect = vi.fn();
+  const prep = render(<AdventureFlow entries={entries} selectedId="opening" onSelect={onSelect} memoryKey="same-adventure" />);
+  fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+  fireEvent.click(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /Firefighting/ }));
+  fireEvent.click(screen.getByRole("button", { name: "Close outline" }));
+  prep.unmount();
+  const run = render(<AdventureFlow entries={entries} selectedId="opening" onSelect={onSelect} memoryKey="same-adventure" />);
+  fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+  expect(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /Firefighting/ })).toHaveAttribute("aria-pressed", "true");
+  expect(onSelect).not.toHaveBeenCalled();
+  screen.getByLabelText("Scene map").scrollLeft = 450;
+  fireEvent.change(screen.getByRole("slider", { name: /Zoom/ }), { target: { value: "75" } });
+  fireEvent.click(screen.getByRole("button", { name: "Close outline" }));
+  run.rerender(<AdventureFlow entries={entries.filter(entry => entry.id !== "fire")}
+    selectedId="opening" onSelect={onSelect} memoryKey="same-adventure" />);
+  fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
+  expect(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /Opening Current scene/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Scene map").scrollLeft).toBe(0);
   expect(screen.getByRole("slider", { name: /Zoom/ })).toHaveValue("75");
 });

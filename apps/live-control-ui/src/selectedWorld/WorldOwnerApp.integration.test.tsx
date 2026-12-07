@@ -19,7 +19,7 @@ vi.mock('../planSurface/components/WorldPlanAgentConversation',()=>({WorldPlanAg
   {props.visible&&props.editBridge ? <button onClick={()=>{void props.editBridge!.capture()}}>Use current Plan bridge</button>:null}
  </section>;
 }}));
-vi.mock('../planSurface/PlanSurfacePage',()=>({PlanSurfacePage:()=>{
+vi.mock('../planSurface/PlanSurfacePage',()=>({PlanWorkspace:()=>{
  const world=useSelectedWorld();const worldId=world.kind==='managed'?world.worldId:'';
  const doc=new URLSearchParams(window.location.search).get('documentId')??'doc-A';
  const props=useMemo<WorldPlanAgentConversationProps>(()=>({worldId,worldName:worldId,documentId:doc,surfaceInstanceId:doc,revision:1,
@@ -27,7 +27,7 @@ vi.mock('../planSurface/PlanSurfacePage',()=>({PlanSurfacePage:()=>{
  if (!worldId) return <SurfaceWorldPicker surface="plan" />;
  return <main data-testid="plan-page"><WorldPlanConversationRegistration {...props}/><button onClick={owner.capture}>Edit {doc}</button></main>;
 }}));
-vi.mock('../playSurface/PlaySurfacePage',()=>({PlaySurfacePage:()=> <main data-testid="play-page">Play route</main>}));
+vi.mock('../playSurface/PlaySurfacePage',()=>({RunWorkspace:()=> <main data-testid="play-page">Play route</main>}));
 vi.mock('../buildSurface/BuildSurfacePage',()=>({BuildSurfacePage:()=> <main data-testid="build-page">Build route</main>}));
 vi.mock('../agentInteraction/AgentInteractionChrome',()=>({AgentInteractionChrome:()=> <div data-testid="agent-chrome"/>}));
 vi.mock('../planSurface/projection/LegacyProjectionHostAdapter',()=>({LegacyProjectionHostAdapter:()=> <div data-testid="projections"/>}));
@@ -51,12 +51,27 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();localStorage.clear()});
 
 it('retains the actual App World controller and draft across Plan→Play→Plan and view/hash changes',async()=>{
  await start();const node=screen.getByTestId('world-controller');fireEvent.change(screen.getByRole('textbox',{name:'Unsent World draft'}),{target:{value:'Keep this unsent'}});
- navigate('/plan?world=A&documentId=doc-A&view=cards#second');expect(screen.getByTestId('world-controller')).toBe(node);
- navigate('/play?world=A');await screen.findByTestId('play-page');expect(screen.getByTestId('world-controller')).toBe(node);
+ navigate('/adventure?world=A&documentId=doc-A&view=cards#second');expect(screen.getByTestId('world-controller')).toBe(node);
+ const center=screen.getByTestId('app-chrome-center');
+ navigate('/adventure?world=A&mode=run');await screen.findByTestId('play-page');expect(screen.getByTestId('world-controller')).toBe(node);
+ expect(screen.getByTestId('app-chrome-center')).toBe(center);
  navigate('/plan?world=A&documentId=doc-A');expect(screen.getByRole('status')).toHaveTextContent('Verifying page selection');await screen.findByTestId('plan-page');
+ expect(screen.getByTestId('app-chrome-center')).toBe(center);
  expect(screen.getByTestId('world-controller')).toBe(node);expect(screen.getByRole('textbox',{name:'Unsent World draft'})).toHaveValue('Keep this unsent');
  expect(owner.mounts).toEqual(['A']);expect(api.listWorldContainers).toHaveBeenCalledTimes(2);expect(api.getWorkspaceDocumentAny).toHaveBeenCalledTimes(2);
 });
+it('keeps Adventure in Run when the navbar switches Worlds and clears the old Run selection', async () => {
+ window.history.replaceState({}, '', '/adventure?world=A&run=old-run&mode=run');
+ render(<App />);
+ await screen.findByTestId('play-page');
+ fireEvent.click(await screen.findByRole('button', { name: 'Switch World: A' }));
+ fireEvent.click(await screen.findByRole('button', { name: 'B', exact: true }));
+ await screen.findByRole('button', { name: 'Switch World: B' });
+ expect(window.location.pathname + window.location.search).toBe('/adventure?world=B&mode=run');
+ expect(await screen.findByTestId('play-page')).toBeInTheDocument();
+ expect(screen.queryByTestId('plan-page')).not.toBeInTheDocument();
+});
+
 it('keeps private memory during delayed same-World page admission but retires every old page action and bridge',async()=>{
  await start();const node=screen.getByTestId('world-controller');fireEvent.change(screen.getByRole('textbox',{name:'Unsent World draft'}),{target:{value:'Frozen draft'}});
  const gate=deferred<Awaited<ReturnType<typeof api.getWorkspaceDocumentAny>>>();vi.mocked(api.getWorkspaceDocumentAny).mockReturnValueOnce(gate.promise);

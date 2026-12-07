@@ -422,7 +422,10 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
         raise ValueError("Build opening request differs from its admitted ballot")
 
     validated_choice_answers(DecisionResult.model_validate(opening_response), set(questions))
-    choice = _selected_choice(opening_response["answers"]["requested_work"], expected["criteria"])
+    choice = _selected_choice(
+        opening_response["answers"]["requested_work"], expected["criteria"],
+        top_tie_fallback="clarify_request" if "clarify_request" in expected["criteria"] else None,
+    )
     return "discuss" if choice == RESOLVE_FROM_DIALOGUE else choice
 
 
@@ -535,7 +538,7 @@ def resolve_question_retry_work(policy, label):
     return label
 
 
-def _selected_choice(answer, options, *, tie_fallback=None, clarify_tie_for=()):
+def _selected_choice(answer, options, *, tie_fallback=None, clarify_tie_for=(), top_tie_fallback=None):
     label, probabilities = answer["selected"], answer["probabilities"]
     if (
         label not in options
@@ -553,6 +556,8 @@ def _selected_choice(answer, options, *, tie_fallback=None, clarify_tie_for=()):
         raise ValueError("Invalid actual semantic selection")
     maximum = max(probabilities.values())
     tied = sum(value == maximum for value in probabilities.values()) != 1
+    if tied and top_tie_fallback is not None and probabilities[label] == maximum:
+        return top_tie_fallback
     if tied and label in clarify_tie_for and probabilities[label] == maximum:
         raise UnresolvedDiscussionSource()
     if tied and tie_fallback is not None:

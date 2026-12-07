@@ -3,7 +3,7 @@ import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashContr
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { APP_NAV_ITEMS, type AppRouteKey } from "./appChromeConfig";
+import { APP_NAV_ITEMS, matchesAppNavRoute, type AppRouteKey } from "./appChromeConfig";
 import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
 import { AppChromeWorldGraphStatus } from "./AppChromeWorldGraphStatus";
@@ -14,8 +14,9 @@ import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigatio
 import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
 
-export function CompactAppNavigation({ activeRoute, localOnly = false, primaryActionsRef, signInReturnTo = "/" }: {
+export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, primaryActionsRef, signInReturnTo = "/" }: {
   activeRoute: AppRouteKey;
+  adventureHref?: string;
   localOnly?: boolean;
   primaryActionsRef?: (element: HTMLDivElement | null) => void;
   signInReturnTo?: string;
@@ -95,7 +96,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     observer.observe(active);
     return () => observer.disconnect();
   }, [activeRoute, expanded]);
-  const current = APP_NAV_ITEMS.find((item) => item.route === activeRoute)?.label ?? "Buddy";
+  const current = APP_NAV_ITEMS.find(item => matchesAppNavRoute(item, activeRoute))?.label ?? "Buddy";
   const dismiss = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !expanded) return;
     event.preventDefault();
@@ -132,8 +133,11 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     </button>
     {!expanded ? <span className="app-nav-current">{current}</span> : null}
     <div id={routesId} ref={routes} className="app-site-nav__routes" hidden={!expanded} onKeyDown={dismiss}>
-      <AppNavigationLinks current={item => item.route === activeRoute}
-        hrefFor={item => item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
+      <AppNavigationLinks current={item => matchesAppNavRoute(item, activeRoute)}
+        hrefFor={item => {
+          if (item.route === "plan" && adventureHref) return adventureHref;
+          return item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href;
+        }}
         onNavigate={navigate} />
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}

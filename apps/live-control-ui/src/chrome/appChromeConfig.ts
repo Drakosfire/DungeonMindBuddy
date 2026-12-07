@@ -29,13 +29,8 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
   },
   {
     route: "plan",
-    href: "/plan",
-    label: "Plan",
-  },
-  {
-    route: "play",
-    href: "/play",
-    label: "Play",
+    href: "/adventure",
+    label: "Adventure",
   },
   {
     route: "graph",
@@ -53,6 +48,14 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
     label: "Combat Tracker",
   },
 ];
+
+export function isAdventureRoute(route: AppRouteKey | undefined): route is "plan" | "play" {
+  return route === "plan" || route === "play";
+}
+
+export function matchesAppNavRoute(item: AppNavItem, route: AppRouteKey) {
+  return item.route === route || (item.route === "plan" && isAdventureRoute(route));
+}
 
 export const APP_ROUTE_LABELS: Record<AppRouteKey, string> = {
   index: "Home",

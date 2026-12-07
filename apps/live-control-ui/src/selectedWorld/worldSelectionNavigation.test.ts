@@ -12,6 +12,9 @@ describe("World selection navigation", () => {
     )).toBe("/ingest?world=b");
     expect(worldSelectionHref("/play?world=a&run=run-a", "b")).toBe("/play?world=b");
     expect(worldSelectionHref("/plan?world=a&documentId=plan-a", "b")).toBe("/plan?world=b");
+    expect(worldSelectionHref("/adventure?world=a&run=run-a&mode=run#old", "b"))
+      .toBe("/adventure?world=b&mode=run");
+    expect(worldSelectionHref("/adventure?mode=run&world=a", null)).toBe("/adventure?mode=run");
   });
 
   it("carries selection across ordinary surface navigation without stale Plan IDs", () => {

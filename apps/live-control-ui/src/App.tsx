@@ -1,6 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { HostedAuthGate, useHostedAuthStatus } from "./auth/HostedAuthGate";
-import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
+import { adventureHref, appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "./chrome/appNavigation";
 import { SELECTED_WORLD_LOCATION_CHANGED_EVENT, SelectedWorldProvider } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_ANCHOR } from "./selectedWorld/worldSelectionNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
@@ -49,15 +49,20 @@ function subscribeSelectedWorldLocation(onChange: () => void): () => void {
   };
 }
 
+function isGuestWorkspaceRoute(route: ReturnType<typeof appRouteFromLocationSnapshot>): boolean {
+  if (import.meta.env.VITE_HOSTED_GUEST_BUILD !== "1") return false;
+  if (route === "build") return true;
+  if (import.meta.env.VITE_HOSTED_GUEST_PLAN !== "1") return false;
+  return route === "plan" || route === "play" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1";
+}
+
 function isCanonicalLocalGuestEntry(locationSnapshot: string): boolean {
   try {
     const url = new URL(locationSnapshot, "http://localhost");
+    const route = appRouteFromLocationSnapshot(locationSnapshot);
     const homeAnchor = url.pathname === "/" && (["", "#buddy-about", "#buddy-home-main", CREATE_WORLD_ANCHOR].includes(url.hash)
       || Boolean(guestHomeId()) && isGuestHomeLocation(locationSnapshot));
-    const guestBuild = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" && url.pathname === "/build";
-    const guestPlan = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && url.pathname === "/plan";
-    const guestPlay = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1" && url.pathname === "/play";
-    return guestBuild || guestPlan || guestPlay || url.search === "" && (homeAnchor || url.pathname === "/graph" && url.hash === "");
+    return isGuestWorkspaceRoute(route) || url.search === "" && (homeAnchor || url.pathname === "/graph" && url.hash === "");
   } catch {
     return false;
   }
@@ -65,8 +70,9 @@ function isCanonicalLocalGuestEntry(locationSnapshot: string): boolean {
 
 function signedOutWorkspaceStart(locationSnapshot: string) {
   const route = appRouteFromLocationSnapshot(locationSnapshot);
-  return isWorkspaceStartRoute(route) && locationSnapshot === `/${route}`
-    && !isCanonicalLocalGuestEntry(locationSnapshot) ? route : undefined;
+  const entry = route === "plan" ? adventureHref("prep") : route === "play" ? adventureHref("run") : `/${route}`;
+  const isBareEntry = locationSnapshot === entry || locationSnapshot === `/${route}`;
+  return isWorkspaceStartRoute(route) && isBareEntry && !isCanonicalLocalGuestEntry(locationSnapshot) ? route : undefined;
 }
 
 function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
@@ -79,10 +85,8 @@ function HomeOrWorld({ locationSnapshot }: { locationSnapshot: string }) {
   if (!interactiveGuest && auth.status === "signed_out" && publicId && locationSnapshot === "/graph") {
     return <GuestProductGraph publicId={publicId} />;
   }
-  const isGuestBuild = auth.status === "signed_out" && import.meta.env.VITE_HOSTED_GUEST_BUILD === "1"
-    && (new URL(locationSnapshot, "http://localhost").pathname === "/build" ||
-      import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && new URL(locationSnapshot, "http://localhost").pathname === "/plan" ||
-      import.meta.env.VITE_HOSTED_GUEST_PLAN === "1" && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1" && new URL(locationSnapshot, "http://localhost").pathname === "/play");
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
+  const isGuestBuild = auth.status === "signed_out" && isGuestWorkspaceRoute(route);
   return <SelectedWorldProvider locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}>
     <SharedBuddyApp locationSnapshot={locationSnapshot} guestBuild={isGuestBuild}
       signedOutStart={auth.status === "signed_out" ? signedOutWorkspaceStart(locationSnapshot) : undefined} />

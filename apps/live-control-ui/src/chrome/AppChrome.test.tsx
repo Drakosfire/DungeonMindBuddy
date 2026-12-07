@@ -4,8 +4,11 @@ import { useState } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
+import { SurfaceContextProvider, useSurfaceContextContribution } from "../surfaceInteraction/contextHost";
 import { PeekClaim, PeekRegionProvider } from "../surfaceInteraction/peekHost";
 import { AppChrome } from "./AppChrome";
+
+afterEach(() => vi.unstubAllGlobals());
 
 function renderIngestChrome(withPeek: boolean) {
   const onDismiss = vi.fn();
@@ -43,6 +46,61 @@ function ResponsiveHarness() {
     </AgentInteractionProvider>
   );
 }
+
+const prepToolbar = {
+  id: "prep-test",
+  surfaceIdentity: { surfaceId: "plan", instanceKey: "prep-test" },
+  order: 0,
+  content: <button>Prep action</button>,
+};
+
+function PrepToolbarContribution() {
+  useSurfaceContextContribution(prepToolbar);
+  return null;
+}
+
+function AdventureChromeHarness({ route, admitted = true, peek = false }: {
+  route: "plan" | "play";
+  admitted?: boolean;
+  peek?: boolean;
+}) {
+  return <AgentInteractionProvider><SurfaceContextProvider><PeekRegionProvider>
+    <PrepToolbarContribution />
+    <AppChrome activeRoute={route} contextScope={{ surfaceId: route, admitted }}>
+      <main>Adventure</main>
+      {peek && <PeekClaim kind="world-object" active label="World object"><p>Prep reference</p></PeekClaim>}
+    </AppChrome>
+  </PeekRegionProvider></SurfaceContextProvider></AgentInteractionProvider>;
+}
+
+describe("persistent Adventure chrome", () => {
+  it("hides retained Prep controls during admission and in Run", () => {
+    const view = render(<AdventureChromeHarness route="plan" />);
+    expect(screen.getByRole("button", { name: "Prep action" })).toBeVisible();
+    view.rerender(<AdventureChromeHarness route="plan" admitted={false} />);
+    expect(screen.queryByRole("button", { name: "Prep action" })).not.toBeInTheDocument();
+    view.rerender(<AdventureChromeHarness route="play" />);
+    expect(screen.queryByRole("button", { name: "Prep action" })).not.toBeInTheDocument();
+  });
+
+  it("does not restore Prep's narrow scroll position in Run when the Prep Peek closes", () => {
+    vi.stubGlobal("matchMedia", vi.fn(() => ({ matches: true })));
+    const scrollTo = vi.fn();
+    vi.stubGlobal("scrollTo", scrollTo);
+    vi.stubGlobal("requestAnimationFrame", (callback: FrameRequestCallback) => {
+      callback(0);
+      return 1;
+    });
+    Object.defineProperty(window, "scrollY", { configurable: true, value: 432 });
+    const view = render(<AdventureChromeHarness route="plan" />);
+    view.rerender(<AdventureChromeHarness route="plan" peek />);
+    expect(scrollTo).toHaveBeenCalledWith({ top: 0, behavior: "auto" });
+    scrollTo.mockClear();
+    view.rerender(<AdventureChromeHarness route="play" admitted={false} />);
+    view.rerender(<AdventureChromeHarness route="play" />);
+    expect(scrollTo).not.toHaveBeenCalled();
+  });
+});
 
 describe("AppChrome Ingest peek composition", () => {
   it("offers a first keyboard stop that moves focus past navigation to the main region", async () => {
@@ -94,7 +152,6 @@ describe("AppChrome Ingest peek composition", () => {
     expect(wrap).not.toContainElement(header);
     expect(wrap).toContainElement(screen.getByText("Surface body"));
   });
-  afterEach(() => vi.unstubAllGlobals());
   it("keeps Nav outside the CENTER/PEEK workspace and collapses an empty Peek", () => {
     renderIngestChrome(false);
     const header = screen.getByTestId("app-chrome-header");

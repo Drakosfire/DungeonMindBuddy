@@ -13,6 +13,28 @@ locates its entry points.
   and keep navigation visible by default. The compass collapses it. Carry the
   selected World through navigation and preserve ordinary link behavior,
   including opening another tab and browser Back.
+- Keep one Adventure entry in the shared header. Use the Play triangle to
+  start or resume and the Stop square to leave live play. Reset opens the
+  opening card without clearing session progress. Keep the same
+  content frame, contextual toolbar, and reference pane mounted during
+  same-World mode switches while the incoming page is verified.
+  Link to `/adventure` for Prep and use `mode=run` for Run. A World switch
+  keeps the mode and clears selectors owned by the previous World.
+  Carry the focused card between a saved Plan and its admitted run when the
+  destination still has that scene. This changes the card in view only.
+  Open playable adventures on a card by default. Put choice creation on the
+  card where the new choice will appear.
+- Carry unsent Buddy text and selected references between a saved Plan and
+  its admitted run. Keep the request tied to whichever view the GM sends it
+  from. Preserve any earlier run-specific draft with its original references.
+- Use the Adventure Toolbox in both Prep and Run. Keep rule lookup,
+  scene encounters, and World statblocks in that drawer. Use the current
+  scene and workspace to scope actions from a tool.
+- Review shared navigation and surface toolbars as one vertical stack. Place
+  related actions together in the existing toolbar. Give a separate row to
+  controls only when the workflow needs that space. Check desktop and narrow
+  widths around actual wrap points. Keep primary actions visible and group
+  secondary actions in an existing disclosure when space runs short.
 - Put World, account, and Appearance controls in shared chrome. Put page
   identity and primary document actions in the surface toolbar. Build and Plan
   are the examples for keeping a saved title and Save near the top while leaving
@@ -30,8 +52,17 @@ for verified desktop and narrow behavior.
 ## Writable canvas and semantic content
 
 - Give the authored content the space and visual hierarchy. A blank document
-  should offer a writable canvas. Keep infrastructure messages, secondary
+  should fill the available reader height and keep longer drafts scrollable.
+  Keep infrastructure messages, secondary
   controls, and page metadata out of the authored body.
+  At 1427 × 802, a Build draft with **Give this page a title** and **The mill at
+  dusk** visibly ended around y=302, with its first paragraph at the edge and
+  about 500 pixels of empty viewport below. Hiding **Context** and widening
+  the saved workspace did not fix the draft height. A draft has no context
+  rail. Its invisible reference capability must consume no layout space.
+  Measure the visible paper against the reader’s available height, and keep
+  the final line of a long draft reachable through the reader’s scroll area.
+
 - Accept familiar Markdown while the user writes in the document. Keep the
   document editor as the ordinary writing path. Plan demonstrates direct
   formatting and a repair path for content that cannot safely round-trip.
@@ -75,7 +106,13 @@ resolve it before implementing the shared interaction.
   scan saved references, add one where permitted, and dismiss Context from
   the keyboard.
 - Put item actions beside their target. A saved reference can open its World
-  object from its own row. Keep the empty Play fork action compact and reveal
+  object from its own row in one dialog that stays open as it loads. Use a
+  document link for a confirmed page target. Label a same-title match as a
+  matching page and offer it only when it is unique in the active World.
+  In Play's scene context, give the matching page its own book button beside the
+  Graph reference. Read the committed Build page in a dialog so closing it
+  returns focus to the scene's reference.
+  Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.
 - Reserve menus for occasional actions that have a clear shared purpose.
@@ -86,6 +123,8 @@ resolve it before implementing the shared interaction.
   reference or object. Let users dismiss the inspection and return focus to
   where they opened it. Make an explicit action advance Play or commit a
   reviewed change. Browsing the underlying material is its own action.
+  Reopening an adventure outline restores its inspected scene and viewport
+  across Prep and Run. Mark the live scene separately.
 - Give Graph the canvas and its immediate controls. Keep node detail and
   chronology in companion views. In Play, give the current scene and its
   decisions priority, with notes and encounter controls nearby. Plan and Play
@@ -169,6 +208,11 @@ and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.
 - **Play decisions.** A decision heading should sit directly above the choices.
   Keep the readable title and full button labels in a compact group that wraps
   at narrow widths. Reserve extra space for authored framing and consequences.
+- **Adventure with a row for two icons.** A row containing only Play and a
+  history icon takes space from the workspace even when both icons are
+  compact. Keep Play with the Adventure toolbar’s primary actions. If the
+  history icon opens saved sessions, place it with **Saved sessions** and
+  use one entry point for that destination.
 - **Plan at an intermediate window width.** When the account button wraps
   onto a row by itself, the shared header consumes another row and pushes the
   plan down while leaving most of that row empty. Check widths around the

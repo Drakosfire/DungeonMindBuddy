@@ -676,11 +676,13 @@ def pending_source_free_terminal(execution):
         return None
     work = work[0]
     validate_resolution_metadata(work, execution.policy)
-    if (work.requested_work == 'prepare_image'
-            and (work.resolution.get('source_scope') != 'anchored'
-                 or work.resolution.get('barrier') is not None
-                 or work.operation != 'prepare_build_image')):
-        return None
+    if work.requested_work == 'prepare_image':
+        barrier = work.resolution.get('barrier')
+        can_prepare = (work.resolution.get('source_scope') == 'anchored'
+                       and barrier is None and work.operation == 'prepare_build_image')
+        can_explain = barrier == 'image_capability_absent' and work.operation == 'answer_from_sources'
+        if not (can_prepare or can_explain):
+            return None
     if (work.requested_work == 'write_current_page'
             and placement_question(execution, work) is None
             and (work.resolution.get('source_scope') != 'anchored'

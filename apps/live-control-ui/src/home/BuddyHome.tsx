@@ -28,7 +28,6 @@ export function BuddyHome() {
   const showSizzek = signedOut && import.meta.env.VITE_HOSTED_GUEST_GRAPH === "1";
   const guestBuild = import.meta.env.VITE_HOSTED_GUEST_BUILD === "1";
   const guestPlan = guestBuild && import.meta.env.VITE_HOSTED_GUEST_PLAN === "1";
-  const guestPlay = guestPlan && import.meta.env.VITE_HOSTED_GUEST_PLAY === "1";
   return <div className="buddy-home">
     <header className="buddy-home__masthead">
       <a className="buddy-home__brand" href={worldScopedSurfaceHref("/", world.kind === "managed" ? world.worldId : null)} onClick={interceptPrimaryNavigationClick}><Compass /><span>DungeonMind <span className="buddy-home__brand-buddy">Buddy</span></span></a>
@@ -58,8 +57,7 @@ export function BuddyHome() {
           <nav className="buddy-home__references" aria-label="Explore Sizzek’s Apprentice">
             <a href="/graph" onClick={interceptPrimaryNavigationClick}>Explore the graph</a>
             {guestBuild && <a href="/build" onClick={interceptPrimaryNavigationClick}>Read the sources</a>}
-            {guestPlan && <a href="/plan" onClick={interceptPrimaryNavigationClick}>View the Plan</a>}
-            {guestPlay && <a href="/play" onClick={interceptPrimaryNavigationClick}>Open in Play</a>}
+            {guestPlan && <a href="/adventure" onClick={interceptPrimaryNavigationClick}>Open the adventure</a>}
           </nav>
           <p className="buddy-home__sample-caption">Explore without signing in. Your own adventure starts in a separate World.</p>
         </article> : <article className="buddy-home__preview" aria-labelledby="buddy-preview-title">

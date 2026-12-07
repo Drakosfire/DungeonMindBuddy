@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
@@ -16,6 +16,38 @@ vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPat
 vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
 
 describe("compact command-board navigation", () => {
+  it("stops and resumes the linked Adventure, carrying the card without separate mode tabs", () => {
+    function Selection({ route, plan, run }: { route: "plan" | "play"; plan: string; run?: string }) {
+      useAdventureSelection("elderwyld", plan, run);
+      useAdventureCardFocus(route, "elderwyld", plan, "scene:bath-house", run);
+      const controls = useWorkspacePrimaryNavigation();
+      return <AdventureTransport>{route === "play"
+        ? <button ref={controls?.focusTransport} onClick={controls?.stopPlay}>Stop play</button>
+        : controls?.resumeRunHref && <button ref={controls.focusTransport} data-href={controls.resumeRunHref}>Resume play</button>}
+      </AdventureTransport>;
+    }
+    const workspace = (route: "plan" | "play", plan: string, run?: string) =>
+      <WorkspacePrimaryNavigation route={route}><Selection route={route} plan={plan} run={run} /></WorkspacePrimaryNavigation>;
+    const view = render(workspace("play", "session31", "rehearsal"));
+    const header = screen.getByTestId("app-chrome-header");
+    expect(screen.queryByRole("navigation", { name: "Adventure workspace" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop play" }));
+    expect(window.location.pathname + window.location.search).toBe(
+      "/adventure?world=elderwyld&documentId=session31&card=scene%3Abath-house");
+    view.rerender(workspace("plan", "session31"));
+    expect(screen.getByTestId("app-chrome-header")).toBe(header);
+    expect(screen.getByRole("button", { name: "Resume play" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Resume play" })).toHaveAttribute("data-href",
+      "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
+    view.rerender(workspace("plan", "another"));
+    expect(screen.queryByRole("button", { name: "Resume play" })).not.toBeInTheDocument();
+    view.unmount();
+    render(workspace("plan", "session31"));
+    expect(screen.getByRole("button", { name: "Resume play" })).toHaveAttribute("data-href",
+      "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
+    sessionStorage.clear();
+    window.history.replaceState({}, "", "/");
+  });
   it("preserves creation destinations while a World is selected", () => {
     const view = render(<CompactAppNavigation activeRoute="graph" />);
     expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toHaveAttribute("data-creation-path", "/graph");
@@ -34,11 +66,11 @@ describe("compact command-board navigation", () => {
     render(<GuidedTourProvider worldId="elderwyld"><CompactAppNavigation activeRoute="plan" /></GuidedTourProvider>);
     const nav = screen.getByRole("navigation", {name: "Command board navigation"});
     expect(within(nav).getAllByRole("link").map(link => link.textContent)).toEqual([
-      "Home", "Build", "Plan", "Play", "Graph", "Ingest", "Combat Tracker",
+      "Home", "Build", "Adventure", "Graph", "Ingest", "Combat Tracker",
     ]);
-    for (const label of ["Build", "Plan", "Play"]) expect(within(nav).getByRole("link", { name: label })).toHaveClass("app-site-nav__primary");
+    for (const label of ["Build", "Adventure"]) expect(within(nav).getByRole("link", { name: label })).toHaveClass("app-site-nav__primary");
     expect(within(nav).getByRole("link", { name: "Graph" })).not.toHaveClass("app-site-nav__primary");
-    expect(within(nav).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Adventure" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Build" })).not.toHaveAttribute("aria-current");
     expect(within(nav).queryByRole("button", {name: /(?:start|resume|review|open) tour/i})).not.toBeInTheDocument();
   });
@@ -49,7 +81,7 @@ describe("compact command-board navigation", () => {
     fireEvent.click(screen.getByRole("button", { name: "Close navigation" }));
     expect(screen.getByRole("button", { name: "Open navigation" })).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("link", { name: "Build" })).not.toBeInTheDocument();
-    expect(document.querySelector(".app-nav-current")).toHaveTextContent("Plan");
+    expect(document.querySelector(".app-nav-current")).toHaveTextContent("Adventure");
     fireEvent.click(screen.getByRole("button", { name: "Open navigation" }));
     expect(screen.getByRole("link", { name: "Build" })).toBeVisible();
     expect(within(screen.getByRole("navigation",{name:"Command board navigation"})).getByRole("button",{name:"Trash",exact:true})).toBeVisible();
@@ -69,7 +101,7 @@ describe("compact command-board navigation", () => {
       const toggle = screen.getByRole("button", { name: "Close navigation" });
       toggle.focus();
       view.rerender(<CompactAppNavigation activeRoute="plan" />);
-      expect(screen.getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+      expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("aria-current", "page");
       expect(toggle).toHaveFocus();
     } finally {
       geometry.mockRestore();
@@ -82,8 +114,8 @@ describe("compact command-board navigation", () => {
   it("shows World-scoped routes and dismisses them with Escape without navigation", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     const nav = screen.getByRole("navigation", { name: "Command board navigation" });
-    expect(within(nav).getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan?world=elderwyld");
-    expect(within(nav).getByRole("link", { name: "Plan" })).toHaveAttribute("aria-current", "page");
+    expect(within(nav).getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure?world=elderwyld");
+    expect(within(nav).getByRole("link", { name: "Adventure" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Combat Tracker" })).toHaveAttribute("href", "/combat?world=elderwyld");
     fireEvent.keyDown(within(nav).getByRole("link", { name: "Build" }), { key: "Escape" });
     expect(screen.getByRole("button", { name: "Open navigation" })).toHaveFocus();
@@ -123,7 +155,7 @@ describe("compact command-board navigation", () => {
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(screen.getByTestId("app-chrome-header")).toContainElement(nav);
     expect(within(nav).getAllByRole("button")).toEqual(controls);
-    expect(nav).toHaveTextContent("Plan");
+    expect(nav).toHaveTextContent("Adventure");
   });
 
   it("retains manual collapse on a surface change", () => {

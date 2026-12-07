@@ -1,3 +1,4 @@
+import { adventureHref } from "../chrome/appNavigation";
 import { workspaceDocumentSelectionSearch } from "../workspaceDocument/workspaceDocumentNavigation";
 
 /**
@@ -9,11 +10,11 @@ export function playRunbookAuthoringHref(
   documentId: string,
   currentSearch: string | null | undefined = "",
 ): string {
-  return `/plan${workspaceDocumentSelectionSearch(currentSearch, documentId)}`;
+  return adventureHref("prep", new URLSearchParams(workspaceDocumentSelectionSearch(currentSearch, documentId)));
 }
 
 export function keepSessionForkHref(worldId: string, documentId: string, runId: string, forkId: string): string {
-  return `/plan?${new URLSearchParams({world:worldId, documentId, keepFork:forkId, fromRun:runId})}`;
+  return `/adventure?${new URLSearchParams({world:worldId, documentId, keepFork:forkId, fromRun:runId})}`;
 }
 
 /**

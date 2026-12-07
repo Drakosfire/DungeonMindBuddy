@@ -418,6 +418,8 @@ describe("PlayCurrentMomentCockpit", () => {
   });
 
   it("opens the saved card reference in the run World and keeps the card current when unavailable", async () => {
+    HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+    HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
     const catalog = vi.spyOn(liveApi, "getNativeGraphCatalog").mockRejectedValueOnce(new Error("Reviewed object is unavailable."));
     const run = currentWorldRun({ current_scene_id: "scene:tunnel" });
     const markdown = MARKDOWN.replace("Tunnel unique body.", "[Lysandra](#dmb-ref:graph-node:ent:lysandra)");
@@ -473,17 +475,11 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(screen.getByRole("button", { name: "Show scene: Tunnel Breach" })).toHaveTextContent("Ask Brin about the gate.");
     expect(screen.getByRole("button", { name: "Show scene: Tunnel Breach" })).not.toHaveTextContent("Lysandra");
 
-    const contextToggle = screen.getByRole("button", { name: "Context", exact: true });
-    expect(contextToggle).toHaveAttribute("aria-controls", rail.id);
-    fireEvent.click(contextToggle);
-    expect(contextToggle).toHaveAttribute("aria-expanded", "false");
-    expect(rail).not.toBeVisible();
-
+    expect(screen.queryByRole("button", { name: "Context", exact: true })).not.toBeInTheDocument();
+    expect(rail).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Show scene: North Gate" }));
     const inspected = screen.getByTestId("play-workspace-inspect");
-    expect(inspected.querySelector(".play-context-rail")).not.toBeVisible();
-    fireEvent.click(contextToggle);
-    expect(contextToggle).toHaveAttribute("aria-expanded", "true");
+    expect(inspected.querySelector(".play-context-rail")).toBeVisible();
     expect(within(inspected).getByRole("button", { name: "Open Gate in the World viewer" })).toBeVisible();
     expect(inspected.querySelector(".surface-card-layout")).not.toHaveTextContent("Location: Gate");
     expect(within(inspected).getByRole("button", { name: "Make North Gate current" })).toBeVisible();
@@ -690,6 +686,28 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(more).toHaveAttribute("aria-expanded", "false");
     expect(screen.queryByRole("button", { name: "Run record" })).not.toBeInTheDocument();
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
+  });
+
+  it("shows a handed-off card without advancing the live Run", () => {
+    const onAuthoritativeRun = vi.fn();
+    const deck = readyWorldDeck(worldRunRecord());
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle" onMutationStatus={() => {}}
+      onAuthoritativeRun={onAuthoritativeRun} initialInspectedSceneId="scene:courtyard" />);
+    expect(screen.getByRole("combobox", { name: "Inspect scene" })).toHaveValue("scene:courtyard");
+    expect(screen.getByRole("button", { name: "Make Courtyard current" })).toBeInTheDocument();
+    expect(onAuthoritativeRun).not.toHaveBeenCalled();
+  });
+
+  it("resets the viewed card to the opening without moving the live scene", async () => {
+    const user = userEvent.setup();
+    const onAuthoritativeRun = vi.fn();
+    const deck = readyWorldDeck(worldRunRecord({ progress: progress({ current_scene_id: "scene:courtyard" }) }));
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle"
+      onMutationStatus={() => {}} onAuthoritativeRun={onAuthoritativeRun} />);
+    await user.click(screen.getByRole("button", { name: "Reset to opening card" }));
+    expect(screen.getByRole("combobox", { name: "Inspect scene" })).toHaveValue("scene:tunnel");
+    expect(screen.getByRole("option", { name: "Current: Courtyard" })).toBeInTheDocument();
+    expect(onAuthoritativeRun).not.toHaveBeenCalled();
   });
 
   it("navigates from the inspected Scene and keeps Run record behind More by default", async () => {

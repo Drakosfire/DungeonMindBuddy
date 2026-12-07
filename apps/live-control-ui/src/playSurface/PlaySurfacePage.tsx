@@ -1,3 +1,4 @@
+import { adventureHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
 import type {TourDispatchScope} from '../guidedTour/GuidedTour';
@@ -7,7 +8,7 @@ import {RunStateTourObservations} from '../guidedTour/RunObservations';
 import {PlayTourObservation} from '../guidedTour/OwnerObservations';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import {TABLE_TOOL,TABLE_PROJECTION,TABLE_BINDING_ID,pendingTableKey,usePreparedTablesProjection,type PreparedTablesBinding} from "../preparedTables/preparedTablesProjection";
-import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
+import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
 import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
@@ -48,7 +49,9 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { AppChrome } from "../chrome/AppChrome";
+import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
+import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
 import type { RunbookMutationStatus } from "./currentMoment/playRunMutation";
@@ -93,6 +96,14 @@ function subscribeLocation(onStoreChange: () => void): () => void {
 
 function playLocationSearch(): string {
   return window.location.search;
+}
+
+function playAuthoritySearch(): string {
+  const params = new URLSearchParams(playLocationSearch());
+  if (!params.has("card")) return playLocationSearch();
+  params.delete("card");
+  const search = params.toString();
+  return search ? `?${search}` : "";
 }
 
 function playRunQuery(search: string): string | null {
@@ -166,7 +177,7 @@ function playHref(query: Record<string, string>): string {
   const worldId = new URLSearchParams(window.location.search).get("world");
   if (worldId) params.set("world", worldId);
   for (const [key, value] of Object.entries(query)) params.set(key, value);
-  return `/play?${params.toString()}`;
+  return adventureHref("run", params);
 }
 
 function navigateToRun(runId: string): void {
@@ -293,6 +304,7 @@ function PlaySurfacePublisher({
 }) {
   const activeForkId = admittedRun?.progress.active_fork_id;
   const conversationBlocked = sessionCopy || Boolean(activeForkId);
+  const showStatblocks = Boolean(admittedRun) && !guestBuildActive();
   const authority = useMemo(
     () => playPublicationAuthority({ admittedRun, runQuery }),
     [admittedRun, runQuery],
@@ -316,15 +328,18 @@ function PlaySurfacePublisher({
       ...agentContextContribution,
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
-    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [{ ...COMBAT_TOOL, label: "Scene encounter" }] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
-    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
+    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [ADVENTURE_SCENE_ENCOUNTER_TOOL] : []),
+      ...(showStatblocks ? [STATBLOCK_WORKBENCH_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
+    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(showStatblocks ? [STATBLOCK_WORKBENCH_PROJECTION] : []),
+      ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
     projectionBindings: preparedTables ? [{id:TABLE_BINDING_ID,value:preparedTables}] : [],
-  }), [authority, agentContextContribution, sessionCopy, activeForkId, preparedTables, onImagesSlot]);
+  }), [authority, agentContextContribution, sessionCopy, activeForkId, showStatblocks, preparedTables, onImagesSlot]);
 
   usePublishWorldPlayConversation(!conversationBlocked && contentBasis != null && admittedRun?.schema_version === "dmb_world_play_run_record_v2"
     ? {
       worldId: admittedRun.world_id,
       runId: admittedRun.run_id,
+      parentPlanId: admittedRun.playable_artifact_id,
       runRevision: admittedRun.run_revision,
       ...(contentBasis ? { contentBasis } : {}),
       surfaceInstanceId: publication.identity.instanceKey,
@@ -351,14 +366,14 @@ function PlaySurfacePublisher({
 
   usePublishSurfaceInteraction(publication);
   useRulesLookupProjection("play", true);
+  useStatblockWorkbenchProjection("play");
   const runEncounterContext=useMemo(()=>!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
     worldId:admittedRun.world_id,runId:admittedRun.run_id,sceneId:currentMoment.sceneId,sceneTitle:currentMoment.sceneTitle??'Scene',tourRun:runPins(admittedRun),
   }:null,[activeForkId,admittedRun,currentMoment?.sceneId,currentMoment?.sceneTitle]);
   useCombatProjection("play", true,runEncounterContext);
   usePreparedTablesProjection();
   usePublishAgentSurfaceContext(agentContext);
-  const { activateProjectionTool, setPaneOpen, active, close, registerProjectionCatalog } = useAgentInteraction();
-  const toolboxOpen = active?.kind === "tool";
+  const { activateProjectionTool, setPaneOpen, registerProjectionCatalog } = useAgentInteraction();
   useEffect(() => {
     if (!onImagesSlot) return;
     return registerProjectionCatalog({
@@ -373,10 +388,7 @@ function PlaySurfacePublisher({
   ]}:null);
   return (
     <PlaySurfaceContext id="play-scene-tools" order={20} identity={publication.identity}>
-      <SurfaceContextAction type="button" aria-expanded={toolboxOpen}
-        onClick={() => { if (toolboxOpen) close(); else void activateProjectionTool(RULES_LOOKUP_TOOL.id); }}>
-        Toolbox
-      </SurfaceContextAction>
+      <AdventureToolboxAction />
     </PlaySurfaceContext>
   );
 }
@@ -559,7 +571,7 @@ function PlayChooser({
         <h1>{(initialPlanId ? example?.title || titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
         <p className="play-welcome-intro">Run your game with scenes, read-alouds, images and Buddy beside you.</p>
         <p className="play-muted">Take scene notes and edit as you improvise. Your changes save to this session’s copy, keeping the Plan intact.</p>
-        {selectedWorldId ? <p className="play-welcome-plan"><a href={`/plan?world=${encodeURIComponent(selectedWorldId)}`}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
+        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId, ...(initialPlanId ? {documentId:initialPlanId} : {})}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
         {continuityWarning ? <p role="alert" className="play-continuity-warning" data-testid="play-active-run-warning">{continuityWarning}</p> : null}
         <LocalPlaySetupHint message={continuityWarning ?? detail} />
       </header>
@@ -625,16 +637,16 @@ function statusCopy(status: PlayLoadStatus, detail: string | null): { title: str
   }
 }
 
-export function PlaySurfacePage() {
+export function RunWorkspace() {
   const search=useSyncExternalStore(subscribeLocation,playLocationSearch,()=>"");
   const world=useSelectedWorld();const params=new URLSearchParams(search);const revision=params.get("evidence_revision");const run=params.get("run");
-  if(revision!==null&&run&&world.kind==="managed")return <AppChrome activeRoute="play"><SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)}/></AppChrome>;
+  if(revision!==null&&run&&world.kind==="managed")return <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)}/>;
   return <PlayRuntimePage/>;
 }
 function PlayRuntimePage() {
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
-  const locationSearch = useSyncExternalStore(subscribeLocation, playLocationSearch, () => "");
+  const locationSearch = useSyncExternalStore(subscribeLocation, playAuthoritySearch, () => "");
   const runQuery = playRunQuery(locationSearch);
   const initialPlanId = playPlanQuery(locationSearch);
   const initialPlanRevisionPin = playPlanRevisionPin(locationSearch);
@@ -1095,6 +1107,9 @@ function PlayRuntimePage() {
       ? admission
       : null;
   const admittedRun = v2Deck?.run ?? null;
+  const adventureRun = admittedRun?.schema_version === "dmb_world_play_run_record_v2" ? admittedRun : null;
+  const adventureNavigation = useWorkspacePrimaryNavigation();
+  useAdventureSelection(adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null, adventureRun?.run_id);
   const sessionCopyIdentity = v2Deck?.effectiveContent
     ? JSON.stringify([v2Deck.effectiveContent.world_id, v2Deck.effectiveContent.run_id, v2Deck.effectiveContent.origin])
     : null;
@@ -1175,6 +1190,18 @@ function PlayRuntimePage() {
   const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
     ? inspected.sceneId : undefined;
+  const requestedCard = runQuery === activeRunId ? new URLSearchParams(playLocationSearch()).get("card") : null;
+  const initialInspectedSceneId = !admittedRun?.progress.active_fork_id && requestedCard !== currentWorldScene?.id
+    && v2Deck?.beats.some(beat => beat.scenes.some(scene => scene.id === requestedCard)) ? requestedCard : null;
+  useAdventureCardFocus("play", adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null,
+    inspectedSceneId ?? currentWorldScene?.id ?? null, adventureRun?.run_id);
+  const updateCardHint = (sceneId: string | null) => {
+    const url = new URL(window.location.href);
+    if (!activeRunId || url.searchParams.get("run") !== activeRunId || !url.searchParams.has("card")) return;
+    if (sceneId) url.searchParams.set("card", sceneId);
+    else url.searchParams.delete("card");
+    window.history.replaceState(window.history.state, "", url);
+  };
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
@@ -1182,7 +1209,7 @@ function PlayRuntimePage() {
 
 
   return (
-    <TourRunProvider run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null}><AppChrome activeRoute="play">
+    <TourRunProvider run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null}>
       <RunStateTourObservations run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
       <PlayTourObservation run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
       {loadStatus !== "chooser" ? <PlaySurfaceContext id="play-page-context" order={10} identity={playSurfaceContextIdentity(admittedRun, runQuery)}>
@@ -1192,7 +1219,7 @@ function PlayRuntimePage() {
             title:`${("record" in v2Deck.snapshot ? v2Deck.snapshot.record.title : v2Deck.snapshot.title)} — ${currentWorldScene?.title ?? "Play session"}`,
             surface:"play", revision:admittedRun.run_revision, content_revision:v2Deck.effectiveContent.edition_revision} : null}
           blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle" || loadStatus !== "ready"}
-          onTrashed={() => window.location.assign(`/play?world=${encodeURIComponent(selectedWorldId)}&choose=1`)}
+          onTrashed={() => window.location.assign(adventureHref("run", new URLSearchParams({world:selectedWorldId,choose:"1"})))}
           /> : null}
       </PlaySurfaceContext> : null}
       <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}
@@ -1253,7 +1280,11 @@ function PlayRuntimePage() {
               data-testid="play-session-copy-agent-notice">{"Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes."}</p>
           ) : null}
           <PlayCurrentMomentCockpit
+            onStopPlay={adventureRun ? adventureNavigation?.stopPlay : undefined}
+            stopPlayDisabled={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
             onInspectedSceneChange={onInspectedSceneChange}
+            initialInspectedSceneId={initialInspectedSceneId}
+            onCardFocusChange={updateCardHint}
             onSceneBodyTarget={v2Deck.effectiveContent ? setSceneBodyTarget : undefined}
             onPlanContextTarget={v2Deck.effectiveContent ? setPlanContextTarget : undefined}
             onSceneContextTarget={v2Deck.effectiveContent ? setSceneContextTarget : undefined}
@@ -1303,6 +1334,6 @@ function PlayRuntimePage() {
           ) : null}
         </main>
       ) : null}
-    </AppChrome></TourRunProvider>
+    </TourRunProvider>
   );
 }

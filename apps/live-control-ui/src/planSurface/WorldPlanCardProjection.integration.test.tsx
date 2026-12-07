@@ -1,3 +1,4 @@
+import { withPlanStructureEditing } from "./planCardEditing";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import type { Editor, JSONContent } from "@tiptap/core";
@@ -9,7 +10,7 @@ import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
-import { PlanSurfacePage } from "./PlanSurfacePage";
+import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
 import {
   buildWorldPlanCardProjectionModel,
   WorldPlanCardProjection,
@@ -256,10 +257,8 @@ const navigationMarkdown = [
 function agentState() { return JSON.parse(screen.getByTestId("agent-state").textContent ?? "{}"); }
 function liveEditor() { return (screen.getByTestId("world-owned-plan-markdown-editor").querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor; }
 async function openCards() {
-  const button = within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards", exact: true });
-  await waitFor(() => expect(button).toBeEnabled()); fireEvent.click(button);
+  await screen.findByRole("region", { name: "Focused Plan scene" });
 }
-function documentView() { fireEvent.click(within(screen.getByRole("group", { name: "Plan view" })).getByRole("button", { name: "Cards", exact: true })); }
 async function savePlan() {
   const host = await screen.findByRole("group", { name: "Plan document actions" }); const save = await within(host).findByRole("button", { name: "Save Plan" });
   await waitFor(() => expect(save).toBeEnabled()); fireEvent.click(save);
@@ -422,8 +421,8 @@ it("keeps current draft Agent Edit targeting separate from committed Ask authori
   const { apis } = await mountOwner(); await openCards();
   fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
   expect(agentState()).toMatchObject({ target: { kind: "scene", id: "scene:arrival" }, basis: { revision: 4, contentSha256: initialDigest } });
-  const editor = liveEditor(); documentView();
-  act(() => { editor.commands.insertContentAt(2, "Unsaved draft "); });
+  const editor = liveEditor();
+  act(() => { editor.commands.insertContent("Unsaved draft "); });
   await openCards(); fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
   expect(agentState()).toMatchObject({ dirty: true, basis: { revision: 4, contentSha256: initialDigest } });
   const edit = vi.fn(); const keys = worldPlanCardTargetKeys(buildWorldPlanCardProjectionModel({document: editor.getJSON(), markdown: initialMarkdown}));
@@ -434,7 +433,7 @@ it("keeps current draft Agent Edit targeting separate from committed Ask authori
   expect(apis.prepare).not.toHaveBeenCalled(); expect(apis.commit).not.toHaveBeenCalled();
 });
 
-it("uses surface-owned card arrows and scrolls the selected scene into Document", async () => {
+it("uses surface-owned card arrows without switching views", async () => {
   const { apis } = await mountOwner(navigationMarkdown); const scrolled: HTMLElement[] = [];
   originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView"); scrollIntoViewWasPatched = true;
   HTMLElement.prototype.scrollIntoView = function () { scrolled.push(this); };
@@ -442,22 +441,22 @@ it("uses surface-owned card arrows and scrolls the selected scene into Document"
   expect(within(arrows).getByRole("button", { name: "Previous scene" })).toBeDisabled();
   fireEvent.click(within(arrows).getByRole("button", { name: "Next scene" }));
   expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
-  documentView(); expect(scrolled.at(-1)).toHaveAttribute("data-dmb-playable-id", "scene:regent");
+  expect(scrolled).toHaveLength(0);
   expect(apis.commit).not.toHaveBeenCalled();
 });
 
 it("clears the committed Ask target when a new draft scene is not in the saved Plan", async () => {
   const { apis } = await mountOwner(); await openCards(); fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
   expect(agentState().target).toEqual({kind:"scene", id:"scene:arrival"});
-  documentView(); const source = initialMarkdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:new -->\n### New draft scene\nDraft only.\n";
-  act(() => { liveEditor().commands.setContent(markdownToTiptapDoc(source).doc); });
+  const source = initialMarkdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:new -->\n### New draft scene\nDraft only.\n";
+  act(() => { withPlanStructureEditing(liveEditor(), () => liveEditor().commands.setContent(markdownToTiptapDoc(source).doc)); });
   await openCards(); fireEvent.click(screen.getByRole("button", { name: "Show scene: New draft scene" }));
   expect(agentState().target).toBeNull(); expect(agentState().basis).toBeNull(); expect(apis.commit).not.toHaveBeenCalled();
 });
 
 it("keeps one draft through Cards, ordinary Save and fresh reopen at the exact committed revision", async () => {
   const { apis, mounted } = await mountOwner(); const editor = liveEditor();
-  act(() => { editor.commands.insertContentAt(2, "Saved revision witness "); });
+  act(() => { editor.commands.insertContent("Saved revision witness "); });
   const draft = editor.getJSON(); await openCards(); await savePlan();
   expect(liveEditor()).toBe(editor); expect(editor.getJSON()).toEqual(draft);
   expect(apis.prepare).toHaveBeenCalledTimes(1); expect(apis.commit).toHaveBeenCalledTimes(1);
@@ -505,7 +504,7 @@ it("preserves an uncertain commit draft and fences Agent authority without retry
   const editor = liveEditor(); act(() => { editor.commands.insertContentAt(2,"Pending witness "); }); const draft=editor.getJSON();
   await openCards(); const host=await screen.findByRole("group", { name: "Plan document actions" }); fireEvent.click(await within(host).findByRole("button",{name:"Save Plan"}));
   await waitFor(()=>expect(apis.commit).toHaveBeenCalledTimes(1));
-  expect(agentState().saveInFlight).toBe(true); documentView(); await openCards();
+  expect(agentState().saveInFlight).toBe(true); await openCards();
   expect(editor.getJSON()).toEqual(draft); expect(apis.prepare).toHaveBeenCalledTimes(1);
   const local=JSON.parse(localStorage.getItem(`dmb:world-plan-local-draft:v2:${worldId}`)??"null");
   expect(local.pending_write).toMatchObject({phase:"commit",base_revision:4,prepared_revision:5});
@@ -540,7 +539,7 @@ it("navigates the thumbnail deck across Beats and retains scene and deck scroll 
   const {apis}=await mountOwner(navigationMarkdown); await openCards(); const deck=screen.getByRole("navigation",{name:"Contents"});
   const list=within(deck).getByRole("list"); list.scrollTop=80;
   fireEvent.click(within(deck).getByRole("button",{name:"Show scene: Harbor Census"}));
-  documentView(); await openCards(); expect(screen.getByRole("navigation",{name:"Contents"})).toBe(deck);
+  await openCards(); expect(screen.getByRole("navigation",{name:"Contents"})).toBe(deck);
   expect(list.scrollTop).toBe(80); expect(within(deck).getByRole("button",{name:"Show scene: Harbor Census"})).toHaveAttribute("aria-current","true");
   expect(apis.prepare).not.toHaveBeenCalled(); expect(apis.commit).not.toHaveBeenCalled();
 });
@@ -597,19 +596,19 @@ it("authors an option destination through Edit and reopens it in saved Cards", a
 
 it("retains the same editor, draft media, caret and undo history while browsing scenes and switching views", async () => {
   const {apis}=await mountOwner(navigationMarkdown); const editor=liveEditor(); const accepted=editor.getJSON();
-  act(()=>{editor.commands.setTextSelection(2); editor.commands.insertContent("Draft lantern ");
+  act(()=>{editor.commands.insertContent("Draft lantern ");
     let media=-1; editor.state.doc.descendants((node,pos)=>{if(node.type.name==="mediaImage")media=pos;});
     editor.commands.command(({tr})=>{tr.setNodeMarkup(media,undefined,{...tr.doc.nodeAt(media)!.attrs,width:70,collapsed:false});return true;});});
   const draft=editor.getJSON(); await openCards(); fireEvent.click(screen.getByRole("button",{name:"Show scene: Harbor Census"})); const caret=editor.state.selection.toJSON();
-  documentView(); await openCards(); expect(liveEditor()).toBe(editor); expect(editor.getJSON()).toEqual(draft); expect(editor.state.selection.toJSON()).toEqual(caret);
-  documentView();
+  await openCards(); expect(liveEditor()).toBe(editor); expect(editor.getJSON()).toEqual(draft); expect(editor.state.selection.toJSON()).toEqual(caret);
+  fireEvent.click(screen.getByRole("button", { name: "Show scene: Lantern Gate" }));
   act(()=>{for(let remaining=20;remaining>0 && editor.commands.undo();remaining--){/* original user history */}}); expect(editor.getJSON()).toEqual(accepted); expect(apis.commit).not.toHaveBeenCalled();
 });
 
-it("opens an initial Cards deep link at the same canonical scene in Document", async () => {
+it("opens an saved adventure directly on its opening card", async () => {
   installApiMocks(navigationMarkdown); window.history.replaceState({},"",`/plan?world=${worldId}&documentId=${documentId}&view=cards`);renderPlan();
   const first=await screen.findByRole("button",{name:"Show scene: Lantern Gate"}); await waitFor(()=>expect(first).toHaveAttribute("aria-current","true"));
-  documentView(); await openCards(); expect(first).toHaveAttribute("aria-current","true"); expect(screen.queryByText("Back to outline")).toBeNull();
+  await openCards(); expect(first).toHaveAttribute("aria-current","true"); expect(screen.queryByText("Back to outline")).toBeNull();
 });
 it("opens Cards directly at a scene with no outline destination and retains its editor across disclosure and views", async () => {
   const apis = installApiMocks(navigationMarkdown);
@@ -624,7 +623,6 @@ it("opens Cards directly at a scene with no outline destination and retains its 
   const editor = dom.editor;
   const accepted = editor.getJSON();
   act(() => {
-    editor.commands.setTextSelection(2);
     editor.commands.insertContent("Draft continuity ");
     let mediaPos = -1;
     editor.state.doc.descendants((node, pos) => { if (node.type.name === "mediaImage") mediaPos = pos; });
@@ -640,15 +638,12 @@ it("opens Cards directly at a scene with no outline destination and retains its 
   fireEvent.click(screen.getByRole("button", { name: "Show scene: Glass Regent" }));
   const caret = editor.state.selection.toJSON();
   expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
-  const views = screen.getByRole("group", { name: "Plan view" });
-  fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
-  fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
   expect(screen.getByRole("button", { name: "Show scene: Glass Regent" })).toHaveAttribute("aria-current", "true");
   expect(screen.queryByRole("heading", { name: "Plan cards", exact: true })).toBeNull();
   expect(dom.editor).toBe(editor);
   expect(editor.getJSON()).toEqual(draft);
   expect(editor.state.selection.toJSON()).toEqual(caret);
-  documentView();
+  fireEvent.click(screen.getByRole("button", { name: "Show scene: Lantern Gate" }));
   act(() => { for (let remaining=20; remaining>0 && editor.commands.undo(); remaining--) { /* retained user history */ } });
   expect(editor.getJSON()).toEqual(accepted);
   expect(apis.prepare).not.toHaveBeenCalled();
@@ -663,10 +658,7 @@ it("opens Cards directly at the first remaining scene when the selected marker d
   fireEvent.click(selected);
   expect(selected).toHaveAttribute("aria-current", "true");
   const dom = screen.getByTestId("world-owned-plan-markdown-editor").querySelector(".ProseMirror") as HTMLElement & { editor: Editor };
-  const views = screen.getByRole("group", { name: "Plan view" });
-  fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
-  act(() => { dom.editor.commands.setContent(markdownToTiptapDoc(navigationMarkdown.replace("id=scene:regent", "id=scene:renamed-regent")).doc); });
-  fireEvent.click(within(views).getByRole("button", { name: "Cards", exact: true }));
+  act(() => { withPlanStructureEditing(dom.editor, () => dom.editor.commands.setContent(markdownToTiptapDoc(navigationMarkdown.replace("id=scene:regent", "id=scene:renamed-regent")).doc)); });
   await waitFor(() => expect(screen.getByRole("button", { name: "Show scene: Lantern Gate" })).toHaveAttribute("aria-current", "true"));
   expect(screen.queryByRole("heading", { name: "Plan cards", exact: true })).toBeNull();
   expect(screen.queryByRole("button", { name: "Scene outline", exact: true })).toBeNull();

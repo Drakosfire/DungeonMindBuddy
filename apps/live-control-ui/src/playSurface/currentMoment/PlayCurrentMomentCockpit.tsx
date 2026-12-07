@@ -1,7 +1,8 @@
+import { AdventureTransport, useWorkspacePrimaryNavigation } from "../../chrome/WorkspacePrimaryNavigation";
+import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
-import { WorldContextRailToggle } from "../../worldContext/WorldContextRailToggle";
 import { WorldContextPanel } from "../../worldContext/WorldContextPanel";
 import { worldContextMaterial } from "../../worldContext/worldContextMedia";
 import { planContextEntries, sceneProse, worldContextReferences } from "../../worldContext/worldContextReferences";
@@ -16,7 +17,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   LiveApiError,
@@ -65,6 +66,10 @@ export interface PlayCurrentMomentCockpitProps {
   onPlanContextTarget?: (target: HTMLDivElement | null) => void;
   onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
+  initialInspectedSceneId?: string | null;
+  onStopPlay?: () => void;
+  stopPlayDisabled?: boolean;
+  onCardFocusChange?: (sceneId: string | null) => void;
 }
 
 type SceneNoteFailure = "conflict" | "unknown" | "rejected" | "unconfirmed" | "recovered";
@@ -229,14 +234,13 @@ type PlaySceneContext = {
 
 type ContextSceneCardProps = ComponentProps<typeof SceneCard> & {
   contextRailId: string;
-  contextExpanded: boolean;
   partyContext?: PlaySceneContext;
   planReferences?: WorldContextReference[];
   sceneContextTarget?: (target: HTMLDivElement | null) => void;
   planContextTarget?: (target: HTMLDivElement | null) => void;
 };
 
-function WorldReferenceSceneCard({ contextRailId, contextExpanded, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
+function WorldReferenceSceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
   const { activateNode } = useWorldPlanGraphReferenceActivation();
   const references = worldContextReferences(props.scene.bodyContent ?? []);
   const { maps, sources } = worldContextMaterial(props.scene.bodyContent ?? []);
@@ -250,13 +254,14 @@ function WorldReferenceSceneCard({ contextRailId, contextExpanded, partyContext,
     <SurfaceCardLayout>
       <SceneCard {...props} scene={sceneProse(props.scene)} onActivateGraphNode={activateNode} />
     </SurfaceCardLayout>
-    <div id={contextRailId} className="play-context-rail" hidden={!contextExpanded}>
+    <div id={contextRailId} className="play-context-rail">
       <RailResizeHandle label="Resize Play context" owner=".play-context-layout" property="--context-width" edge="left" min={176} />
       {hasPlanContext && planReferences && <WorldContextPanel title="Plan context" references={planReferences}
         onOpen={activateNode} worldId={props.identity.worldId}
         controls={planContextTarget && <div ref={planContextTarget} className="world-context-panel__controls-slot" />} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"
         references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}
+        matchingPageScope={props.scene.id}
         controls={sceneContextTarget && <div ref={sceneContextTarget} data-scene-id={props.scene.id}
           className="world-context-panel__controls-slot" />}>
         {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}
@@ -271,13 +276,13 @@ function WorldReferenceSceneCard({ contextRailId, contextExpanded, partyContext,
   </div>;
 }
 
-function PlaySceneCard({ contextRailId, contextExpanded, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
+function PlaySceneCard({ contextRailId, partyContext, planReferences, planContextTarget, sceneContextTarget, ...props }: ContextSceneCardProps) {
   const { worldId, documentId, sceneId } = props.identity;
   if (!worldId) return <SceneCard {...props} />;
   return <WorldPlanGraphReferenceActivationProvider
     worldId={worldId} ownerKey={JSON.stringify([documentId, sceneId, props.rollRunId])} editor={null} enabled
   >
-    <WorldReferenceSceneCard {...props} contextRailId={contextRailId} contextExpanded={contextExpanded} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} sceneContextTarget={sceneContextTarget} />
+    <WorldReferenceSceneCard {...props} contextRailId={contextRailId} partyContext={partyContext} planReferences={planReferences} planContextTarget={planContextTarget} sceneContextTarget={sceneContextTarget} />
   </WorldPlanGraphReferenceActivationProvider>;
 }
 
@@ -463,12 +468,20 @@ export function PlayCurrentMomentCockpit({
   onAuthoritativeRun,
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
+  initialInspectedSceneId,
+  onStopPlay,
+  stopPlayDisabled,
+  onCardFocusChange,
   onSceneBodyTarget,
   onPlanContextTarget,
   onSceneContextTarget,
 }: PlayCurrentMomentCockpitProps) {
+  const focusTransport = useWorkspacePrimaryNavigation()?.focusTransport;
+  const stopButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!stopPlayDisabled) focusTransport?.(button);
+  }, [focusTransport, stopPlayDisabled]);
   const contextRailId = useId();
-  const [contextExpanded, setContextExpanded] = useState(true);
+
   const guidance=useGuidedTour();
   const run = deck.run;
   const runIdentity = run.schema_version === "dmb_world_play_run_record_v2"
@@ -483,7 +496,8 @@ export function PlayCurrentMomentCockpit({
     ])
     : JSON.stringify([run.schema_version, run.run_id]);
   const mutationsOpen = !externalMutationBlocked && (mutationStatus === "idle" || mutationStatus === "saving");
-  const [workspace, setWorkspace] = useState<PlayWorkspace>({ kind: "current" });
+  const [workspace, setWorkspace] = useState<PlayWorkspace>(() => initialInspectedSceneId
+    ? { kind: "scene-inspect", sceneId: initialInspectedSceneId } : { kind: "current" });
   const [beatCollapsed, setBeatCollapsed] = useState(narrowPlayViewport);
   const [glanceCollapsed, setGlanceCollapsed] = useState(true);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -521,7 +535,6 @@ export function PlayCurrentMomentCockpit({
     mountedRef.current = true;
     liveRunIdRef.current = run.run_id;
     liveRunIdentityRef.current = runIdentity;
-    setWorkspace({ kind: "current" });
     setNotesOpen(false);
     setMoreOpen(false);
     const compactPanels = compactLayoutRef.current;
@@ -535,6 +548,11 @@ export function PlayCurrentMomentCockpit({
       requestSerialRef.current += 1;
     };
   }, [runIdentity]);
+
+  useEffect(() => {
+    setWorkspace(initialInspectedSceneId
+      ? { kind: "scene-inspect", sceneId: initialInspectedSceneId } : { kind: "current" });
+  }, [runIdentity, initialInspectedSceneId]);
 
   useEffect(() => {
     const cockpit = cockpitRef.current;
@@ -651,6 +669,7 @@ export function PlayCurrentMomentCockpit({
       onAuthoritativeRun(updated,tourDispatch);
       onMutationStatus("idle");
       setWorkspace({ kind: "current" });
+      onCardFocusChange?.(null);
     } catch (error) {
       if (!mountedRef.current || liveRunIdRef.current !== boundRunId
         || liveRunIdentityRef.current !== boundRunIdentity || requestSerialRef.current !== serial) {
@@ -923,6 +942,7 @@ export function PlayCurrentMomentCockpit({
   const closeToCurrent = () => {
     setMoreOpen(false);
     setWorkspace({ kind: "current" });
+    onCardFocusChange?.(null);
     restoreWorkspaceFocus();
   };
 
@@ -961,7 +981,9 @@ export function PlayCurrentMomentCockpit({
       setGlanceCollapsed(true);
     }
     setMoreOpen(false);
-    setWorkspace(!activeFork && scene.id === currentScene?.id ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
+    const isCurrent = !activeFork && scene.id === currentScene?.id;
+    setWorkspace(isCurrent ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
+    onCardFocusChange?.(isCurrent ? null : scene.id);
   };
 
   const browseAdjacentScene = (direction: -1 | 1) => {
@@ -1079,9 +1101,15 @@ export function PlayCurrentMomentCockpit({
 
       <PlaySurfaceContext id="play-cockpit-context" order={20} identity={surfaceIdentity}>
         <ContentsToggle buttonRef={scenesNavbarToggleRef} className="surface-context-action play-surface-context__outline" label="Contents" controls="play-outline-body" onKeyDown={event => dismissSurfacePanelOnEscape(event, "scenes")} onToggle={toggleOutline} expanded={!beatCollapsed} />
-        {worldOwnedRun && (workspaceKind === "scene-inspect" || (workspaceKind === "current" && (activeFork || currentScene))) &&
-          <WorldContextRailToggle expanded={contextExpanded} controls={contextRailId}
-            onToggle={() => setContextExpanded(value => !value)} />}
+        <AdventureTransport>
+        {onStopPlay && <SurfaceNavbarIconButton ref={stopButtonRef} icon="stop" label="Stop play"
+          disabled={stopPlayDisabled} onClick={onStopPlay} />}
+        <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!deck.beats.some(beat => beat.scenes.length)}
+          onClick={() => {
+            const root = deck.beats.find(beat => beat.scenes.length)?.scenes[0];
+            if (root) openInspect(root);
+          }} />
+        </AdventureTransport>
         <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
@@ -1181,7 +1209,7 @@ export function PlayCurrentMomentCockpit({
           aria-hidden={compactOverlayOpen ? true : undefined}
         >
           {workspaceKind === "current" && activeFork ? (
-            <PlaySceneCard contextRailId={contextRailId} contextExpanded={contextExpanded} planReferences={planReferences} planContextTarget={onPlanContextTarget} identity={sceneCardIdentity(activeFork.fork_id)}
+            <PlaySceneCard contextRailId={contextRailId} planReferences={planReferences} planContextTarget={onPlanContextTarget} identity={sceneCardIdentity(activeFork.fork_id)}
               scene={{id:activeFork.fork_id,title:activeFork.title,bodyText:activeFork.cue}}
               choices={[]} variant="play-current" kicker="Session fork" headingId="play-workspace-heading"
               headingRef={workspaceHeadingRef}
@@ -1202,7 +1230,7 @@ export function PlayCurrentMomentCockpit({
               data-testid="play-workspace-current"
               aria-labelledby="play-workspace-heading"
             >
-              <PlaySceneCard contextRailId={contextRailId} contextExpanded={contextExpanded}
+              <PlaySceneCard contextRailId={contextRailId}
                 planReferences={planReferences}
                 planContextTarget={onPlanContextTarget}
                 sceneContextTarget={onSceneContextTarget}
@@ -1291,7 +1319,7 @@ export function PlayCurrentMomentCockpit({
               data-inspecting-current={inspectedScene.id === currentScene?.id ? "true" : "false"}
               aria-labelledby="play-workspace-heading"
             >
-              <PlaySceneCard contextRailId={contextRailId} contextExpanded={contextExpanded}
+              <PlaySceneCard contextRailId={contextRailId}
                 planReferences={planReferences}
                 planContextTarget={onPlanContextTarget}
                 sceneContextTarget={onSceneContextTarget}
