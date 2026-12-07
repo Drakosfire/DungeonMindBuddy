@@ -267,6 +267,16 @@ describe("Play selected-World admission", () => {
     expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", expect.any(AbortSignal), artifactId);
   });
 
+  it("keeps missing guided recovery scoped to the exact run", async () => {
+    window.history.replaceState({}, "", `/play?world=world-b&choose=1&plan=${artifactId}&recoveryRun=${runId}`);
+    mockReadyWorldRuns([secondRunId]);
+    render(<PlaySurfacePage />);
+
+    expect(await screen.findByText("This saved run is unavailable.")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: /Resume session/ })).not.toBeInTheDocument();
+    expect(screen.queryByText("Start this Adventure")).not.toBeInTheDocument();
+  });
+
   it('refuses a rolled-back bound Run on guided route entry before active-selection persistence',async()=>{
     mockReadyWorldRuns([runId]);const pins=runPins(worldRun()),scope:NavigationScope={worldId:'world-b',walkthroughId:'guided-run',epoch:0,step:'progress',index:8,bindings:{plan:pins.parent,run:pins.target}};
     scope.bindings.run={...pins.target,revision:2};

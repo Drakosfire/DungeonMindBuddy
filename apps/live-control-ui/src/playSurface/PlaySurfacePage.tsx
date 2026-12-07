@@ -528,9 +528,9 @@ function PlayChooser({
   }, [example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
   const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const recoveryRun = recoveryRunId && records.find(record => record.run_id === recoveryRunId
-    && record.playable_artifact_id === initialPlanId);
-  const recommended = initialPlanId ? recoveryRun || latestAdventureRun(records, initialPlanId)
+  const recommended = recoveryRunId
+    ? records.find(record => record.run_id === recoveryRunId && record.playable_artifact_id === initialPlanId)
+    : initialPlanId ? latestAdventureRun(records, initialPlanId)
     : selectedWorldId ? undefined : ordered.find(record => record.run_id === activeId) ?? ordered[0];
   const recommendedId = recommended?.run_id;
   const [endedRunId, setEndedRunId] = useState<string | null>(null);
@@ -583,11 +583,12 @@ function PlayChooser({
         {status === "recovery_pending" ? <p role="alert">Your sessions are being recovered. Please try again when recovery finishes.</p> : null}
         {status === "unavailable" ? <p role="alert">{detail ?? "Saved sessions are unavailable."}</p> : null}
         {selectedWorldId && status === "ready" && !recommended ? <p className="play-muted">
-          {initialPlanId ? "You haven’t played this Plan yet. Start a session below." : "Open an Adventure and press Play to continue."}
+          {recoveryRunId ? "This saved run is unavailable." : initialPlanId
+            ? "You haven’t played this Plan yet. Start a session below." : "Open an Adventure and press Play to continue."}
         </p> : null}
         {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
       </section>
-      {selectedWorldId && initialPlanId && status === "ready" && !recommended ? <details className="play-session-group" open>
+      {selectedWorldId && initialPlanId && status === "ready" && !recommended && !recoveryRunId ? <details className="play-session-group" open>
         <summary>Start this Adventure</summary>
         <StartRunPanel
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "runbook-chooser"}`}

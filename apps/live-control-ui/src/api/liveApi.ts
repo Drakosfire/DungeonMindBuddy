@@ -4230,10 +4230,9 @@ export async function putPlayRunProgress(
 }
 
 export async function listWorldPlayRuns(worldId: string, signal?: AbortSignal, playableArtifactId?: string): Promise<WorldPlayRunsListResponseV2> {
-  const params = new URLSearchParams(worldQuery(worldId));
-  if (playableArtifactId) params.set("playable_artifact_id", playableArtifactId);
+  const filter = playableArtifactId ? `&playable_artifact_id=${encodeURIComponent(playableArtifactId)}` : "";
   const response = await apiFetch<WorldPlayRunsListResponseV2>(
-    `/api/live/world-play-runs/v2?${params}`,
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}${filter}`,
     signal ? { signal } : undefined,
   );
   if (
