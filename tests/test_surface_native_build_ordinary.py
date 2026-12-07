@@ -72,6 +72,11 @@ def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, m
     terminal = json.loads((directory / "context-stop.json").read_text())
     packet = validate_context_packet(ready, request, terminal, writer_transport=True)
     assert packet["request_to_transport_ms"] >= packet["request_to_ready_ms"] >= 0
+    assert type(packet["full_turn_copies"]) is int
+    with pytest.raises(ValueError, match="Invalid full Turn copy accounting"):
+        validate_context_packet(ready | {"full_turn_copies": True}, request, terminal)
+    old_ready = {key: value for key, value in ready.items() if key != "full_turn_copies"}
+    assert validate_context_packet(old_ready, request, terminal)["full_turn_copies"] is None
     assert ready["surface_id"] == "build"
     assert terminal["status"] == "captured"
     assert terminal["writer_io_guard_hits"] == 1

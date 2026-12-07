@@ -548,9 +548,10 @@ whole cohort. Worker output and timing evidence are under `members/`.
 The end inventory must match the beginning one to qualify the run.
 Standalone capture still verifies and retains its own snapshots.
 
-Writer-off captures record `full_turn_copies` for the captured Turn from
-dispatch through verified writer-ready. It counts completed deep copies of the
-typed Turn. Read Turn decodes separately from App trace metrics. Historical
+Writer-off captures record `full_turn_copies` published by the capture hook
+between dispatch and verified writer-ready. The count covers deep copies of
+the captured Turn and attempt, including the pre-claim Turn on a fresh first
+attempt. Read Turn decodes separately from App trace metrics. Historical
 captures without this count report it as unknown.
 
 Add `--browser-cohort` to use ordinary Plan browser Send and stop at the local

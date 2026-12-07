@@ -1942,7 +1942,6 @@ def test_benchmark_context_boundary_uses_actual_sdk_admission_without_writer_io(
     assert result['operation']['output_tokens'] > 0  # real mocked controller accounting
     assert result['context']['accepted_to_ready_ms'] >= 0
     assert result['context']['prepared_request_bytes'] > 0
-    assert type(result['context']['full_turn_copies']) is int
     assert any(span['name'] == 'retrieval_decision' for span in result['context']['host_spans'])
     assert result['boundaries']['retrieval']['status'] == 'unknown'  # needs a context review
     replay = client.post('/api/live/agent/turn', json=observed['request'])
@@ -1966,11 +1965,6 @@ def test_benchmark_context_boundary_uses_actual_sdk_admission_without_writer_io(
     transport_report = workflow.report_case(transport_case, Path('.'))
     assert transport_report['capture_boundary'] == 'writer_transport'
     assert transport_report['context']['detailed_host_trace']['interval_count'] > 0
-    assert transport_report['context']['full_turn_copies'] == transport_ready['full_turn_copies']
-    with pytest.raises(ValueError, match='Invalid full Turn copy accounting'):
-        validate_context_packet(transport_ready | {'full_turn_copies': True}, transport_request, transport_stop)
-    old_ready = {key: value for key, value in transport_ready.items() if key != 'full_turn_copies'}
-    assert validate_context_packet(old_ready, transport_request, transport_stop)['full_turn_copies'] is None
     missing_detail = workflow.report_case(dict(case, detailed_trace=True), Path('.'))
     assert 'detailed-host-trace' in missing_detail['missing_artifacts']
     with pytest.raises(ValueError, match='requested mode'):

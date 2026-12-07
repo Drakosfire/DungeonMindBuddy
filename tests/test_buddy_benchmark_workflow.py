@@ -1125,7 +1125,9 @@ def test_context_network_guard_is_below_sdk_preparation_and_restored(tmp_path, m
 
 
 def test_context_counts_completed_deep_copies_for_the_captured_turn(tmp_path, monkeypatch):
+    from concurrent.futures import ThreadPoolExecutor
     from datetime import datetime, timezone
+    from threading import Event
     from time import monotonic_ns
 
     from application_state.agent_conversation.types import Turn
@@ -1136,6 +1138,9 @@ def test_context_counts_completed_deep_copies_for_the_captured_turn(tmp_path, mo
         accepted_at=datetime.now(timezone.utc), graph_context_receipt=SimpleNamespace(
             context_receipt_sha256='a' * 64, work_context=SimpleNamespace(surface_id='plan')))
     other = turn.model_copy(update={'turn_id': uuid4()})
+    other_attempt = turn.model_copy(update={'attempt': 2})
+    pre_claim = turn.model_copy(update={'attempt': 0})
+    in_flight = turn.model_copy()
     prepared = SimpleNamespace(provider='openai', model='test', api_mode='responses',
         method='POST', url='https://api.openai.com/v1/responses', body=b'{}',
         body_size=2, body_sha256=sha256(b'{}').hexdigest())
@@ -1149,17 +1154,35 @@ def test_context_counts_completed_deep_copies_for_the_captured_turn(tmp_path, mo
 
     monkeypatch.setattr(PlanJevWriter, 'authorize', authorize)
     original_copy = Turn.__deepcopy__
+    copying = Event()
+    finish_copy = Event()
+
+    def delayed_copy(value, memo=None):
+        if value is in_flight:
+            copying.set()
+            assert finish_copy.wait(5)
+        return original_copy(value, memo)
+
+    monkeypatch.setattr(Turn, '__deepcopy__', delayed_copy)
     stop = ContextCapture(tmp_path, writer_transport=True)
-    with stop.install():
+    with ThreadPoolExecutor(max_workers=1) as pool, stop.install():
         deepcopy(turn)  # Before the request starts.
         stop.request_started_monotonic_ns = monotonic_ns()
+        deepcopy(pre_claim)
         assert turn.model_copy(deep=True) == turn
         turn.model_copy()
         deepcopy(other)
-        assert PlanJevWriter.authorize(writer, prepared) is True
+        deepcopy(other_attempt)
+        pending = pool.submit(deepcopy, in_flight)
+        try:
+            assert copying.wait(5)
+            assert PlanJevWriter.authorize(writer, prepared) is True
+        finally:
+            finish_copy.set()
+        assert pending.result(timeout=5) == turn
         deepcopy(turn)  # After writer-ready, before the local transport.
-        assert stop.ready['full_turn_copies'] == 2
-    assert Turn.__deepcopy__ is original_copy
+        assert stop.ready['full_turn_copies'] == 3
+    assert Turn.__deepcopy__ is delayed_copy
 
 
 def test_transport_capture_intercepts_exact_bytes_and_never_delegates(tmp_path, monkeypatch):

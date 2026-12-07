@@ -181,9 +181,10 @@ class ContextCapture:
         def copy_turn(turn, memo=None):
             copied = original_copy(turn, memo)
             if owner.request_started_monotonic_ns is not None:
+                # Publish a completed count under the same lock as the ready snapshot.
                 with copy_lock:
                     if copies_by_turn is not None:
-                        copies_by_turn[turn.turn_id] += 1
+                        copies_by_turn[turn.world_id, turn.conversation_id, turn.turn_id, turn.attempt] += 1
             return copied
 
         class DenyWriterIO(httpx.AsyncBaseTransport):
@@ -216,8 +217,12 @@ class ContextCapture:
             trace = getattr(writer.adapter, "trace", None)
             with copy_lock:
                 now, tick = datetime.now(timezone.utc), monotonic_ns()
-                full_turn_copies = (copies_by_turn[turn.turn_id]
-                                    if owner.request_started_monotonic_ns is not None else None)
+                full_turn_copies = None
+                if owner.request_started_monotonic_ns is not None:
+                    identity = turn.world_id, turn.conversation_id, turn.turn_id
+                    full_turn_copies = copies_by_turn[(*identity, turn.attempt)]
+                    if turn.attempt == 1:
+                        full_turn_copies += copies_by_turn[(*identity, 0)]
                 copies_by_turn = None
             owner.ready = {
                 "schema": "dmb_benchmark_context_ready_v1", "world_id": turn.world_id,
