@@ -1829,7 +1829,7 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
 
 
 @pytest.mark.parametrize('outcome', [
-    'complete', 'unavailable', 'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
+    'complete', 'incomplete-terms', 'unavailable', 'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
     'middle-deferred', 'deferred-integrity-error', 'integrity-error', 'nomination-error', 'app-settlement-error',
 ])
 def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
@@ -1909,6 +1909,19 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     monkeypatch.setattr(repo_type, 'open_native_source_view', open_view)
     view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
     install_recap_passage_reader(monkeypatch, view_type, requested)
+    term_searches = []
+    search_terms = core.search_admitted_native_spans
+
+    def terms_for_group(access, evidence_ids, terms, **kwargs):
+        owners = {artifact for artifact, receipt in published.items()
+                  if any(binding.evidence_ref_id in evidence_ids for binding in receipt.bindings)}
+        term_searches.append(len(owners))
+        result = search_terms(access, evidence_ids, terms, **kwargs)
+        if outcome == 'incomplete-terms' and len(owners) > 1:
+            return replace(result, matches=(), complete=False)
+        return result
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', terms_for_group)
     original_spans = core.open_admitted_native_evidence_spans
     nominations = []
     original_nominate = core._nominate_direct_recap
@@ -2043,6 +2056,10 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1
                 and e.authorization_event_id in {g.event_id for g in grants}]
     assert len(published) == len(grants) == len(bodies)
+    if outcome == 'complete':
+        assert term_searches == [2]
+    elif outcome == 'incomplete-terms':
+        assert term_searches == [2, 1, 1]
     if outcome == 'app-settlement-error':
         grant_connection, outcome_connection = append_connections
         assert grant_connection is outcome_connection and grant_connection.closed
