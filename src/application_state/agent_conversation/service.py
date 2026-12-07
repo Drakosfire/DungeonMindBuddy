@@ -2284,9 +2284,17 @@ class AgentConversationService:
                     validate_opening_sdk_entry(turn.graph_context_execution, event, opening_authorization)
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
-            from .work_plan import retained_bound_intent
-            bound_intent = retained_bound_intent(conn, turn)
             from .types import BuildReviewedActionSelectionV1, BuildJevActionSelectionV1
+
+            bound_intent = None
+            # The reviewed-action record belongs to Build. Only these event
+            # families can select or dispatch work against that binding.
+            if (turn.provenance.surface_id not in {"plan", "play"}
+                    and isinstance(event, (BuildReviewedActionSelectionV1,
+                                           BuildJevActionSelectionV1, ProviderAttemptAuthorizedEventV1))):
+                from .work_plan import retained_bound_intent
+
+                bound_intent = retained_bound_intent(conn, turn)
             if isinstance(event, BuildReviewedActionSelectionV1):
                 from .work_plan import validate_bound_intent
                 if bound_intent is None or bound_intent != event.intent:

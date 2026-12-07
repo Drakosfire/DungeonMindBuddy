@@ -1639,10 +1639,13 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
 def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
         lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
     from apps.live_control_server.services import plan_source_turn
+    from application_state.agent_conversation import work_plan
     from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
 
     monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    monkeypatch.setattr(work_plan, 'retained_bound_intent',
+                        lambda *_: pytest.fail('Plan read the Build reviewed-action record'))
     calls = []
 
     def selective(managed_world_id, principal, resolve_query, *, revision_id, resolve_identity, **_):

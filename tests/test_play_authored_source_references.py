@@ -950,7 +950,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError, execute_agent_turn
     from apps.live_control_server.services.play_jev_harness import PlayJevHarness
     from apps.live_control_server.services.hermes_session_store import HermesSessionPointerStore
-    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation import AgentConversationService, work_plan
     from tests.application_state.test_native_play_graph_postgres import make_submission
     from tests.test_plan_jev_harness import Finish
     from tests.test_agent_turn_trace import (
@@ -961,6 +961,9 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from tests.test_plan_jev_writer import WriterWire
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
     import httpx
+
+    monkeypatch.setattr(work_plan, 'retained_bound_intent',
+                        lambda *_: pytest.fail('Play read the Build reviewed-action record'))
     graph_lane=request.getfixturevalue('published_lane') if mode in {'graph','object','mixed'} else None
     service,sub,_frame=make_submission(edition=True,world=graph_lane.world.world_id if graph_lane is not None else None)
     world=sub.world_id
