@@ -2029,5 +2029,73 @@
       "independent_review": "The first review requested trigger and external authorization coverage. Review of the updated exact head found no remaining actionable issues.",
       "owned_app_cleaned_up": true
     }
+  },
+  "shared_claim_trace_start": {
+    "pr": "6255",
+    "reviewed_head": "dea848666717e1bd1ac7079d3b88300967671f14",
+    "target_pr": "6254",
+    "target_head": "f804ab2710535f438f4c7811f12f41ab85305018",
+    "held_parent": "7944040ea37b4eb5f3945c8356e304b4399557a3",
+    "held_candidate": "dc37f05e2d98fdfd7411fb827d26b3b7a2d01f8e",
+    "held_candidate_tree": "977cdad46869cc0c3e801b6b93b21c3eca96f329",
+    "boundary": "Start the existing context trace inside a fresh shared claim. Claim and trace roll back together. The runtime consumes the committed trace from its private handoff. Draft capture already owns the atomic origin; eligible proof is required, and current retry and externally authorized trace start paths remain available.",
+    "fixed_response_build_pair": {
+      "control": "Remove only start_trace from the parent claim call. Keep the same fresh claim handoff, ordinary fixed responses and local writer sink. The parent starts its trace at the existing collector boundary. Sum the disjoint claim and standalone trace scopes on the parent. Reset the App between arms.",
+      "parent": {
+        "commits": 2,
+        "connections": 3,
+        "select_tags": 11,
+        "mutation_tags": 2,
+        "full_turn_decodes": 1,
+        "full_turn_copies_through_writer_ready": 0,
+        "app_scopes_wall_ms": 74.535,
+        "local_post_to_writer_ready_ms": 739.035
+      },
+      "candidate": {
+        "commits": 1,
+        "connections": 1,
+        "select_tags": 10,
+        "mutation_tags": 2,
+        "full_turn_decodes": 1,
+        "full_turn_copies_through_writer_ready": 0,
+        "app_scopes_wall_ms": 57.3,
+        "local_post_to_writer_ready_ms": 573.664
+      },
+      "matched_jev_request_sha256_in_order": [
+        "ec5d94db030852879df10986b3cc9c59b79dc4c3f8b0a32166e331a1871eb137",
+        "f5cd5697763575b49ffa92020b5c82afa9d3769877c21528d6c9eb2aa671286d",
+        "49a904ad6799ea4d89fc89082f486025de9a9d6604dbe6a19c27864ceb309edf",
+        "119efaa26588d2b889de0ff0016de37115a81d399d22d5ad1e4c6168fd41f11f"
+      ],
+      "matched_ordered_page_sha256": [
+        "261d548f33fc8d98e546bab13c0b89d311fa35aacdb57d67b18be558060fdc77",
+        "73d90812c3c8bf473384b4f0bca662d204393960a9c508f163d2abef95823545"
+      ],
+      "matched_passage_sha256": [
+        "30eed1e8919edce8abf2ffe67acd170b1b75bbdc141d83e84c48293dc28bf9c3"
+      ],
+      "matched_writer_packet_bytes": 7242,
+      "matched_writer_packet_sha256": "5917bef8a2e2340f041e27df501ecfd360a513eb938d9aa2098497ab34d2b92c",
+      "limits": "Single parent-first pair. App counts measure the scope removed. Local POST-to-ready includes order and other runtime work. No paid requests or Gold."
+    },
+    "prepared_prompt_accounting": {
+      "held_commit": "e2a4806a99f46e8742591e0892abb249ea6ad073",
+      "route": "Earlier clean Plan mixed fixture with four Jev requests and one writer authorization",
+      "prompt_scopes": 5,
+      "scope_wall_ms_sum": 88.7,
+      "connection_open_ms_inside_scopes": 29.4,
+      "commit_tags": 15,
+      "connections": 10,
+      "select_tags": 30,
+      "mutations": 5,
+      "owners": "One durable file registration for conversation erasure, one transaction to fence file creation against deletion, and one App transaction to commit the exact prompt reference. Connection-open time is inside each capture scope. These transactions are distinct from the initial trace creation removed by #6255."
+    },
+    "checks": {
+      "first_exact_attempt": "One metric assertion failed because the new phase was omitted from the trace retention allowlist. The trace rollback and ordinary route checks passed. The updated head retains the allowlisted metric and adds activation assertions on Plan and Play.",
+      "exact_head": "11 passed. Ordinary Build, Plan and Play activate one claim-and-trace commit. Build tests cover atomic insertion rollback, replaced root, accepted-turn recovery, and the existing working-draft path. The exact pre-dispatch prompt witness and live trace schema check passed.",
+      "held_composition": "6 passed. Writer-off pair, mixed Build exact citation, Build restart from committed closure, distinct cited Plan second hop, and anchored Plan and Play.",
+      "independent_review": "Exact-head Codex review found no actionable issues. A dedicated externally authorized no-draft trace-start case remains outside this run.",
+      "owned_app_cleaned_up": true
+    }
   }
 }

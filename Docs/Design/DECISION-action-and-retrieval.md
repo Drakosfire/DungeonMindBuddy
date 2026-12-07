@@ -759,6 +759,14 @@ commit together before the handoff is published. If the capture is changed
 or fails, all three roll back. Preserve the existing checked path for
 external authorization. [Working-draft proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6254)
 
+Eligible fresh Build, Plan, and Play also start the exact context trace
+inside the claim transaction. The collector takes the committed trace once.
+A trace write failure leaves the Turn accepted with no new trace or provider
+authorization. Working-draft capture already owns this atomic start. Reclaim
+and externally authorized paths retain their existing trace start. Prompt
+file registration, guarded creation, and the exact dispatch witness still
+have their own owners. [Shared trace start](https://github.com/Drakosfire/DungeonMindBuddy/pull/6255)
+
 The held Plan mixed ballot recorded one full Turn decode at claim and zero
 in later measured App scopes through writer authorization. The held Build
 pairs with and without a working draft each verify one decode at claim and

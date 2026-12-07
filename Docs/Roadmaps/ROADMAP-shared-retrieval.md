@@ -356,6 +356,14 @@ Continue to verify that a replaced post-capture row refuses the opening.
 [#6254](https://github.com/Drakosfire/DungeonMindBuddy/pull/6254)
 [Operations, evidence digests and packet sizes](../Reports/evidence/shared-retrieval-held-composition.json)
 
+**Initial trace start.** Draft #6255 moves the trace origin into the fresh
+shared claim. The matched Build pair removed one commit, two connection
+opens, and one SELECT tag, with the exact Jev requests, evidence and writer
+packet unchanged. The measured App scopes took **74.53 to 57.30 ms**.
+Ordinary Build, Plan and Play each exercise the single commit in focused
+checks. Keep prompt capture before SDK entry. Its file registration, guarded
+creation, and committed witness serve distinct purposes. [#6255](https://github.com/Drakosfire/DungeonMindBuddy/pull/6255) · [Prompt capture proof](../Design/DECISION-action-and-retrieval.md#app-proof-of-captured-dispatch-bytes)
+
 **Mixed-ballot closure.** The Build ballot listed the passage before its two
 pages, and Build settled the pages first. The old inline proof checked the
 last listed handle and left conclusion to a separate commit. Draft #6251 uses
