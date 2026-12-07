@@ -79,7 +79,7 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
     try {
       const offset = memoryKey && sessionStorage.getItem(memoryKey);
       if (offset && viewport.current) {
-        const [left, top, savedZoom] = offset.split(",").map(Number);
+        const [left, top, savedZoom] = offset.split(",", 3).map(Number);
         if (savedZoom >= 50 && savedZoom <= 125) {
           viewport.current.style.setProperty("--flow-zoom", String(savedZoom / 100));
           setZoom(savedZoom);
@@ -99,7 +99,10 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
   if (!entries.length) return null;
   const close = () => {
     if (memoryKey && viewport.current) {
-      try { sessionStorage.setItem(memoryKey, `${viewport.current.scrollLeft},${viewport.current.scrollTop},${zoom}`); }
+      try {
+        const savedFocus = encodeURIComponent(focused.id);
+        sessionStorage.setItem(memoryKey, `${viewport.current.scrollLeft},${viewport.current.scrollTop},${zoom},${savedFocus}`);
+      }
       catch { /* Browser storage is optional. */ }
     }
     dialog.current?.close();
@@ -111,7 +114,17 @@ export function AdventureFlow({ entries, selectedId, onSelect, onInsert, memoryK
   const byId = new Map(nodes.map(node => [node.entry.id, node]));
   return <>
     <button type="button" ref={trigger} className="adventure-flow-trigger" onClick={() => {
-      setFocusId(selectedId);
+      let initialFocus = selectedId;
+      if (memoryKey) {
+        try {
+          const savedFocus = sessionStorage.getItem(memoryKey)?.split(",", 4)[3];
+          if (savedFocus) {
+            const restoredId = decodeURIComponent(savedFocus);
+            if (entries.some(entry => entry.id === restoredId)) initialFocus = restoredId;
+          }
+        } catch { /* Keep the current scene when the saved outline cannot be read. */ }
+      }
+      setFocusId(initialFocus);
       setOpen(true);
     }}>Flow outline</button>
     {open && <dialog className="adventure-flow" ref={dialog} aria-labelledby={titleId}

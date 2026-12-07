@@ -89,6 +89,8 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   reference or object. Let users dismiss the inspection and return focus to
   where they opened it. Make an explicit action advance Play or commit a
   reviewed change. Browsing the underlying material is its own action.
+  Reopening an adventure outline restores its inspected scene and viewport
+  across Prep and Run. Mark the live scene separately.
 - Give Graph the canvas and its immediate controls. Keep node detail and
   chronology in companion views. In Play, give the current scene and its
   decisions priority, with notes and encounter controls nearby. Plan and Play
