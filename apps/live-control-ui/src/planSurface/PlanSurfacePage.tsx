@@ -22,7 +22,8 @@ import {deferredComponent} from '../ui/deferredComponent';
 import { useAskPluginSlotOptional } from '../agentInteraction/AskPluginSlot';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import { readPlanScenePosition, writePlanScenePosition } from "./planScenePosition";
-import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
+import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
+import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { useSurfaceImageStudio } from "../shared/useSurfaceImageStudio";
 import { CardSceneNavigation } from "../shared/CardSceneNavigation";
 import { PlanCardEditing, exportPlanCardMarkdown, planCardRange, planCardSelectionAllowed, renameFocusedPlanCard, setPlanCardScope } from "./planCardEditing";
@@ -634,7 +635,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       workObject,
     },
     agentContext: null,
-    tools: [RULES_LOOKUP_TOOL, { ...COMBAT_TOOL, label: "Scene encounter" }, STATBLOCK_WORKBENCH_TOOL, PLAN_SOURCE_TOOL, PLAN_IMAGES_TOOL],
+    tools: [RULES_LOOKUP_TOOL, ADVENTURE_SCENE_ENCOUNTER_TOOL, STATBLOCK_WORKBENCH_TOOL, PLAN_SOURCE_TOOL, PLAN_IMAGES_TOOL],
     projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, STATBLOCK_WORKBENCH_PROJECTION, ...PLAN_TOOLBOX_PROJECTIONS],
     projectionBindings: [],
   } : null, [status, surfaceIdentity, workObject]);
@@ -2253,9 +2254,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const requestedSceneId = sceneNavigation?.identity === navigationIdentity
     ? sceneNavigation.sceneId : rememberedSceneId;
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
-  const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox, active: activeProjection}=useAgentInteraction();
+  const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox}=useAgentInteraction();
   const { sourcesSlot, imagesSlot } = usePlanToolboxSlots(status === "ready");
-  const toolboxOpen = activeProjection?.kind === "tool";
   const askSlot = useAskPluginSlotOptional();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
@@ -2608,12 +2608,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
-        {status === "ready" && <button ref={toolboxLauncherRef} className="surface-context-action" type="button"
-          data-guided-control={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined}
-          aria-expanded={toolboxOpen} aria-controls={toolboxOpen ? "surface-projection-drawer" : undefined}
-          onClick={() => { if (toolboxOpen) closeToolbox(); else void openSceneEncounterTool(RULES_LOOKUP_TOOL.id); }}>
-          Toolbox
-        </button>}
+        {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}
+          guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
         {status === "ready" && !sourceEditing && (!cardsViewActive || focusedCardEditable) && <WorldContextRailToggle expanded={contextExpanded}
           controls={contextRailId} onToggle={() => setContextExpanded(value => !value)} />}
         {sceneEncounterContext && !cardsViewActive && !sourceEditing && !composing && playableStructure.status === "ready"

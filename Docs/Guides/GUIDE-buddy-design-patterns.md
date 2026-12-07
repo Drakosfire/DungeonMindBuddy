@@ -19,6 +19,9 @@ locates its entry points.
 - Carry unsent Buddy text and selected references between a saved Plan and
   its admitted run. Keep the request tied to whichever view the GM sends it
   from. Preserve any earlier run-specific draft with its original references.
+- Use the Adventure Toolbox in both Prep and Run. Keep rule lookup,
+  scene encounters, and World statblocks in that drawer. Use the current
+  scene and workspace to scope actions from a tool.
 - Put World, account, and Appearance controls in shared chrome. Put page
   identity and primary document actions in the surface toolbar. Build and Plan
   are the examples for keeping a saved title and Save near the top while leaving

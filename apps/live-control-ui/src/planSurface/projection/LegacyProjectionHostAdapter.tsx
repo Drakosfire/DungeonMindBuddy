@@ -278,7 +278,8 @@ export function LegacyProjectionHostAdapter() {
 
   const hostLabels = useMemo(() => {
     if (policy.kind === "native-published") {
-      const surfaceLabel = policy.publication.label;
+      const adventure = policy.publication.surfaceId === "plan" || policy.publication.surfaceId === "play";
+      const surfaceLabel = adventure ? "Adventure" : policy.publication.label;
       return {
         toggleTitle: `${surfaceLabel} toolbox`,
         closedDrawerLabel: `${surfaceLabel} toolbox`,
@@ -286,7 +287,7 @@ export function LegacyProjectionHostAdapter() {
         closeLabel: "Close toolbox",
         toolKicker: surfaceLabel,
         contentKicker: "Reference",
-        toolTitle: policy.publication.surfaceId === "plan" ? "Plan Toolbox" : policy.publication.surfaceId === "play" ? "Play Toolbox" : "Toolbox",
+        toolTitle: adventure ? "Adventure Toolbox" : "Toolbox",
         contentTitle: "Reference",
       };
     }
