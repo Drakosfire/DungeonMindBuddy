@@ -1,10 +1,14 @@
 """Boundary checks for the isolated PostgreSQL major-version qualification."""
 
 import os
+import io
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from contextlib import redirect_stdout
+from types import SimpleNamespace
+from uuid import uuid4
 from unittest import mock
 
 from scripts import benchmark_application_state_service as driver
@@ -79,6 +83,38 @@ class TargetGuardTests(unittest.TestCase):
                     driver._conversation_run(SAFE_DSN, RUN_ID, 1, 1)
                 service.assert_not_called()
 
+    def test_contention_benchmark_rejects_dirty_fixture(self):
+        connection = mock.MagicMock()
+        connection.execute.return_value.fetchone.side_effect = [(1, "some-id"), (1, 1, 1)]
+        with mock.patch.object(driver, "_marker", return_value=(32, "head")), \
+             mock.patch.object(driver, "_server_info", return_value=("19.0", "head", 1)), \
+             mock.patch.object(driver.psycopg, "connect") as connect, \
+             mock.patch.object(driver, "AgentConversationService") as service:
+            connect.return_value.__enter__.return_value = connection
+            with self.assertRaisesRegex(SystemExit, "untouched synthetic starting fixture"):
+                driver._contention_run(SAFE_DSN, RUN_ID, 1)
+            service.assert_not_called()
+
+    def test_contention_failure_retains_redacted_traceback(self):
+        connection = mock.MagicMock()
+        conversation_id = uuid4()
+        connection.execute.return_value.fetchone.side_effect = [
+            (1, conversation_id), (1, 1, 0), (1, 1),
+        ]
+        fake = mock.MagicMock()
+        fake.get_world_pointer.return_value = SimpleNamespace(revision=1, active_conversation_id=conversation_id)
+        fake.new_conversation.side_effect = RuntimeError("synthetic failure benchmark-only")
+        output = io.StringIO()
+        with mock.patch.object(driver, "_marker", return_value=(32, "head")), \
+             mock.patch.object(driver, "_server_info", return_value=("19.0", "head", 1)), \
+             mock.patch.object(driver.psycopg, "connect") as connect, \
+             mock.patch.object(driver, "AgentConversationService", return_value=fake), redirect_stdout(output):
+            connect.return_value.__enter__.return_value = connection
+            self.assertEqual(driver._contention_run(SAFE_DSN, RUN_ID, 1), 1)
+        self.assertIn("RuntimeError: synthetic failure ***", output.getvalue())
+        self.assertIn("Traceback", output.getvalue())
+        self.assertNotIn("benchmark-only", output.getvalue())
+
 
 class RestoreAdaptationTests(unittest.TestCase):
     def test_only_expected_preamble_setting_is_removed(self):
@@ -100,6 +136,7 @@ class RestoreAdaptationTests(unittest.TestCase):
             self.assertIn("APP-STATE service matrix complete (3 repeats at 1/8/32 clients): no", report)
             self.assertIn("Synthetic fixture restore parity complete: no", report)
             self.assertIn("Conversation lifecycle matrix complete (3 repeats at 1/8/32 clients): no", report)
+            self.assertIn("Shared-World contention matrix complete (3 repeats per engine): no", report)
 
     def test_conversation_matrix_requires_all_operation_samples(self):
         samples = []
@@ -116,6 +153,16 @@ class RestoreAdaptationTests(unittest.TestCase):
         self.assertTrue(summary._full_conversation_matrix(samples))
         del samples[0]["operations"]["claim"]
         self.assertFalse(summary._full_conversation_matrix(samples))
+
+    def test_contention_matrix_requires_expected_outcomes_and_samples(self):
+        samples = [{
+            "event": "contention_benchmark", "server_version": f"{major}.0", "repeat": repeat,
+            "clients": 2, "rounds": 10, "successes": 10, "expected_conflicts": 10, "errors": [],
+            "operations": {kind: {"count": 10, "p95_ms": 1.0} for kind in ("success", "conflict")},
+        } for major in (16, 19) for repeat in (1, 2, 3)]
+        self.assertTrue(summary._full_contention_matrix(samples))
+        samples[0]["expected_conflicts"] = 9
+        self.assertFalse(summary._full_contention_matrix(samples))
 
 
 if __name__ == "__main__":

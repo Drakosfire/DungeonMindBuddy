@@ -11,6 +11,7 @@ import os
 import sys
 import threading
 import time
+import traceback
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
@@ -23,6 +24,8 @@ from application_state.cli import _alembic_head, upgrade_to_head
 from application_state.config import load_runtime_dsn
 from application_state.content.service import create_plan, get_plan, list_plans, update_plan_metadata
 from application_state.naming import database_name_from_dsn
+from application_state.errors import ApplicationStateConflictError
+from application_state.authority import redact_secrets
 from application_state.agent_conversation import AgentConversationService
 from application_state.agent_conversation.types import (
     ConversationCommand, HistoricalReference, SubmittedGraphRequestIntentV1,
@@ -348,6 +351,79 @@ def _conversation_run(dsn: str, run_id: str, clients: int, iterations: int) -> i
     return 1 if errors else 0
 
 
+def _contention_run(dsn: str, run_id: str, rounds: int) -> int:
+    """Race two new-conversation commands against one synthetic World pointer."""
+    _, marker_revision = _marker(dsn, run_id)
+    server_version, schema_revision, _ = _server_info(dsn)
+    if marker_revision != schema_revision:
+        raise SystemExit("Synthetic benchmark marker revision does not match APP-STATE head")
+    world = _world(run_id, 0)
+    with psycopg.connect(dsn) as connection:
+        initial = connection.execute(
+            "SELECT pointer_revision, active_conversation_id FROM agent.world_state WHERE world_id=%s", (world,)
+        ).fetchone()
+        counts = connection.execute(
+            "SELECT (SELECT count(*) FROM agent.conversation WHERE world_id=%s), "
+            "(SELECT count(*) FROM agent.command_receipt WHERE world_id=%s), "
+            "(SELECT count(*) FROM agent.turn WHERE world_id=%s)", (world, world, world)
+        ).fetchone()
+    if initial is None or initial[0] != 1 or initial[1] is None or counts != (1, 1, 0):
+        raise SystemExit("Contention benchmark requires its untouched synthetic starting fixture")
+
+    service = AgentConversationService()
+    latencies = {"success": [], "conflict": []}
+    errors = []
+    for round_number in range(rounds):
+        pointer = service.get_world_pointer(world)
+        requests = [ConversationCommand(
+            world_id=world, command_id=uuid4(), expected_pointer_revision=pointer.revision,
+            expected_active_conversation_id=pointer.active_conversation_id,
+        ) for _ in range(2)]
+        start = threading.Barrier(2, timeout=60)
+
+        def contender(command):
+            start.wait()
+            began = time.perf_counter()
+            try:
+                receipt = service.new_conversation(command)
+                return "success", (time.perf_counter() - began) * 1000, receipt
+            except ApplicationStateConflictError:
+                return "conflict", (time.perf_counter() - began) * 1000, None
+            except Exception:
+                return "error", (time.perf_counter() - began) * 1000, redact_secrets(traceback.format_exc(), dsn)
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            outcomes = list(executor.map(contender, requests))
+        if sorted(outcome[0] for outcome in outcomes) != ["conflict", "success"]:
+            details = [value for kind, _, value in outcomes if kind == "error"]
+            errors.append({"round": str(round_number), "type": "UnexpectedRaceOutcome",
+                           "message": f"outcomes={[kind for kind, _, _ in outcomes]}\n" + "\n".join(details)})
+            break
+        for kind, elapsed, _ in outcomes:
+            latencies[kind].append(elapsed)
+        winner = next(value for kind, _, value in outcomes if kind == "success")
+        after = service.get_world_pointer(world)
+        if after.revision != pointer.revision + 1 or after.active_conversation_id != winner.conversation_id:
+            errors.append({"round": str(round_number), "type": "PointerMismatch", "message": "winner did not become the single active conversation"})
+            break
+    with psycopg.connect(dsn) as connection:
+        counts = connection.execute(
+            "SELECT (SELECT count(*) FROM agent.conversation WHERE world_id=%s), "
+            "(SELECT count(*) FROM agent.command_receipt WHERE world_id=%s)", (world, world)
+        ).fetchone()
+    if counts != (rounds + 1, rounds + 1):
+        errors.append({"round": "all", "type": "PersistenceMismatch", "message": f"conversations={counts[0]}, receipts={counts[1]}, expected={rounds + 1}"})
+    print(json.dumps({
+        "event": "contention_benchmark", "server_version": server_version,
+        "schema_revision": schema_revision, "clients": 2, "rounds": rounds,
+        "successes": len(latencies["success"]), "expected_conflicts": len(latencies["conflict"]),
+        "operations": {kind: {"count": len(values), "p50_ms": _percentile(values, .5),
+                              "p95_ms": _percentile(values, .95)} for kind, values in latencies.items()},
+        "errors": errors,
+    }, sort_keys=True))
+    return 1 if errors else 0
+
+
 def _phase(
     *,
     clients: int,
@@ -533,6 +609,8 @@ def main() -> int:
     conversation = subparsers.add_parser("conversation", help="measure fixed synthetic turn/trace lifecycles")
     conversation.add_argument("--clients", type=int, choices=(1, 8, 32), required=True)
     conversation.add_argument("--iterations", type=int, default=10)
+    contention = subparsers.add_parser("contention", help="race two commands on one synthetic World")
+    contention.add_argument("--rounds", type=int, default=10)
     args = parser.parse_args()
     if args.command == "prepare" and not 32 <= args.rows <= MAX_ROWS:
         parser.error(f"--rows must be between 32 and {MAX_ROWS}")
@@ -540,6 +618,8 @@ def main() -> int:
         parser.error("duration must be positive; warmup must use a separate resettable fixture")
     if args.command == "conversation" and not 1 <= args.iterations <= 100:
         parser.error("conversation iterations must be between 1 and 100 per client")
+    if args.command == "contention" and not 1 <= args.rounds <= 100:
+        parser.error("contention rounds must be between 1 and 100")
     dsn, run_id = _dsn()
     if args.command == "prepare":
         _prepare(dsn, run_id, args.rows)
@@ -568,6 +648,8 @@ def main() -> int:
         return 0
     if args.command == "conversation":
         return _conversation_run(dsn, run_id, args.clients, args.iterations)
+    if args.command == "contention":
+        return _contention_run(dsn, run_id, args.rounds)
     return _run(
         dsn,
         run_id,

@@ -147,6 +147,25 @@ def _full_conversation_matrix(objects: list[dict]) -> bool:
     )
 
 
+def _contention_runs(objects: list[dict], *, engine: str) -> list[dict]:
+    return [value for value in objects if value.get("event") == "contention_benchmark"
+            and str(value.get("server_version", "")).split(".", maxsplit=1)[0] == engine
+            and str(value.get("repeat")) in REPEATS]
+
+
+def _full_contention_matrix(objects: list[dict]) -> bool:
+    return all(
+        len(runs := _contention_runs(objects, engine=engine)) == 3
+        and {str(run.get("repeat")) for run in runs} == REPEATS
+        and all(not run.get("errors") and run.get("clients") == 2 and run.get("rounds") == 10
+                and run.get("successes") == 10 and run.get("expected_conflicts") == 10
+                and all(run.get("operations", {}).get(name, {}).get("count") == 10
+                        and _number(run.get("operations", {}).get(name, {}).get("p95_ms")) is not None
+                        for name in ("success", "conflict")) for run in runs)
+        for engine in ENGINES
+    )
+
+
 def _summarize(directory: Path) -> str:
     metadata_path = directory / "run-metadata.json"
     if not metadata_path.exists():
@@ -155,6 +174,7 @@ def _summarize(directory: Path) -> str:
     pgbench = _rows(directory / "pgbench-results.tsv")
     app_results = _objects(directory / "app-results.jsonl")
     conversation_results = _objects(directory / "conversation-results.jsonl")
+    contention_results = _objects(directory / "contention-results.jsonl")
     transfers = _rows(directory / "transfer-timings.tsv")
     parities = _rows(directory / "restore-parity.tsv")
     migration16 = _json_log(directory / "app-prepare-16.log")
@@ -202,6 +222,7 @@ def _summarize(directory: Path) -> str:
         f"- Raw pgbench matrix complete (3 repeats at 1/8/32 clients): {'yes' if pgbench_complete else 'no'}",
         f"- APP-STATE service matrix complete (3 repeats at 1/8/32 clients): {'yes' if app_complete else 'no'}",
         f"- Conversation lifecycle matrix complete (3 repeats at 1/8/32 clients): {'yes' if _full_conversation_matrix(conversation_results) else 'no'}",
+        f"- Shared-World contention matrix complete (3 repeats per engine): {'yes' if _full_contention_matrix(contention_results) else 'no'}",
         f"- Synthetic fixture restore parity complete: {'yes' if parity_complete else 'no'}",
         f"- Recorded raw failed transactions: {failures}; recorded app-service errors: {app_errors}; failed app runs: {failed_app_runs}. Incomplete runs can have additional unrecorded failures; inspect their logs.",
         "- Performance acceptance gate: pending operator agreement; this report applies no pass/fail threshold to latency or throughput deltas.",
@@ -294,6 +315,23 @@ def _summarize(directory: Path) -> str:
         lines.append("Per-operation p50/p95 and errors are retained in `conversation-results.jsonl`.")
     else:
         lines.append("No conversation lifecycle measurements were recorded.")
+
+    lines.extend(["", "## Shared-World command contention", ""])
+    if contention_results:
+        lines.extend([
+            "Two new-conversation commands race on one World pointer. Each round requires one success and one expected conflict; timing includes the service calls, not a direct lock-wait measurement. Full-run p95 has only ten observations per repeat.",
+            "", "| Outcome | PG16 median p95 ms | PG19 median p95 ms | Change |",
+            "|---|---:|---:|---:|",
+        ])
+        for outcome in ("success", "conflict"):
+            old = _contention_runs(contention_results, engine="16")
+            new = _contention_runs(contention_results, engine="19")
+            old_p95 = _median([_number(run.get("operations", {}).get(outcome, {}).get("p95_ms")) for run in old])
+            new_p95 = _median([_number(run.get("operations", {}).get(outcome, {}).get("p95_ms")) for run in new])
+            lines.append(f"| {outcome} | {_fmt(old_p95)} | {_fmt(new_p95)} | {_delta(old_p95, new_p95)} |")
+        lines.append("Per-run aggregates and expected-conflict counts are retained in `contention-results.jsonl`.")
+    else:
+        lines.append("No shared-World contention measurements were recorded.")
 
     lines.extend(["", "## Fresh schema migration", "", "| Engine | Seconds | Schema revision | Database bytes after seed |", "|---|---:|---|---:|"])
     for engine, value in (("16", migration16), ("19", migration19)):
