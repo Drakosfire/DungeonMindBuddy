@@ -9,7 +9,7 @@ import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextR
 import "./worldContextPanel.css";
 
 export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId,
-  openMatchingPages = false }: {
+  matchingPageScope }: {
   title: "Scene context" | "Plan context" | "Document context";
   references: readonly WorldContextReference[];
   onOpen: (nodeId: string, trigger: HTMLElement) => void;
@@ -17,13 +17,13 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
   controls?: ReactNode;
   content?: readonly JSONContent[];
   worldId?: string | null;
-  openMatchingPages?: boolean;
+  matchingPageScope?: string;
   children?: ReactNode;
 }) {
   const [mapsOpen, setMapsOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
   const [pageInventory, setPageInventory] = useState<{
-    worldId: string;
+    scope: string;
     matches: ReadonlyMap<string, MatchingBuildPage | null>;
   }>();
   const [pagePreview, setPagePreview] = useState<{
@@ -31,15 +31,20 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     page: MatchingBuildPage;
     trigger: HTMLButtonElement;
   }>();
-  const findPages = openMatchingPages && references.length > 0;
+  const inventoryScope = worldId && matchingPageScope && references.length > 0
+    ? JSON.stringify([worldId, matchingPageScope])
+    : null;
   useEffect(() => {
-    if (!worldId || !findPages) return;
+    if (!worldId || !inventoryScope) {
+      setPageInventory(undefined);
+      return;
+    }
     const abort = new AbortController();
     void loadMatchingBuildPages(worldId, abort.signal).then(matches => {
-      if (!abort.signal.aborted) setPageInventory({ worldId, matches });
+      if (!abort.signal.aborted) setPageInventory({ scope: inventoryScope, matches });
     }).catch(() => undefined);
     return () => abort.abort();
-  }, [findPages, worldId]);
+  }, [inventoryScope, worldId]);
   const { maps, sources } = worldContextMaterial(content ?? []);
   return (
     <aside className="world-context-panel" aria-label={title}>
@@ -52,7 +57,7 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
           <h4>{role}</h4>
           <ul>
             {entries.map(entry => {
-              const page = findPages && pageInventory?.worldId === worldId
+              const page = inventoryScope && pageInventory?.scope === inventoryScope
                 ? pageInventory?.matches.get(buildPageTitleKey(entry.label))
                 : undefined;
               return <li key={entry.nodeId}>

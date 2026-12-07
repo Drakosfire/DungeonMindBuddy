@@ -3,7 +3,7 @@ import { createPortal } from "react-dom";
 import { getCommittedPageSnapshot } from "../api/liveApi";
 import { BuildSourceReader } from "../buildSurface/BuildSourceReader";
 import "../buildSurface/buildSurface.css";
-import type { MatchingBuildPage } from "../graphLens/matchingBuildPages";
+import { buildPageTitleKey, loadMatchingBuildPages, type MatchingBuildPage } from "../graphLens/matchingBuildPages";
 import "../statblocks/SavedStatblockDialog.css";
 import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 
@@ -24,21 +24,26 @@ export function SavedBuildReferenceDialog({ page, worldId, onClose }: {
   }, []);
 
   useEffect(() => {
-    let current = true;
-    void getCommittedPageSnapshot(page.id).then(snapshot => {
-      if (!current) return;
+    const abort = new AbortController();
+    const titleKey = buildPageTitleKey(page.title);
+    void Promise.all([
+      getCommittedPageSnapshot(page.id),
+      loadMatchingBuildPages(worldId, abort.signal),
+    ]).then(([snapshot, matches]) => {
+      if (abort.signal.aborted) return;
       const { record, committed_markdown: markdown } = snapshot;
       if (record.document_id !== page.id || record.world_id !== worldId ||
-        record.kind !== "worldbuilding_source" || record.status !== "active" || markdown == null) {
+        record.kind !== "worldbuilding_source" || record.status !== "active" || markdown == null ||
+        buildPageTitleKey(record.title) !== titleKey || matches.get(titleKey)?.id !== page.id) {
         setFailed(true);
         return;
       }
       setBody({ title: record.title, markdown });
     }).catch(() => {
-      if (current) setFailed(true);
+      if (!abort.signal.aborted) setFailed(true);
     });
-    return () => { current = false; };
-  }, [attempt, page.id, worldId]);
+    return () => abort.abort();
+  }, [attempt, page.id, page.title, worldId]);
 
   return createPortal(
     <dialog ref={dialogRef} className="saved-statblock-dialog saved-statblock-frame saved-build-reference-dialog"

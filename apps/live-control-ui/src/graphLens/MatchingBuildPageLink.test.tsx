@@ -13,6 +13,7 @@ it.each([
     schema_version: "dmb_workspace_document_registry_v1",
     records: titles.map((title, index) => ({
       title, document_id: String(index), world_id: "elderwyld", kind: "worldbuilding_source", status: "active",
+      content_status: "committed",
     })),
   } as Awaited<ReturnType<typeof listWorkspacePageInventory>>);
   render(<MatchingBuildPageLink label="Edge" worldId="elderwyld" />);
@@ -30,7 +31,8 @@ it.each([
 it("withholds the link when another matching page appears later in the inventory", async () => {
   const firstPage = {
     schema_version: "dmb_workspace_document_registry_v1",
-    records: [{ title: "Edge", document_id: "1", world_id: "elderwyld", kind: "worldbuilding_source", status: "active" }],
+    records: [{ title: "Edge", document_id: "1", world_id: "elderwyld", kind: "worldbuilding_source",
+      status: "active", content_status: "committed" }],
     next_before_updated_at: "2026-12-06T00:00:00Z",
     next_before_document_id: "1",
   } as Awaited<ReturnType<typeof listWorkspacePageInventory>>;
@@ -54,7 +56,8 @@ it("dismisses the preview when its matching page is already open", async () => {
   try {
     vi.mocked(listWorkspacePageInventory).mockReset().mockResolvedValue({
       schema_version: "dmb_workspace_document_registry_v1",
-      records: [{ title: "Edge", document_id: "1", world_id: "elderwyld", kind: "worldbuilding_source", status: "active" }],
+      records: [{ title: "Edge", document_id: "1", world_id: "elderwyld", kind: "worldbuilding_source",
+        status: "active", content_status: "committed" }],
     } as Awaited<ReturnType<typeof listWorkspacePageInventory>>);
     const onOpen = vi.fn();
     render(<MatchingBuildPageLink label="Edge" worldId="elderwyld" onOpen={onOpen} />);

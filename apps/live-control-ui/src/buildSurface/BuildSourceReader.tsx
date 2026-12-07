@@ -136,7 +136,12 @@ export function BuildSourceReader({
                   if (outlineRef.current) outlineRef.current.open = false;
                   if (localOutline) {
                     event.preventDefault();
-                    readerRef.current?.querySelector(`#${CSS.escape(heading.id)}`)?.scrollIntoView({ block: "nearest" });
+                    const target = readerRef.current?.querySelector<HTMLElement>(`[id="${heading.id}"]`);
+                    if (target) {
+                      target.tabIndex = -1;
+                      target.focus({ preventScroll: true });
+                      target.scrollIntoView?.({ block: "nearest" });
+                    }
                   }
                 }}>{heading.text || "Untitled section"}</a>
               </li>

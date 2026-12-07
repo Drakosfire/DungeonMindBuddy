@@ -12,7 +12,7 @@ vi.mock("../media/useSavedMediaImage", () => ({
   useSavedMediaImage: () => ({ url: "https://example.test/warehouse-map.png" }),
 }));
 
-it("reads the matching committed page in place and returns to the same card", async () => {
+it.each([false, true])("reads only an unambiguous committed page after reopening the match check (duplicate: %s)", async duplicate => {
   const dialogPrototype = HTMLDialogElement.prototype;
   const methods = {
     showModal(this: HTMLDialogElement) { this.setAttribute("open", ""); },
@@ -29,19 +29,20 @@ it("reads the matching committed page in place and returns to the same card", as
   try {
     const record = {
       document_id: "exchange-page", title: "Tower Salvage Exchange", world_id: "edge",
-      kind: "worldbuilding_source", status: "active",
+      kind: "worldbuilding_source", status: "active", content_status: "committed",
     } as Awaited<ReturnType<typeof getCommittedPageSnapshot>>["record"];
-    vi.mocked(listWorkspacePageInventory).mockResolvedValue({
-      schema_version: "dmb_workspace_document_registry_v1",
-      records: [record],
+    const inventory = {
+      schema_version: "dmb_workspace_document_registry_v1" as const,
+      records: [record, { ...record, document_id: "exchange-draft", content_status: "draft" }],
       campaign_tags: null,
       next_before_updated_at: null,
       next_before_document_id: null,
-    });
+    } satisfies Awaited<ReturnType<typeof listWorkspacePageInventory>>;
+    vi.mocked(listWorkspacePageInventory).mockResolvedValue(inventory);
     vi.mocked(getCommittedPageSnapshot).mockResolvedValue({
       schema_version: "dmb_workspace_document_snapshot_v1",
       record,
-      committed_markdown: "## Inventory\n\nSaved prism.\n\n![Warehouse map](dmb-media:11111111-1111-4111-8111-111111111111)",
+      committed_markdown: "## Entrance\n\n## Inventory\n\nSaved prism.\n\n![Warehouse map](dmb-media:11111111-1111-4111-8111-111111111111)\n\n## Warehouse",
       markdown: "Unsaved workshop notes.",
       content_sha256: "a".repeat(64),
       file_fingerprint: "present",
@@ -50,15 +51,30 @@ it("reads the matching committed page in place and returns to the same card", as
     });
     const openGraph = vi.fn();
     render(<main aria-label="Current scene: Exchange">
-      <WorldContextPanel title="Scene context" worldId="edge" openMatchingPages onOpen={openGraph}
+      <WorldContextPanel title="Scene context" worldId="edge" matchingPageScope="exchange-scene" onOpen={openGraph}
         references={[{ label: record.title, nodeId: "exchange-node", role: "Location", explicit: true }]} />
     </main>);
     const scene = screen.getByRole("main");
     const readPage = await within(scene).findByRole("button", { name: /Read matching Build page/ });
+    if (duplicate) {
+      vi.mocked(listWorkspacePageInventory).mockResolvedValueOnce({ ...inventory,
+        records: [record, { ...record, document_id: "duplicate-exchange" }],
+      });
+    }
     fireEvent.click(readPage);
     const dialog = await screen.findByRole("dialog", { name: record.title });
-    expect(await within(dialog).findByText("Saved prism.")).toBeVisible();
-    expect(within(dialog).getByRole("img", { name: "Warehouse map" })).toBeVisible();
+    if (duplicate) {
+      expect(await within(dialog).findByRole("alert")).toHaveTextContent("could not be opened");
+      expect(within(dialog).queryByText("Saved prism.")).not.toBeInTheDocument();
+    } else {
+      expect(await within(dialog).findByText("Saved prism.")).toBeVisible();
+      expect(within(dialog).getByRole("img", { name: "Warehouse map" })).toBeVisible();
+      const url = window.location.href;
+      fireEvent.click(within(dialog).getByText(/On this page/));
+      fireEvent.click(within(dialog).getByRole("link", { name: "Inventory" }));
+      expect(within(dialog).getByRole("heading", { name: "Inventory" })).toHaveFocus();
+      expect(window.location.href).toBe(url);
+    }
     expect(within(dialog).queryByText("Unsaved workshop notes.")).not.toBeInTheDocument();
     expect(getCommittedPageSnapshot).toHaveBeenCalledWith(record.document_id);
     expect(openGraph).not.toHaveBeenCalled();
