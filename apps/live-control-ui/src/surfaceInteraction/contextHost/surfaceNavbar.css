@@ -36,7 +36,7 @@
 }
 @media (max-width:600px) {
   .app-chrome-header .surface-context-host :where(.build-document-selector--context, #world-plan-document-select) { max-width:none; flex-basis:calc(100% - 3rem); }
-  .app-chrome-header .surface-context-host:has(.adventure-transport-controls:not(:empty)) #world-plan-document-select { flex-basis:calc(100% - 5rem); }
+  .app-chrome-header .surface-context-host:has(.adventure-transport-controls:not(:empty)) #world-plan-document-select { flex-basis:8rem; }
   .surface-navbar-recovery__panel { position:fixed; top:auto; right:1rem; left:1rem; width:auto; }
 }
 
