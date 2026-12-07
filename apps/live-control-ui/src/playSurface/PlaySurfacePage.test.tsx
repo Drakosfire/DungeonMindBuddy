@@ -36,6 +36,7 @@ import {
 import { LiveApiError } from "../api/liveApi";
 import type { WorldOwnedCommittedRevisionV2, WorldOwnedRunbookCommittedRevisionV2, WorldPlayRunRecordV2 } from "../api/types";
 import { PlaySurfacePage } from "./PlaySurfacePage";
+import * as guestBuildSession from "../guestWorld/guestBuildSession";
 import { SurfaceContextHost, SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 
 // Read retained source/context through the same More action used by the UI.
@@ -308,6 +309,7 @@ describe("Play selected-World admission", () => {
     expect(getRulesCatalog).not.toHaveBeenCalled();
     fireEvent.click(await within(screen.getByTestId("surface-context-host")).findByRole("button", { name: "Toolbox", exact: true }));
     expect(await screen.findByRole("heading", { name: "Adventure Toolbox" })).toBeInTheDocument();
+    expect(within(screen.getByRole("navigation", { name: "Toolbox tools" })).queryByRole("button", { name: "Statblocks" })).not.toBeInTheDocument();
     expect(await screen.findByText("No rules source is available.")).toBeInTheDocument();
     expect(getRulesCatalog).toHaveBeenCalledTimes(1);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
@@ -1064,6 +1066,20 @@ describe("World session-copy projection", () => {
     expect(screen.getByTestId("play-current-moment-cockpit")).toHaveAttribute("data-current-scene-id", "scene:gate");
     expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
     expect(putWorldPlayRunContentCommand).not.toHaveBeenCalled();
+  });
+
+  it("keeps the authoring workbench out of the guest Run toolbox", async () => {
+    const guest = vi.spyOn(guestBuildSession, "guestBuildActive").mockReturnValue(true);
+    try {
+      render(<PlaySurfacePage />);
+      await screen.findByTestId("play-workspace-current");
+      fireEvent.click(within(screen.getByTestId("surface-context-host")).getByRole("button", { name: "Toolbox", exact: true }));
+      const tools = within(await screen.findByRole("navigation", { name: "Toolbox tools" }));
+      expect(tools.queryByRole("button", { name: "Statblocks" })).not.toBeInTheDocument();
+      expect(tools.getByRole("button", { name: "Rules Lookup" })).toBeInTheDocument();
+    } finally {
+      guest.mockRestore();
+    }
   });
 
   it("keeps a trashed session deep link out of the active workspace and offers recovery", async () => {
