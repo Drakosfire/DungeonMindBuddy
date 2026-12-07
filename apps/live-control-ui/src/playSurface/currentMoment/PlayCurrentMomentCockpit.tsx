@@ -1,3 +1,4 @@
+import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
@@ -1096,6 +1097,11 @@ export function PlayCurrentMomentCockpit({
         {worldOwnedRun && (workspaceKind === "scene-inspect" || (workspaceKind === "current" && (activeFork || currentScene))) &&
           <WorldContextRailToggle expanded={contextExpanded} controls={contextRailId}
             onToggle={() => setContextExpanded(value => !value)} />}
+        <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!deck.beats.some(beat => beat.scenes.length)}
+          onClick={() => {
+            const root = deck.beats.find(beat => beat.scenes.length)?.scenes[0];
+            if (root) openInspect(root);
+          }} />
         <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />

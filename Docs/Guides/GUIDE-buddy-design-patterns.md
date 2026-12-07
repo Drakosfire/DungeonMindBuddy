@@ -13,9 +13,9 @@ locates its entry points.
   and keep navigation visible by default. The compass collapses it. Carry the
   selected World through navigation and preserve ordinary link behavior,
   including opening another tab and browser Back.
-- Keep Prep and Run under one Adventure entry in the shared header. Within
-  Adventure, keep the two workspace views in the same position and return to
-  the selected Plan or run while working in the same World. Keep the same
+- Keep one Adventure entry in the shared header. Use the Play triangle to
+  start or resume and the Stop square to leave live play. Reset opens the
+  opening card without clearing session progress. Keep the same
   content frame, contextual toolbar, and reference pane mounted during
   same-World mode switches while the incoming page is verified.
   Link to `/adventure` for Prep and use `mode=run` for Run. A World switch

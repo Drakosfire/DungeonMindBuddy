@@ -269,7 +269,8 @@ describe("App same-document primary navigation", () => {
       expect(window.location.pathname).toBe("/build");
 
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Adventure" }));
-      fireEvent.click(await screen.findByRole("link", { name: "Run" }));
+      expect(screen.queryByRole("navigation", { name: "Adventure workspace" })).not.toBeInTheDocument();
+      navigatePrimaryAppHref("/adventure?mode=run");
       expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
       expect(window.location.pathname).toBe("/adventure");
       expect(within(commandBoardNav()).getByRole("link", { name: "Combat Tracker" })).toHaveAttribute("href", "/combat");

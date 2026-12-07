@@ -1,3 +1,4 @@
+import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { adventureHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
@@ -49,7 +50,7 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { useAdventureCardFocus, useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
+import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
@@ -1108,6 +1109,7 @@ function PlayRuntimePage() {
       : null;
   const admittedRun = v2Deck?.run ?? null;
   const adventureRun = admittedRun?.schema_version === "dmb_world_play_run_record_v2" ? admittedRun : null;
+  const adventureNavigation = useWorkspacePrimaryNavigation();
   useAdventureSelection(adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null, adventureRun?.run_id);
   const sessionCopyIdentity = v2Deck?.effectiveContent
     ? JSON.stringify([v2Deck.effectiveContent.world_id, v2Deck.effectiveContent.run_id, v2Deck.effectiveContent.origin])
@@ -1212,6 +1214,9 @@ function PlayRuntimePage() {
       <RunStateTourObservations run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
       <PlayTourObservation run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
       {loadStatus !== "chooser" ? <PlaySurfaceContext id="play-page-context" order={10} identity={playSurfaceContextIdentity(admittedRun, runQuery)}>
+        {adventureRun && adventureNavigation && <SurfaceNavbarIconButton icon="stop" label="Stop play"
+          disabled={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
+          onClick={adventureNavigation.stopPlay} />}
         <SurfaceContextAction type="button" data-testid="play-load-run" data-guided-control="recovery" onClick={navigateToChooser}>Load</SurfaceContextAction>
         {selectedWorldId ? <WorkspaceTrashControl showTrash={false} worldId={selectedWorldId}
           current={v2Deck?.effectiveContent && admittedRun ? {kind:"session", id:admittedRun.run_id,

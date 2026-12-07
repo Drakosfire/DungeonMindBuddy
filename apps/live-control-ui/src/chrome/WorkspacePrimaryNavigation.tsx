@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { isAdventureRoute, type AppRouteKey } from "./appChromeConfig";
-import { adventureHref as buildAdventureHref, interceptPrimaryNavigationClick } from "./appNavigation";
+import { adventureHref as buildAdventureHref, navigatePrimaryAppHref } from "./appNavigation";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
-import "./AdventureWorkspaceNavigation.css";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
 type AdventureSelection = { worldId: string; planId: string | null; runId?: string };
@@ -13,6 +12,8 @@ type WorkspaceChrome = {
   toolbarHost: HTMLDivElement | null;
   rememberAdventure: (selection: AdventureSelection) => void;
   rememberCardFocus: (focus: AdventureCardFocus) => void;
+  resumeRunHref?: string;
+  stopPlay: () => void;
 };
 
 const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
@@ -94,19 +95,26 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     setAdventure(previous => previous?.worldId === selection.worldId && previous.planId === selection.planId &&
       (!selection.runId || selection.runId === previous.runId) ? previous : selection);
   }, []);
+  const selectedAdventure = adventure?.worldId === worldId ? adventure : undefined;
+  const stoppedRunKey = selectedAdventure?.planId
+    ? JSON.stringify(["dmb:stopped-run", worldId, selectedAdventure.planId]) : null;
+  let rememberedRunId = selectedAdventure?.runId;
+  if (!rememberedRunId && stoppedRunKey) {
+    try { rememberedRunId = sessionStorage.getItem(stoppedRunKey) ?? undefined; } catch { /* optional navigation memory */ }
+  }
   function adventureHref(target: "plan" | "play") {
     const query = new URLSearchParams();
     if (worldId && (!localOnly || adventure?.worldId === worldId)) query.set("world", worldId);
     if (worldId && adventure?.worldId === worldId) {
       if (target === "plan" && adventure.planId) query.set("documentId", adventure.planId);
       if (target === "play") {
-        if (adventure.runId) query.set("run", adventure.runId);
+        if (rememberedRunId) query.set("run", rememberedRunId);
         else if (adventure.planId) query.set("plan", adventure.planId);
         else query.set("choose", "1");
       }
       if (target !== route && cardFocus?.route === route && cardFocus.worldId === worldId
-        && cardFocus.planId === adventure.planId && cardFocus.sceneId && adventure.runId
-        && (route === "plan" || cardFocus.runId === adventure.runId)) {
+        && cardFocus.planId === adventure.planId && cardFocus.sceneId && rememberedRunId
+        && (route === "plan" || cardFocus.runId === rememberedRunId)) {
         query.set("card", cardFocus.sceneId);
       }
     }
@@ -121,18 +129,19 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, rememberAdventure, rememberCardFocus }}>
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, rememberAdventure, rememberCardFocus,
+      resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
+      stopPlay: () => {
+        if (!stoppedRunKey || !selectedAdventure?.runId) return;
+        try { sessionStorage.setItem(stoppedRunKey, selectedAdventure.runId); } catch { /* optional navigation memory */ }
+        navigatePrimaryAppHref(adventureHref("plan"));
+      },
+    }}>
       <div className="workspace-frame">
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
-          {isAdventureRoute(route) && <nav className="app-site-nav adventure-workspace-nav" aria-label="Adventure workspace">
-            <a href={adventureHref("plan")} className={route === "plan" ? "active" : undefined} aria-current={route === "plan" ? "page" : undefined}
-              onClick={interceptPrimaryNavigationClick}>Prep</a>
-            <a href={adventureHref("play")} className={route === "play" ? "active" : undefined} aria-current={route === "play" ? "page" : undefined}
-              onClick={interceptPrimaryNavigationClick}>Run</a>
-          </nav>}
           <div ref={setToolbarHost} style={{ display: "contents" }} />
         </header>
         <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>

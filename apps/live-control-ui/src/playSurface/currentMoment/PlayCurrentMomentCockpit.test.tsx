@@ -704,6 +704,18 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(onAuthoritativeRun).not.toHaveBeenCalled();
   });
 
+  it("resets the viewed card to the opening without moving the live scene", async () => {
+    const user = userEvent.setup();
+    const onAuthoritativeRun = vi.fn();
+    const deck = readyWorldDeck(worldRunRecord({ progress: progress({ current_scene_id: "scene:courtyard" }) }));
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle"
+      onMutationStatus={() => {}} onAuthoritativeRun={onAuthoritativeRun} />);
+    await user.click(screen.getByRole("button", { name: "Reset to opening card" }));
+    expect(screen.getByRole("combobox", { name: "Inspect scene" })).toHaveValue("scene:tunnel");
+    expect(screen.getByRole("option", { name: "Current: Courtyard" })).toBeInTheDocument();
+    expect(onAuthoritativeRun).not.toHaveBeenCalled();
+  });
+
   it("navigates from the inspected Scene and keeps Run record behind More by default", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("ResizeObserver", undefined);
