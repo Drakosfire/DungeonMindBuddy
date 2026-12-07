@@ -287,7 +287,6 @@ def _run(
     run_id: str,
     clients: int,
     duration_seconds: int,
-    warmup_seconds: int,
 ) -> int:
     row_count, marker_revision = _marker(dsn, run_id)
     server_version, schema_revision, database_bytes = _server_info(dsn)
@@ -299,23 +298,6 @@ def _run(
             f"Expected at least {clients} unique synthetic Plans; found {len(plans)}"
         )
     sockets_before = _socket_observation()
-    if warmup_seconds:
-        _, _, warmup_errors, _ = _phase(
-            clients=clients,
-            duration_seconds=warmup_seconds,
-            plans=plans,
-            campaign_id=_campaign(run_id),
-            measured=False,
-        )
-        if warmup_errors:
-            print(
-                json.dumps(
-                    {"event": "warmup_failed", "errors": warmup_errors},
-                    sort_keys=True,
-                )
-            )
-            return 1
-        plans = list_plans(campaign_id=_campaign(run_id), limit=row_count)
     timings, successes, errors, elapsed_seconds = _phase(
         clients=clients,
         duration_seconds=duration_seconds,
@@ -404,12 +386,12 @@ def main() -> int:
     run = subparsers.add_parser("run", help="measure the Plan service workload")
     run.add_argument("--clients", type=int, choices=(1, 8, 32), required=True)
     run.add_argument("--duration-seconds", type=int, default=30)
-    run.add_argument("--warmup-seconds", type=int, default=15)
+    run.add_argument("--warmup-seconds", type=int, default=0)
     args = parser.parse_args()
     if args.command == "prepare" and not 32 <= args.rows <= MAX_ROWS:
         parser.error(f"--rows must be between 32 and {MAX_ROWS}")
-    if args.command == "run" and (args.duration_seconds < 1 or args.warmup_seconds < 0):
-        parser.error("duration must be positive and warmup must be nonnegative")
+    if args.command == "run" and (args.duration_seconds < 1 or args.warmup_seconds != 0):
+        parser.error("duration must be positive; warmup must use a separate resettable fixture")
     dsn, run_id = _dsn()
     if args.command == "prepare":
         _prepare(dsn, run_id, args.rows)
@@ -441,7 +423,6 @@ def main() -> int:
         run_id,
         args.clients,
         args.duration_seconds,
-        args.warmup_seconds,
     )
 
 

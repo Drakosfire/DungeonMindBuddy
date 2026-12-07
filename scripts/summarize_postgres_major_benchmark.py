@@ -174,6 +174,7 @@ def _summarize(directory: Path) -> str:
         f"- Benchmark script SHA-256: `{metadata.get('benchmark_script_sha256', 'unknown')}`",
         f"- APP-STATE driver SHA-256: `{metadata.get('app_driver_sha256', 'unknown')}`",
         f"- Summary script SHA-256: `{metadata.get('summary_script_sha256', 'unknown')}`",
+        f"- Synthetic restore adapter SHA-256: `{metadata.get('restore_adapter_sha256', 'unknown')}`",
         f"- pgbench scale / app rows / per-server tmpfs cap: {metadata.get('pgbench_scale')} / {metadata.get('app_rows')} / {metadata.get('tmpfs_size')}",
         f"- Run mode: {'smoke' if metadata.get('smoke') else 'full'}{' engine-only' if metadata.get('engine_only') else ''}",
         f"- Run status after cleanup: {run_status}",

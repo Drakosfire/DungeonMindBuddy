@@ -190,11 +190,12 @@ production_dockerfile_sha256="$(sha256sum "$repository_root/Dockerfile.productio
 benchmark_script_sha256="$(sha256sum "$repository_root/scripts/benchmark_postgres_major_transition.sh" | cut -d ' ' -f1)"
 app_driver_sha256="$(sha256sum "$repository_root/scripts/benchmark_application_state_service.py" | cut -d ' ' -f1)"
 summary_script_sha256="$(sha256sum "$repository_root/scripts/summarize_postgres_major_benchmark.py" | cut -d ' ' -f1)"
+restore_adapter_sha256="$(sha256sum "$repository_root/scripts/postgres_major_restore_sql.py" | cut -d ' ' -f1)"
 printf 'engine\tmode\tclients\trepeat\tduration_seconds\ttps\tavg_latency\tp50_ms\tp95_ms\tlatency_samples\tfailed_transactions\n' > "$pgbench_results_file"
 : > "$app_results_file"
 printf 'event\tdump_ms\trestore_ms\tdump_bytes\tdump_sha256\n' > "$timing_results_file"
 printf 'dataset\tsource_major\ttarget_major\tresult\tfingerprint\n' > "$parity_results_file"
-python3 - "$result_dir/run-metadata.json" "$smoke" "$engine_only" "$scale" "$app_rows" "$tmpfs_size" "$pg16_image" "$pg19_image" "$app_image_id" "$buddy_git_revision" "$buddy_source_dirty" "$production_dockerfile_sha256" "$benchmark_script_sha256" "$app_driver_sha256" "$summary_script_sha256" "$app_package_source_verified" <<'PY'
+python3 - "$result_dir/run-metadata.json" "$smoke" "$engine_only" "$scale" "$app_rows" "$tmpfs_size" "$pg16_image" "$pg19_image" "$app_image_id" "$buddy_git_revision" "$buddy_source_dirty" "$production_dockerfile_sha256" "$benchmark_script_sha256" "$app_driver_sha256" "$summary_script_sha256" "$app_package_source_verified" "$restore_adapter_sha256" <<'PY'
 import json
 import sys
 from pathlib import Path
@@ -203,7 +204,7 @@ keys = (
     'smoke', 'engine_only', 'pgbench_scale', 'app_rows', 'tmpfs_size',
     'pg16_image', 'pg19_image', 'buddy_image_id', 'buddy_git_revision',
     'buddy_source_dirty', 'production_dockerfile_sha256',
-    'benchmark_script_sha256', 'app_driver_sha256', 'summary_script_sha256', 'app_package_source_verified',
+    'benchmark_script_sha256', 'app_driver_sha256', 'summary_script_sha256', 'app_package_source_verified', 'restore_adapter_sha256',
 )
 values = sys.argv[2:]
 metadata = {key: value for key, value in zip(keys, values)}
@@ -493,11 +494,30 @@ run_case() {
 }
 
 run_app_case() {
-  local engine=$1 host=$2 clients=$3 repeat=$4 log_file
+  local engine=$1 host=$2 clients=$3 repeat=$4 log_file warmup_log verify_file start_fingerprint
   log_file="$result_dir/app-$engine-service-c$clients-r$repeat.log"
+  warmup_log="$result_dir/app-$engine-warmup-c$clients-r$repeat.log"
+  verify_file="$result_dir/app-$engine-start-c$clients-r$repeat.json"
+  mark_resource "app_warmup_start engine=$engine clients=$clients repeat=$repeat"
+  if ! app_client "$host" run --clients "$clients" --duration-seconds "$warmup_duration" \
+    --warmup-seconds 0 > "$warmup_log" 2>&1; then
+    cat "$warmup_log" >&2
+    exit 1
+  fi
+  mark_resource "app_warmup_end engine=$engine clients=$clients repeat=$repeat"
+  restore_app_baseline "$engine"
+  if ! app_client "$host" verify > "$verify_file" 2>&1; then
+    cat "$verify_file" >&2
+    exit 1
+  fi
+  start_fingerprint="$(json_fingerprint "$verify_file")"
+  if [ "$start_fingerprint" != "$app_fingerprint16" ]; then
+    printf 'APP-STATE measured starting fixture differs from baseline: engine=%s clients=%s repeat=%s\n' "$engine" "$clients" "$repeat" >&2
+    exit 1
+  fi
   mark_resource "app_service_start engine=$engine clients=$clients repeat=$repeat"
   if app_client "$host" run --clients "$clients" \
-    --duration-seconds "$sample_duration" --warmup-seconds "$warmup_duration" \
+    --duration-seconds "$sample_duration" --warmup-seconds 0 \
     > "$log_file" 2>&1; then
     cat "$log_file"
     python3 - "$log_file" "$app_results_file" "$repeat" <<'PY'
@@ -568,16 +588,7 @@ PY
 reverse_restore_probe() {
   local archive=$1 target=$2 prefix=$3
   client pg_restore -f - --no-owner --no-privileges < "$archive" > "$prefix.sql" || return
-  python3 - "$prefix.sql" "$prefix.pg16.sql" <<'PY' || return
-import sys
-from pathlib import Path
-
-source = Path(sys.argv[1]).read_bytes()
-needle = b'SET transaction_timeout = 0;\n'
-if source.count(needle) != 1 or source.index(needle) >= 4096:
-    raise SystemExit('unexpected restore preamble; refusing PG16 adaptation')
-Path(sys.argv[2]).write_bytes(source.replace(needle, b'', 1))
-PY
+  python3 "$repository_root/scripts/postgres_major_restore_sql.py" "$prefix.sql" "$prefix.pg16.sql" || return
   client16 psql -X -v ON_ERROR_STOP=1 --single-transaction -h pg16 -U bench -d "$target" < "$prefix.pg16.sql"
 }
 

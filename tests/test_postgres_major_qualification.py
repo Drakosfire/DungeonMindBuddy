@@ -1,0 +1,90 @@
+"""Boundary checks for the isolated PostgreSQL major-version qualification."""
+
+import os
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from unittest import mock
+
+from scripts import benchmark_application_state_service as driver
+from scripts.postgres_major_restore_sql import TIMEOUT_SETTING, adapt_synthetic_restore
+from scripts import summarize_postgres_major_benchmark as summary
+
+SAFE_DSN = "postgresql://bench:benchmark-only@pg16:5432/buddy_pg_major_benchmark"
+RUN_ID = "00000000-0000-4000-8000-000000000001"
+
+
+class TargetGuardTests(unittest.TestCase):
+    def setUp(self):
+        self.environment = mock.patch.dict(
+            os.environ,
+            {driver.WRITE_GUARD_ENV: "1", driver.RUN_ID_ENV: RUN_ID},
+            clear=True,
+        )
+        self.environment.start()
+        self.addCleanup(self.environment.stop)
+
+    def test_libpq_query_and_environment_overrides_are_refused(self):
+        for dsn in (SAFE_DSN + "?hostaddr=127.0.0.1", SAFE_DSN + "?dbname=other"):
+            with self.subTest(dsn=dsn), mock.patch.object(driver, "load_runtime_dsn", return_value=dsn):
+                with self.assertRaisesRegex(SystemExit, "Refusing APP-STATE benchmark DSN"):
+                    driver._dsn()
+        with mock.patch.object(driver, "load_runtime_dsn", return_value=SAFE_DSN):
+            with mock.patch.dict(os.environ, {"PGHOSTADDR": "127.0.0.1"}):
+                with self.assertRaisesRegex(SystemExit, "Refusing APP-STATE benchmark DSN"):
+                    driver._dsn()
+
+    def test_wrong_major_refuses_before_migration(self):
+        connection = mock.MagicMock()
+        connection.execute.return_value.fetchone.return_value = (
+            driver.DATABASE_NAME, driver.DATABASE_USER, 170000
+        )
+        with mock.patch.object(driver.psycopg, "connect") as connect, mock.patch.object(driver, "upgrade_to_head") as upgrade:
+            connect.return_value.__enter__.return_value = connection
+            with self.assertRaisesRegex(SystemExit, "unexpected database, role, or server major"):
+                driver._prepare(SAFE_DSN, RUN_ID, 32)
+            upgrade.assert_not_called()
+            self.assertEqual(connection.execute.call_count, 1)
+
+    def test_nonempty_target_refuses_before_migration(self):
+        connection = mock.MagicMock()
+        connection.execute.return_value.fetchone.side_effect = [
+            (driver.DATABASE_NAME, driver.DATABASE_USER, 160015), (True,)
+        ]
+        with mock.patch.object(driver.psycopg, "connect") as connect, mock.patch.object(driver, "upgrade_to_head") as upgrade:
+            connect.return_value.__enter__.return_value = connection
+            with self.assertRaisesRegex(SystemExit, "database is not empty"):
+                driver._prepare(SAFE_DSN, RUN_ID, 32)
+            upgrade.assert_not_called()
+
+    def test_driver_refuses_mutating_inline_warmup(self):
+        with mock.patch.object(sys, "argv", ["benchmark", "run", "--clients", "1", "--warmup-seconds", "1"]):
+            with self.assertRaises(SystemExit) as exc:
+                driver.main()
+        self.assertEqual(exc.exception.code, 2)
+
+
+class RestoreAdaptationTests(unittest.TestCase):
+    def test_only_expected_preamble_setting_is_removed(self):
+        source = b"-- header\n" + TIMEOUT_SETTING + b"COPY data FROM stdin;\nrow\n\\.\n"
+        self.assertEqual(adapt_synthetic_restore(source), source.replace(TIMEOUT_SETTING, b"", 1))
+
+    def test_missing_duplicate_and_misplaced_setting_are_refused(self):
+        for source in (b"-- no setting\n", TIMEOUT_SETTING * 2, b"x" * 4096 + TIMEOUT_SETTING):
+            with self.subTest(size=len(source)), self.assertRaises(ValueError):
+                adapt_synthetic_restore(source)
+
+    def test_incomplete_failure_summary_does_not_claim_success(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / "run-metadata.json").write_text('{"engine_only": false, "smoke": false}', encoding="utf-8")
+            (root / "app-results.jsonl").write_text('{"event": "service_benchmark_failed"}\n', encoding="utf-8")
+            report = summary._summarize(root)
+            self.assertIn("failed app runs: 1", report)
+            self.assertIn("APP-STATE service matrix complete (3 repeats at 1/8/32 clients): no", report)
+            self.assertIn("Synthetic fixture restore parity complete: no", report)
+
+
+if __name__ == "__main__":
+    unittest.main()
