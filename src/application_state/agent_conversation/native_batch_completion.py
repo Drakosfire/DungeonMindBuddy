@@ -3,6 +3,8 @@
 This proves only the selected batch's successful reads, never answer sufficiency
 or completeness of unselected World knowledge. It performs no IO or model call.
 """
+from uuid import uuid5
+
 from . import types as t
 from .native_retrieval import NativeReadBatchConcludedV1
 from ..storage_observation import storage_phase
@@ -23,6 +25,35 @@ def selected_read_closure(receipt, execution, selection_event_id, *, before_sequ
     plan = 'review_after_reads' if exhausted_continuation else 'finish_if_selected_reads_succeed'
     return _settled_read_batch(receipt, execution, selection_event_id,
         before_sequence=before_sequence, required_plan=plan)
+
+
+def terminal_passage_closure(receipt, execution, observations):
+    """Close with a fresh detached passage group only after the ballot's last handle settles."""
+    from .native_corpus import NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, native_body_handle
+    from .native_execution import NATIVE_EXECUTION_EVENT_LIMIT
+    from .native_retrieval import prospective_selection_types
+
+    if (not observations or len(execution.events) + len(observations) >= NATIVE_EXECUTION_EVENT_LIMIT
+            or any(type(event) is not NativeBodyReadObservedV1 or event.excerpt is None for event in observations)):
+        return None
+    selection = next((event for event in reversed(execution.events)
+                      if isinstance(event, t.PlanJevRetrievalSelectionV1)), None)
+    if (type(selection) not in prospective_selection_types() or selection.operation != 'select_candidates'
+            or selection.post_read_plan != 'finish_if_selected_reads_succeed'):
+        return None
+    last = observations[-1]
+    grant = next((event for event in reversed(execution.events)
+                  if event.event_id == last.authorization_event_id), None)
+    if (type(grant) is not NativeBodyReadAuthorizedV1 or grant.retrieval_kind != 'section'
+            or selection.selected_handles[-1] != native_body_handle(grant.catalog_sha256, grant.section_id)):
+        return None
+    settled = execution.model_copy(update={'events': [*execution.events, *observations]})
+    with storage_phase('native_batch_read_proof'):
+        reads = selected_read_closure(receipt, settled, selection.event_id)
+    if reads is None:
+        return None
+    return NativeReadBatchConcludedV1(event_id=uuid5(last.event_id, 'selected-passage-closure'),
+        sequence=len(settled.events), selection_event_id=selection.event_id, read_event_ids=reads)
 
 
 def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan):

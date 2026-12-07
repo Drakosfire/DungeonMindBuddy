@@ -138,6 +138,14 @@ def load_turn_rules_locked(conn, turn, *, require_unbound=False):
     return record
 
 
+def turn_has_rules_ledger_locked(conn, turn):
+    """The held Turn lock also fences initial Rules ledger creation."""
+    return conn.execute(
+        "SELECT 1 FROM agent.turn_rules_execution WHERE turn_id=%s AND product_attempt=%s",
+        (turn.turn_id, turn.attempt),
+    ).fetchone() is not None
+
+
 def close_unused_locked(conn, turn):
     record = load_turn_rules_locked(conn, turn)
     if record is None or record.execution.state == "unused":

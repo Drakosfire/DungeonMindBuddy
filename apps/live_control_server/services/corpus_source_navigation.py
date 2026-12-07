@@ -942,16 +942,16 @@ class NativeBodyNavigation:
             current_selection_only=current_selection_only,
         ))
 
-    def select(self, handles):
+    def select(self, handles, *, conclude_if_terminal=False):
         # Reuse transports across selected work and publish each grant before I/O.
         from application_state.agent_conversation.service import reuse_source_append_connection
 
         measure = getattr(getattr(self.adapter, "trace", None), "measure_host_work", nullcontext)
         with (measure("native_source_selection"), reuse_source_append_connection(),
               closing(ExitStack()) as source_session):
-            return self._select_with_read_session(handles, source_session)
+            return self._select_with_read_session(handles, source_session, conclude_if_terminal=conclude_if_terminal)
 
-    def _select_with_read_session(self, handles, source_session):
+    def _select_with_read_session(self, handles, source_session, *, conclude_if_terminal):
         from application_state.agent_conversation.native_corpus import (
             NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
         )
@@ -1163,8 +1163,11 @@ class NativeBodyNavigation:
                         reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id))
                 finally:
                     if reads:
+                        finishes_group = (conclude_if_terminal and len(reads) == len(body_group)
+                                          and body_group[-1][0] == handles[-1])
                         self._commit('observe_native_body_reads', reads=tuple(reads),
-                            capture=tuple(captures.values()))
+                            capture=tuple(captures.values()),
+                            **({'conclude_if_terminal': True} if finishes_group else {}))
                         completed_handles.update(h for h, _, _ in body_group[:len(reads)])
                 continue
             announce_source_search()

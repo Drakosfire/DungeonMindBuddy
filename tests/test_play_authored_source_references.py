@@ -1484,14 +1484,16 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if passage:
         from hashlib import sha256
         from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+        from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
         from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
         from tests.test_native_authored_source_references import BODY as source_body
 
         [trace] = [row for row in logs if row.get('jev_transport')]
         read_operations = {'authorize_native_body_search', 'observe_native_body_search',
-                           'authorize_native_body_reads', 'observe_native_body_reads', 'conclude_native_read_batch'}
+                           'authorize_native_body_reads', 'observe_native_body_reads'}
         operations = [row for row in trace['app_storage'] if row['operation'] in read_operations]
-        assert len(operations) == 5 and {row['operation'] for row in operations} == read_operations
+        assert len(operations) == 4 and {row['operation'] for row in operations} == read_operations
+        assert not any(row['operation'] == 'conclude_native_read_batch' for row in trace['app_storage'])
         assert all('turn_decode_validation' not in row['metrics'] and row['metrics']['commit']['count'] == 1
                    for row in operations)
         discovery, = [row for row in operations if row['operation'] == 'observe_native_body_search']
@@ -1500,6 +1502,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
                          and row['start_offset_ms'] >= discovery['end_offset_ms']]
         assert 'turn_decode_validation' not in continuation['metrics']
         [read] = [e for e in stored.graph_context_execution.events if type(e) is NativeBodyReadObservedV1]
+        [closure] = [e for e in stored.graph_context_execution.events if type(e) is NativeReadBatchConcludedV1]
+        assert closure.sequence == read.sequence + 1 and closure.read_event_ids == (read.event_id,)
         opened = open_native_body_excerpt(world_id=world, turn_id=stored.turn_id, citation_index=0,
             principal=GM, repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
         [citation] = stored.completion.native_body_citations

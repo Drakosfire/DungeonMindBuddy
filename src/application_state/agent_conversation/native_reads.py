@@ -40,6 +40,7 @@ class _NativeReadOperation:
     """
     producer: object
     arguments: dict
+    conclude_if_terminal: bool = False
 
     def __post_init__(self):
         from .authored_graph_references import (
@@ -58,6 +59,9 @@ class _NativeReadOperation:
             authorize_body_reads_locked, observe_body_reads_locked,
         }:
             raise ValueError('Native read requires its existing closed producer')
+        if self.conclude_if_terminal and (self.producer is not observe_body_reads_locked
+                or type(self.arguments.get('capture')) is not tuple):
+            raise ValueError('Terminal passage closure requires detached body outcomes')
 
     @property
     def timing_family(self):

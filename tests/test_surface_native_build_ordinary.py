@@ -6256,8 +6256,10 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
     assert (span.model_dump(mode="json") | {"text": content}) in replay.json()["excerpts"]
 
 
-def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch):
-    from application_state.agent_conversation.native_batch_completion import selected_read_closure
+@pytest.mark.parametrize('same_commit', [False, True])
+def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch, same_commit):
+    from application_state.agent_conversation import native_batch_completion
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
     from apps.live_control_server.services import (
         native_retrieval_runtime, native_source_navigation,
         plan_jev_driver,
@@ -6273,8 +6275,10 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
 
     def stop_after_observation(adapter, selection_id):
         turn = adapter.fence.turn
-        if not recovered and selected_read_closure(
-                turn.graph_context_receipt, turn.graph_context_execution, selection_id):
+        events = turn.graph_context_execution.events
+        closed = events and type(events[-1]) is NativeReadBatchConcludedV1
+        if not recovered and (closed or native_batch_completion.selected_read_closure(
+                turn.graph_context_receipt, turn.graph_context_execution, selection_id)):
             raise RestartWorker
         return conclude(adapter, selection_id)
 
@@ -6290,7 +6294,11 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
             durable = service.inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
             assert durable.graph_context_execution == current.graph_context_execution
             last_sequence = len(durable.graph_context_execution.events) - 1
-            assert durable.graph_context_execution.events[-1].kind.endswith("_observed_v1")
+            last = durable.graph_context_execution.events[-1]
+            if same_commit:
+                assert type(last) is NativeReadBatchConcludedV1
+            else:
+                assert last.kind.endswith("_observed_v1")
             adapter.fence = _ClaimFence(service, durable, trace=adapter.trace,
                 pending_build_access=adapter.pending_build_access)
             adapter.context_capture.fence = adapter.fence
@@ -6307,11 +6315,16 @@ def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_pat
                 )
                 result = await run(fresh_driver, **arguments)
             events = adapter.fence.turn.graph_context_execution.events
-            assert events[:-1] == durable.graph_context_execution.events
-            assert events[-1].kind == "native_read_batch_concluded_v1"
-            assert events[-1].sequence == last_sequence + 1
+            assert type(events[-1]) is NativeReadBatchConcludedV1
+            if same_commit:
+                assert events == durable.graph_context_execution.events
+            else:
+                assert events[:-1] == durable.graph_context_execution.events
+                assert events[-1].sequence == last_sequence + 1
             return result
 
+    if not same_commit:
+        monkeypatch.setattr(native_batch_completion, 'terminal_passage_closure', lambda *_: None)
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", stop_after_observation)
     monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_resume)
     result = _stafl_placement_replay(lane, tmp_path, monkeypatch, "page_body", finish_after_reads=True)

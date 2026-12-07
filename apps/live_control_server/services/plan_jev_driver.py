@@ -451,7 +451,8 @@ class PlanJevDriver:
         from application_state.errors import ApplicationStateValidationError
 
         try:
-            self.native_sources.select(handles)
+            fields = {'conclude_if_terminal': True} if handles[-1].startswith('native-body:') else {}
+            self.native_sources.select(handles, **fields)
         except (ValueError, ApplicationStateValidationError):
             self.native_sources.unavailable('source_navigation_unavailable')
             if before_graph:
@@ -952,7 +953,8 @@ class PlanJevDriver:
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                 before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                sources.select(batch)
+                fields = {'conclude_if_terminal': True} if batch[-1].startswith('native-body:') else {}
+                sources.select(batch, **fields)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')

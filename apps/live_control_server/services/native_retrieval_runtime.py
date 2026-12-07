@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from application_state.agent_conversation.native_batch_completion import selected_read_closure
 from application_state.agent_conversation.native_execution import uses_build_source_observation
+from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
 from .agent_turn_trace import observe_claim_lock_waits
 
 
@@ -46,6 +47,10 @@ def conclude_final_batch(adapter, selection_event_id):
     with measure("native_batch_closure_snapshot"), observe_claim_lock_waits(trace, "native_batch_closure_claim_wait"):
         turn = adapter.fence.turn
         execution, receipt = turn.graph_context_execution, turn.graph_context_receipt
+    if (execution.events and type(execution.events[-1]) is NativeReadBatchConcludedV1
+            and execution.events[-1].selection_event_id == selection_event_id):
+        adapter.turn = turn
+        return True
     # App proves closure again against its locked owner before committing.
     with measure("native_batch_closure_proof"):
         pending_build = uses_build_source_observation(execution)
