@@ -626,5 +626,71 @@
       "app_clones_cleaned_up": true
     },
     "limits": "Fixed synthetic replies, writer transport off. Separate ordinary fixture reopens the exact citation. Local component timing and unchanged writer authorization wait are one observation per arm."
+  },
+  "shared_fresh_claim": {
+    "pr": "6245",
+    "head": "9d70801ddc3a259ad82c80459f6bcf486bb52290",
+    "executable_head": "5aef1ae7c30bef4d351f1f7ab1b9e8ef4aeeedb3",
+    "stack_base": "cbaf1ed1eb6dac0b8f430c941cc6a1ba631827c5",
+    "held_runtime_parent": "2bceb5c633d8a39efda7bcae6733d6cc20f55810",
+    "held_runtime_candidate": "ad71f8369f6f5395c75ce3e11111701f2cf20c50",
+    "held_candidate_tree": "03c12661ddb373661c222b2db3c1c3c39f8acd7c",
+    "fixture_source_revision_both_arms": "2bceb5c633d8a39efda7bcae6733d6cc20f55810",
+    "fixture_pin_note": "base_fixture in both local receipts identifies the fixture code imported for the comparison. The disposable App runner verified the separate runtime checkout SHA for each arm before running the tests.",
+    "source_required": {
+      "matched_packets": [
+        {
+          "kind": "jev",
+          "sha256": "dfaae286f88acaddf034e73c037cc52653daa253c9fd274384be4606f673bad0",
+          "utf8_bytes": 1165
+        },
+        {
+          "kind": "jev",
+          "sha256": "6935c27473746dde863965f4e84b1cacbdea8d910295978525528a2cfa9f224f",
+          "utf8_bytes": 6494
+        },
+        {
+          "kind": "writer",
+          "sha256": "079d5b6dad4ea8e09ea3ab45506add9844f8215793eec8b385a0fba426cae1e5",
+          "utf8_bytes": 5963
+        }
+      ],
+      "claim_plus_first_authorization_ms": [
+        80.084,
+        80.862
+      ],
+      "trace_to_local_writer_authorization_ms": [
+        644.254,
+        574.35
+      ]
+    },
+    "anchored": {
+      "matched_packets": [
+        {
+          "kind": "jev",
+          "sha256": "26770c91e973823b5b213ba53228fffa51dc183b3818e3bf60cf8c22993400ee",
+          "utf8_bytes": 1171
+        },
+        {
+          "kind": "writer",
+          "sha256": "6a97bfe7e1abafb0b3c231ab75a1b57695bb6b4a20a271c762beb2346ffde669",
+          "utf8_bytes": 5314
+        }
+      ],
+      "claim_plus_first_authorization_ms": [
+        71.187,
+        69.827
+      ],
+      "trace_to_local_writer_authorization_ms": [
+        317.267,
+        300.307
+      ]
+    },
+    "focused_checks": {
+      "exact_head_passed": 10,
+      "held_composition_passed": 6,
+      "app_clones_cleaned_up": true
+    },
+    "limits": "Fixed synthetic responses, local writer-off runs and ordinary reopen controls. These controls prove the removed full decode and SELECTs. They leave the final cohort and production latency open."
   }
 }
