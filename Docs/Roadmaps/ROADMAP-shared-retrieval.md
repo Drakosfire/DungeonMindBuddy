@@ -343,9 +343,17 @@ Turn decodes** and **26 to 23 SELECT tags** across claim and authorization.
 Both arms recorded two commits, zero full copies, the same four Jev requests,
 and an exact match for the ordered evidence and 7,242-byte writer packet.
 The changed App scopes took **65.5 to 64.0 ms**. Replaced root and prompt
-rollback checks refused Jev admission. Draft-bearing Build still loads its
-post-capture image. Preserve that boundary and measure it before moving it.
-[#6253](https://github.com/Drakosfire/DungeonMindBuddy/pull/6253)
+rollback checks refused Jev admission. [#6253](https://github.com/Drakosfire/DungeonMindBuddy/pull/6253)
+
+Draft #6254 extends the proof to the row committed after working-draft
+capture. The matched source-required draft turn removed the capture readback
+decode and the opening reload. Claim and opening went from **3 to 1 decodes**
+and **34 to 30 SELECT tags**, with two commits and zero full copies in both
+arms. The same four Jev requests, ordered evidence, and 7,663-byte writer
+packet matched. The changed App scopes took **86.2 to 80.7 ms**. The captured
+draft, claim, and trace roll back together if the write changes or fails.
+Continue to verify that a replaced post-capture row refuses the opening.
+[#6254](https://github.com/Drakosfire/DungeonMindBuddy/pull/6254)
 [Operations, evidence digests and packet sizes](../Reports/evidence/shared-retrieval-held-composition.json)
 
 **Mixed-ballot closure.** The Build ballot listed the passage before its two

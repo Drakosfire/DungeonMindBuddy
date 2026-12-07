@@ -1967,5 +1967,67 @@
       "independent_review": "Static Codex review of the corrected exact head against #6245 found no actionable issues.",
       "owned_app_cleaned_up": true
     }
+  },
+  "shared_build_working_draft_claim": {
+    "pr": "6254",
+    "reviewed_head": "f804ab2710535f438f4c7811f12f41ab85305018",
+    "target_pr": "6253",
+    "target_head": "9c477cdee833e199ddd39485b18cc3f0e613cc04",
+    "held_parent": "d4b3afa138d9778fd66081488adfc71211d90078",
+    "held_candidate": "7944040ea37b4eb5f3945c8356e304b4399557a3",
+    "held_candidate_tree": "ecf425fb591928338e3961f117fc9118cbf1c298",
+    "boundary": "The ordinary pending Build request contains a captured working draft. Reuse the shared claim handoff using the exact tuple after draft capture, retaining the locked current gate at opening. The claim, draft event and trace origin are atomic. External transaction authorization keeps the existing checked path.",
+    "fixed_response_build_pair": {
+      "control": "The parent arm withholds the shared handoff at claim_build_with_draft. Both arms send an ordinary source-required saved-dirty Build POST with no authored references. The draft differs from the saved page. Two ordered pages and one selected source passage feed a verified local writer sink. Reset the App fixture between arms.",
+      "parent": {
+        "commits": 2,
+        "select_tags": 34,
+        "mutation_tags": 6,
+        "full_turn_decodes": 3,
+        "full_turn_copies_through_writer_ready": 0,
+        "app_scopes_wall_ms": 86.2,
+        "local_post_to_writer_ready_ms": 749.251,
+        "operation_decodes": {
+          "durable_turn_claim": 2,
+          "authorize_pending_build_opening_with_prompt": 1
+        }
+      },
+      "candidate": {
+        "commits": 2,
+        "select_tags": 30,
+        "mutation_tags": 6,
+        "full_turn_decodes": 1,
+        "full_turn_copies_through_writer_ready": 0,
+        "app_scopes_wall_ms": 80.7,
+        "local_post_to_writer_ready_ms": 596.541,
+        "operation_decodes": {
+          "durable_turn_claim": 1,
+          "authorize_pending_build_opening_with_prompt": 0
+        }
+      },
+      "matched_jev_request_sha256_in_order": [
+        "e3c4d91350e7d9ba407ce0c7ca0316f6a2906a46ad8e4b31340781b10559b707",
+        "f5cd5697763575b49ffa92020b5c82afa9d3769877c21528d6c9eb2aa671286d",
+        "49a904ad6799ea4d89fc89082f486025de9a9d6604dbe6a19c27864ceb309edf",
+        "119efaa26588d2b889de0ff0016de37115a81d399d22d5ad1e4c6168fd41f11f"
+      ],
+      "matched_ordered_page_sha256": [
+        "261d548f33fc8d98e546bab13c0b89d311fa35aacdb57d67b18be558060fdc77",
+        "73d90812c3c8bf473384b4f0bca662d204393960a9c508f163d2abef95823545"
+      ],
+      "matched_passage_sha256": [
+        "30eed1e8919edce8abf2ffe67acd170b1b75bbdc141d83e84c48293dc28bf9c3"
+      ],
+      "matched_writer_packet_bytes": 7663,
+      "matched_writer_packet_sha256": "61c917f596ccc9175b217c64f2cdf95f7f2944e05d3723da1b2383dc21158377",
+      "limits": "One parent-first writer-off pair. The scoped counts establish work removed. End-to-end timing includes other work and order effects. No provider calls, Gold, or production impact."
+    },
+    "checks": {
+      "initial_exact_attempt": "One fixture assertion used a service field absent from the pending fixture result. The observed claim already rolled back. The corrected check reads the trace through AgentConversationService.",
+      "exact_head": "14 passed. Ordinary working-draft activation, stale root, BEFORE and AFTER capture-write substitution, rollback after acknowledged capture, external authorization fallback, legacy claim rollback and concurrency, no-draft opening, and shared inline acknowledgement.",
+      "held_composition": "7 passed. Fixed writer-off draft pair, working-draft opening and stale-root cases, cited draft recovery, Build restart from committed closure, distinct cited Plan second hop and anchored Play.",
+      "independent_review": "The first review requested trigger and external authorization coverage. Review of the updated exact head found no remaining actionable issues.",
+      "owned_app_cleaned_up": true
+    }
   }
 }

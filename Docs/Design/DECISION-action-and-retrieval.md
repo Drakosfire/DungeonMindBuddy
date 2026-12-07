@@ -745,20 +745,26 @@ The held Plan stack starts the same checkpoint at the first intent authorization
 
 The held fresh-claim owner decodes once under the claim lock and passes the
 private typed Turn and exact row acknowledgement to first authorization. Plan,
-Play, and pending Build without a working draft use this proof. App locks the
-current conversation and checks the root, provenance, and pending Rules state.
-It binds the first authorized request to a new durable checkpoint. Build keeps
-its exact prompt and authorization in the same transaction. A replaced root
-refuses provider authorization. Reclaim and lease changes use the existing
-owner. Draft capture writes a new Build image during claim and its opening
-still loads that image. Verify any future handoff against the post-capture
-image. [Plan proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6234) · [Play proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6245) · [Build proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6253)
+Play, and pending Build use this proof. App locks the current conversation
+and checks the root, provenance, and pending Rules state. It binds the first
+authorized request to a new durable checkpoint. Build keeps its exact prompt
+and authorization in the same transaction. A replaced root refuses provider
+authorization. Reclaim and lease changes use the existing owner.
+[Plan proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6234) · [Play proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6245) · [Build proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6253)
+
+Working-draft Build advances the claim proof to the exact row acknowledged
+after draft capture. The capture compares the prior root and verifies the
+resulting execution and final tuple. Claim, draft event, and trace origin
+commit together before the handoff is published. If the capture is changed
+or fails, all three roll back. Preserve the existing checked path for
+external authorization. [Working-draft proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6254)
 
 The held Plan mixed ballot recorded one full Turn decode at claim and zero
-in later measured App scopes through writer authorization. The no-draft Build
-pair verifies one decode at claim and zero at first authorization, with zero
-full copies through writer-ready. Maintain zero subsequent copies and decodes
-on the uninterrupted source path with ordered pages and a bounded passage.
+in later measured App scopes through writer authorization. The held Build
+pairs with and without a working draft each verify one decode at claim and
+zero at first authorization, with zero full copies through writer-ready.
+Maintain zero subsequent copies and decodes on the uninterrupted source
+path with ordered pages and a bounded passage.
 The Plan fixture also exercises Graph support on that ballot. Qualify writer
 outcomes and interruption at their own boundaries. [Combined traces and checks](../Reports/evidence/shared-retrieval-held-composition.json)
 
