@@ -1,255 +1,35 @@
-# Shared retrieval execution roadmap
+# Replace retrieval orchestration and prove the result
 
-**Objective 2 covers implementation and qualification.** Use the deployed observability study to justify each removal. Close a measurement gap when it could change the decision for the current slice. The [shared retrieval decision](../Design/DECISION-action-and-retrieval.md) governs behavior. The [Buddy product roadmap](ROADMAP-demo.md) owns product sequencing. Use the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md) for historical evidence and qualified wins.
+Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The replacement is planned. The retrieval goal and runtime releases remain paused. This roadmap supersedes the incremental queue in [#6202](https://github.com/Drakosfire/DungeonMindBuddy/pull/6202). Use its implementation evidence and prepared patches selectively. Never merge the stack as a prerequisite.
 
-**Top retrieval priorities.** [Restore the admitted Turn and remove redundant App work](#restore-the-admitted-turn-and-remove-redundant-app-work). Keep [passage-only retrieval and its existing qualification](#2-restore-passage-only-retrieval-and-proven-batching) as a release priority. Use the proven restorations and deletions before new performance experiments.
+## Starting evidence
 
-## Goal
+[Production #6161](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7459896272) verified exact passage reopening and anchored skips. Anchored Plan still made two Jev calls and ran related-catalog work. Play made one call. The [later traces](https://github.com/Drakosfire/DungeonMindBuddy/pull/6195#issuecomment-7461553949) show substantial pre-Jev delay even on Play. Different turns cannot price a rewrite.
 
-Make Buddy's one shared retrieval path fast across ordinary Build, Plan, and Play, with proof from Send through the saved reply. **Install and verify observability first. Then assume every step after Send is pointless latency until it earns its place.** A step earns its place by improving the context packet, enforcing a required invariant, or advancing the reply. Show why the user has to wait for it and use the cheapest equivalent implementation.
+Preserve MIND projections, exact passage and ranking implementations, the shared cap, typed decisions, citations, recovery facts, [observability](../Reports/REPORT-send-to-saved-reply-observability.md) and [benchmark evidence](../Reports/REPORT-retrieval-rebuilds.md). The [5.101 s isolated Build median](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7453847740) is a reference for the final comparison. It establishes no production median.
 
-Start each slice from freshly fetched `main`. Deliver one focused PR at a time. Verify and independently review each runtime slice, merge it, deploy it, and check the ordinary signed-in route before using it as the next baseline.
+## Delivery order
 
-## 1. Account for the turn from Send to saved reply
-
-The [step-by-step observability study](../Reports/REPORT-send-to-saved-reply-observability.md) is the first deliverable. Assemble an ordered ledger from the retained signed-in traces and the actual Build, Plan, and Play call paths. Give each step its owner, purpose, start and end boundary, occurrence count, exclusive elapsed time, overlapping work, and evidence link. Include explicit skipped, failed, and unknown stages. Reconcile the ledger to wall time and report clock uncertainty where browser and server measurements join.
-
-The study covers these boundaries:
-
-| Interval | Work to account for |
-| --- | --- |
-| Send to dispatch | Submit, request assembly, local conversation and draft work, and browser dispatch or visible pre-dispatch failure. |
-| Dispatch to first Jev | Server ingress, authentication, App admission and claim, intent input preparation, authorization, and wire dispatch. |
-| Every Jev round | Decision purpose, wire dispatch, headers, acknowledgement and response body capture. Account for intent before placement, shared source and Graph preparation, catalog and offer work, exact source reads, settlements, and preparation for the next decision. |
-| Every App boundary | Connection or pool wait, locked load and row transfer, decoding and validation, SQL write, acknowledgement, and commit. Include App reads made outside named settlement spans. |
-| Writer-ready to saved reply | Verified packet, writer wire dispatch and response, first usable fragment on the server and browser, first observed reply frame, terminal receipt, durable settlement, and saved reply rendered and reopened. |
-| Failure or recovery | Last recorded good mark, visible failure or recovery state, and correlation for each later attempt. |
-
-For each unresolved interval, identify the owning call and the smallest measurement that would assign its time. Add missing measurements at one owning boundary per PR. Use the existing trace and allowlisted metadata. Instrumentation adds **zero App reads, Core reads, durable writes, or provider calls**.
-
-**Exit evidence** requires a correlated ordinary signed-in source-required turn and anchored control on each of Build, Plan, and Play, plus one failed or interrupted turn. Retain the traces and deployment receipt. Show where the time went and which spans overlap. Quantify residual clock or measurement uncertainty. Unattributed work on the critical path keeps this objective open, even when every milestone is present.
-
-## 2. Restore passage-only retrieval and proven batching
-
-Use this order for passage acquisition. For each executable slice, obtain independent review on the exact head, merge, deploy, and verify the affected ordinary route before starting the next. Split an admission slice further if its discovery and acquisition owners need separate PRs. Keep the remaining sequence on the roadmap.
-
-| Order | First useful outcome | Check before advancing |
-| --- | --- | --- |
-| 1 | **Restore bounded recap geometry** in the shared producer using [#5319](https://github.com/Drakosfire/DungeonMindBuddy/pull/5319) and [#5320](https://github.com/Drakosfire/DungeonMindBuddy/pull/5320). Preserve exact byte ranges and split frontmatter, heading-free text, and played/planned boundaries correctly. | Check representative exact selectors and an ordinary source-required path. Trace whether the Q04 range becomes offerable and preserve citation reopening. Anchored controls still skip fresh preparation. |
-| 2 | **Enforce passage-only admission and acquisition.** Recover the Build and Play admission rules in one shared owner. Replace live recap body scans with bounded discovery and exact reads. Keep named and authored recap references as scope for bounded passage selection. Reuse existing exact proofs and qualified Graph evidence. | Zero whole-recap offers, reads, or provider inputs in ordinary Build, Plan, and Play, including reassembly across batches. Bound per-recap and packet bytes. Follow Q04 and Q09 through offer, grant, read and exact writer citation. Show which useful passages survive both nomination limits. Record unresolved evidence as partial. [Retained coverage](../Reports/REPORT-retrieval-rebuilds.md#retained-recap-passages-already-exist-for-the-two-historical-misses) |
-| 3 | **Priority · Close the near-whole recap gap.** Apply one per-recap budget before text acquisition across source passages and Graph support in Build, Plan, and Play. Bound how much substantive recap text any single span or the union of spans can expose. [Acceptance cases](#prevent-near-whole-recap-reads) | Replay the known large spans and adjacent ranges. In ordinary turns on all three surfaces, prove that a source read and Graph support cannot each spend a separate allowance against the same recap. Preserve required evidence and exact citation reopening. |
-| 4 | **Examine the remaining direct-source reads.** Selected published recap ranges already share an ordered Core scope across source revisions. Consecutive direct source choices share the connection and catalog but still refresh scope per source. Use [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523) only for remaining repeated work. | For fixed selections, preserve exact ordered citations and the verified prefix on interruption. Count Core reads, App SELECTs and commits, and dispatch-to-ready before choosing the next batch boundary. |
-| 5 | **Preserve progress from committed read facts.** Graph and source progress are derived from durable grants and outcomes across Build, Plan, and Play. | Keep zero standalone progress commits. Verify live activity while reads run and saved history after a partial batch and reload. The earlier [#5859](https://github.com/Drakosfire/DungeonMindBuddy/pull/5859#issuecomment-7400404083) append batching was an intermediate step. [Graph rollout](https://github.com/Drakosfire/DungeonMindBuddy/pull/6092#issuecomment-7441527640) · [Source rollout](https://github.com/Drakosfire/DungeonMindBuddy/pull/6095#issuecomment-7441947956) |
-
-### Prevent near-whole recap reads
-
-The current-main writer-off cohort recorded zero whole-recap requests and 164
-case-source pairs above the held substantive coverage limit. Q06 physically
-opened only two of eight required items. Its first ballot kept the exact
-request and top choices, then the host produced different lexical and Graph
-results. Use that fixed mixed ballot to qualify the shared cap and preserve its
-available witnesses across both acquisition families before another full run.
-[Current-main cohort](../Reports/REPORT-retrieval-rebuilds.md#current-main-lost-evidence-before-writer-packing)
-
-Take this as the next passage-acquisition slice, ahead of further direct-read
-tuning. A signed-in Build turn (`bec1d7df-8495-4085-b99d-ad5030a09018`) sent
-37 passages from 23 recap revisions. Longmont C1 Session 16 returned 5,674 of
-5,954 bytes in one passage. Session 14 returned 7,072 of 7,471 bytes across two
-adjacent passages. No result used a full-document selector. The current cap
-compares transferred bytes with the stored document length, so a range that
-skips a small prefix can still cover nearly the entire recap. Adding the
-exact ranges behind Graph support brought the turn to 194,374 distinct recap
-bytes across 47 revisions. [Current cap](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py)
-
-Use one shared coverage budget per turn and exact recap revision. Count the
-union of byte ranges against the substantive recap body, excluding frontmatter
-from the coverage denominator. Direct and lexical passages and Graph-backed
-support all spend from the same allowance. Enforce both a single-span limit and
-a cumulative limit at acquisition, with a separate count of physical transfer
-bytes. Keep exact scope and citation checks in place. When a bound excludes
-evidence, record partial coverage and keep the highest-value eligible support.
-Pin the numeric limits in the implementation PR against the named regression
-cases and retained evidence requirements.
-
-Deliver the publication basis first. Calculate the substantive start with the
-existing recap parser while exact bytes are already in memory. Seal the byte
-start, stored length, and content digest in verified Graph evidence for that
-source revision. Passage publication completeness is a separate fact. Prepare
-the same extent for existing revisions and check coverage before switching the
-reader. Reject an unknown or conflicting basis as partial. The automatic
-reader must use the loaded proof metadata and the existing pre-transfer check.
-It must add zero Core reads, whole-body hashes, or App writes per turn. Check
-whether eligible recovery can cross prior acquisitions and preserve the
-allowance at that boundary if it can.
-
-Run the [extent preparation command](../../scripts/prepare_recap_substantive_extents.py)
-for the managed World. Review the read-only `--world` receipt, then apply that
-exact plan digest with `--apply` on the same source basis. The publisher adds
-one context-only proof per missing extent. Existing passage pins and citation
-proofs stay at their original versions. Recheck the receipt on the resulting
-Graph head and require zero missing extents before enabling the reader. After
-an interrupted run, regenerate the plan from the current head to pick up the
-remaining sources.
-
-For oversized published sections, use their existing paragraph boundaries and
-group adjacent short paragraphs within one third of the source allowance or
-1 KiB, whichever is smaller. Leave sections that already fit intact. Preserve
-the original byte coordinates, planning boundaries, and 63-passage publication
-limit. A retained Q09 section of 2,963 bytes split into four exact passages.
-The three required excerpts fit in three passages totaling 2,214 bytes against
-the 2,491-byte allowance. Across the retained 48 recaps, replacing the oversized
-geometry yields 491 passage candidates. Keeping the old proofs alongside the
-new ones gives 500 candidates under Core's 512-candidate nomination ceiling.
-This establishes geometry. Ordinary nomination and writer evidence still have
-to qualify under the cap.
-
-Use the same preparation command with `--bounded-passages` to add smaller
-proofs within existing oversized passages. Core stores their search terms in
-the same publication transaction. The dry-run receipt counts the old and new
-candidates together. After a full extension batch, replan from the committed
-head to find any later missing proofs. Zero missing proofs alone cannot
-establish evidence coverage.
-
-An exact registered interval can still be missing from the searchable recap
-catalogue when its proof has no `recap_passage` annotation. If the generated
-passage ends in line breaks, publish its exact content through the existing
-extension owner with a shorter end coordinate, preserving its planning tag
-and the original proof. A rerun recognizes the replacement when its planning
-classification matches the generated passage.
-`unresolved_registered_passages` counts collisions without a free exact
-replacement after trimming terminal line breaks. Check the planned catalogue
-size against the ordinary search work limits before applying a plan.
-[Diagnosed publication omissions](https://github.com/Drakosfire/DungeonMindBuddy/blob/8ffd553d179352b84ae4bde151971a702a6d5c87/Docs/Reports/REPORT-retrieval-rebuilds.md#exact-lexical-replay-locates-thirteen-missing-intervals)
-
-The read-only compatibility check over the 48 retained sources planned 34
-distinct replacements, taking the reconstructed catalogue from 464 to 498
-passages. Each replacement preserved the parent's indexed terms. All three
-known publication gaps had an exact planned passage matching the original
-question's terms. Two other collisions remained unresolved. This check
-qualifies the ranges for publication. Read back the actual index and run the
-ordinary retrieval checks before claiming serving coverage.
-
-Qualify the Session 16 single span, the Session 14 adjacent ranges, and a mixed
-source-and-Graph case where either path alone fits and their union exceeds the
-limit. Verify exact surviving citations, the existing Q04/Q09 evidence checks,
-and the writer-ready packet on ordinary Build, Plan, and Play. Anchored controls
-still skip fresh acquisition. Keep the full writer-off cohort gate.
-
-The mixed-ballot ordering draft of [#5924](https://github.com/Drakosfire/DungeonMindBuddy/pull/5924)
-exercised the new path in three ordinary Build turns. It gained five required
-items and lost two. Keep the draft held. Isolate the Q06 discovery loss under
-the same selection and the Q08 Graph choice before repeating the cohort.
-Verify retention of prior required items alongside new evidence.
-[Ordinary comparison and next checks](../Reports/REPORT-retrieval-rebuilds.md#moving-selected-lexical-search-ahead-of-graph-reads)
-
-At the cap port, require Q03 to retain its five physically acquired items
-and Q09 to retain its seven before comparing final writer packets. Simply
-applying the allowance to main's recorded order loses four items across
-those two cases. Check exact per-item retention while holding admitted
-selections fixed. Keep Q06's separate nomination gap open and use the held
-72/72 cohort as the evidence reference. [Fixed range and order replay](../Reports/REPORT-retrieval-rebuilds.md#the-substantive-cap-changes-which-evidence-survives)
-
-Passage-only acquisition and the current raw-byte cap are live. The isolated
-Q04/Q09 qualification reached 12/12 evidence items and 722 exact reopens
-with the writer off. A later signed-in named recap check exposed direct
-ranking's redundant transfers. [#5892](https://github.com/Drakosfire/DungeonMindBuddy/pull/5892)
-returned the named quote and its exact citation across all three surfaces
-by ranking published terms before opening prose. [#5894](https://github.com/Drakosfire/DungeonMindBuddy/pull/5894)
-removed the final Jev ballot for a bounded draft-bound Build discussion.
-The live writer request was byte-identical. The fixed check removed nine
-commits and 98 SELECT tags before writer-ready. [#5896](https://github.com/Drakosfire/DungeonMindBuddy/pull/5896)
-then removed a locked reload, one Turn decode and three SELECT tags from
-Build claim. After closing the near-whole recap gap, prioritize the remaining
-measured opening and direct materialization costs. The full writer-off cohort
-still has to qualify the serving candidate.
-[Q04/Q09 writer-off qualification](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-passages-without-a-final-jev-vote) · [Production recovery and timing](../Reports/REPORT-retrieval-rebuilds.md#rank-direct-recap-passages-before-transfer)
-[Draft-bound Build comparison](../Reports/REPORT-retrieval-rebuilds.md#forward-bounded-build-passages-with-the-captured-draft)
-[Build claim work and skip-preparation control](../Reports/REPORT-retrieval-rebuilds.md#reuse-the-build-claim-readback-for-draft-capture)
-
-[#5898](https://github.com/Drakosfire/DungeonMindBuddy/pull/5898) reused
-the exact offer digests after Core admission. The pinned warm fold fell
-from 529 to 33 ms without changing the offer catalog. All three live surfaces
-reopened support. Keep Core admission and selected reads separate in
-critical-path accounting. The Play source smoke still constructed a
-204,265-byte writer request for the same named recap question.
-[Shared offer qualification and remaining work](../Reports/REPORT-retrieval-rebuilds.md#reuse-immutable-graph-offer-digests-across-surfaces)
-[Direct recap evidence](../Reports/REPORT-retrieval-rebuilds.md#direct-choices-open-published-recap-passages) · [Named lexical evidence](../Reports/REPORT-retrieval-rebuilds.md#named-recap-lexical-discovery-uses-published-ranges) · [Selected body owner evidence](../Reports/REPORT-retrieval-rebuilds.md#selected-body-transactions-reuse-the-current-owner)
-
-If an external dependency holds a passage slice, record the exact gate and take the next independent priority. Return to the held slice when it clears. The App work below can proceed independently where it preserves passage scope, evidence coverage and recovery. [Decision and verification boundaries](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps) · [Benchmarks and surviving mechanisms](../Reports/REPORT-retrieval-rebuilds.md#serving-branch-recovery-sweep)
-
-Use the [ordinary retrieval decision table](../Design/DECISION-action-and-retrieval.md#ordinary-retrieval-decision-table) to follow the anchored and source-required routes, find the measured owner of each step, and identify what still needs a matched check. The table links the surviving production wins and the open writer-off cohort and second-hop gates.
-
-Use the completed [locked selected-source batch closure](../Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure) as a comparison example. After restoration, pick subsequent slices by measured foreground wait, frequency and removable complexity. For mechanical changes hold selected work fixed and count reads, scans, validations, SQL statements, writes, commits, acknowledgements, and model calls. Preserve exact packet and citation output. Have an independent Codex subagent challenge both what the slice removes and what it retains. Record the challenge and disposition in the PR.
-
-Delete unearned work. Reuse still-valid proofs and relevant evidence. Batch or overlap necessary work. Use warming, client staging, or background execution when the comparison shows lower user wait and preserves access, freshness, and recovery. Measure misses, invalidation, and contention for background work. Keep anchored turns free of fresh acquisition and keep source preparation shared across all three surfaces. Record the measured win, preserved invariants, and regression check in the [retrieval audit](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins).
-
-### Restore the admitted Turn and remove redundant App work
-
-**Shipped prerequisite.** [#6080](https://github.com/Drakosfire/DungeonMindBuddy/pull/6080#issuecomment-7440681036) restored the [#5284](https://github.com/Drakosfire/DungeonMindBuddy/pull/5284) deletion in shared App trace append. Q06 retained 13 controller response snapshots without historical source references. Keep zero execution reconstructions for eligible snapshots, exact trace reload, and stale-claim refusal as regression checks. Preserve execution proof where prompts, Graph evidence, authored-reference evidence, or same-Turn retry references depend on the current ledger.
-
-Use this queue for the next focused PRs from fetched `main`. Where a concrete dependency holds a slice, take the next independent slice and return when it clears. Preserve the deployed trace and existing production acceptance gates.
-
-1. **Restore the guarded in-memory Turn, starting with the Build ballot.** Restore the owner from [#5303](https://github.com/Drakosfire/DungeonMindBuddy/pull/5303) and reuse the surviving Build and Plan handoffs. Keep one private typed prefix per attempt. Check current claim, access, and the exact durable checkpoint. Validate and persist only the new events and advance memory after commit acknowledgment. Reconstruct from the committed checkpoint for recovery. On an uninterrupted Q06-shaped run, require zero routine full reloads after admission at each restored boundary, count full copies as well as decodes, and identify boundaries that still reload. The isolated Q06 at `70eefc4da326` recorded **39 Turn decodes** in the disjoint App bucket and **52** across the retained writer-ready trace. [State ownership and recovery](../Design/DECISION-action-and-retrieval.md#keep-the-admitted-prefix-in-memory-between-steps) · [Retained cohort receipt](https://github.com/Drakosfire/DungeonMindBuddy/blob/b7a8c17aaef1407fc180902908dc6232fdd6e24e/Docs/Reports/evidence/shared-recap-integrated-cohort-70eefc4da32.json)
-2. **Shipped · Remove standalone source and Graph progress commits.** The earlier isolated Q06 paid **18 commits and 192 ms** in these App windows. Graph's fixed writer-off comparison cut two progress commits to zero. Its signed-in checks covered saved outcomes in Build, Plan and Play, including partial Graph progress in Plan. Source's retained serving telemetry showed zero standalone progress commits across all three surfaces, with partial and complete outcomes in Build and Play. The receipts establish removed work and ordinary-route behavior. Keep zero standalone progress commits, live activity during reads, and accurate partial history after reload as regression checks. [Graph rollout](https://github.com/Drakosfire/DungeonMindBuddy/pull/6092#issuecomment-7441527640) · [Source rollout](https://github.com/Drakosfire/DungeonMindBuddy/pull/6095#issuecomment-7441947956) · [Readback owner](../../src/application_state/agent_conversation/native_replay.py)
-3. **Batch compatible reads authorized by the same ballot.** Share locked admission and settlement across selected saved pages, direct-source reads, and body passages. One Q06 ballot covered **two saved pages, 29 direct-source reads, and 19 body passages that opened**. Prove fewer locks, full decodes, checks, and commits with the same ordered evidence. Commit grants before I/O, retain exact pins and current access per item, and commit individual outcomes after I/O, including partial failures. [Selected-read dispatcher](../../apps/live_control_server/services/plan_jev_driver.py)
-4. **Delete repeated prefix proofs.** Use the guarded checkpoint for admitted saved-page selections and validate new grant events against the admitted prefix. Delete the repeated full execution hashes around the saved-page read and duplicate old-prefix proof work for grants. Keep refusal on changed pointer, attempt, revision, access, or expiry. Count whole-Turn hashes, copies, and decodes. [Saved-page owner](../../src/application_state/agent_conversation/service.py) · [Held SDK-entry comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/6061#issuecomment-7440048613)
-
-The Q06 counts describe the isolated run. [#6058](https://github.com/Drakosfire/DungeonMindBuddy/pull/6058#issuecomment-7439894309) subsequently removed the duplicate protected response on live Build. Keep the exact response that selection verifies. Use short fixed-response checks with exact request and writer bytes, ordered evidence, citation reopens and the changed failure boundary. The passage and final production gates still apply.
+After resumption, start from fetched main. Deliver one reviewable outcome at a time. Coordinate entry points with the Plan/Play owner. Reuse existing fixtures and receipts. Each executable PR gets focused failure checks and independent review at its actual head. Keep release and live workflow requirements. Stop for a failed invariant or evidence that changes the next decision. Reserve full qualification for the integrated result.
 
 <a id="high-priority-after-redundant-work-removal--keep-live-retrieval-state-in-memory"></a>
 
-### Keep live retrieval state in memory across remaining handoffs
+### 1. Own the attempt and the opening
 
-Carry the typed, admitted state through the shared retrieval path while the active attempt can prove that it is current. Remove duplicate passes before carrying their outputs forward. Use [#5778](https://github.com/Drakosfire/DungeonMindBuddy/issues/5778) for measured handoffs across Build, Plan and Play until the design's reconstruction criteria are met. [State ownership and recovery](../Design/DECISION-action-and-retrieval.md#keep-the-admitted-prefix-in-memory-between-steps)
+Route ordinary Build, Plan and Play through one claim, intent and continuation owner. Reuse the existing native loop where it fits. Move destination policy behind edit intent. Remove displaced opening dispatches as callers move. Carry the typed checkpoint through writer admission. Use [#6259](https://github.com/Drakosfire/DungeonMindBuddy/pull/6259) for the anchored Plan lesson.
 
-**Restore proven removals first.** Start from the retained performance wins and follow the ordinary serving callers. Prioritize any returned JSON round trip, full-prefix reload, or duplicate proof, catalog construction, or storage operation that a previous slice already removed. Confirm the present caller and the earlier ownership proof, then delete the duplicate at the shared owner. Carry typed state within the active claim when that same proof still holds. Record which prior change supplied the proof and how the current regression check reaches the route. [Retained work removals](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
+**Stop at the first working vertical path.** With fixed responses, compare the same read-only request and equivalent saved context through each ordinary entry. Require one intent decision at most, zero placement, related catalog, fresh source or Graph work, one runtime Turn decode at claim and zero subsequent full decodes or copies. Verify a real edit still resolves placement and a stale claim cannot advance. Fix divergence here.
 
-For a mechanical restoration, use a short matched writer-off check for exact packets, evidence and work counts, a targeted check for the relevant failure boundary, and one ordinary signed-in check per affected route. Repeat only when a named result would change the decision. Reserve the full cohort for changed retrieval decisions and final serving acceptance.
+### 2. Close the evidence loop
 
-The first reuse slice, #5797, is live. The Build recap carried the committed response into both selection recordings, with **zero full Turn decodes** and **21 SELECT tags each** versus 23 in the prior trace. Both still committed once per recording. Total selection wait was almost equal, and the prior recap reached verified writer-ready faster (**37.727 s** versus **68.693 s**, both on the POST clock). Keep both live receipts and the fixed-input proof of the work removed. [Matched checks and production intervals](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-committed-response-into-selection)
+Connect shared preparation, direct and Graph acquisition, compatible grants and outcomes, and the writer packet. Reuse [bulk lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6250) and [batched nomination](https://github.com/Drakosfire/DungeonMindBuddy/pull/6258) where applicable. Delete redundant adapters, proof passes and progress writes alongside adoption.
 
-1. **Shared writer binding deletions are live.** #5800 reuses the prefix binding across work and evidence projection. #5802 binds the prospective authorized execution once and passes it to packet verification and persistence. The fixed pairs kept exact writer packets and work counts. Treat the earlier **6.302 s** as a verifier envelope and retain the faster and slower live witnesses. [Deployed evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-complete-writer-execution-once)
-2. **The writer work handoff is live.** #5804 carries the composed digest through the SDK callback while the work basis still matches and leaves exact packet proof with App. The Build recap's commitment span went from **580.8 ms to 0.1 ms**. The same question reached writer-ready **8.996 s later**, with longer wait before composition and during client setup. [Matched comparison and production partition](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-composed-writer-work)
-3. **The guarded checkpoint at writer admission is live.** #5807 removed one full decode and three SELECTs in the signed-in source and anchor controls. A first source run renewed its claim after final selection and took ordinary durable load. The fixed writer-off runs removed the same operations with exact packets and showed a small increase in total elapsed time. [Signed-in comparisons and lease fallback](../Reports/REPORT-send-to-saved-reply-observability.md#after-guarding-the-committed-writer-selection)
-4. **The direct-source grant handoff is live.** #5809 removed one full Turn decode and two SELECTs from guarded Build observation. Plan and Play reached the shared producer with their existing settlement paths. The three signed-in recaps reopened all ten citations. [Source route and timing evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-direct-source-grant-into-observation)
-5. **One admitted proof for the direct-source grant is live.** #5812 removed three full JSON owner passes in matched Build replays and the ordinary signed-in witnesses reopened ten citations. [Grant measurement](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-direct-source-grant-once)
-6. **The historical checkpoint removal survives.** [#5511](https://github.com/Drakosfire/DungeonMindBuddy/pull/5511) restored the locked Turn reuse from [#5285](https://github.com/Drakosfire/DungeonMindBuddy/pull/5285). The ordinary private append still passes its admitted Turn to persistence, the Plan session owns its locked Turn, and open callbacks that receive a mutable Turn keep the durable reread.
-7. **The writer prefix round trip is gone.** [#5815](https://github.com/Drakosfire/DungeonMindBuddy/pull/5815) removed the extra execution JSON encode and decode before the Build and Play prefix binding. All 13 signed-in citations reopened. The fixed component did less work and live turns took longer. [Fixed and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-decoded-writer-prefix)
-8. **The duplicate Build work codec is gone at validated boundaries.** [#5817](https://github.com/Drakosfire/DungeonMindBuddy/pull/5817) removed two extra round trips on the ordinary Build writer path. The exact writer packet and work counts matched. Live Build reopened all four citations. [Fixed and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-bound-build-work-projection)
-9. **Shared host composition binds once.** [#5819](https://github.com/Drakosfire/DungeonMindBuddy/pull/5819) removed one binding across Build, Plan and Play with exact fixed packet or composition parity and 13/13 live reopens. [Fixed and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-shared-writer-composition-once)
-10. **One source view per navigation operation.** [#5821](https://github.com/Drakosfire/DungeonMindBuddy/pull/5821) removed repeated Turn bindings and extent scans from source offers and selection validation. The matched bytes and 11/11 live reopens survived. Live turns were slower. [Fixed and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-source-navigation-view)
-11. **One pinned Core catalog for capture and offers.** [#5828](https://github.com/Drakosfire/DungeonMindBuddy/pull/5828) removed one enumeration in the matched lexical path, with identical Jev and writer bytes and zero anchored enumerations. All 15 signed-in links reopened, including one Play retry after an intervening release. This leaves the large Play lexical capture unexplained. [Fixed and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-sharing-the-pinned-core-source-catalog)
+**Stop at the recovery boundary.** Replay the fixed Q06 shape with two saved pages, 29 direct selections and 19 opened sections. Compare ordered evidence, packet, citation identities, SQL, grants, batches, commits, decodes and copies. Require zero standalone progress commits and no routine full reloads. Interrupt after grant and during partial acquisition. Reopen committed progress, resume outstanding work without duplicate effects, reject revoked access and check an ambiguous provider outcome. Verify Q04/Q09 witness survival and combined Graph plus passage limits. Synthetic parity cannot establish corpus coverage.
 
-12. **One construction per verified source member.** [#5837](https://github.com/Drakosfire/DungeonMindBuddy/pull/5837) restored #5326 to `main`, preserving body-before-presentation checks. The fixed lexical replay cut three metadata parses per member, with identical member, Jev and writer bytes and zero anchored constructions. [Fixed and live measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-restoring-one-construction-per-source-member)
+### 3. Finish with demolition and proof
 
-13. **Typed Graph assertion validation.** [#5841](https://github.com/Drakosfire/DungeonMindBuddy/pull/5841) restored #5323 while retaining the complete nested proof before compaction. The fixed Plan pair removed the codec with identical saved locators and model requests. The signed-in Graph citation reopened on all three surfaces. The live exact-history receipt warning and timing limits are recorded separately. [Fixed and served evidence](../Reports/REPORT-send-to-saved-reply-observability.md#after-restoring-typed-graph-assertion-validation)
+**Demolition is measured on the final tree.** Pin the starting and final SHAs. Trace each ordinary caller from submit through writer admission. Record the old symbols, their replacements, removed callers and remaining exceptions with reasons. Inspect PlanJevHarness, PlayJevHarness, Build orchestration, PlanJevDriver and native_retrieval_runtime by responsibility. Require one reachable retrieval loop, zero competing surface schedulers, zero legacy fallback branches for ordinary turns and zero duplicate catalog or full-prefix passes. Remove dead code, temporary switches and obsolete tests. Report net runtime lines and operation counts alongside the call paths. Renaming a wrapper earns no deletion credit.
 
-14. **One locked owner for selected Graph observation.** [#5846](https://github.com/Drakosfire/DungeonMindBuddy/pull/5846) removed four full Turn codecs in the fixed pending Build observation. Build, Plan and Play share its event constructor. The prospective suffix validation, current claim and access, and exact grant and observation checks remain. [Fixed and serving receipts](../Reports/REPORT-send-to-saved-reply-observability.md#after-reusing-the-locked-graph-observation-owner)
+**Proof runs after deletion.** On the integrated candidate run the registered writer-off cohort once with pinned corpus, Graph, model, prompts, budgets and timing boundaries. Require 15/15 packets, 72/72 evidence, every offered citation reopened exactly, zero whole or over-cap recap reads and median dispatch to verified writer-ready ≤6.54 s. Target six seconds. Report slowest case and per-case packet bytes, Jev calls, batches, commits, full decodes and copies. Missing counters are unknown. Preserve failures and explain differences from the reference before claiming a gain.
 
-15. **Index acquired extents for the current offer pass.** [#4547](https://github.com/Drakosfire/DungeonMindBuddy/pull/4547) kept identical ordered offers on 21 paired calls and kept the Jev and writer hashes on two frozen cases. The wall-clock samples had large outliers. #5821 shared the acquired view but left the per-candidate scan and repeated identity decoding. The restored index uses the exact artifact, revision and body digest and retains enclosure by a single extent, the Plan full-document exception, and Event-only and lexical nominations. It is rebuilt on a new offer pass. [Historical serving branch](https://github.com/Drakosfire/DungeonMindBuddy/commit/da162481350ae3e4000f562fc109555f064f90b7) · [Shared offer producer](../../apps/live_control_server/services/corpus_source_navigation.py)
-
-16. **Bind the lexical search owner once per transaction.** Each of the grant and observation reuses the admitted Build Turn and the joined source settlement. Core I/O remains between independent, current-claim App transactions. A generic callback keeps detached validation. The fixed source pair removed six full Turn codecs with identical ordered evidence and provider inputs, and the anchored control still skipped search. [Design and matched measurements](../Reports/REPORT-send-to-saved-reply-observability.md#after-binding-the-lexical-source-owner-once)
-
-Ship one handoff per PR. Use a fixed-input writer-off comparison with identical Jev requests, ordered source grants and observations, writer-ready bytes and exact citation reopens. Count full-state loads, encodes and validations, storage round trips, bytes transferred and durable commits. Compare dispatch to verified writer-ready against the serving parent. On the ordinary signed-in paths, verify source-required evidence and anchored preparation skips. Verify that a rolled-back suffix stays out of subsequent inputs, an interrupted turn recovers from the committed checkpoint, changed execution invalidates the retained prefix, and lost claim or revoked access refuses admission. Independently review, merge and deploy before taking the next boundary. The full acceptance gates below still apply.
-
-## 3. Qualify the deployed result
-
-Keep retrieval measurements **writer-off** at the verified writer-ready packet. Separately measure Send to first usable reply and Send to saved render through ordinary production turns. Compare with the serving parent and last qualified baseline using matched surfaces, inputs, corpora, models and timing boundaries. Keep failures and slow cases visible. Keep Gold local.
-
-The goal completes when the shared path is live on Build, Plan and Play, anchored turns skip fresh acquisition, and a genuine second hop adds used evidence. The registered cohort must reach **15/15 writer-ready packets**, cover **72/72 required evidence items**, reopen **every offered citation exactly**, and achieve **median dispatch to verified writer-ready ≤6.54 s**, with six seconds as the target. Report the slowest case, per-case packet size, Jev calls, source batches, durable commits, and the timing boundary. Link the deployment receipt, correlated traces, and measured removals from the shared design.
-
-**Current registered check.** On `66fc64e9530`, Build reached 15/15
-writer-ready and 4,005 exact reopens with **53/72** required items at a **9.248 s**
-median. Q06 was slowest at 12.755 s. This pin predates the deployed ballot
-counting optimization. Preserve the held 72/72 as the coverage reference and
-keep the cross-surface, second-hop, recovery and latency gates open.
-[Current evidence and per-case counts](../Reports/REPORT-retrieval-rebuilds.md#current-main-lost-evidence-before-writer-packing)
-
-## Evidence at the pause
-
-The [cross-surface coverage and gate check](../Reports/REPORT-send-to-saved-reply-observability.md#cross-surface-coverage-and-remaining-verification) updates this historical checkpoint. It links all six ordinary controls. The [joined Plan reload](../Reports/evidence/live-plan-joined-reload-7a1e08b7189.json) adds the original Send, the detached worker, recovery reads and the saved DOM on the same reply. Preserve unresolved measurements as limits on the claims they affect.
-
-- **Objective 1 remains open.** The earlier signed-in production run covered all six ordinary controls, saved and reopened each reply, and captured interrupted Plan and Play turns. Its trace retention dropped some ordinary spans. The later Build replay exposes a 32.4 s interval between the fourth Jev body and the fifth dispatch. Named App spans cover 16.9 s. The 15.5 s outside those spans includes source work and uncovered host work. Even App binding reads can occur outside these spans. The first ledger should reconcile this interval, then check the matching boundaries on Plan and Play. [Cross-surface production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/5502#issuecomment-7337932209) · [Later Build replay](https://github.com/Drakosfire/DungeonMindBuddy/pull/5522#issuecomment-7346718180)
-- **Component savings are recorded.** At the pause, `5ef3400eac` was serving. The same Build question recorded 159 fewer SELECTs and 53 fewer explicit read-only commits after the World ownership slice. The replay still took 106.5 s to saved render versus 94.2 s on its serving parent. [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/46889262363) · [Measured wins](../Reports/REPORT-retrieval-rebuilds.md#qualified-retrieval-performance-wins)
-- **Selected-body batching is held at review.** The open PR matched all 16 selected Q09 bodies in a fixed-input component comparison. Reassess its current code and matched route evidence before selecting it as a slice. [#5523](https://github.com/Drakosfire/DungeonMindBuddy/pull/5523)
-- **The full writer-off gate remains open.** The retained ordinary Build cohort at #5376 reached 15/15 and reopened 3,139 citations, with 70/72 required evidence and a 7.871 s median. Later ordinary Q04 and Q09 captures covered their 12 required items. Their two-case scope leaves cohort-wide coverage and latency open. [Retained comparisons](../Reports/REPORT-retrieval-rebuilds.md#measurements-and-evidence-inventory)
+Once release is authorized, verify the deployed revision and activation. Use signed-in Enter for anchored and source-required controls across Build, Plan and Play capabilities, including both contexts if the UI consolidates. Require a cited second hop contributing new evidence on each, exact reopening, shared cap enforcement and an interrupted recovery. Compare matched timings from Send through saved reply, separating pre-Jev, provider, host, writer-ready and display. Keep shortcuts separate. Clean up owned test chats. Record the deletion inventory, production receipt, regressions and remaining uncertainty in the [audit](../Reports/REPORT-retrieval-rebuilds.md). Close only when both demolition and proof pass.

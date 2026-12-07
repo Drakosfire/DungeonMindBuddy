@@ -19,7 +19,7 @@ The [conversation roadmap](ROADMAP-conversation-experience.md) sequences prose d
 ## Shared retrieval
 
 The [shared retrieval execution roadmap](ROADMAP-shared-retrieval.md) records
-the Build, Plan, and Play goal, the observability-first delivery sequence, and
+the shared execution owner, staged validation, deletion criteria, and
 the production acceptance evidence required to finish.
 
 ## Independent authorities
