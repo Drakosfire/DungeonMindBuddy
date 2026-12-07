@@ -64,6 +64,21 @@ class TargetGuardTests(unittest.TestCase):
                 driver.main()
         self.assertEqual(exc.exception.code, 2)
 
+    def test_conversation_benchmark_rejects_dirty_or_missing_fixture(self):
+        for rows, existing in (([], 0), ([(driver._world(RUN_ID, 0), "some-id")], 1)):
+            connection = mock.MagicMock()
+            connection.execute.return_value.fetchall.return_value = rows
+            connection.execute.return_value.fetchone.return_value = (existing,)
+            with self.subTest(rows=rows, existing=existing), \
+                 mock.patch.object(driver, "_marker", return_value=(32, "head")), \
+                 mock.patch.object(driver, "_server_info", return_value=("19.0", "head", 1)), \
+                 mock.patch.object(driver.psycopg, "connect") as connect, \
+                 mock.patch.object(driver, "AgentConversationService") as service:
+                connect.return_value.__enter__.return_value = connection
+                with self.assertRaisesRegex(SystemExit, "untouched synthetic starting fixture"):
+                    driver._conversation_run(SAFE_DSN, RUN_ID, 1, 1)
+                service.assert_not_called()
+
 
 class RestoreAdaptationTests(unittest.TestCase):
     def test_only_expected_preamble_setting_is_removed(self):
@@ -84,6 +99,23 @@ class RestoreAdaptationTests(unittest.TestCase):
             self.assertIn("failed app runs: 1", report)
             self.assertIn("APP-STATE service matrix complete (3 repeats at 1/8/32 clients): no", report)
             self.assertIn("Synthetic fixture restore parity complete: no", report)
+            self.assertIn("Conversation lifecycle matrix complete (3 repeats at 1/8/32 clients): no", report)
+
+    def test_conversation_matrix_requires_all_operation_samples(self):
+        samples = []
+        for major in ("16", "19"):
+            for clients in (1, 8, 32):
+                for repeat in (1, 2, 3):
+                    samples.append({
+                        "event": "conversation_benchmark", "server_version": f"{major}.0",
+                        "clients": clients, "repeat": repeat, "iterations_per_client": 10,
+                        "lifecycles": clients * 10, "errors": [],
+                        "operations": {name: {"count": clients * 10, "p95_ms": 1.0}
+                                       for name in ("read", "accept", "claim", "trace_start", "trace_incomplete", "interrupt")},
+                    })
+        self.assertTrue(summary._full_conversation_matrix(samples))
+        del samples[0]["operations"]["claim"]
+        self.assertFalse(summary._full_conversation_matrix(samples))
 
 
 if __name__ == "__main__":

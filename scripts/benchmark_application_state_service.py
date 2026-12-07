@@ -14,7 +14,8 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from urllib.parse import urlparse
-from uuid import UUID, uuid5
+from datetime import UTC, datetime
+from uuid import UUID, uuid4, uuid5
 
 import psycopg
 
@@ -22,6 +23,11 @@ from application_state.cli import _alembic_head, upgrade_to_head
 from application_state.config import load_runtime_dsn
 from application_state.content.service import create_plan, get_plan, list_plans, update_plan_metadata
 from application_state.naming import database_name_from_dsn
+from application_state.agent_conversation import AgentConversationService
+from application_state.agent_conversation.types import (
+    ConversationCommand, HistoricalReference, SubmittedGraphRequestIntentV1,
+    SubmittedTurnIntentV1, TurnFailure, TurnProvenance, TurnSubmission,
+)
 
 DATABASE_NAME = "buddy_pg_major_benchmark"
 DATABASE_USER = "bench"
@@ -32,6 +38,7 @@ RUN_ID_ENV = "DMB_PG_MAJOR_BENCHMARK_RUN_ID"
 MARKER_SCHEMA = "codex_pg_major_benchmark"
 CAMPAIGN_PREFIX = "codex-pg-major-"
 MAX_ROWS = 50_000
+CONVERSATION_CLIENTS = 32
 
 
 def _dsn() -> tuple[str, str]:
@@ -62,6 +69,10 @@ def _dsn() -> tuple[str, str]:
 
 def _campaign(run_id: str) -> str:
     return f"{CAMPAIGN_PREFIX}{run_id}"
+
+
+def _world(run_id: str, client_id: int) -> str:
+    return f"{CAMPAIGN_PREFIX}{run_id}-world-{client_id:02d}"
 
 
 def _server_info(dsn: str) -> tuple[str, str, int]:
@@ -106,7 +117,24 @@ def _fingerprint(dsn: str, run_id: str) -> tuple[int, str]:
             """,
             (_campaign(run_id),),
         ).fetchall()
-    encoded = json.dumps(rows, separators=(",", ":"), default=str).encode("utf-8")
+        worlds = [_world(run_id, i) for i in range(CONVERSATION_CLIENTS)]
+        conversation_rows = {}
+        for table, ordering in (
+            ("world_state", "world_id"),
+            ("conversation", "world_id, conversation_id"),
+            ("command_receipt", "world_id, command_id"),
+            ("turn", "world_id, turn_id"),
+        ):
+            conversation_rows[table] = connection.execute(
+                f"SELECT to_jsonb(t) FROM agent.{table} t WHERE world_id = ANY(%s) ORDER BY {ordering}",
+                (worlds,),
+            ).fetchall()
+        conversation_rows["turn_context_trace"] = connection.execute(
+            """SELECT to_jsonb(x) FROM agent.turn_context_trace x
+               JOIN agent.turn t ON t.turn_id=x.turn_id
+               WHERE t.world_id=ANY(%s) ORDER BY x.turn_id,x.attempt""", (worlds,)
+        ).fetchall()
+    encoded = json.dumps({"plans": rows, "conversations": conversation_rows}, separators=(",", ":"), default=str).encode("utf-8")
     return len(rows), hashlib.sha256(encoded).hexdigest()
 
 
@@ -150,6 +178,17 @@ def _prepare(dsn: str, run_id: str, row_count: int) -> None:
             campaign_id=campaign_id,
             document_id=document_id,
         )
+
+    conversation_service = AgentConversationService()
+    for index in range(CONVERSATION_CLIENTS):
+        world = _world(run_id, index)
+        pointer = conversation_service.get_world_pointer(world)
+        conversation_service.new_conversation(ConversationCommand(
+            world_id=world,
+            command_id=uuid5(namespace, f"conversation-{index}"),
+            expected_pointer_revision=pointer.revision,
+            expected_active_conversation_id=pointer.active_conversation_id,
+        ))
 
     with psycopg.connect(dsn) as connection:
         connection.execute("ANALYZE content.work_object")
@@ -203,6 +242,110 @@ def _socket_observation() -> dict[str, int | str]:
                 states["time_wait"] += 1
     states["tcp_tw_reuse"] = Path("/proc/sys/net/ipv4/tcp_tw_reuse").read_text(encoding="utf-8").strip()
     return states
+
+
+def _conversation_run(dsn: str, run_id: str, clients: int, iterations: int) -> int:
+    """Measure fixed synthetic turn/trace lifecycles, with one World per client."""
+    _, marker_revision = _marker(dsn, run_id)
+    server_version, schema_revision, database_bytes = _server_info(dsn)
+    if marker_revision != schema_revision:
+        raise SystemExit("Synthetic benchmark marker revision does not match APP-STATE head")
+    worlds = [_world(run_id, index) for index in range(clients)]
+    with psycopg.connect(dsn) as connection:
+        rows = connection.execute(
+            "SELECT world_id, active_conversation_id FROM agent.world_state WHERE world_id=ANY(%s) ORDER BY world_id",
+            (worlds,),
+        ).fetchall()
+        existing = connection.execute(
+            "SELECT count(*) FROM agent.turn WHERE world_id=ANY(%s)", (worlds,)
+        ).fetchone()[0]
+    if [row[0] for row in rows] != worlds or any(row[1] is None for row in rows) or existing:
+        raise SystemExit("Conversation benchmark requires its untouched synthetic starting fixture")
+
+    started = [0.0]
+    start = threading.Barrier(clients + 1, action=lambda: started.__setitem__(0, time.perf_counter()), timeout=60)
+    operation_names = ("read", "accept", "claim", "trace_start", "trace_incomplete", "interrupt")
+
+    def worker(index: int, conversation_id: UUID) -> tuple[dict[str, list[float]], list[dict[str, str]]]:
+        timings = {name: [] for name in operation_names}
+        errors = []
+        service = AgentConversationService()
+        world = worlds[index]
+        intent = SubmittedTurnIntentV1(
+            world_id=world, client_thread_id="benchmark", message="synthetic question",
+            surface_id="index", surface_instance_id="index-home", client_work_state="none",
+            primary_work=None, graph_request=SubmittedGraphRequestIntentV1(mode="none"),
+            graph_selection=None,
+        )
+        provenance = TurnProvenance(
+            world_id=world, surface_resolution="resolved", surface_id="index",
+            primary_work=HistoricalReference(resolution="absent"),
+            selected_object=HistoricalReference(resolution="absent"),
+        )
+
+        def timed(name: str, fn):
+            before = time.perf_counter()
+            value = fn()
+            timings[name].append((time.perf_counter() - before) * 1000)
+            return value
+
+        start.wait()
+        try:
+            for _ in range(iterations):
+                conversation = timed("read", lambda: service.get_conversation(world, conversation_id))
+                turn = timed("accept", lambda: service.accept_turn(TurnSubmission(
+                    world_id=world, conversation_id=conversation_id, idempotency_key=uuid4(),
+                    expected_conversation_revision=conversation.revision, user_text=intent.message,
+                    submitted_intent_v1=intent, provenance=provenance,
+                )))
+                turn = timed("claim", lambda: service.begin_turn(
+                    world, conversation_id, turn.turn_id, expected_revision=turn.revision,
+                ))
+                identity = dict(world_id=world, conversation_id=conversation_id, turn_id=turn.turn_id,
+                                expected_revision=turn.revision, attempt=turn.attempt, trace_id=uuid4())
+                timed("trace_start", lambda: service.start_context_trace(**identity, started_at=datetime.now(UTC)))
+                timed("trace_incomplete", lambda: service.mark_context_trace_incomplete(
+                    **identity, failure_code="synthetic_benchmark"))
+                timed("interrupt", lambda: service.fail_turn(TurnFailure(
+                    world_id=world, conversation_id=conversation_id, turn_id=turn.turn_id,
+                    expected_revision=turn.revision, failure_code="synthetic_benchmark",
+                ), interrupted=True))
+        except Exception as exc:
+            errors.append({"client": str(index), "type": type(exc).__name__, "message": str(exc)[:500]})
+        return timings, errors
+
+    with ThreadPoolExecutor(max_workers=clients) as executor:
+        futures = [executor.submit(worker, index, row[1]) for index, row in enumerate(rows)]
+        start.wait()
+        results = [future.result() for future in futures]
+        elapsed = time.perf_counter() - started[0]
+    combined = {name: [] for name in operation_names}
+    errors = []
+    for timings, worker_errors in results:
+        errors.extend(worker_errors)
+        for name in operation_names:
+            combined[name].extend(timings[name])
+    expected = clients * iterations
+    if elapsed <= 0 or any(len(values) != expected for values in combined.values()):
+        errors.append({"client": "all", "type": "IncompleteWorkload", "message": "missing completed operations"})
+    with psycopg.connect(dsn) as connection:
+        turns, traces = connection.execute(
+            """SELECT (SELECT count(*) FROM agent.turn WHERE world_id=ANY(%s) AND status='interrupted'),
+                      (SELECT count(*) FROM agent.turn_context_trace x JOIN agent.turn t ON t.turn_id=x.turn_id
+                       WHERE t.world_id=ANY(%s))""", (worlds, worlds),
+        ).fetchone()
+    if (turns, traces) != (expected, expected):
+        errors.append({"client": "all", "type": "PersistenceMismatch", "message": f"turns={turns}, traces={traces}, expected={expected}"})
+    print(json.dumps({
+        "event": "conversation_benchmark", "server_version": server_version,
+        "schema_revision": schema_revision, "database_bytes_before": database_bytes,
+        "clients": clients, "iterations_per_client": iterations, "elapsed_seconds": round(elapsed, 3),
+        "lifecycles": turns, "lifecycles_per_second": round(turns / elapsed, 3) if elapsed > 0 else None,
+        "operations": {name: {"count": len(values), "p50_ms": _percentile(values, .5),
+                              "p95_ms": _percentile(values, .95)} for name, values in combined.items()},
+        "errors": errors,
+    }, sort_keys=True))
+    return 1 if errors else 0
 
 
 def _phase(
@@ -387,11 +530,16 @@ def main() -> int:
     run.add_argument("--clients", type=int, choices=(1, 8, 32), required=True)
     run.add_argument("--duration-seconds", type=int, default=30)
     run.add_argument("--warmup-seconds", type=int, default=0)
+    conversation = subparsers.add_parser("conversation", help="measure fixed synthetic turn/trace lifecycles")
+    conversation.add_argument("--clients", type=int, choices=(1, 8, 32), required=True)
+    conversation.add_argument("--iterations", type=int, default=10)
     args = parser.parse_args()
     if args.command == "prepare" and not 32 <= args.rows <= MAX_ROWS:
         parser.error(f"--rows must be between 32 and {MAX_ROWS}")
     if args.command == "run" and (args.duration_seconds < 1 or args.warmup_seconds != 0):
         parser.error("duration must be positive; warmup must use a separate resettable fixture")
+    if args.command == "conversation" and not 1 <= args.iterations <= 100:
+        parser.error("conversation iterations must be between 1 and 100 per client")
     dsn, run_id = _dsn()
     if args.command == "prepare":
         _prepare(dsn, run_id, args.rows)
@@ -418,6 +566,8 @@ def main() -> int:
             )
         )
         return 0
+    if args.command == "conversation":
+        return _conversation_run(dsn, run_id, args.clients, args.iterations)
     return _run(
         dsn,
         run_id,

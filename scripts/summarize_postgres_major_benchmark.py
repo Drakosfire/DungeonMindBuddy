@@ -127,6 +127,26 @@ def _full_app_matrix(objects: list[dict]) -> bool:
     )
 
 
+def _conversation_runs(objects: list[dict], *, engine: str, clients: int) -> list[dict]:
+    return [value for value in objects if value.get("event") == "conversation_benchmark"
+            and str(value.get("server_version", "")).split(".", maxsplit=1)[0] == engine
+            and value.get("clients") == clients and str(value.get("repeat")) in REPEATS]
+
+
+def _full_conversation_matrix(objects: list[dict]) -> bool:
+    operations = ("read", "accept", "claim", "trace_start", "trace_incomplete", "interrupt")
+    return all(
+        len(runs := _conversation_runs(objects, engine=engine, clients=clients)) == 3
+        and {str(run.get("repeat")) for run in runs} == REPEATS
+        and all(not run.get("errors") and run.get("lifecycles") == clients * 10
+                and run.get("iterations_per_client") == 10
+                and all(run.get("operations", {}).get(name, {}).get("count") == clients * 10
+                        and _number(run.get("operations", {}).get(name, {}).get("p95_ms")) is not None
+                        for name in operations) for run in runs)
+        for engine in ENGINES for clients in CLIENTS
+    )
+
+
 def _summarize(directory: Path) -> str:
     metadata_path = directory / "run-metadata.json"
     if not metadata_path.exists():
@@ -134,6 +154,7 @@ def _summarize(directory: Path) -> str:
     metadata = json.loads(metadata_path.read_text(encoding="utf-8"))
     pgbench = _rows(directory / "pgbench-results.tsv")
     app_results = _objects(directory / "app-results.jsonl")
+    conversation_results = _objects(directory / "conversation-results.jsonl")
     transfers = _rows(directory / "transfer-timings.tsv")
     parities = _rows(directory / "restore-parity.tsv")
     migration16 = _json_log(directory / "app-prepare-16.log")
@@ -180,6 +201,7 @@ def _summarize(directory: Path) -> str:
         f"- Run status after cleanup: {run_status}",
         f"- Raw pgbench matrix complete (3 repeats at 1/8/32 clients): {'yes' if pgbench_complete else 'no'}",
         f"- APP-STATE service matrix complete (3 repeats at 1/8/32 clients): {'yes' if app_complete else 'no'}",
+        f"- Conversation lifecycle matrix complete (3 repeats at 1/8/32 clients): {'yes' if _full_conversation_matrix(conversation_results) else 'no'}",
         f"- Synthetic fixture restore parity complete: {'yes' if parity_complete else 'no'}",
         f"- Recorded raw failed transactions: {failures}; recorded app-service errors: {app_errors}; failed app runs: {failed_app_runs}. Incomplete runs can have additional unrecorded failures; inspect their logs.",
         "- Performance acceptance gate: pending operator agreement; this report applies no pass/fail threshold to latency or throughput deltas.",
@@ -253,6 +275,25 @@ def _summarize(directory: Path) -> str:
                 )
     else:
         lines.append("No APP-STATE service-path measurements were recorded.")
+
+    lines.extend(["", "## Synthetic conversation and trace lifecycle", ""])
+    if conversation_results:
+        lines.extend([
+            "Fixed lifecycles per client on separate Worlds, restored before each sample. Each accepts and claims a turn, starts and marks a trace incomplete, then interrupts the turn. The fixture starts with empty turn history; this is not an end-to-end reply or a production traffic mix. Full runs have only 10 per-operation samples at one client, making that p95 noisy and unsuitable alone for an acceptance decision.",
+            "", "| Clients | PG16 lifecycles/s | PG19 lifecycles/s | Change | PG16 accept p95 ms | PG19 accept p95 ms |",
+            "|---:|---:|---:|---:|---:|---:|",
+        ])
+        for clients in CLIENTS:
+            old = _conversation_runs(conversation_results, engine="16", clients=clients)
+            new = _conversation_runs(conversation_results, engine="19", clients=clients)
+            old_rate = _median([_number(run.get("lifecycles_per_second")) for run in old])
+            new_rate = _median([_number(run.get("lifecycles_per_second")) for run in new])
+            old_p95 = _median([_number(run.get("operations", {}).get("accept", {}).get("p95_ms")) for run in old])
+            new_p95 = _median([_number(run.get("operations", {}).get("accept", {}).get("p95_ms")) for run in new])
+            lines.append(f"| {clients} | {_fmt(old_rate)} | {_fmt(new_rate)} | {_delta(old_rate, new_rate)} | {_fmt(old_p95)} | {_fmt(new_p95)} |")
+        lines.append("Per-operation p50/p95 and errors are retained in `conversation-results.jsonl`.")
+    else:
+        lines.append("No conversation lifecycle measurements were recorded.")
 
     lines.extend(["", "## Fresh schema migration", "", "| Engine | Seconds | Schema revision | Database bytes after seed |", "|---|---:|---|---:|"])
     for engine, value in (("16", migration16), ("19", migration19)):

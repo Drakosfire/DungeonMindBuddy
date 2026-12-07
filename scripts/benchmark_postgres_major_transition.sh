@@ -182,6 +182,7 @@ printf 'result_dir=%s\n' "$result_dir"
 exec > >(tee -a "$result_dir/run.log") 2>&1
 pgbench_results_file="$result_dir/pgbench-results.tsv"
 app_results_file="$result_dir/app-results.jsonl"
+conversation_results_file="$result_dir/conversation-results.jsonl"
 timing_results_file="$result_dir/transfer-timings.tsv"
 parity_results_file="$result_dir/restore-parity.tsv"
 buddy_git_revision="$(git -C "$repository_root" rev-parse HEAD)"
@@ -193,6 +194,7 @@ summary_script_sha256="$(sha256sum "$repository_root/scripts/summarize_postgres_
 restore_adapter_sha256="$(sha256sum "$repository_root/scripts/postgres_major_restore_sql.py" | cut -d ' ' -f1)"
 printf 'engine\tmode\tclients\trepeat\tduration_seconds\ttps\tavg_latency\tp50_ms\tp95_ms\tlatency_samples\tfailed_transactions\n' > "$pgbench_results_file"
 : > "$app_results_file"
+: > "$conversation_results_file"
 printf 'event\tdump_ms\trestore_ms\tdump_bytes\tdump_sha256\n' > "$timing_results_file"
 printf 'dataset\tsource_major\ttarget_major\tresult\tfingerprint\n' > "$parity_results_file"
 python3 - "$result_dir/run-metadata.json" "$smoke" "$engine_only" "$scale" "$app_rows" "$tmpfs_size" "$pg16_image" "$pg19_image" "$app_image_id" "$buddy_git_revision" "$buddy_source_dirty" "$production_dockerfile_sha256" "$benchmark_script_sha256" "$app_driver_sha256" "$summary_script_sha256" "$app_package_source_verified" "$restore_adapter_sha256" <<'PY'
@@ -297,8 +299,41 @@ app_client() {
     -e "DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=postgresql://bench:benchmark-only@$host:5432/$app_db" \
     -e DMB_PG_MAJOR_BENCHMARK_WRITE_OK=1 \
     -e "DMB_PG_MAJOR_BENCHMARK_RUN_ID=$app_run_id" \
+    -e PYTHONPATH=/app \
     -e PYTHONDONTWRITEBYTECODE=1 \
     --entrypoint python "$app_image" /benchmark.py "$@"
+}
+
+run_conversation_case() {
+  local engine=$1 host=$2 clients=$3 repeat=$4 iterations=10 log_file verify_file start_fingerprint
+  if [ "$smoke" -eq 1 ]; then iterations=1; fi
+  log_file="$result_dir/conversation-$engine-c$clients-r$repeat.log"
+  verify_file="$result_dir/conversation-$engine-start-c$clients-r$repeat.json"
+  restore_app_baseline "$engine"
+  app_client "$host" verify > "$verify_file" 2>&1 || { cat "$verify_file" >&2; exit 1; }
+  start_fingerprint="$(json_fingerprint "$verify_file")"
+  if [ "$start_fingerprint" != "$app_fingerprint16" ]; then
+    printf 'Conversation starting fixture differs from baseline: engine=%s clients=%s repeat=%s\n' "$engine" "$clients" "$repeat" >&2
+    exit 1
+  fi
+  mark_resource "conversation_start engine=$engine clients=$clients repeat=$repeat"
+  if ! app_client "$host" conversation --clients "$clients" --iterations "$iterations" > "$log_file" 2>&1; then
+    cat "$log_file" >&2
+    exit 1
+  fi
+  cat "$log_file"
+  python3 - "$log_file" "$conversation_results_file" "$repeat" <<'PY'
+import json
+import sys
+from pathlib import Path
+result = json.loads(Path(sys.argv[1]).read_text(encoding='utf-8'))
+if result.get('event') != 'conversation_benchmark' or result.get('errors'):
+    raise SystemExit('invalid conversation benchmark output')
+result['repeat'] = int(sys.argv[3])
+with Path(sys.argv[2]).open('a', encoding='utf-8') as stream:
+    stream.write(json.dumps(result, sort_keys=True) + '\n')
+PY
+  mark_resource "conversation_end engine=$engine clients=$clients repeat=$repeat"
 }
 create_app_database() {
   local host=$1
@@ -649,6 +684,19 @@ benchmark_app_service() {
   printf 'app_16_to_19\t%s\t%s\t%s\t%s\n' \
     "$app_dump19_ms" "$app_restore19_ms" "$app_dump_bytes" "$app_dump_sha256" \
     >> "$timing_results_file"
+
+  # Each measured conversation run starts from the same restored fixture.
+  for repeat in $repeats; do
+    for clients in $client_levels; do
+      if [ $((repeat % 2)) -eq 1 ]; then
+        run_conversation_case 16 pg16 "$clients" "$repeat"
+        run_conversation_case 19 pg19 "$clients" "$repeat"
+      else
+        run_conversation_case 19 pg19 "$clients" "$repeat"
+        run_conversation_case 16 pg16 "$clients" "$repeat"
+      fi
+    done
+  done
 
   for repeat in $repeats; do
     for clients in $client_levels; do
