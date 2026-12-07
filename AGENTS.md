@@ -6,11 +6,37 @@ Buddy owns product behavior. DungeonOverMind owns cross-repository decisions. Be
 
 Unless the user explicitly narrows the task, completion includes merging the PR. For changes to shipped Buddy behavior, also deploy to production and verify the requested workflow live.
 
-Keep PRs tight and easy to review: deliver one coherent outcome per PR, with required tests and documentation. Use nano commits that each cover one concern and tell the review story in build order; small commits do not make an oversized PR reviewable. Verify, inspect the cumulative diff, commit, push and open the PR. Once dependencies land, required checks pass and acceptance gates are satisfied, merge by expected head SHA and verify. For executable changes, spawn an independent Codex review subagent to review the cumulative diff at the exact head against the target branch. Ask for actionable bugs and missing boundary coverage with file and line references, wait for its findings, resolve actionable findings, and re-establish review if the head changes materially. Record the review and preserve required GitHub checks and branch protections. No named Bugbot subagent, CLI login, or GitHub approval is required by this policy. Documentation and policy permit self-review.
+Keep PRs tight and easy to review: deliver one coherent outcome per PR, with required tests and documentation. Use commits that make the implementation easy to understand and review. Group related mechanical changes by purpose. Avoid commit and PR fragmentation that increases delivery overhead without improving reviewability. Verify, inspect the cumulative diff, commit, push and open the PR. Once dependencies land, required checks pass and acceptance gates are satisfied, merge by expected head SHA and verify. For executable changes, spawn an independent Codex review subagent to review the cumulative diff at the exact head against the target branch. Ask for actionable bugs and missing boundary coverage with file and line references, wait for its findings, resolve actionable findings, and re-establish review if the head changes materially. Record the review and preserve required GitHub checks and branch protections. No named Bugbot subagent, CLI login, or GitHub approval is required by this policy. Documentation and policy permit self-review.
 
 The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/Runbooks/RUNBOOK-buddy-production-deployment.md) and test live while signed in when required. If blocked, report the gate and what remains.
 
 Backward compatibility is opt-in. Allow breaking changes to internal APIs, schemas and stored formats. Skip compatibility shims, old-reader support, dual-format rollout and older-image rollback verification unless the user explicitly requires compatibility. Preserve saved user data and use forward recovery when an older image cannot read the current state.
+
+## Optimize for delivery
+
+Default to implementation once the problem and intended behavior are clear. Recover and adapt proven work from existing implementations, research, benchmarks and decisions before starting a new investigation.
+
+- Organize each PR around one coherent behavioral or architectural outcome. Keep the mechanical changes that deliver it together.
+- Delete unnecessary operations, state, abstractions and validation before optimizing their execution.
+- Add temporary migration machinery only when correctness requires it. Preserve required behavior and invariants. Existing implementation details alone do not establish requirements.
+
+## Proportionate verification
+
+Use the least expensive verification that establishes correctness. Preserve required independent review, repository checks, data integrity, live workflow verification and explicit acceptance criteria.
+
+- Use focused tests, fixed inputs, operation counts and applicable existing evidence for mechanical changes and redundant-work removal.
+- Reserve comprehensive benchmarks, production measurements and comparative experiments for architectural milestones, unresolved performance questions and final acceptance.
+- Reuse applicable evidence for unchanged behavior. Add instrumentation only when the result could materially change an engineering decision.
+
+## Avoid process overhead
+
+Use existing documentation and tooling when they suffice. Avoid redundant reports, handoffs, trackers, verification frameworks and dependency structures. Record consequential decisions, their rationale and regression checks in the owning documentation.
+
+Resolve integration dependencies promptly. Avoid accumulating stacks of independently qualified changes. During a release hold, continue implementation and local integration within the authorized scope. Avoid artificial PR fragmentation and repeated release rehearsals.
+
+## Bias toward completion
+
+Before additional analysis, experimentation, instrumentation or optional verification, identify the specific unresolved question and how its answer could materially change the implementation. If it would make no material difference, proceed with the work. When a proven solution exists, default to implementing it.
 
 ## Review and verification
 
