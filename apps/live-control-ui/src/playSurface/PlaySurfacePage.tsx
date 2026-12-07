@@ -98,6 +98,14 @@ function playLocationSearch(): string {
   return window.location.search;
 }
 
+function playAuthoritySearch(): string {
+  const params = new URLSearchParams(playLocationSearch());
+  if (!params.has("card")) return playLocationSearch();
+  params.delete("card");
+  const search = params.toString();
+  return search ? `?${search}` : "";
+}
+
 function playRunQuery(search: string): string | null {
   const params = new URLSearchParams(search);
   if (!params.has("run")) return null;
@@ -638,7 +646,7 @@ export function RunWorkspace() {
 function PlayRuntimePage() {
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
-  const locationSearch = useSyncExternalStore(subscribeLocation, playLocationSearch, () => "");
+  const locationSearch = useSyncExternalStore(subscribeLocation, playAuthoritySearch, () => "");
   const runQuery = playRunQuery(locationSearch);
   const initialPlanId = playPlanQuery(locationSearch);
   const initialPlanRevisionPin = playPlanRevisionPin(locationSearch);
@@ -1181,11 +1189,18 @@ function PlayRuntimePage() {
   const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
     ? inspected.sceneId : undefined;
-  const requestedCard = runQuery === activeRunId ? new URLSearchParams(locationSearch).get("card") : null;
+  const requestedCard = runQuery === activeRunId ? new URLSearchParams(playLocationSearch()).get("card") : null;
   const initialInspectedSceneId = !admittedRun?.progress.active_fork_id && requestedCard !== currentWorldScene?.id
     && v2Deck?.beats.some(beat => beat.scenes.some(scene => scene.id === requestedCard)) ? requestedCard : null;
   useAdventureCardFocus("play", adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null,
     inspectedSceneId ?? currentWorldScene?.id ?? null, adventureRun?.run_id);
+  const updateCardHint = (sceneId: string | null) => {
+    const url = new URL(window.location.href);
+    if (!activeRunId || url.searchParams.get("run") !== activeRunId || !url.searchParams.has("card")) return;
+    if (sceneId) url.searchParams.set("card", sceneId);
+    else url.searchParams.delete("card");
+    window.history.replaceState(window.history.state, "", url);
+  };
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
@@ -1266,6 +1281,7 @@ function PlayRuntimePage() {
           <PlayCurrentMomentCockpit
             onInspectedSceneChange={onInspectedSceneChange}
             initialInspectedSceneId={initialInspectedSceneId}
+            onCardFocusChange={updateCardHint}
             onSceneBodyTarget={v2Deck.effectiveContent ? setSceneBodyTarget : undefined}
             onPlanContextTarget={v2Deck.effectiveContent ? setPlanContextTarget : undefined}
             onSceneContextTarget={v2Deck.effectiveContent ? setSceneContextTarget : undefined}

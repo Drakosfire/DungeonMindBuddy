@@ -2249,15 +2249,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
     ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
   const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
-  const rememberedSceneId = useMemo(() => {
-    if (!documentId) return null;
-    const query = new URLSearchParams(window.location.search);
-    const handoff = query.get("documentId") === documentId ? query.get("card") : null;
-    return navigationScenes.some(scene => scene.id === handoff)
-      ? handoff : readPlanScenePosition(worldId, documentId);
-  }, [worldId, documentId, navigationIdentity, navigationNodes]);
-  const requestedSceneId = sceneNavigation?.identity === navigationIdentity
-    ? sceneNavigation.sceneId : rememberedSceneId;
+  const query = new URLSearchParams(window.location.search);
+  const cardHint = documentId && query.get("documentId") === documentId ? query.get("card") : null;
+  const handedOffSceneId = navigationScenes.some(scene => scene.id === cardHint) ? cardHint : null;
+  const rememberedSceneId = useMemo(() => documentId ? readPlanScenePosition(worldId, documentId) : null,
+    [worldId, documentId, navigationIdentity]);
+  const requestedSceneId = handedOffSceneId ?? (sceneNavigation?.identity === navigationIdentity
+    ? sceneNavigation.sceneId : rememberedSceneId);
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
   const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox}=useAgentInteraction();
   const { sourcesSlot, imagesSlot } = usePlanToolboxSlots(status === "ready");
@@ -2327,7 +2325,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     if (!isCurrentEditTarget(true) || (sceneId !== null && !navigationScenes.some(scene => scene.id === sceneId))) return;
     if (sceneId !== navigationSceneId) planViewEpochRef.current += 1;
     setSceneNavigation({ identity: navigationIdentity, sceneId });
-    if (documentId) writePlanScenePosition(worldId, documentId, sceneId);
+    if (documentId) {
+      writePlanScenePosition(worldId, documentId, sceneId);
+      const url = new URL(window.location.href);
+      if (url.searchParams.get("documentId") === documentId && url.searchParams.has("card")) {
+        url.searchParams.delete("card");
+        window.history.replaceState(window.history.state, "", url);
+      }
+    }
     setSceneNavigationNotice(null);
     const target = sceneId ? { kind: "scene" as const, id: sceneId } : null;
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
@@ -2489,15 +2494,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, [documentId, savedBasis, selectableTargetKeys, worldId]);
 
   useLayoutEffect(() => {
+    const restoreSceneId = handedOffSceneId ?? rememberedSceneId;
     if (status !== "ready" || currentCardProjection.status !== "ready" || !documentId
-      || sceneNavigation?.identity === navigationIdentity || !rememberedSceneId
-      || !navigationScenes.some(scene => scene.id === rememberedSceneId)) return;
-    setSceneNavigation({ identity: navigationIdentity, sceneId: rememberedSceneId });
-    const target = { kind: "scene" as const, id: rememberedSceneId };
+      || !restoreSceneId || !navigationScenes.some(scene => scene.id === restoreSceneId)
+      || (sceneNavigation?.identity === navigationIdentity
+        && (!handedOffSceneId || sceneNavigation.sceneId === restoreSceneId))) return;
+    setSceneNavigation({ identity: navigationIdentity, sceneId: restoreSceneId });
+    const target = { kind: "scene" as const, id: restoreSceneId };
     selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
-    if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: rememberedSceneId });
+    if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: restoreSceneId });
   }, [status, currentCardProjection, documentId, navigationIdentity, rememberedSceneId,
-    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget]);
+    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget, handedOffSceneId]);
 
   const selectPlayableEditTarget = useCallback((target: WorldPlanCardTarget) => {
     if (savedBasis.status !== "verified" || !documentId

@@ -4645,9 +4645,15 @@ it("opens the scene handed off from Run ahead of the previous Prep card", async 
   const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
   const url = `/adventure?world=${worldId}&documentId=${savedAgentPlanId}&card=scene%3Awarehouse&view=cards`;
   window.history.replaceState({}, "", url);
-  render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const page = render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
   const warehouse = await screen.findByRole("button", { name: "Show scene: Warehouse" });
   await waitFor(() => expect(warehouse).toHaveAttribute("aria-current", "true"));
+  fireEvent.click(screen.getByRole("button", { name: "Show scene: Arrival" }));
+  expect(new URLSearchParams(window.location.search).has("card")).toBe(false);
+  page.unmount();
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname + window.location.search}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const arrival = await screen.findByRole("button", { name: "Show scene: Arrival" });
+  await waitFor(() => expect(arrival).toHaveAttribute("aria-current", "true"));
   expect(prepare).not.toHaveBeenCalled();
 });
 
