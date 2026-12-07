@@ -16,7 +16,7 @@ import {Editor} from '@tiptap/core';
 import {DEFAULT_MARKDOWN_EDITOR_EXTENSIONS} from '../tiptap/MarkdownEditorCore';
 import {createBuildComposeBridge,type BuildComposeEditorState} from '../buildSurface/buildComposeBridge';
 import type {BuildObjectConstructionProgress} from '../api/buildConstructionStream';
-import {authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey} from './authoredGraphReferences';
+import {authoredReferences,readComposerReferences,writeComposerReferences,composerReferenceKey,recoverComposerReferences} from './authoredGraphReferences';
 import {getWorkPlan,continueWorkPlan} from '../api/conversationWorkPlanApi';
 vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../api/conversationWorkPlanApi')>(),getWorkPlan:vi.fn(async()=>null),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
 vi.mock('../api/conversationLibraryApi',()=>({
@@ -4238,8 +4238,17 @@ describe("one App-level World conversation host across Plan and Play", () => {
     await screen.findByText("Original Plan answer");
     fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Question for the prepared scene" } });
     fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
-    expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(runReference.label);
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Question for the prepared scene");
+    expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(planReference.label);
+    const openRunDraft = screen.getByRole("button", { name: "Open saved Run draft" });
+    await waitFor(() => expect(openRunDraft).toBeEnabled());
+    fireEvent.click(openRunDraft);
+    await waitFor(() => expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(runReference.label));
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Temporary Run question" } });
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "" } });
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Return to Adventure draft" }));
     fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Question for the prepared scene");
     expect(readComposerReferences(sessionStorage, WORLD, RUN, "play")).toEqual(original);
@@ -4261,6 +4270,19 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(request.primary_work.object_id).toBe(RUN);
     expect(request.authored_references).toEqual(authoredReferences(references));
     expect(readComposerReferences(sessionStorage, WORLD, "plan-one", "plan").submittedTurnId).toBe(request.turn_id);
+  });
+
+  it("keeps archived Run reference recovery reachable from the shared draft", async () => {
+    const unreadable = "Retained Run reference bytes";
+    sessionStorage.setItem(composerReferenceKey(WORLD, RUN, "play"), unreadable);
+    await recoverComposerReferences(sessionStorage, WORLD, RUN, unreadable, "play");
+    render(<Harness initial="play" parentPlanId="plan-one" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Open saved Run draft" }));
+    const records = await screen.findByLabelText("Retained reference drafts");
+    expect(records).toHaveTextContent(unreadable);
+    fireEvent.click(screen.getByRole("button", { name: "Return to Adventure draft" }));
+    expect(screen.queryByLabelText("Retained reference drafts")).not.toBeInTheDocument();
   });
 
   it("keeps one transcript and restores unsent drafts to their original Plan or Run", async () => {

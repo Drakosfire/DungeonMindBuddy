@@ -2945,17 +2945,21 @@ export function WorldPlanAgentConversation({
   const admittedComposerRunId = playMode?.admittedRun?.runId;
   const runDraftKey = `play:${admittedComposerRunId ?? "unadmitted"}`;
   const parentPlanId = playMode?.admittedRun?.worldId === worldId ? playMode.admittedRun.parentPlanId : undefined;
+  const retainedRunScope = parentPlanId ? JSON.stringify([worldId, parentPlanId, admittedComposerRunId]) : null;
+  const [selectedRetainedRunScope, setSelectedRetainedRunScope] = useState<string | null>(null);
+  const usingRetainedRunDraft = retainedRunScope !== null && selectedRetainedRunScope === retainedRunScope;
   const retainedRunReferences = useMemo(() => {
     if (!parentPlanId || !admittedComposerRunId) return false;
     try {
-      return readComposerReferences(sessionStorage, worldId, admittedComposerRunId, "play").references.length > 0;
+      return readComposerReferences(sessionStorage, worldId, admittedComposerRunId, "play").references.length > 0
+        || readComposerReferenceRecoveries(sessionStorage, worldId, admittedComposerRunId, "play").length > 0;
     } catch {
       // Keep unreadable bytes reachable through the existing recovery controls.
       return true;
     }
-  }, [admittedComposerRunId, parentPlanId, worldId]);
-  // Keep a retained run draft together with any references chosen for it.
-  const sharedPlanDraftId = parentPlanId && !composerDrafts[runDraftKey] && !retainedRunReferences ? parentPlanId : null;
+    // Recheck retained references after the user returns to the Adventure draft.
+  }, [admittedComposerRunId, parentPlanId, usingRetainedRunDraft, worldId]);
+  const sharedPlanDraftId = parentPlanId && !usingRetainedRunDraft ? parentPlanId : null;
   const composerDraftKey = isBuild
     ? `build:${buildMode?.savedSource?.documentId ?? "unavailable"}`
     : isReadOnly && !sharedPlanDraftId ? runDraftKey : `plan:${sharedPlanDraftId ?? documentId ?? "unsaved"}`;
@@ -8826,6 +8830,13 @@ export function WorldPlanAgentConversation({
       </div>}
       {sharedConversation?.worldId === worldId && sharedConversation.composerDraftWarning
         ? <p role="status">{sharedConversation.composerDraftWarning}</p> : null}
+      {retainedRunScope && (usingRetainedRunDraft || composerDrafts[runDraftKey] || retainedRunReferences)
+        ? <button type="button" disabled={composerBusy} onClick={() => {
+          composerEditGenerationRef.current += 1;
+          setSelectedRetainedRunScope(usingRetainedRunDraft ? null : retainedRunScope);
+        }}>
+          {usingRetainedRunDraft ? "Return to Adventure draft" : "Open saved Run draft"}
+        </button> : null}
 
       {!activityBusy && readOnlyCheckKey
         ? readOnlyCheckKey === pausedReadOnlyCheck?.key
