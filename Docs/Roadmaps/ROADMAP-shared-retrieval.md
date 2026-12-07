@@ -320,7 +320,33 @@ Keep retrieval measurements **writer-off** at the verified writer-ready packet. 
 
 The goal completes when the shared path is live on ordinary Build, Plan, and Play, anchored turns skip fresh preparation, a genuine second hop contributes new evidence used in the reply, and an interrupted attempt recovers from the committed checkpoint. Verify passage-only acquisition and one shared per-recap cap across passages and Graph support on all three routes. The registered writer-off cohort must reach **15/15 writer-ready packets**, cover **72/72 required evidence items**, reopen **every offered citation exactly**, and achieve **median dispatch to verified writer-ready ≤6.54 s**, with six seconds as the target. Report the slowest case and per-case packet bytes, Jev calls, source batches, commits, full Turn decodes, and copies. Link the timing boundaries, deployment receipt, correlated traces, and measured removals.
 
-**Latest held acceptance checks.** The local composition `a4ed412f81573ed0bb34949ea0c8ca24f21c9a0e` passed 13 fixed-response controls on one disposable App. They include both successive benchmark capture modes, anchored Build, Plan and Play, intent before source and Graph preparation on Plan and Play, the cited Plan second hop, committed Plan recovery, unknown Play acquisition without reposting, recap passage limits, Graph-refusal fallback, and both Plan writer marker-refusal cases. This follows the #6242 composed source-required Build and writer lifecycle checks. It leaves the signed-in production controls, final cohort and serving timing gates open. [Exact heads, test nodes and limitations](../Reports/evidence/shared-retrieval-held-composition.json)
+**Held acceptance checks.** The earlier composition `a4ed412f8157` passed 13
+fixed-response controls. The later composition `e2a4806a99f4` passed 12
+controls with the #6251 terminal closure changes and the #6239 fixture
+correction. Build, Plan, and Play each exercised an anchored preparation skip.
+The Plan second-hop reply cited and exactly reopened evidence from the second
+ballot. Interrupted checks preserved the Build and Plan grants and exercised
+Build restart after final passage settlement and Play reclaim without reposting
+an unknown acquisition. Four checks had previously stopped before the passage
+read because older test probes rejected the new closure option. The correction
+only changes test forwarding. [Exact heads, test nodes and limitations](../Reports/evidence/shared-retrieval-held-composition.json)
+
+Two writer-off turns on `e2a4806a99f4` used the ordinary routes, fixed Jev
+responses, and two saved pages plus one selected passage per turn. The Plan
+ballot also opened one Graph selection. Each recorded four Jev requests and
+zero full Turn copies. Plan decoded once at the durable claim and zero times
+from there through writer admission. Build decoded once at the claim and once
+at `authorize_pending_build_opening_with_prompt`, then zero times through
+writer admission. The Build ballot listed the passage before its two pages.
+Build settled the pages first, so the passage was the final actual read. The
+inline proof checked the last listed handle and skipped closure. App then ran
+the normal completion proof and committed `conclude_native_read_batch`
+separately. Qualify closure against the completed reads while retaining the
+locked Rules gate. Separately, carry the Build claim proof through first
+authorization with the existing current-claim and exact prompt checks. Each
+boundary needs a matched fixed pair. The two turns leave cohort and serving
+latency unmeasured.
+[Operations, evidence digests and packet sizes](../Reports/evidence/shared-retrieval-held-composition.json)
 
 **Pinned registered reference.** Isolated ordinary Build on `80a5e9daf38`
 reached **15/15 packets, 72/72 evidence items, 3,526 exact reopens, and a

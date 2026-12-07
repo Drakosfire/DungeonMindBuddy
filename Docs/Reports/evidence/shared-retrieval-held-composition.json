@@ -1650,5 +1650,207 @@
       "note": "Earlier composed candidate before the shared Rules gate. The same fixed Play fixture measured a shorter App span and longer trace-to-local-writer than the held parent."
     },
     "measurement_limits": "One exact fixed-response local pair with writer transport off. The changed App scope is separate from trace start to local writer authorization. Production and final cohort qualification remain open."
+  },
+  "latest_stitched_composition": {
+    "commit": "e2a4806a99f46e8742591e0892abb249ea6ad073",
+    "tree": "feb76650809bbced1b0ba9c9cea52ea33539687b",
+    "runtime_commit": "bb46ee46a3642ac29a684df5e1e7b58f00eafbce",
+    "runtime_tree": "41fddbcd93f17c07de0f8e8e6ae1dc674fc50fcf",
+    "main": "f48bc4352523050e9577afe7f2af238340df200c",
+    "core_fixture_commit": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+    "composition_note": "Compose the qualifying runtime pins in the earlier acceptance, shared fresh claim, shared selected Graph and direct source, shared writer admission, shared selected passage, direct Worldbuilding batch, and terminal passage closure entries. Add the #6239 fixture correction as a test-only overlay. The runtime is local, with held overlays. The exact production merge order and rebased heads remain to qualify.",
+    "saved_page_fixture_correction": {
+      "pr": "6239",
+      "first_head": "3112213323a3dcb1bccf483ee71acda129588460",
+      "tested_draft_head": "066f73e02241a27c6362584ca6ecce9143dff29e",
+      "local_overlay": "e2a4806a99f46e8742591e0892abb249ea6ad073",
+      "original_composed_failures": 4,
+      "original_composed_passes": 2,
+      "failure": "Three test probes around NativeBodyNavigation.select accepted admitted_passages without forwarding conclude_if_terminal. Completed and interrupted Build and both mixed Plan cases failed before the selected passage opened on the later composition. The production method accepts the option. Exact draft checks passed 5/5 after the test-only correction."
+    },
+    "ordinary_route_checks": {
+      "passed": 12,
+      "failed": 0,
+      "nodes": [
+        "tests/test_surface_native_build_ordinary.py::test_build_pages_and_selected_passage_settle_in_one_grant_commit[completed]",
+        "tests/test_surface_native_build_ordinary.py::test_build_pages_and_selected_passage_settle_in_one_grant_commit[interrupted]",
+        "tests/test_plan_authored_references.py::test_ordinary_plan_batches_pages_selected_with_graph_and_source[same-ballot]",
+        "tests/test_plan_authored_references.py::test_ordinary_plan_batches_pages_selected_with_graph_and_source[second-hop]",
+        "tests/test_plan_authored_references.py::test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening",
+        "tests/test_play_authored_source_references.py::test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer[work]",
+        "tests/test_native_direct_source_selection.py::test_ordinary_direct_recaps_share_passage_read_and_reopen_citations[byte-limit-refusal]",
+        "tests/test_surface_native_build_ordinary.py::test_ordinary_anchored_discussion_uses_one_opening_without_preparation[None]",
+        "tests/test_native_plan_assertions.py::test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation[source-required]",
+        "tests/test_native_plan_assertions.py::test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation[anchored]",
+        "tests/test_surface_native_build_ordinary.py::test_stafl_restarts_after_final_observation_and_reaches_writer[True]",
+        "tests/test_play_authored_source_references.py::test_play_checkpoint_reopens_unknown_acquisition_without_reposting"
+      ],
+      "owned_app_cleaned_up": true
+    },
+    "fixed_response_writer_off": {
+      "configuration": "DMB_SHARED_RETRIEVAL_SAVED_PAGES=1 in the disposable local runtime. Record App operation tags from the ordinary POST through the real writer-ready marker before local transport. Build reached a guarded local transport sink. Plan stopped in the authorizer.",
+      "method": "Use _fresh_case with native_body=direct_support, direct_source=lexical-then-page-and-passage, read_optional_page=True, one additional optional page and context capture. Use _ordinary_native_case with context_capture, related_page=True, two_saved_pages=True, and no negative admission probes. Both record the raw completed trace before log shaping and separately count Turn.__deepcopy__ until writer authorization.",
+      "build": {
+        "fixture": "Ordinary Build with two saved pages and one selected passage, following lexical discovery.",
+        "jev_requests_in_order": [
+          {
+            "sha256": "ec5d94db030852879df10986b3cc9c59b79dc4c3f8b0a32166e331a1871eb137"
+          },
+          {
+            "sha256": "f5cd5697763575b49ffa92020b5c82afa9d3769877c21528d6c9eb2aa671286d"
+          },
+          {
+            "sha256": "49a904ad6799ea4d89fc89082f486025de9a9d6604dbe6a19c27864ceb309edf"
+          },
+          {
+            "sha256": "119efaa26588d2b889de0ff0016de37115a81d399d22d5ad1e4c6168fd41f11f"
+          }
+        ],
+        "writer_packet_sha256": "5917bef8a2e2340f041e27df501ecfd360a513eb938d9aa2098497ab34d2b92c",
+        "writer_packet_bytes": 7242,
+        "post_to_verified_writer_ready_ms": 738.271,
+        "ordered_selected_evidence_digests": [
+          {
+            "kind": "saved_page",
+            "sha256": "261d548f33fc8d98e546bab13c0b89d311fa35aacdb57d67b18be558060fdc77"
+          },
+          {
+            "kind": "saved_page",
+            "sha256": "73d90812c3c8bf473384b4f0bca662d204393960a9c508f163d2abef95823545"
+          },
+          {
+            "kind": "selected_passage",
+            "sha256": "30eed1e8919edce8abf2ffe67acd170b1b75bbdc141d83e84c48293dc28bf9c3"
+          }
+        ],
+        "selected_source_passage_batches": 1,
+        "source_discovery_batches": 1,
+        "app_commit_tags": 52,
+        "app_select_tags": 510,
+        "full_turn_deep_copies_through_writer_ready": 0,
+        "full_turn_decodes": [
+          {
+            "operation": "durable_turn_claim",
+            "count": 1
+          },
+          {
+            "operation": "authorize_pending_build_opening_with_prompt",
+            "count": 1
+          }
+        ],
+        "selected_measured_scopes": [
+          {
+            "operation": "authorize_pending_build_opening_with_prompt",
+            "commit_tags": 1,
+            "select_tags": 19,
+            "turn_decodes": 1
+          },
+          {
+            "operation": "read_pending_app_pages",
+            "commit_tags": 1,
+            "select_tags": 17,
+            "turn_decodes": 0
+          },
+          {
+            "operation": "observe_native_body_reads",
+            "commit_tags": 1,
+            "select_tags": 16,
+            "turn_decodes": 0
+          },
+          {
+            "operation": "conclude_native_read_batch",
+            "commit_tags": 1,
+            "select_tags": 17,
+            "turn_decodes": 0
+          }
+        ]
+      },
+      "plan": {
+        "fixture": "Ordinary Plan with one Graph selection, two saved pages, and one selected passage from the same ballot, following source discovery.",
+        "jev_requests_in_order": [
+          {
+            "sha256": "54354550adea1332ea9fde1ccda917e6ddb79ce37efdde96cd5e8ed9c12eb89a",
+            "bytes": 1673
+          },
+          {
+            "sha256": "bdacac9fe3bbecaca4f9e9392b6d9332ace3b35edd9e7462e1fb6f9aa8168602",
+            "bytes": 654
+          },
+          {
+            "sha256": "efb4b326f5c6117b0d9e8717ff8f90a5c72d04b2c9cb7bb32c75e835859d707a",
+            "bytes": 10818
+          },
+          {
+            "sha256": "c6e226a60ea86df337212dc022b2ec2957f1f09b7d2405eb30e7e3f6051e3019",
+            "bytes": 6249
+          }
+        ],
+        "writer_packet_sha256": "214478577c9252dddd3074c36b87427ce79444e8ddd00c21097e350daeea4338",
+        "writer_packet_bytes": 5213,
+        "post_to_verified_writer_ready_ms": 579.691,
+        "ordered_selected_evidence_digests": [
+          {
+            "kind": "graph_observation_reads",
+            "sha256": "cab1a7f88e86706c8ca3cc13f9b3a287df704b91fb2a0e43be65d98270968665"
+          },
+          {
+            "kind": "saved_page",
+            "sha256": "fdcf1a06d1f0a4326aae98b1145c79b445467ec37bcb79ee26a7071bfed95092"
+          },
+          {
+            "kind": "saved_page",
+            "sha256": "dbe6b932f20f36b2222f7416502965404f12132de46267a24ee4272bbd9e98e6"
+          },
+          {
+            "kind": "selected_passage",
+            "sha256": "ec0eb2bc34a478ef7ed9704f07b41847cf105b6ab90f01713ae66f154bb522b9"
+          }
+        ],
+        "selected_source_passage_batches": 1,
+        "source_discovery_batches": 1,
+        "app_commit_tags": 49,
+        "app_select_tags": 415,
+        "full_turn_deep_copies_through_writer_ready": 0,
+        "full_turn_decodes": [
+          {
+            "operation": "durable_turn_claim",
+            "count": 1
+          }
+        ],
+        "selected_measured_scopes": [
+          {
+            "operation": "authorize_native_read",
+            "commit_tags": 1,
+            "select_tags": 12,
+            "turn_decodes": 0
+          },
+          {
+            "operation": "observe_native_read",
+            "commit_tags": 1,
+            "select_tags": 12,
+            "turn_decodes": 0
+          },
+          {
+            "operation": "read_plan_saved_pages",
+            "commit_tags": 1,
+            "select_tags": 15,
+            "turn_decodes": 0
+          },
+          {
+            "operation": "observe_native_body_reads",
+            "commit_tags": 1,
+            "select_tags": 12,
+            "turn_decodes": 0
+          }
+        ]
+      },
+      "limits": "One synthetic capture per route, with distinct evidence and writer packets. No serving latency, before/after time gain, or full Q06-scale or cohort inference. App commit tags can include read-only transactions. Ordinary route tests separately cover exact citation reopening. The first measurement filter expected the Plan writer operation name for Build. The corrected filter uses the actual writer-ready marker and both authorization owners.",
+      "owned_app_cleaned_up": true
+    },
+    "remaining_boundaries": [
+      "Build opening still reloads at AgentConversationService.authorize_pending_build_opening_with_prompt. The shared Plan and Play fresh claim proof is not handed to this owner. Preserve the resulting claim image, pending draft/access checks and atomic prompt plus authorization when extending reuse.",
+      "The Build ballot listed section, page, page with a finish-if-successful plan. The pending driver settles pages before the body, so the section was the final actual read. terminal_passage_closure checks the final listed handle and returned before the prospective completion proof. The observation scope has no native_batch_read_proof or native_batch_rules_gate tags. Standalone closure records both tags and succeeds without intervening retrieval. Qualify closure against the completed selection, preserve the locked Rules gate and keep verified observations after refusal.",
+      "Final signed-in ordinary routes, anchored controls, production second hop and interruption, serving latency, all-route recap cap and the registered 15-case cohort remain to verify after the hold. No paid calls or Gold were used for this entry."
+    ]
   }
 }
