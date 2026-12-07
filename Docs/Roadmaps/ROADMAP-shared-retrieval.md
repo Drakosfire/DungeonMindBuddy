@@ -337,10 +337,15 @@ ballot also opened one Graph selection. Each recorded four Jev requests and
 zero full Turn copies. Plan decoded once at the durable claim and zero times
 from there through writer admission. Build decoded once at the claim and once
 at `authorize_pending_build_opening_with_prompt`, then zero times through
-writer admission. Carry the Build claim proof into first authorization with
-the existing current-claim and exact prompt checks. The draft-bearing claim
-must use the image committed after draft capture. Check that the ordinary
-opening reaches Jev with one fewer full Turn decode and no new full copy.
+writer admission. Draft #6253 moves the no-draft Build opening onto the
+shared claim proof. A matched ordinary source turn went from **2 to 1 full
+Turn decodes** and **26 to 23 SELECT tags** across claim and authorization.
+Both arms recorded two commits, zero full copies, the same four Jev requests,
+and an exact match for the ordered evidence and 7,242-byte writer packet.
+The changed App scopes took **65.5 to 64.0 ms**. Replaced root and prompt
+rollback checks refused Jev admission. Draft-bearing Build still loads its
+post-capture image. Preserve that boundary and measure it before moving it.
+[#6253](https://github.com/Drakosfire/DungeonMindBuddy/pull/6253)
 [Operations, evidence digests and packet sizes](../Reports/evidence/shared-retrieval-held-composition.json)
 
 **Mixed-ballot closure.** The Build ballot listed the passage before its two

@@ -1905,5 +1905,67 @@
       "independent_review": "No actionable findings at the pinned draft head. A dedicated mixed Graph-object terminal ballot and access revocation after closure before reclaimed writer authorization remain unexercised together.",
       "owned_app_cleaned_up": true
     }
+  },
+  "shared_build_opening_claim": {
+    "pr": "6253",
+    "reviewed_head": "9c477cdee833e199ddd39485b18cc3f0e613cc04",
+    "target_pr": "6245",
+    "target_head": "9d70801ddc3a259ad82c80459f6bcf486bb52290",
+    "held_parent": "dbf6674cd9efa785c25696aa8f157b484d516088",
+    "held_candidate": "d4b3afa138d9778fd66081488adfc71211d90078",
+    "held_candidate_tree": "e91e283422038054922cb553bfce65e9abb134e6",
+    "boundary": "Ordinary pending Build without a captured working draft reuses the fresh Plan/Play claim proof at first authorization. App locks the current pointer and conversation, verifies the exact root and provenance, and retains the access and expiry gates. Prompt and authorization commit together. A captured draft still uses the existing post-capture load.",
+    "fixed_response_build_pair": {
+      "control": "Withhold the host handoff at Build claim to take the parent path. Both arms run the ordinary source-required POST on the composed tree with fixed responses and a local writer transport stop. Reset the App fixture between arms.",
+      "parent": {
+        "commits": 2,
+        "select_tags": 26,
+        "mutation_tags": 4,
+        "full_turn_decodes": 2,
+        "full_turn_copies_through_writer_ready": 0,
+        "app_scopes_wall_ms": 65.5,
+        "local_post_to_writer_ready_ms": 727.53,
+        "operation_decodes": {
+          "durable_turn_claim": 1,
+          "authorize_pending_build_opening_with_prompt": 1
+        }
+      },
+      "candidate": {
+        "commits": 2,
+        "select_tags": 23,
+        "mutation_tags": 4,
+        "full_turn_decodes": 1,
+        "full_turn_copies_through_writer_ready": 0,
+        "app_scopes_wall_ms": 64.0,
+        "local_post_to_writer_ready_ms": 593.919,
+        "operation_decodes": {
+          "durable_turn_claim": 1,
+          "authorize_pending_build_opening_with_prompt": 0
+        }
+      },
+      "matched_jev_request_sha256_in_order": [
+        "ec5d94db030852879df10986b3cc9c59b79dc4c3f8b0a32166e331a1871eb137",
+        "f5cd5697763575b49ffa92020b5c82afa9d3769877c21528d6c9eb2aa671286d",
+        "49a904ad6799ea4d89fc89082f486025de9a9d6604dbe6a19c27864ceb309edf",
+        "119efaa26588d2b889de0ff0016de37115a81d399d22d5ad1e4c6168fd41f11f"
+      ],
+      "matched_ordered_page_sha256": [
+        "261d548f33fc8d98e546bab13c0b89d311fa35aacdb57d67b18be558060fdc77",
+        "73d90812c3c8bf473384b4f0bca662d204393960a9c508f163d2abef95823545"
+      ],
+      "matched_passage_sha256": [
+        "30eed1e8919edce8abf2ffe67acd170b1b75bbdc141d83e84c48293dc28bf9c3"
+      ],
+      "matched_writer_packet_bytes": 7242,
+      "matched_writer_packet_sha256": "5917bef8a2e2340f041e27df501ecfd360a513eb938d9aa2098497ab34d2b92c",
+      "limits": "One parent-first local pair establishes App work removed. Broader timing includes other work and order effects. The ordinary fixture separately reopened the exact saved passage. No paid requests or Gold were used."
+    },
+    "checks": {
+      "first_attempt": "Two focused controls showed no activation because the prototype checked the pinned NativeBuildQueryPendingV1 class. The ordinary request produces NativeBuildRequestQueryV1. The corrected head uses that exact class and verifies the claim guard actually ran.",
+      "exact_head": "12 passed. All anchored Build entry variants, atomic prompt rollback, retry after acceptance, a working-draft Build proposal, and Plan/Play replaced-root controls.",
+      "held_composition": "8 passed. Writer-off pair, ordinary Build anchored and root substitution, draft-backed Build, saved mixed citation reopen, two Plan preparation modes, and anchored Play.",
+      "independent_review": "Static Codex review of the corrected exact head against #6245 found no actionable issues.",
+      "owned_app_cleaned_up": true
+    }
   }
 }

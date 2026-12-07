@@ -743,7 +743,24 @@ revision. Later source, Graph, and writer boundaries have their own checks. [Ses
 
 The held Plan stack starts the same checkpoint at the first intent authorization for a pending Graph query without authored references. Each SDK entry, outcome and intent observation commits its own suffix. A source-needed discussion reuses that prefix through Graph-need, the Graph query and the ordinary Plan opening session. Saved-page, anchored, and authoring outcomes finish the checkpoint at the intent observation before their existing owners continue. Reclaim reconstructs the committed prefix and consumes the settled intent without another Jev request. Require zero full Turn reloads at SDK entry, response and intent observation after the initial locked admission. Verify Graph-need authorization also uses zero reloads for source-needed discussion, and verify saved-page and anchored turns skip fresh source and Graph preparation. [Held implementation and comparisons](https://github.com/Drakosfire/DungeonMindBuddy/pull/6230)
 
-The held fresh Plan claim owns the initial decode. It passes the committed typed Turn and raw row acknowledgement directly to intent authorization. App checks the locked root, provenance, and empty checkpoint and Rules state before using the proof. Reclaim and lease changes still use the existing owner. A clean mixed ballot on the composed draft kept one decode at claim and zero in all measured App scopes through writer authorization afterward. Preserve that count with two saved pages, Graph support, and the following bounded passage in the same turn. Keep writer outcomes and interruption measurements outside this retrieval boundary. [Fresh claim proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6234) · [Combined trace and regression checks](../Reports/evidence/shared-retrieval-held-composition.json)
+The held fresh-claim owner decodes once under the claim lock and passes the
+private typed Turn and exact row acknowledgement to first authorization. Plan,
+Play, and pending Build without a working draft use this proof. App locks the
+current conversation and checks the root, provenance, and pending Rules state.
+It binds the first authorized request to a new durable checkpoint. Build keeps
+its exact prompt and authorization in the same transaction. A replaced root
+refuses provider authorization. Reclaim and lease changes use the existing
+owner. Draft capture writes a new Build image during claim and its opening
+still loads that image. Verify any future handoff against the post-capture
+image. [Plan proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6234) · [Play proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6245) · [Build proof](https://github.com/Drakosfire/DungeonMindBuddy/pull/6253)
+
+The held Plan mixed ballot recorded one full Turn decode at claim and zero
+in later measured App scopes through writer authorization. The no-draft Build
+pair verifies one decode at claim and zero at first authorization, with zero
+full copies through writer-ready. Maintain zero subsequent copies and decodes
+on the uninterrupted source path with ordered pages and a bounded passage.
+The Plan fixture also exercises Graph support on that ballot. Qualify writer
+outcomes and interruption at their own boundaries. [Combined traces and checks](../Reports/evidence/shared-retrieval-held-composition.json)
 
 The held shared writer path carries the committed Turn from retrieval into writer authorization. App checks the active conversation, claim, provenance, and exact checkpoint before using the in-memory prefix. Rules preparation can advance its ledger independently. Writer admission locks the current Rules ledger, requires the expected revision and empty accepted-binding fields, and binds the exact packet before committing both authorizations together. Require zero full Turn decodes and one authorization commit on eligible ordinary turns. Replace the checkpoint marker or change the Rules ledger in a focused check and verify the prior Turn reopens without writer admission. [Held implementation and local Play evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6248)
 
