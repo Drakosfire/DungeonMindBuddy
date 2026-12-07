@@ -2345,5 +2345,47 @@
       "limits": "Timing includes stack instrumentation. These synthetic ordinary routes have different inputs and establish boundary counts, evidence and behavior. A signed-in deployment check and the registered cohort remain open."
     },
     "verification": "Eight exact-head tests and six held tests passed, including replaced active conversation refusal and expiry after the acknowledged saved-page intent, with recovery using that intent and no fresh Graph call. Independent exact-head review found no actionable issues. All owned App clones were removed."
+  },
+  "reviewed_action_read_scope": {
+    "pr": "https://github.com/Drakosfire/DungeonMindBuddy/pull/6260",
+    "reproduction": "At each exact head, run the ordinary fixed-response saved-page Plan case with writer transport disabled, stable identities and sorted page discovery. Count App SELECT tags from the instrumented storage observer through verified writer-ready and group by caller and owning App scope. Compare exact Jev requests, selected page and exact writer bytes. Use fresh restores of the owned test fixture for each head. The checkout-local harness retains the narrow count and request evidence.",
+    "fixture": "out/plan-session-sql-audit/test_pair.py",
+    "fixture_sha256": "96e0b09fcfed6cc248efe9976e413f7a22600d7741402d749610979bce751ba2",
+    "anchored_checkpoint_sql_attribution": {
+      "parent": "cbaf1ed1eb6dac0b8f430c941cc6a1ba631827c5",
+      "candidate": "225448129e569584c21b1b7f411696d87ae8f661",
+      "select_tag_delta_by_scope": {
+        "record_provider_outcome": 12,
+        "record_plan_page_catalog": 6,
+        "authorize_plan_jev_provider": 6,
+        "record_plan_author_scope_observation": -8,
+        "record_plan_requested_work_selection": -3
+      },
+      "reviewed_action_selects_each": 15,
+      "receipt_parent_sha256": "f949220a0d56f76f0165f4e2f721063c596cf89f0888ec2124dcc5fe392edd41",
+      "receipt_candidate_sha256": "83d854810e6397b35076ec2ef4789b2215bbeb01e202ccfdc4843d710fff04db",
+      "retained_checks": "Opening locks the World pointer and active conversation before the root. The storage image and marker guard the committed prefix, and the final image comparison detects changes after the write. The held stack already drops repeat row locks and redundant reference validation on readback while preserving the final image comparison."
+    },
+    "main_pair": {
+      "parent": "aeb4414a50981052a19e81eeca0e4f6ceabff41e",
+      "candidate": "513c57c3cfdc639c90740a9e36a00f36435b7b15",
+      "select_tags": [253, 238], "reviewed_action_selects": [15, 0],
+      "commit_tags_each": 38, "mutation_tags_each": 33, "full_turn_decodes_each": 16, "full_turn_copies_each": 4,
+      "post_to_writer_ready_ms": [1413.812, 1453.744],
+      "receipt_parent_sha256": "7f916641186cfe72cfe3301629603c5f626a8ce79deda98314c944b645b24158",
+      "receipt_candidate_sha256": "48ccb62aaabd6a8553a0e944b13e18486bac6d0d3127296c9df38ffd2e75dc19"
+    },
+    "held_pair": {
+      "parent": "fe8ab3db26f09c1f77af0a43285d3aaefc3410c3",
+      "candidate": "87514d63ecd42126e93bef0c01cab4e2d3b1f925",
+      "tree": "b0a74d61403d2ad96a7747c01c916f21eefeee11",
+      "select_tags": [271, 257], "reviewed_action_selects": [14, 0],
+      "commit_tags_each": 35, "mutation_tags_each": 43, "full_turn_decodes_each": 1, "full_turn_copies_each": 0,
+      "post_to_writer_ready_ms": [783.198, 786.040],
+      "receipt_parent_sha256": "e4e677f6ff936c44ae7977e51a571c69f8e57c869c854f5125ce5073812cb473",
+      "receipt_candidate_sha256": "7ce73f93252a6256632edfea345bbb4916a8b10327cedd441ca574394ef0272e"
+    },
+    "parity": "Both pairs matched the exact three Jev requests, ordered page identity and bytes, and 4,155-byte writer packet recorded by anchored_plan_checkpoint.fixed_writer_off_plan. Instrumented elapsed includes SQL attribution and all other pre-writer work. The exact call counts demonstrate reads removed. Production elapsed remains open.",
+    "verification": "Ordinary Plan and Play source and anchored checks exercised zero Build reviewed-action reads. A legitimate reviewed Build turn and mutated review message and writer input refusals passed. Five held checks passed, including the cited Plan second hop and exact Play passage reopening. The older test_retained_bound_turn_rejects_forged_action_or_admission failed before retrieval with the same missing GM authority on exact main and candidate. Independent exact-head review found no actionable issues. All owned App clones were removed."
   }
 }

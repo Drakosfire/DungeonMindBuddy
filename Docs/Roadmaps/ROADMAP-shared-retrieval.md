@@ -415,6 +415,19 @@ separately inspects two durable grants before I/O. Keep those test-only
 reads outside the runtime decode totals. Verify the same deployed routes
 with production provider timings after the hold. [#6259](https://github.com/Drakosfire/DungeonMindBuddy/pull/6259) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
 
+**Stop reading Build reviewed-action state on unrelated appends.** The exact
+#6259 trace assigned its net 13 extra SELECT tags to outcome writes (+12),
+catalog (+6), authorization (+6), intent settlement (−8), and work selection
+(−3). These scopes include pointer locks, bounded storage images, marker and
+suffix acknowledgement, and removed full-row reads. The same audit found
+15 Build reviewed-action reads on both Plan arms. Draft #6260 restricts that
+lookup to Build events that use the binding. The matched main pair measured
+**253 to 238 SELECT tags** and the held pair **271 to 257**, with identical
+Jev requests, saved-page read and 4,155-byte writer packet in both pairs.
+The held Turn still decoded only at claim and made zero full copies.
+Instrumented end-to-end time was slightly slower in both pairs. Both route
+controls and reviewed Build refusal checks passed. [#6260](https://github.com/Drakosfire/DungeonMindBuddy/pull/6260) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
+
 **Pinned registered reference.** Isolated ordinary Build on `80a5e9daf38`
 reached **15/15 packets, 72/72 evidence items, 3,526 exact reopens, and a
 5.101 s median dispatch to writer-ready**. Q02 was slowest at **9.839 s**.
