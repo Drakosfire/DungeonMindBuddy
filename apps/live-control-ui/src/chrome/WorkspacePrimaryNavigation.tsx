@@ -1,9 +1,8 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { isAdventureRoute, type AppRouteKey } from "./appChromeConfig";
-import { interceptPrimaryNavigationClick } from "./appNavigation";
+import { adventureHref as buildAdventureHref, interceptPrimaryNavigationClick } from "./appNavigation";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
-import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigation";
 import "./AdventureWorkspaceNavigation.css";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
@@ -85,15 +84,17 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
       (!selection.runId || selection.runId === previous.runId) ? previous : selection);
   }, []);
   function adventureHref(target: "plan" | "play") {
-    const href = worldScopedSurfaceHref(`/${target}`, localOnly ? null : worldId);
-    if (!worldId || adventure?.worldId !== worldId) return href;
-    const destination = new URL(href, window.location.origin);
-    destination.searchParams.set("world", worldId);
-    if (target === "plan" && adventure.planId) destination.searchParams.set("documentId", adventure.planId);
-    else if (adventure.runId) destination.searchParams.set("run", adventure.runId);
-    else if (target === "play" && adventure.planId) destination.searchParams.set("plan", adventure.planId);
-    else if (target === "play") destination.searchParams.set("choose", "1");
-    return destination.pathname + destination.search;
+    const query = new URLSearchParams();
+    if (worldId && (!localOnly || adventure?.worldId === worldId)) query.set("world", worldId);
+    if (worldId && adventure?.worldId === worldId) {
+      if (target === "plan" && adventure.planId) query.set("documentId", adventure.planId);
+      if (target === "play") {
+        if (adventure.runId) query.set("run", adventure.runId);
+        else if (adventure.planId) query.set("plan", adventure.planId);
+        else query.set("choose", "1");
+      }
+    }
+    return buildAdventureHref(target === "plan" ? "prep" : "run", query);
   }
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();

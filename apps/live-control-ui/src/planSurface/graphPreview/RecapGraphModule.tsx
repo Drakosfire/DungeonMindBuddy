@@ -54,7 +54,7 @@ function syncRecapSurfaceUrl(campaignId: string, sessionId?: string) {
     params.set("session", sessionId);
   }
   const path = window.location.pathname.replace(/\/+$/, "") || "/plan";
-  const surfacePath = path === "/ingest" ? "/ingest" : "/plan";
+  const surfacePath = path === "/ingest" || path === "/adventure" ? path : "/plan";
   window.history.replaceState({}, "", `${surfacePath}?${params.toString()}`);
 }
 

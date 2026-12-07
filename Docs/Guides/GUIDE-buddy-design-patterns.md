@@ -18,6 +18,8 @@ locates its entry points.
   the selected Plan or run while working in the same World. Keep the same
   content frame, contextual toolbar, and reference pane mounted during
   same-World mode switches while the incoming page is verified.
+  Link to `/adventure` for Prep and use `mode=run` for Run. A World switch
+  keeps the mode and clears selectors owned by the previous World.
 - Carry unsent Buddy text and selected references between a saved Plan and
   its admitted run. Keep the request tied to whichever view the GM sends it
   from. Preserve any earlier run-specific draft with its original references.

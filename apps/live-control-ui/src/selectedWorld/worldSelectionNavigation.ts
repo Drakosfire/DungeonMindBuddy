@@ -1,4 +1,4 @@
-import { isPrimaryAppPathname, navigatePrimaryAppHref, normalizeAppPathname } from "../chrome/appNavigation";
+import { adventureHref, isPrimaryAppPathname, navigatePrimaryAppHref, normalizeAppPathname } from "../chrome/appNavigation";
 
 export const CREATE_WORLD_ANCHOR = "#create-world";
 export const CREATE_WORLD_HOME = `/${CREATE_WORLD_ANCHOR}`;
@@ -9,6 +9,10 @@ export function worldSelectionHref(locationSnapshot: string, worldId: string | n
   const pathname = normalizeAppPathname(current.pathname);
   const route = isPrimaryAppPathname(pathname) ? pathname : "/";
   const world = worldId?.trim();
+  if (route === "/adventure") {
+    return adventureHref(current.searchParams.get("mode") === "run" ? "run" : "prep",
+      new URLSearchParams(world ? { world } : {}));
+  }
   return world ? `${route}?world=${encodeURIComponent(world)}` : route;
 }
 

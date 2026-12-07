@@ -29,14 +29,14 @@ describe("compact command-board navigation", () => {
     view.rerender(workspace("play", "session32", "rehearsal"));
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("aria-current", "page");
-    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/play?world=elderwyld&run=rehearsal");
-    expect(within(modes).getByRole("link", { name: "Prep" })).toHaveAttribute("href", "/plan?world=elderwyld&documentId=session32");
+    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure?world=elderwyld&run=rehearsal&mode=run");
+    expect(within(modes).getByRole("link", { name: "Prep" })).toHaveAttribute("href", "/adventure?world=elderwyld&documentId=session32");
     view.rerender(workspace("plan", "session32"));
-    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&run=rehearsal");
+    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/adventure?world=elderwyld&run=rehearsal&mode=run");
     view.rerender(workspace("plan", null));
-    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&choose=1");
+    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/adventure?world=elderwyld&choose=1&mode=run");
     view.rerender(workspace("plan", "another"));
-    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&plan=another");
+    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/adventure?world=elderwyld&plan=another&mode=run");
   });
   it("preserves creation destinations while a World is selected", () => {
     const view = render(<CompactAppNavigation activeRoute="graph" />);
@@ -104,7 +104,7 @@ describe("compact command-board navigation", () => {
   it("shows World-scoped routes and dismisses them with Escape without navigation", () => {
     render(<CompactAppNavigation activeRoute="plan" />);
     const nav = screen.getByRole("navigation", { name: "Command board navigation" });
-    expect(within(nav).getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan?world=elderwyld");
+    expect(within(nav).getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure?world=elderwyld");
     expect(within(nav).getByRole("link", { name: "Adventure" })).toHaveAttribute("aria-current", "page");
     expect(within(nav).getByRole("link", { name: "Combat Tracker" })).toHaveAttribute("href", "/combat?world=elderwyld");
     fireEvent.keyDown(within(nav).getByRole("link", { name: "Build" }), { key: "Escape" });

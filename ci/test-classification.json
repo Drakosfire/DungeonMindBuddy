@@ -308,7 +308,6 @@
       "apps/live-control-ui/src/planSurface/components/ConversationReplyDetails.test.tsx",
       "apps/live-control-ui/src/planSurface/components/ConversationWorkbook.test.tsx",
       "apps/live-control-ui/src/planSurface/components/DurableWorkPlan.test.tsx",
-      "apps/live-control-ui/src/planSurface/components/LegacyPlanNavbarActions.test.tsx",
       "apps/live-control-ui/src/planSurface/components/NativeStatementAnswer.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanCardDeck.test.tsx",
       "apps/live-control-ui/src/planSurface/components/PlanConversationDockAdapter.test.tsx",

@@ -200,7 +200,7 @@ describe("App same-document primary navigation", () => {
       window.history.pushState({}, "", "/plan");
       const plan = render(<App />);
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
-      expect(await within(screen.getByRole("region", { name: "Choose your World" })).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/plan?world=eldyrwild");
+      expect(await within(screen.getByRole("region", { name: "Choose your World" })).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/adventure?world=eldyrwild");
       expect(screen.queryByTestId("plan-canvas-title")).not.toBeInTheDocument();
       expect(window.location.pathname).toBe("/plan");
       plan.unmount();
@@ -220,7 +220,7 @@ describe("App same-document primary navigation", () => {
       window.history.pushState({}, "", "/play");
       const play = render(<App />);
       expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-      expect(await within(screen.getByRole("region", { name: "Choose your World" })).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/play?world=eldyrwild&choose=1");
+      expect(await within(screen.getByRole("region", { name: "Choose your World" })).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/adventure?world=eldyrwild&choose=1&mode=run");
       expect(window.location.pathname).toBe("/play");
       play.unmount();
 
@@ -252,10 +252,10 @@ describe("App same-document primary navigation", () => {
       expect(surface).toHaveBeenCalledTimes(1);
 
       const launcher = within(commandBoardNav()).getByRole("link", { name: "Adventure" });
-      expect(launcher).toHaveAttribute("href", "/plan");
+      expect(launcher).toHaveAttribute("href", "/adventure");
       fireEvent.click(launcher);
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
-      expect(window.location.pathname).toBe("/plan");
+      expect(window.location.pathname).toBe("/adventure");
 
       // World entry and first-use Ingest have no registered Ask plugin (#701).
       expect(screen.queryByTestId("agent-interaction-chrome")).not.toBeInTheDocument();
@@ -271,7 +271,7 @@ describe("App same-document primary navigation", () => {
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Adventure" }));
       fireEvent.click(await screen.findByRole("link", { name: "Run" }));
       expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-      expect(window.location.pathname).toBe("/play");
+      expect(window.location.pathname).toBe("/adventure");
       expect(within(commandBoardNav()).getByRole("link", { name: "Combat Tracker" })).toHaveAttribute("href", "/combat");
 
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Home" }));
@@ -304,7 +304,7 @@ describe("App same-document primary navigation", () => {
 
       window.history.back();
       await waitFor(() => {
-        expect(window.location.pathname).toBe("/plan");
+        expect(window.location.pathname).toBe("/adventure");
         expect(screen.getByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
       });
       window.history.back();
@@ -314,7 +314,7 @@ describe("App same-document primary navigation", () => {
       });
       window.history.forward();
       await waitFor(() => {
-        expect(window.location.pathname).toBe("/plan");
+        expect(window.location.pathname).toBe("/adventure");
         expect(screen.getByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
       });
     } finally {

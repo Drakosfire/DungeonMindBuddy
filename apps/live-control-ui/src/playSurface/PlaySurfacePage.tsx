@@ -1,3 +1,4 @@
+import { adventureHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
 import type {TourDispatchScope} from '../guidedTour/GuidedTour';
@@ -48,7 +49,6 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { AppChrome } from "../chrome/AppChrome";
 import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
@@ -169,7 +169,7 @@ function playHref(query: Record<string, string>): string {
   const worldId = new URLSearchParams(window.location.search).get("world");
   if (worldId) params.set("world", worldId);
   for (const [key, value] of Object.entries(query)) params.set(key, value);
-  return `/play?${params.toString()}`;
+  return adventureHref("run", params);
 }
 
 function navigateToRun(runId: string): void {
@@ -563,7 +563,7 @@ function PlayChooser({
         <h1>{(initialPlanId ? example?.title || titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
         <p className="play-welcome-intro">Run your game with scenes, read-alouds, images and Buddy beside you.</p>
         <p className="play-muted">Take scene notes and edit as you improvise. Your changes save to this session’s copy, keeping the Plan intact.</p>
-        {selectedWorldId ? <p className="play-welcome-plan"><a href={`/plan?world=${encodeURIComponent(selectedWorldId)}`}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
+        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
         {continuityWarning ? <p role="alert" className="play-continuity-warning" data-testid="play-active-run-warning">{continuityWarning}</p> : null}
         <LocalPlaySetupHint message={continuityWarning ?? detail} />
       </header>
@@ -627,10 +627,6 @@ function statusCopy(status: PlayLoadStatus, detail: string | null): { title: str
     default:
       return { title: "Play", body: detail ?? "" };
   }
-}
-
-export function PlaySurfacePage() {
-  return <AppChrome activeRoute="play"><RunWorkspace /></AppChrome>;
 }
 
 export function RunWorkspace() {
@@ -1202,7 +1198,7 @@ function PlayRuntimePage() {
             title:`${("record" in v2Deck.snapshot ? v2Deck.snapshot.record.title : v2Deck.snapshot.title)} — ${currentWorldScene?.title ?? "Play session"}`,
             surface:"play", revision:admittedRun.run_revision, content_revision:v2Deck.effectiveContent.edition_revision} : null}
           blocked={sessionCopyBlocked || tableHeld || mutationStatus !== "idle" || loadStatus !== "ready"}
-          onTrashed={() => window.location.assign(`/play?world=${encodeURIComponent(selectedWorldId)}&choose=1`)}
+          onTrashed={() => window.location.assign(adventureHref("run", new URLSearchParams({world:selectedWorldId,choose:"1"})))}
           /> : null}
       </PlaySurfaceContext> : null}
       <PlaySurfacePublisher admittedRun={admittedRun} runQuery={runQuery} preparedTables={preparedTables}

@@ -22,7 +22,7 @@ import { SelectedWorldProvider, useSelectedWorld } from "../selectedWorld/Select
 import type { AgentInteractionTrace, WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldAgentConversationHistoryResponse, WorldAgentConversationHistoryTurnV3 } from "../api/types";
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { LegacyProjectionHostAdapter } from "./projection/LegacyProjectionHostAdapter";
-import { PlanSurfacePage } from "./PlanSurfacePage";
+import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
 import { GuidedTourProvider, useGuidedTour } from "../guidedTour/GuidedTour";
 import { createWalkthrough, reduceTour } from "../guidedTour/protocol";
 import { readWalkthrough, writeWalkthrough } from "../guidedTour/storage";
@@ -4580,7 +4580,7 @@ it("root Plan exposes World selection instead of the campaign inventory and pres
   }]} as never);
   const legacyRead = vi.spyOn(liveApi, "getPlanView");
   render(<PlanSurfacePage />);
-  expect(await screen.findByRole("link", {name: /Elderwyld/})).toHaveAttribute("href", "/plan?world=elderwyld");
+  expect(await screen.findByRole("link", {name: /Elderwyld/})).toHaveAttribute("href", "/adventure?world=elderwyld");
   expect(screen.queryByRole("combobox", {name: "Plan document"})).toBeNull();
   expect(legacyRead).not.toHaveBeenCalled();
   expect(localStorage.getItem(recoveryKey)).toBe(oldDraft);

@@ -20,7 +20,15 @@ export type AppLocationRoute =
   | "combat"
   | "statblock";
 
-const PRIMARY_APP_PATHNAMES = new Set(["/", "/graph", "/plan", "/play", "/ingest", "/build", "/combat", "/statblock"]);
+const PRIMARY_APP_PATHNAMES = new Set(["/", "/graph", "/adventure", "/plan", "/play", "/ingest", "/build", "/combat", "/statblock"]);
+
+export function adventureHref(mode: "prep" | "run", query = new URLSearchParams()): string {
+  const params = new URLSearchParams(query);
+  if (mode === "run") params.set("mode", "run");
+  else params.delete("mode");
+  const search = params.toString();
+  return search ? `/adventure?${search}` : "/adventure";
+}
 
 export interface NavigationClickLike {
   defaultPrevented: boolean;
@@ -68,7 +76,12 @@ export function appRouteFromPathname(pathname: string): AppLocationRoute {
 }
 
 export function appRouteFromLocationSnapshot(snapshot: string): AppLocationRoute {
-  return appRouteFromPathname(pathnameFromLocationSnapshot(snapshot));
+  const pathname = pathnameFromLocationSnapshot(snapshot);
+  if (pathname === "/adventure") {
+    const { searchParams } = new URL(snapshot, "http://localhost");
+    return searchParams.get("mode") === "run" ? "play" : "plan";
+  }
+  return appRouteFromPathname(pathname);
 }
 
 function resolveSameOriginUrl(href: string): URL | null {
@@ -112,7 +125,7 @@ export function primaryAppNavigationTarget(href: string, options?: { allowBuildT
     const nextWorld = url.searchParams.get("world");
     const changesBuildTarget = pathname === "/build" && (options?.allowBuildTargetChange
       || (url.searchParams.has("draft") && url.searchParams.has("revision")));
-    if (currentWorld === nextWorld && pathname !== "/statblock" && !changesBuildTarget) return null;
+    if (currentWorld === nextWorld && pathname !== "/statblock" && pathname !== "/adventure" && !changesBuildTarget) return null;
   }
   const next = `${pathname}${url.search}${url.hash}`;
   return getAppLocationSnapshot() === next ? null : next;

@@ -308,7 +308,7 @@ describe("App inspector integration", () => {
     expect(screen.getByRole("button", { name: "Create World" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Edit World title" })).toBeInTheDocument();
     const navigation = screen.getByRole("navigation", { name: "Command board navigation" });
-    expect(within(navigation).getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan");
+    expect(within(navigation).getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure");
     expect(within(navigation).getByRole("link", { name: "Build" })).toHaveAttribute("href", "/build");
     expect(screen.queryByRole("link", { name: /live control/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /live play/i })).not.toBeInTheDocument();
@@ -386,7 +386,7 @@ describe("App inspector integration", () => {
 
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
       const picker = screen.getByRole("region", { name: "Choose your World" });
-      expect(await within(picker).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/plan?world=eldyrwild");
+      expect(await within(picker).findByRole("link", { name: /Eldyrwild/ })).toHaveAttribute("href", "/adventure?world=eldyrwild");
       expect(screen.queryByTestId("plan-canvas-title")).not.toBeInTheDocument();
       expect(screen.queryByLabelText("Plan canvas")).not.toBeInTheDocument();
       expect(screen.queryByRole("navigation", { name: "Toolbox tools" })).not.toBeInTheDocument();
@@ -1075,9 +1075,9 @@ describe("App inspector integration", () => {
     expect(liveApi.putPlayActiveRun).not.toHaveBeenCalled();
   });
 
-  it("loads only the exact Run UUID from /play?run=", async () => {
+  it.each([`/play?run=${PLAY_RUN_ID}`, `/adventure?mode=run&run=${PLAY_RUN_ID}`])("loads only the exact Run UUID from %s", async href => {
     mockReadyPlayRun();
-    window.history.pushState({}, "", `/play?run=${PLAY_RUN_ID}`);
+    window.history.pushState({}, "", href);
     render(<App />);
 
     expect(await screen.findByTestId("play-current-moment-cockpit")).toBeInTheDocument();
