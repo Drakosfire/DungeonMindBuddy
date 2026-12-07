@@ -3020,7 +3020,7 @@ class AgentConversationService:
                 )
                 finish_plan_intent = initial_plan_intent and author_scope_result and (
                     event.scope_observation.requested_work != 'discuss'
-                    or event.scope_observation.source_use != 'source_needed'
+                    or event.scope_observation.source_use not in {'source_needed', 'saved_page_only'}
                 )
 
                 work_checkpoint = opening_checkpoint[1] if opening_checkpoint is not None else fresh_plan_image

@@ -1055,7 +1055,9 @@ def _ordinary_native_case(
             nonlocal interrupted
             if interrupted is None:
                 interrupted = fence.turn
-                assert interrupted.graph_context_execution.events[-1].kind == 'native_plan_graph_query_settled_v1'
+                expected = ('native_plan_author_scope_observed_v1' if saved_page_only
+                            else 'native_plan_graph_query_settled_v1')
+                assert interrupted.graph_context_execution.events[-1].kind == expected
                 assert fence.matches_pending_retrieval_checkpoint(interrupted)
                 raise WorkerLost()
             return begin(fence)
@@ -1209,7 +1211,8 @@ def _ordinary_native_case(
         if recovery_dsn:
             with pytest.raises(WorkerLost):
                 client.post('/api/live/agent/turn', json=wire_request)
-            assert interrupted is not None and len(decision_requests) == (2 if recover_after_graph else 1) and not wire.calls
+            assert interrupted is not None and not wire.calls
+            assert len(decision_requests) == (2 if recover_after_graph and not saved_page_only else 1)
             if recover_after_graph:
                 import psycopg
 
@@ -1226,8 +1229,9 @@ def _ordinary_native_case(
             assert wire.adapter.turn.graph_context_execution.events[:len(interrupted.graph_context_execution.events)] == interrupted.graph_context_execution.events
             assert sum(json.loads(req.content)['state'].get('surface') == 'plan' for req in decision_requests) == 1
             if recover_after_graph:
-                assert sum(set(json.loads(req.content)['questions']) == {'graph_need'} for req in decision_requests) == 1
-                assert fresh_graph_acquisitions == [interrupted.attempt]
+                assert sum(set(json.loads(req.content)['questions']) == {'graph_need'}
+                           for req in decision_requests) == (0 if saved_page_only else 1)
+                assert fresh_graph_acquisitions == ([] if saved_page_only else [interrupted.attempt])
     if failure == 'fresh_claim_drift':
         assert response.status_code >= 400, response.text
         assert not decision_requests and not wire.calls and not opened_with_grant
@@ -1271,8 +1275,13 @@ def _ordinary_native_case(
                 NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1, NativePlanGraphQueryStartedV1,
             )
 
-            assert len(decision_requests) == 2 and not wire.calls and not opened_with_grant
-            if failure == 'graph_query_pointer_changed':
+            assert len(decision_requests) == (1 if saved_page_only else 2)
+            assert not wire.calls and not opened_with_grant
+            if saved_page_only:
+                from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
+
+                graph_outcome = NativePlanAuthorScopeObservedV1
+            elif failure == 'graph_query_pointer_changed':
                 graph_outcome = NativePlanGraphQueryStartedV1
             else:
                 graph_outcome = NativePlanGraphQuerySettledV1 if graph_choice == 'require_graph' else NativePlanGraphQueryClosedV1
@@ -1713,13 +1722,15 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
 def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
         lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
-    from apps.live_control_server.services import plan_source_turn
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
 
     monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
     calls = []
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
     finished_intents = []
     finish = repository.finish_retrieval_checkpoint
 
@@ -1748,8 +1759,14 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
         None, None, False, native_read_admission_probes,
         related_page=saved_page_only, saved_page_only=saved_page_only)
     assert len(calls) == (0 if saved_page_only else 1)
-    assert finished_intents == (["saved_page_only"] if saved_page_only else [])
+    assert finished_intents == []
     if saved_page_only:
+        trace, = [row for row in traces if (row.get('writer_timing') or {}).get('ready_offset_ms') is not None]
+        ready = trace['writer_timing']['ready_offset_ms']
+        decodes = [row for row in trace['app_storage'] if row['end_offset_ms'] <= ready
+                   and 'turn_decode_validation' in row['metrics']]
+        assert [row['operation'] for row in decodes] == ['durable_turn_claim']
+        assert decodes[0]['metrics']['turn_decode_validation']['count'] == 1
         return  # The ordinary helper also checks no Graph start or lexical grant.
     events = turn.graph_context_execution.events
     intent, = (event for event in events if type(event) is NativePlanAuthorScopeObservedV1
@@ -1928,10 +1945,12 @@ def test_fresh_plan_intent_refuses_changed_claim_storage_before_jev(
             FROM agent.turn t WHERE t.turn_id=%s""", (turn_id,)).fetchone() == ([], 0)
 
 
-@pytest.mark.parametrize(('graph_choice', 'before_settlement'), [
-    ('require_graph', False), ('no_graph', False), ('require_graph', True),
+@pytest.mark.parametrize(('graph_choice', 'before_settlement', 'saved_page_only'), [
+    ('require_graph', False, False), ('no_graph', False, False), ('require_graph', True, False),
+    ('require_graph', False, True),
 ])
-def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeypatch, graph_choice, before_settlement):
+def test_plan_opening_checkpoint_refuses_a_moved_pointer(
+        lane, tmp_path, monkeypatch, graph_choice, before_settlement, saved_page_only):
     from uuid import uuid4
     from apps.live_control_server.services import build_related_pages
     from application_state.agent_conversation import AgentConversationService, types as t
@@ -1963,16 +1982,18 @@ def test_plan_opening_checkpoint_refuses_a_moved_pointer(lane, tmp_path, monkeyp
         monkeypatch.setattr(build_related_pages, 'discover', move_before_catalog)
     failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
         None, 'graph_query_pointer_changed' if before_settlement else 'graph_opening_pointer_changed',
-        False, (), graph_choice=graph_choice)
+        False, (), graph_choice=graph_choice, related_page=saved_page_only, saved_page_only=saved_page_only)
     [active] = replacement
     assert active != failed.conversation_id
     assert AgentConversationService().get_world_pointer(failed.world_id).active_conversation_id == active
 
 
+@pytest.mark.parametrize('saved_page_only', [False, True], ids=['graph', 'saved-page'])
 def test_plan_reclaims_the_committed_graph_opening_checkpoint(
-        lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn):
+        lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn, saved_page_only):
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
-        native_read_admission_probes, recovery_dsn=application_state_dsn, recover_after_graph=True)
+        native_read_admission_probes, recovery_dsn=application_state_dsn, recover_after_graph=True,
+        related_page=saved_page_only, saved_page_only=saved_page_only)
 
 
 def test_native_source_answer_with_synthetic_guest_principal(lane, tmp_path, monkeypatch, native_read_admission_probes):

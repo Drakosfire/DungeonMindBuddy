@@ -184,6 +184,8 @@ class PlanJevHarness:
                         adapter.fence.begin_plan_opening()
                     if saved_page_only or (observed is not None and (observed.choice == "require_graph"
                             or intent.scope_observation.source_use == "source_needed")):
+                        if saved_page_only:
+                            adapter.fence.begin_plan_opening()
                         from uuid import uuid4
                         from .agent_turn_service import _require_fresh_execution_append
                         from .build_related_pages import discover
