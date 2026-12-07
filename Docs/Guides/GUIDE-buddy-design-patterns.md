@@ -20,6 +20,8 @@ locates its entry points.
   same-World mode switches while the incoming page is verified.
   Link to `/adventure` for Prep and use `mode=run` for Run. A World switch
   keeps the mode and clears selectors owned by the previous World.
+  Carry the focused card between a saved Plan and its admitted run when the
+  destination still has that scene. This changes the card in view only.
 - Carry unsent Buddy text and selected references between a saved Plan and
   its admitted run. Keep the request tied to whichever view the GM sends it
   from. Preserve any earlier run-specific draft with its original references.

@@ -75,7 +75,7 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
+import { useAdventureCardFocus, useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -1168,6 +1168,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       url.searchParams.set("world", worldId);
       url.searchParams.set("documentId", nextDocumentId);
       url.searchParams.delete("view");
+      url.searchParams.delete("card");
       window.history.pushState({}, "", `${url.pathname}${url.search}`);
       setRouteCardsViewRequested(false);
       setSelectedCardViewIdentity(null);
@@ -1268,6 +1269,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     url.searchParams.set("world", worldId);
     url.searchParams.delete("documentId");
     url.searchParams.delete("view");
+    url.searchParams.delete("card");
     window.history.pushState({}, "", `${url.pathname}${url.search}`);
     setRouteCardsViewRequested(false);
     setSelectedCardViewIdentity(null);
@@ -2247,8 +2249,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
     ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
   const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
-  const rememberedSceneId = useMemo(() => documentId
-    ? readPlanScenePosition(worldId, documentId) : null, [worldId, documentId, navigationIdentity]);
+  const rememberedSceneId = useMemo(() => {
+    if (!documentId) return null;
+    const query = new URLSearchParams(window.location.search);
+    const handoff = query.get("documentId") === documentId ? query.get("card") : null;
+    return navigationScenes.some(scene => scene.id === handoff)
+      ? handoff : readPlanScenePosition(worldId, documentId);
+  }, [worldId, documentId, navigationIdentity, navigationNodes]);
   const requestedSceneId = sceneNavigation?.identity === navigationIdentity
     ? sceneNavigation.sceneId : rememberedSceneId;
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
@@ -2257,6 +2264,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const askSlot = useAskPluginSlotOptional();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
+  useAdventureCardFocus("plan", status === "ready" ? worldId : null, documentId,
+    requestedSceneId === navigationSceneId ? navigationSceneId : null);
   const cardScopeEpoch = useRef({ key: "", generation: 0 });
   const navigationSceneTitle=navigationScenes.find(scene=>scene.id===navigationSceneId)?.title ?? "Scene";
   const currentTourPlan=canStartPlayFromSavedPlan&&!savedPlanDirty&&savedBasis.status==="verified"&&tourVerifiedPlan?.documentId===documentId&&tourVerifiedPlan.worldId===worldId&&tourVerifiedPlan.objectRevision===savedBasis.revision&&tourVerifiedPlan.pin.contentSha256===savedBasis.contentSha256?tourVerifiedPlan:null;

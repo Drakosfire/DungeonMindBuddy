@@ -65,6 +65,7 @@ export interface PlayCurrentMomentCockpitProps {
   onPlanContextTarget?: (target: HTMLDivElement | null) => void;
   onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
+  initialInspectedSceneId?: string | null;
 }
 
 type SceneNoteFailure = "conflict" | "unknown" | "rejected" | "unconfirmed" | "recovered";
@@ -464,6 +465,7 @@ export function PlayCurrentMomentCockpit({
   onAuthoritativeRun,
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
+  initialInspectedSceneId,
   onSceneBodyTarget,
   onPlanContextTarget,
   onSceneContextTarget,
@@ -484,7 +486,11 @@ export function PlayCurrentMomentCockpit({
     ])
     : JSON.stringify([run.schema_version, run.run_id]);
   const mutationsOpen = !externalMutationBlocked && (mutationStatus === "idle" || mutationStatus === "saving");
-  const [workspace, setWorkspace] = useState<PlayWorkspace>({ kind: "current" });
+  const initialWorkspace: PlayWorkspace = initialInspectedSceneId
+    ? { kind: "scene-inspect", sceneId: initialInspectedSceneId } : { kind: "current" };
+  const initialWorkspaceRef = useRef(initialWorkspace);
+  initialWorkspaceRef.current = initialWorkspace;
+  const [workspace, setWorkspace] = useState<PlayWorkspace>(initialWorkspace);
   const [beatCollapsed, setBeatCollapsed] = useState(narrowPlayViewport);
   const [glanceCollapsed, setGlanceCollapsed] = useState(true);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -522,7 +528,7 @@ export function PlayCurrentMomentCockpit({
     mountedRef.current = true;
     liveRunIdRef.current = run.run_id;
     liveRunIdentityRef.current = runIdentity;
-    setWorkspace({ kind: "current" });
+    setWorkspace(initialWorkspaceRef.current);
     setNotesOpen(false);
     setMoreOpen(false);
     const compactPanels = compactLayoutRef.current;

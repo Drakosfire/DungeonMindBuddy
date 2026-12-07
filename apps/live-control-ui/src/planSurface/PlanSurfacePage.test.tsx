@@ -4638,6 +4638,19 @@ it("does not restore a scene absent from the current Plan draft", async () => {
   expect(prepare).not.toHaveBeenCalled();
 });
 
+it("opens the scene handed off from Run ahead of the previous Prep card", async () => {
+  const { writePlanScenePosition } = await import("./planScenePosition");
+  writePlanScenePosition(worldId, savedAgentPlanId, "scene:arrival");
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite");
+  const url = `/adventure?world=${worldId}&documentId=${savedAgentPlanId}&card=scene%3Awarehouse&view=cards`;
+  window.history.replaceState({}, "", url);
+  render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const warehouse = await screen.findByRole("button", { name: "Show scene: Warehouse" });
+  await waitFor(() => expect(warehouse).toHaveAttribute("aria-current", "true"));
+  expect(prepare).not.toHaveBeenCalled();
+});
+
 it('opens the current scene encounter tool while retaining the mounted Plan editor and scene position',async()=>{
   mockSavedPlanForAgent(savedAgentPlanId,7,7,currentTwoScenePlanMarkdown);
   const sceneApi=await import('../combat/sceneTemplatesApi');vi.spyOn(sceneApi,'getSceneTemplate').mockResolvedValue(null);
