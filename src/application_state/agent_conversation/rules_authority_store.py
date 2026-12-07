@@ -138,12 +138,15 @@ def load_turn_rules_locked(conn, turn, *, require_unbound=False):
     return record
 
 
-def turn_has_rules_ledger_locked(conn, turn):
-    """The held Turn lock also fences initial Rules ledger creation."""
-    return conn.execute(
-        "SELECT 1 FROM agent.turn_rules_execution WHERE turn_id=%s AND product_attempt=%s",
-        (turn.turn_id, turn.attempt),
-    ).fetchone() is not None
+def native_batch_rules_settled_locked(conn, turn):
+    """Prove that the current Turn has no outstanding Rules read."""
+    record = load_turn_rules_locked(conn, turn)
+    if record is None:
+        return True
+    events = record.execution.events
+    calls = {event.call_id for event in events if isinstance(event, RulesToolAuthorizedV1)}
+    observed = {event.call_id for event in events if isinstance(event, RulesQueryObservedV1)}
+    return calls == observed
 
 
 def close_unused_locked(conn, turn):

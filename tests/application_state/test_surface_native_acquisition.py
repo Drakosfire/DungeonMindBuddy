@@ -271,7 +271,7 @@ def test_initial_source_discovery_commits_before_first_retrieval_without_body_ex
 @pytest.mark.parametrize(('interrupted', 'with_rules'), [
     pytest.param(False, False, id='complete'),
     pytest.param(True, False, id='interrupted'),
-    pytest.param(False, True, id='separate-rules-closure'),
+    pytest.param(False, True, id='settled-rules'),
 ])
 def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_closure(
         application_state_dsn, lane, monkeypatch, record_property, interrupted, with_rules, request):
@@ -312,8 +312,7 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
             return tuple(c for c in driver.offered() if c.handle.startswith('native-body:'))
     def acquire(case):
         from time import perf_counter
-        # Core capture runs outside the claim owner. The unresolved grant, rather
-        # than a claim-owner exception, prevents a second read.
+        # Core capture runs outside the claim owner. The unresolved grant prevents a second read.
         with host(case, source_context=source) as adapter:
             active[:] = [adapter]
             assert adapter.fence.renewer._session is not None
@@ -341,10 +340,10 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
                 return
             driver.apply(dispatch)
             elapsed_ms = (perf_counter() - started) * 1000
-            assert adapter.fence.turn.revision - before_revision == 2 + int(with_rules) and driver.finished
+            assert adapter.fence.turn.revision - before_revision == 2 and driver.finished
             record_property('ordinary_selection_complete_owner_elapsed_ms', elapsed_ms)
             record_property('source_grant_observation_commits', 2)
-            record_property('closure_commits', int(with_rules))
+            record_property('closure_commits', 0)
             record_property('physical_core_captures', len(captures))
     case = sdk_case(application_state_dsn, context_record=(context, record), native='current',
         readonly_session=True, post_read_plan='finish_if_selected_reads_succeed',

@@ -2829,14 +2829,10 @@ class AgentConversationService:
                 else:
                     event = self._materialize_execution_source(native_source_materializer, conn, turn)
                 if type(event) is NativeReadBatchConcludedV1:
-                    from .rules_authority_store import load_turn_rules_locked
-                    from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-                    rules = load_turn_rules_locked(conn, turn)
-                    if rules is not None:
-                        calls = {item.call_id for item in rules.execution.events if isinstance(item, RulesToolAuthorizedV1)}
-                        observed = {item.call_id for item in rules.execution.events if isinstance(item, RulesQueryObservedV1)}
-                        if calls != observed:
-                            raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
+                    from .rules_authority_store import native_batch_rules_settled_locked
+
+                    if not native_batch_rules_settled_locked(conn, turn):
+                        raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
                     from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
                         NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1)
@@ -4472,24 +4468,23 @@ class AgentConversationService:
     @staticmethod
     def _passage_outcomes_with_closure(conn, turn, outcomes):
         from .native_batch_completion import terminal_passage_closure
-        from .rules_authority_store import turn_has_rules_ledger_locked
+        from .rules_authority_store import native_batch_rules_settled_locked
 
         closure = terminal_passage_closure(turn.graph_context_receipt, turn.graph_context_execution, outcomes)
-        if closure is None or turn_has_rules_ledger_locked(conn, turn):
+        if closure is None:
             return outcomes
-        return (*outcomes, closure)
+        try:
+            settled = native_batch_rules_settled_locked(conn, turn)
+        except ApplicationStateIntegrityError:
+            # Preserve the verified read outcomes. Standalone closure will report the Rules refusal.
+            return outcomes
+        return (*outcomes, closure) if settled else outcomes
 
     @staticmethod
     def _require_pending_native_rules_closed(conn, turn):
-        from .rules_authority_events import RulesQueryObservedV1, RulesToolAuthorizedV1
-        from .rules_authority_store import load_turn_rules_locked
+        from .rules_authority_store import native_batch_rules_settled_locked
 
-        rules = load_turn_rules_locked(conn, turn)
-        if rules is None:
-            return
-        calls = {e.call_id for e in rules.execution.events if isinstance(e, RulesToolAuthorizedV1)}
-        observed = {e.call_id for e in rules.execution.events if isinstance(e, RulesQueryObservedV1)}
-        if calls != observed:
+        if not native_batch_rules_settled_locked(conn, turn):
             raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
 
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,

@@ -1935,6 +1935,69 @@ def test_play_passage_checkpoint_settles_only_captured_prefix(
     assert len(attempted) == 2 and len(settled) == 1
 
 
+@pytest.mark.parametrize('rule_state', ['unresolved', 'malformed'])
+def test_terminal_passage_rules_refusal_preserves_saved_observations(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, rule_state,
+):
+    from psycopg.types.json import Jsonb
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+    from application_state.agent_conversation.rules_authority_events import RulesExecutionV1
+    from application_state.errors import ApplicationStateIntegrityError, ApplicationStateValidationError
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from tests.application_state.test_rules_authority_store import authorization
+    from tests.application_state.test_surface_native_writers import open_rules
+
+    observe = AgentConversationService.observe_native_body_reads
+    conclude = AgentConversationService.conclude_native_read_batch
+    expected_error = ApplicationStateValidationError if rule_state == 'unresolved' else ApplicationStateIntegrityError
+    saved = []
+    refusals = []
+
+    def observe_with_rules(self, *args, **fields):
+        assert fields['conclude_if_terminal'] is True
+        turn = fields['runtime_view']
+        record = open_rules(SimpleNamespace(service=self, turn=turn))
+        payload = record.execution.model_dump(mode='json', by_alias=True)
+        if rule_state == 'unresolved':
+            call = authorization(record.execution.scope)
+            payload['events'] = [call.model_dump(mode='json', by_alias=True)]
+            payload['budget_use'].update(calls=1, distinct_questions=1)
+            RulesExecutionV1.model_validate_json(json.dumps(payload))
+        else:
+            payload['unexpected_fixture_field'] = True
+        with self._transaction(application_state_dsn) as conn:
+            assert conn.execute(
+                'UPDATE agent.turn_rules_execution SET payload=%s, revision=revision+1 '
+                'WHERE turn_id=%s AND product_attempt=%s AND revision=%s',
+                (Jsonb(payload), turn.turn_id, turn.attempt, record.revision),
+            ).rowcount == 1
+        # Admit the current storage image after changing the fixture ledger.
+        updated, fresh = observe(self, *args, **(fields | {'checkpoint_handoff': None, 'runtime_view': None}))
+        assert fresh and type(updated.graph_context_execution.events[-1]) is NativeBodyReadObservedV1
+        saved.append(updated)
+        return updated, fresh
+
+    def record_refusal(self, *args, **fields):
+        try:
+            return conclude(self, *args, **fields)
+        except expected_error as exc:
+            refusals.append(str(exc))
+            raise
+
+    monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', observe_with_rules)
+    monkeypatch.setattr(AgentConversationService, 'conclude_native_read_batch', record_refusal)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, 'passage', request,
+        )
+    [admitted] = saved
+    assert len(refusals) == 1
+    reopened = AgentConversationService().inspect_turn(world_id=admitted.world_id, turn_id=admitted.turn_id)
+    assert reopened.completion is None
+    assert reopened.graph_context_execution.events == admitted.graph_context_execution.events
+
+
 def test_play_direct_checkpoint_settles_partial_group_after_core_failure(
     application_state_dsn, monkeypatch, tmp_path, source_case, request,
 ):
