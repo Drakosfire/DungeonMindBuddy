@@ -2462,7 +2462,40 @@
       "preview_parent": 6230,
       "reuse_original_pr_base": "f7866b4969e88cb407f481c14556b35ea59ac6ad",
       "preview_tree": "884b16d9ec9b2ddf3e8d1691047e301bae94555d",
-      "method": "Preview only #6234 changes using merge-tree with #6232 head as the comparison base and #6230 head as the target. The preview applies cleanly. Requalify the fresh-claim behavior on current main after the useful prerequisites land. Replay the marker, serialization and timestamp proofs against the shared writer."
+      "method": "Resolve #6230 on the pinned main, then apply the exact diff from the original #6232 head to #6234. The resulting local port leaves #6230's session writer dispatch unchanged. Requalify the fresh-claim behavior and review the expected head on current main after #6230 lands. Replay the marker, serialization and timestamp proofs against the shared writer.",
+      "fresh_plan_claim_port": {
+        "precursor_commit": "45f78300e4842a8dda71c41817b49b54b43ec8d9",
+        "precursor_tree": "5c9ce7f5e858fe4ebb4615e446d6b01379bdd734",
+        "local_reviewed_head": "06363d6dc06a510e1c5185257a47a43abb11de0a",
+        "local_reviewed_tree": "e04ddb5d6a64be7c7e195a0a0568ed3cdd258cae",
+        "precursor_patch_sha256": "73b74fb839daad2b9a905d31c29537479c28e149f7b7158efa45570c5e467ea6",
+        "port_patch_sha256": "4ce934ace08b141b33e197b4ceab5c6aaf3a3e799255398d2b2f17b794f2613d",
+        "fixed_pair_fixture": "out/plan-fresh-claim-release-port/test_pair.py",
+        "fixed_pair_fixture_sha256": "2a5475dc3cc69e9ca5bdef993e0cd09f45422c538f71cc6799ccfcd29a4e9171",
+        "fixed_pair_report_sha256": "540f113828db0ca64e2283e364e73209cacd6ad8ff74dd5a2015e486c7c4f8ce",
+        "claim_plus_intent_both_pairs": {"full_turn_decodes": [2, 1], "select_tags": [25, 22], "commits_each": 2, "mutations_each": 4, "full_copies_each": 0},
+        "source_required": {"writer_bytes": 3991, "writer_sha256": "a5d37f81c3995e95dc3a401f179158162c397a15de502f1e1aab1fc602825e52", "post_to_writer_ready_ms": [1231.217, 1056.013]},
+        "saved_page_anchor": {"writer_bytes": 4155, "writer_sha256": "2ccf0b1cf9d08ff620c896b24816f7ef51526bfb747c568115a57ec30a8fc93c", "post_to_writer_ready_ms": [1001.061, 997.063]},
+        "qualification": "Ten focused checks passed. The fixed pairs matched exact Jev request bodies, Graph-need request fingerprints, ordered Graph evidence and writer bytes. The separate ordinary controls verified source and anchored preparation, refusal of replaced root, provenance and marker, and recovery after Graph opening. Both pairs compare the handoff on the same code by suppressing it in the baseline. Elapsed values include other route work. Independent exact-head review found no actionable issues. The one owned App clone was removed."
+      },
+      "shared_writer_proof_replay": {
+        "runtime_parent": "925f0b66209272516d33a3393293c2a89e1a456a",
+        "test_only_head": "5112246b7c62a8cdb41c164baed447ebcc1471e8",
+        "test_only_tree": "90129ba444d9f4e08118ee6576db520ab5943939",
+        "test_patch_sha256": "9ddca6b5819ecc9b1780184420eb69511188c8aae86b7829f568e2b1366f25c9",
+        "passed": 11,
+        "test_nodes": [
+          "tests/test_native_plan_assertions.py::test_prospective_batch_reaches_ordinary_writer_frontier_without_synthetic_finish[False]",
+          "tests/test_surface_native_build_ordinary.py::test_pending_build_retains_native_checkpoint_through_writer[None-True]",
+          "tests/application_state/test_surface_native_decisions.py::test_session_renewal_refuses_trigger_changes[lease]",
+          "tests/application_state/test_surface_native_decisions.py::test_session_renewal_refuses_trigger_changes[suffix]",
+          "tests/application_state/test_surface_native_writers.py::test_shared_writer_rolls_back_rules_after_trigger_substitution",
+          "tests/application_state/test_surface_native_writers.py::test_readonly_plan_writer_retains_checkpoint_with_rules_authorization",
+          "tests/test_native_plan_assertions.py::test_writer_checkpoint_completion_rolls_back_rules_and_suffix_on_failure"
+        ],
+        "first_probe_failure": "The first lease probe changed the root before the writer finished its locked-image check, so the Build fixture stopped at that earlier guard and returned a 503. Review identified the injection point. The corrected test expires the lease at the shared append after image and marker verification, asserts that the conditional write refuses, and rolls the injected expiry back before the ordinary append.",
+        "limits": "Local test-only overlay on the full held runtime. These checks exercise the active shared writer and its recovery owners. They replace qualification of the superseded inline writer code. Independent review of the corrected test found no actionable issues. Both writer test clones were removed. Production writer checks and the final cohort remain open."
+      }
     },
     "observed_draft_topology": {
       "observed_at": "2026-12-07T02:54:25.860Z",
