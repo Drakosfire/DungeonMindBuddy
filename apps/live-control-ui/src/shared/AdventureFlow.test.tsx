@@ -80,9 +80,13 @@ it("restores outline focus from the other workspace view and falls back after a 
   fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
   expect(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /Firefighting/ })).toHaveAttribute("aria-pressed", "true");
   expect(onSelect).not.toHaveBeenCalled();
+  screen.getByLabelText("Scene map").scrollLeft = 450;
+  fireEvent.change(screen.getByRole("slider", { name: /Zoom/ }), { target: { value: "75" } });
   fireEvent.click(screen.getByRole("button", { name: "Close outline" }));
   run.rerender(<AdventureFlow entries={entries.filter(entry => entry.id !== "fire")}
     selectedId="opening" onSelect={onSelect} memoryKey="same-adventure" />);
   fireEvent.click(screen.getByRole("button", { name: "Flow outline" }));
   expect(within(screen.getByLabelText("Scene map")).getByRole("button", { name: /Opening Current scene/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByLabelText("Scene map").scrollLeft).toBe(0);
+  expect(screen.getByRole("slider", { name: /Zoom/ })).toHaveValue("75");
 });
