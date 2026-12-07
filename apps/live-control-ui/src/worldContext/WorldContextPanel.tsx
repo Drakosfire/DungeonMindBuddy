@@ -1,12 +1,15 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import type { JSONContent } from "@tiptap/core";
 import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
+import { buildPageTitleKey, loadMatchingBuildPages, type MatchingBuildPage } from "../graphLens/matchingBuildPages";
+import { SavedBuildReferenceDialog } from "./SavedBuildReferenceDialog";
 import { worldContextMaterial } from "./worldContextMedia";
 import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextReferences";
 import "./worldContextPanel.css";
 
-export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId }: {
+export function WorldContextPanel({ title, references, onOpen, onRemove, controls, children, content, worldId,
+  openMatchingPages = false }: {
   title: "Scene context" | "Plan context" | "Document context";
   references: readonly WorldContextReference[];
   onOpen: (nodeId: string, trigger: HTMLElement) => void;
@@ -14,10 +17,29 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
   controls?: ReactNode;
   content?: readonly JSONContent[];
   worldId?: string | null;
+  openMatchingPages?: boolean;
   children?: ReactNode;
 }) {
   const [mapsOpen, setMapsOpen] = useState(false);
   const [sourcesOpen, setSourcesOpen] = useState(false);
+  const [pageInventory, setPageInventory] = useState<{
+    worldId: string;
+    matches: ReadonlyMap<string, MatchingBuildPage | null>;
+  }>();
+  const [pagePreview, setPagePreview] = useState<{
+    worldId: string;
+    page: MatchingBuildPage;
+    trigger: HTMLButtonElement;
+  }>();
+  const findPages = openMatchingPages && references.length > 0;
+  useEffect(() => {
+    if (!worldId || !findPages) return;
+    const abort = new AbortController();
+    void loadMatchingBuildPages(worldId, abort.signal).then(matches => {
+      if (!abort.signal.aborted) setPageInventory({ worldId, matches });
+    }).catch(() => undefined);
+    return () => abort.abort();
+  }, [findPages, worldId]);
   const { maps, sources } = worldContextMaterial(content ?? []);
   return (
     <aside className="world-context-panel" aria-label={title}>
@@ -29,11 +51,22 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
         return <div key={role} className="world-context-panel__group">
           <h4>{role}</h4>
           <ul>
-            {entries.map(entry => <li key={entry.nodeId}>
-              <SurfaceContextAction aria-label={`Open ${entry.label} in the World viewer`} onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</SurfaceContextAction>
-              {onRemove && entry.explicit && <SurfaceContextAction aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
-                onClick={() => onRemove(entry)}>×</SurfaceContextAction>}
-            </li>)}
+            {entries.map(entry => {
+              const page = findPages && pageInventory?.worldId === worldId
+                ? pageInventory?.matches.get(buildPageTitleKey(entry.label))
+                : undefined;
+              return <li key={entry.nodeId}>
+                <SurfaceContextAction aria-label={`Open ${entry.label} in the World viewer`}
+                  onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</SurfaceContextAction>
+                {page && worldId && <SurfaceContextAction aria-label={`Read matching Build page: ${page.title}`}
+                  title={`Read matching Build page: ${page.title}`}
+                  onClick={event => setPagePreview({ worldId, page, trigger: event.currentTarget })}>
+                  <span aria-hidden="true">📖</span>
+                </SurfaceContextAction>}
+                {onRemove && entry.explicit && <SurfaceContextAction aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
+                  onClick={() => onRemove(entry)}>×</SurfaceContextAction>}
+              </li>;
+            })}
           </ul>
         </div>;
       })}
@@ -49,6 +82,12 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
       </details>}
       {!references.length && !maps.length && !sources.length && <p>No World references yet.</p>}
       {children}
+      {pagePreview && pagePreview.worldId === worldId &&
+        <SavedBuildReferenceDialog key={pagePreview.page.id} page={pagePreview.page} worldId={pagePreview.worldId}
+          onClose={() => {
+            pagePreview.trigger.focus({ preventScroll: true });
+            setPagePreview(undefined);
+          }} />}
     </aside>
   );
 }

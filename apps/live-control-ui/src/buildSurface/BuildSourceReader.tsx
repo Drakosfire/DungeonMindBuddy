@@ -25,6 +25,9 @@ export interface BuildSourceReaderProps {
   /** Exact accepted workspace-document title. */
   title: string;
   showOutline?: boolean;
+  showSavedMedia?: boolean;
+  /** Keep section navigation inside an overlay without changing the workspace URL. */
+  localOutline?: boolean;
   /** Exact saved `snapshot.markdown` — never TipTap serialization. */
   markdown: string;
   /** When true, Read is showing saved source while local edits exist. */
@@ -56,11 +59,14 @@ function navigationStatusMessage(target: BuildSourceNavigationTarget): string | 
 export function BuildSourceReader({
   title,
   showOutline = true,
+  showSavedMedia = false,
+  localOutline = false,
   markdown,
   dirty,
   navigationTarget = { status: "none" },
 }: BuildSourceReaderProps) {
   const outlineRef = useRef<HTMLDetailsElement>(null);
+  const readerRef = useRef<HTMLElement>(null);
   const parsedBody = useMemo(() => parseMarkdownAst(stripLeadingYamlFrontmatter(markdown).markdown), [markdown]);
   const outline = useMemo(() => markdownDocumentHeadings(markdown, parsedBody), [markdown, parsedBody]);
   const minimumDepth = Math.min(...outline.map(heading => heading.depth));
@@ -80,7 +86,7 @@ export function BuildSourceReader({
     : null;
 
   return (
-    <article className="build-source-reader" data-testid="build-source-reader">
+    <article ref={readerRef} className="build-source-reader" data-testid="build-source-reader">
       <header className="build-source-reader__header">
         <h1 className="build-source-reader__title">{title}</h1>
         {dirty ? (
@@ -126,13 +132,20 @@ export function BuildSourceReader({
           <nav aria-label="Source sections">
             <ol>{outline.map(heading => (
               <li key={heading.id} style={{ paddingInlineStart: `${Math.min(heading.depth - minimumDepth, 2) * 0.75}rem` }}>
-                <a href={`#${heading.id}`} onClick={() => { if (outlineRef.current) outlineRef.current.open = false; }}>{heading.text || "Untitled section"}</a>
+                <a href={`#${heading.id}`} onClick={event => {
+                  if (outlineRef.current) outlineRef.current.open = false;
+                  if (localOutline) {
+                    event.preventDefault();
+                    readerRef.current?.querySelector(`#${CSS.escape(heading.id)}`)?.scrollIntoView({ block: "nearest" });
+                  }
+                }}>{heading.text || "Untitled section"}</a>
               </li>
             ))}</ol>
           </nav>
         </details>
       ) : null}
-      <MarkdownDocumentReader markdown={markdown} parsedBody={parsedBody} sourceLineTarget={sourceLineTarget} />
+      <MarkdownDocumentReader markdown={markdown} parsedBody={parsedBody} sourceLineTarget={sourceLineTarget}
+        showSavedMedia={showSavedMedia} />
     </article>
   );
 }

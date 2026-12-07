@@ -66,6 +66,9 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   object from its own row in one dialog that stays open as it loads. Use a
   document link for a confirmed page target. Label a same-title match as a
   matching page and offer it only when it is unique in the active World.
+  In Play's scene context, give the matching page its own book button beside the
+  Graph reference. Read the committed Build page in a dialog so closing it
+  returns focus to the scene's reference.
   Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.

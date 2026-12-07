@@ -23,7 +23,8 @@ import { parseMarkdownAst } from "../tiptap/markdown/parseMarkdownAst";
 import { splitLeadingYamlFrontmatter, stripLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { createHeadingIdRegistry, extractPlainTextFromPhrasing, type HeadingIdRegistry } from "./markdownReaderHeadingId";
 import { classifyImageUrl, classifyLinkUrl } from "./markdownReaderUrlPolicy";
-import { STARTER_ILLUSTRATION, starterIllustrationMarkdown } from "../media/mediaReferences";
+import { STARTER_ILLUSTRATION, imagePresentation, mediaAssetId, starterIllustrationMarkdown } from "../media/mediaReferences";
+import { SavedMediaImage } from "../media/SavedMediaImage";
 import millAtDusk from "../home/mill-at-dusk.webp";
 import "../tiptap/extensions/StarterIllustration.css";
 
@@ -46,6 +47,8 @@ export interface MarkdownDocumentReaderProps {
   hidePlayableMarkers?: boolean;
   /** When set, highlight rendered blocks intersecting the full-source line range. */
   sourceLineTarget?: MarkdownSourceLineTarget | null;
+  /** Resolve Buddy media handles from a verified saved page. */
+  showSavedMedia?: boolean;
 }
 
 type DefinitionMap = Map<string, Definition>;
@@ -56,6 +59,7 @@ type RenderContext = {
   definitions: DefinitionMap;
   headingIds: HeadingIdRegistry;
   highlightKeys: ReadonlySet<string> | null;
+  showSavedMedia: boolean;
 };
 
 function countNewlines(text: string): number {
@@ -259,12 +263,16 @@ function renderSafeLink(args: {
   );
 }
 
-function renderImage(node: Image, key: string): ReactNode {
+function renderImage(node: Image, ctx: RenderContext, key: string): ReactNode {
   const alt = node.alt ?? "";
   if (node.url === STARTER_ILLUSTRATION && !node.title && starterIllustrationMarkdown(alt)) {
     return <img key={key} className="document-starter-illustration" src={millAtDusk} alt={alt} loading="lazy" />;
   }
   const kind = classifyImageUrl(node.url);
+  const assetId = ctx.showSavedMedia ? mediaAssetId(node.url) : null;
+  if (assetId) {
+    return <SavedMediaImage key={key} assetId={assetId} alt={alt} {...(imagePresentation(node.title) ?? {})} />;
+  }
   if (kind === "safe_http") {
     return (
       <img
@@ -345,6 +353,7 @@ function renderImageReference(node: ImageReference, ctx: RenderContext, key: str
       title: definition.title,
       alt,
     },
+    ctx,
     key,
   );
 }
@@ -507,7 +516,7 @@ function renderNode(node: RootContent | Content | PhrasingContent, ctx: RenderCo
     case "linkReference":
       return renderLinkReference(node, ctx, key);
     case "image":
-      return renderImage(node, key);
+      return renderImage(node, ctx, key);
     case "imageReference":
       return renderImageReference(node, ctx, key);
     case "html": {
@@ -543,6 +552,7 @@ export function MarkdownDocumentReader({
   className,
   sourceLineTarget = null,
   hidePlayableMarkers = false,
+  showSavedMedia = false,
 }: MarkdownDocumentReaderProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrolledTargetKeyRef = useRef<string | null>(null);
@@ -577,6 +587,7 @@ export function MarkdownDocumentReader({
     definitions,
     headingIds: createHeadingIdRegistry(),
     highlightKeys,
+    showSavedMedia,
   };
 
   return (
