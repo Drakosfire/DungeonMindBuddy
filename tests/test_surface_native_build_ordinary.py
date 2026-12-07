@@ -138,7 +138,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert trace.native_assertion_steps is None
 
 
-@pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry", "work_checkpoint"])
+@pytest.mark.parametrize("entry_refusal", [None, "claim_root", "checkpoint", "request", "access", "expiry", "work_checkpoint"])
 def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         lane, tmp_path, monkeypatch, entry_refusal):
     from application_state.agent_conversation import repository
@@ -151,6 +151,19 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
 
     def unexpected_preparation(*args, **kwargs):
         pytest.fail("An anchored Build discussion attempted preparation")
+
+    if entry_refusal == "claim_root":
+        guard_claim = repository.guard_fresh_retrieval_claim
+        replaced = []
+
+        def replace_claim_root(conn, turn, row_version):
+            with conn.transaction(force_rollback=True):
+                assert conn.execute("UPDATE agent.turn SET updated_at=updated_at WHERE turn_id=%s",
+                                    (turn.turn_id,)).rowcount == 1
+                replaced.append(turn.turn_id)
+                return guard_claim(conn, turn, row_version)
+
+        monkeypatch.setattr(repository, "guard_fresh_retrieval_claim", replace_claim_root)
 
     if entry_refusal in {"checkpoint", "work_checkpoint"}:
         guard = repository.guard_retrieval_checkpoint
@@ -210,7 +223,11 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         assert not case.decisions.calls and not case.writer.calls
         assert not any(type(event) is t.ProviderOutcomeEventV1 and event.outcome == "sdk_entered"
                        for event in case.turn.graph_context_execution.events)
-        if entry_refusal != "checkpoint":
+        if entry_refusal == "claim_root":
+            assert replaced == [case.turn.turn_id]
+            assert not any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
+                           for event in case.turn.graph_context_execution.events)
+        elif entry_refusal != "checkpoint":
             assert len(reached_entry) == 1
         return
     assert case.response.status_code == 200, case.response.text
@@ -223,7 +240,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     assert intent.discussion_scope == "anchored"
     assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
     (trace,) = [row for row in traces if row.get("jev_transport")]
-    for operation in ("enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
+    for operation in ("authorize_pending_build_opening_with_prompt", "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                       "record_pending_build_opening_intent", "record_build_requested_work_resolution"):
         step = next(row for row in trace["app_storage"] if row["operation"] == operation)
         assert "turn_decode_validation" not in step["metrics"]

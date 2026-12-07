@@ -2673,10 +2673,13 @@ class _PolicyExecutionAdapter:
                     expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
                 )
             else:
+                from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
                 from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
 
-                if (type(self.service) is AgentConversationService
-                        and (plan_request_dialogue is not None or type(plan_jev_request) is NativePlayIntentDecisionInputV1)):
+                if type(self.service) is AgentConversationService and (
+                    plan_request_dialogue is not None or type(plan_jev_request) is NativePlayIntentDecisionInputV1
+                    or type(self.pending_build_access) is PendingBuildWorldAccess
+                ):
                     opening_handoff = NativeCheckpointHandoff()
                 claim = self.service.claim_turn(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
