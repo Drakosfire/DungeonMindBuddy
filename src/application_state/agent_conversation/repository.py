@@ -175,7 +175,7 @@ def _turn_reference_rows(conn, turn_id, *, lock=False):
 
 
 @storage_phase("locked_load")
-def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
+def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True, include_rules=True):
     """Read the locked storage image with a compact inline execution proof.
 
     This is a transaction-local guard input, not an admission receipt. Its caller
@@ -200,23 +200,24 @@ def _lock_plan_session_image(conn, world_id, turn_id, *, execution_digest=True):
         references = _turn_reference_rows(conn, turn_id, lock=True)
         # Apply the existing provenance bound and structural refusal owner.
         _references_from_rows(references)
-        # Keep Rules' existing SQL transfer caps before moving either JSON body.
-        # Individual columns preserve SQL NULL, JSON null and scalar types.
-        cur.execute("SELECT turn_id,product_attempt,revision, "
-                    "CASE WHEN octet_length(payload::text)<=327680 "
-                    "THEN pg_catalog.jsonb_send(payload) ELSE NULL END AS payload, "
-                    "accepted_binding IS NOT NULL AND "
-                    "octet_length(accepted_binding::text)>40960 AS binding_oversized, "
-                    "CASE WHEN octet_length(accepted_binding::text)<=40960 "
-                    "THEN pg_catalog.jsonb_send(accepted_binding) ELSE NULL END AS accepted_binding, "
-                    "accepted_binding_sha256 FROM agent.turn_rules_execution "
-                    "WHERE turn_id=%s AND product_attempt=%s FOR SHARE",
-                    (turn_id, row["attempt"]))
-        rules = cur.fetchone()
-        if rules is not None and rules["payload"] is None:
-            raise ApplicationStateIntegrityError("Rules ledger exceeds its SQL transfer cap")
-        if rules is not None and rules["binding_oversized"]:
-            raise ApplicationStateIntegrityError("Rules accepted binding exceeds its SQL transfer cap")
+        rules = None
+        if include_rules:
+            # Bound both JSON transfers while keeping SQL NULL distinct from JSON null.
+            cur.execute("SELECT turn_id,product_attempt,revision, "
+                        "CASE WHEN octet_length(payload::text)<=327680 "
+                        "THEN pg_catalog.jsonb_send(payload) ELSE NULL END AS payload, "
+                        "accepted_binding IS NOT NULL AND "
+                        "octet_length(accepted_binding::text)>40960 AS binding_oversized, "
+                        "CASE WHEN octet_length(accepted_binding::text)<=40960 "
+                        "THEN pg_catalog.jsonb_send(accepted_binding) ELSE NULL END AS accepted_binding, "
+                        "accepted_binding_sha256 FROM agent.turn_rules_execution "
+                        "WHERE turn_id=%s AND product_attempt=%s FOR SHARE",
+                        (turn_id, row["attempt"]))
+            rules = cur.fetchone()
+            if rules is not None and rules["payload"] is None:
+                raise ApplicationStateIntegrityError("Rules ledger exceeds its SQL transfer cap")
+            if rules is not None and rules["binding_oversized"]:
+                raise ApplicationStateIntegrityError("Rules accepted binding exceeds its SQL transfer cap")
 
     def scalar(value):
         if isinstance(value, (bytes, bytearray, memoryview)):
@@ -309,10 +310,13 @@ def capture_retrieval_checkpoint(conn, turn):
     return RetrievalCheckpointImage(storage, base_count, (xmin, ctid))
 
 
-def guard_retrieval_checkpoint(conn, turn, checkpoint):
+def guard_retrieval_checkpoint(conn, turn, checkpoint, *, writer_admission=False):
     """Prove the saved root and append-only checkpoint still own the prefix."""
-    current = _lock_plan_session_image(conn, turn.world_id, turn.turn_id)
-    if current != checkpoint.storage:
+    current = _lock_plan_session_image(conn, turn.world_id, turn.turn_id, include_rules=not writer_admission)
+    # Writer admission locks and validates the current Rules ledger and joins it
+    # to the exact provider packet before using this guarded Turn prefix.
+    expected = (*checkpoint.storage[:2], None) if writer_admission else checkpoint.storage
+    if current != expected:
         raise ApplicationStateIntegrityError("Retrieval prefix differs from current locked storage")
     _verify_plan_checkpoint(conn, turn, checkpoint.base_count, marker_version=checkpoint.marker_version)
 

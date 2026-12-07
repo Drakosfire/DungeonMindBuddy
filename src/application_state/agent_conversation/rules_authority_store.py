@@ -83,17 +83,20 @@ def _lock_current_claim(
     return row
 
 
-def _read_record_locked(conn, turn_id, product_attempt):
+def _read_record_locked(conn, turn_id, product_attempt, *, require_unbound=False):
     with conn.cursor(row_factory=dict_row) as cur:
         # Do not transfer an oversized/corrupt payload before checking its cap.
         cur.execute(
-            """SELECT revision,CASE WHEN octet_length(payload::text)<=327680 THEN payload ELSE NULL END AS payload
+            """SELECT revision,CASE WHEN octet_length(payload::text)<=327680 THEN payload ELSE NULL END AS payload,
+                accepted_binding IS NULL AND accepted_binding_sha256 IS NULL AS unbound
             FROM agent.turn_rules_execution WHERE turn_id=%s AND product_attempt=%s FOR UPDATE""",
             (turn_id, product_attempt),
         )
         row = cur.fetchone()
     if row is None:
         return None
+    if require_unbound and row["unbound"] is not True:
+        raise ApplicationStateIntegrityError("Native writer requires an unbound Rules ledger")
     if row["payload"] is None:
         raise ApplicationStateIntegrityError(
             "Rules ledger exceeds its SQL transfer cap"
@@ -118,9 +121,9 @@ def _locked_record(conn, scope):
     return record
 
 
-def load_turn_rules_locked(conn, turn):
+def load_turn_rules_locked(conn, turn, *, require_unbound=False):
     """Caller holds the exact owning Turn lock; read one current-attempt ledger."""
-    record = _read_record_locked(conn, turn.turn_id, turn.attempt)
+    record = _read_record_locked(conn, turn.turn_id, turn.attempt, require_unbound=require_unbound)
     if record is not None:
         scope = record.execution.scope
         if (
@@ -445,7 +448,7 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
     with storage_phase("native_writer_execution_binding"):
         receipt, graph_execution = _validate_writer_binding(turn.graph_context_receipt, graph_execution)
     with storage_phase("native_writer_rules_load"):
-        current = load_turn_rules_locked(conn, turn)
+        current = load_turn_rules_locked(conn, turn, require_unbound=True)
     if current is None or current.revision != expected_revision:
         raise ApplicationStateConflictError("Native writer differs from its current Rules ledger")
     stored = [event for event in turn.graph_context_execution.events

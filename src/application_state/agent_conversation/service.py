@@ -383,7 +383,9 @@ def _detach_retrieval_suffix(updated, runtime_view):
 
 def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
                          revision, attempt, event, *, selected_read=None):
-    from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
+    from .native_execution import (
+        NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, NativeWriterAuthorizedV1, SurfaceNativeExecutionV1,
+    )
     from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
     from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
     from .types import PlanJevProviderAuthorizedV1
@@ -401,6 +403,8 @@ def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_
     events = execution.events
     if selected_read is not None:
         return owned if selected_read.follows_selected_checkpoint(events[-1]) else None
+    if type(event) is NativeWriterAuthorizedV1:
+        return owned if event.sequence == len(events) and owned[1].marker_version is not None else None
     if type(execution.policy.action) is NativePlayActionV1:
         prior = events[-1]
         if type(event) is NativePlaySourceStartedV1:
@@ -2294,6 +2298,9 @@ class AgentConversationService:
             and type(_runtime_view.graph_context_execution.policy.action) is NativePlayActionV1
         )
         from .native_reads import _NativeReadOperation
+        from .native_execution import NativeWriterAuthorizedV1
+
+        writer_checkpoint = type(event) is NativeWriterAuthorizedV1 and native_writer_proof is not None
 
         selected_read = None
         if (type(native_source_materializer) is _NativeReadOperation
@@ -2310,7 +2317,7 @@ class AgentConversationService:
                 opening_checkpoint = owned
         elif (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
                 and (native_selection or type(event) is ProviderOutcomeEventV1 or play_preparation_step
-                     or selected_read is not None)):
+                     or selected_read is not None or writer_checkpoint)):
             jev_checkpoint = _take_jev_checkpoint(
                 _checkpoint_handoff, _runtime_view, world_id, conversation_id, turn_id,
                 expected_revision, expected_attempt, event, selected_read=selected_read,
@@ -2334,7 +2341,7 @@ class AgentConversationService:
                 if jev_checkpoint is not None or start_jev_checkpoint:
                     pointer = repo.lock_world_state(conn, world_id)
                     conversation = repo.lock_conversation(conn, world_id, conversation_id)
-                    if (pointer.active_conversation_id != conversation_id
+                    if (pointer is None or pointer.active_conversation_id != conversation_id
                             or conversation is None or conversation.status != "active"):
                         raise ApplicationStateConflictError("Jev append lost its active conversation")
                 # Fresh draft capture still holds the claim's row lock. The trace insert
@@ -2345,7 +2352,10 @@ class AgentConversationService:
                         guarded_prefix=opening_checkpoint)
                 elif jev_checkpoint is not None:
                     turn, image = jev_checkpoint
-                    repo.guard_retrieval_checkpoint(conn, turn, image)
+                    if writer_checkpoint:
+                        repo.guard_retrieval_checkpoint(conn, turn, image, writer_admission=True)
+                    else:
+                        repo.guard_retrieval_checkpoint(conn, turn, image)
                 else:
                     turn = (_claimed_draft_turn if _connection is not None and _claimed_draft_turn is not None
                             else self._lock_execution_append_turn(conn, world_id, turn_id))
@@ -2480,8 +2490,12 @@ class AgentConversationService:
                 if not fresh:
                     return turn,False
                 with storage_phase("native_writer_turn_persist"):
-                    updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                        expected_revision=expected_revision, execution=prospective, locked_turn=turn)
+                    if jev_checkpoint is None:
+                        updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                            expected_revision=expected_revision, execution=prospective, locked_turn=turn)
+                    else:
+                        updated, _ = repo.append_retrieval_checkpoint_with_image(
+                            conn, turn, prospective, guarded_image=jev_checkpoint[1])
                 if updated is None:
                     raise ApplicationStateConflictError("Native writer claim expired during atomic admission")
                 return updated,True
@@ -3101,7 +3115,8 @@ class AgentConversationService:
 
     def authorize_native_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
-            prepared_request_json, work_proof, authoring_reservation=None):
+            prepared_request_json, work_proof, authoring_reservation=None,
+            checkpoint_handoff=None, runtime_view=None):
         """A fresh shared writer plus its Rules input are one dispatch admission."""
         from .native_execution import NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
         if type(authorization) not in NATIVE_WRITER_TYPES:
@@ -3113,7 +3128,8 @@ class AgentConversationService:
                 expected_rules_revision=expected_rules_revision))
         from .native_execution import NativeBuildWriterAuthorizedV2
         if type(authorization) is not NativeBuildWriterAuthorizedV2:
-            return self._append_graph_execution_event(world_id, conversation_id, turn_id, **arguments)
+            return self._append_graph_execution_event(world_id, conversation_id, turn_id,
+                _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view, **arguments)
         from .retained_conversation import admission
         with unit_of_work(_ready_dsn()) as conn:
             retained = conn.execute(

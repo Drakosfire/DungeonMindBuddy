@@ -1721,6 +1721,72 @@ def test_play_direct_source_checkpoint_refuses_replaced_marker(
     assert reopened.graph_context_execution.events == events
 
 
+@pytest.mark.parametrize("drift", ["marker", "rules_revision", "rules_binding"])
+def test_play_writer_checkpoint_refuses_storage_drift(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, drift,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.rules_authority_store import load_turn_rules_locked
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_retrieval_checkpoint
+    authorize = AgentConversationService.authorize_native_writer
+    expected_error = ApplicationStateConflictError if drift == "rules_revision" else ApplicationStateIntegrityError
+    rejected = []
+    refusals = []
+
+    def change_storage(conn, turn, image, *, writer_admission=False):
+        if not writer_admission:
+            return guard(conn, turn, image)
+        rules = load_turn_rules_locked(conn, turn)
+        assert rules is not None and not rules.execution.events
+        rejected.append((turn, rules))
+        if drift == "marker":
+            assert conn.execute(
+                "UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                (turn.turn_id,),
+            ).rowcount == 1
+        elif drift == "rules_revision":
+            assert conn.execute(
+                "UPDATE agent.turn_rules_execution SET revision=revision+1 WHERE turn_id=%s AND product_attempt=%s",
+                (turn.turn_id, turn.attempt),
+            ).rowcount == 1
+        else:
+            # Simulate an inconsistent ledger. Both this DDL and the write roll back with admission.
+            conn.execute("ALTER TABLE agent.turn_rules_execution DROP CONSTRAINT rules_execution_accepted_binding_check")
+            assert conn.execute(
+                "UPDATE agent.turn_rules_execution SET accepted_binding_sha256=repeat('a',64) "
+                "WHERE turn_id=%s AND product_attempt=%s",
+                (turn.turn_id, turn.attempt),
+            ).rowcount == 1
+        return guard(conn, turn, image, writer_admission=True)
+
+    def capture_refusal(self, *args, **kwargs):
+        try:
+            return authorize(self, *args, **kwargs)
+        except expected_error as exc:
+            refusals.append(str(exc))
+            raise
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", change_storage)
+    monkeypatch.setattr(AgentConversationService, "authorize_native_writer", capture_refusal)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    assert len(refusals) == 1
+    [(prior, rules)] = rejected
+    service = AgentConversationService()
+    reopened = service.inspect_turn(world_id=prior.world_id, turn_id=prior.turn_id)
+    assert reopened.status in {"failed", "interrupted"} and reopened.completion is None
+    assert reopened.graph_context_execution.events == prior.graph_context_execution.events
+    with service._transaction(application_state_dsn) as conn:
+        closed = load_turn_rules_locked(conn, reopened, require_unbound=True)
+    assert closed.revision == rules.revision + 1
+    assert closed.execution == rules.execution.model_copy(update={"state": "failed"})
+
+
 def test_play_direct_checkpoint_settles_partial_group_after_core_failure(
     application_state_dsn, monkeypatch, tmp_path, source_case, request,
 ):
