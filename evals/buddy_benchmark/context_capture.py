@@ -5,6 +5,7 @@ its request and APP/Rules authorize it. The default stops before dispatch.
 The opt-in mode instead terminates in a local sink below the dispatch gate.
 """
 from contextlib import ExitStack, contextmanager
+from collections import Counter
 from copy import deepcopy
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -86,6 +87,10 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
         if type(request_started) is not int or not 0 < request_started <= ready["ready_monotonic_ns"]:
             raise ValueError("Context request-start clock correlation differs")
         request_to_ready_ms = (ready["ready_monotonic_ns"] - request_started) / 1_000_000
+    full_turn_copies = ready.get("full_turn_copies")
+    if full_turn_copies is not None and (
+            type(full_turn_copies) is not int or full_turn_copies < 0 or request_started is None):
+        raise ValueError("Invalid full Turn copy accounting at writer-ready")
     if (request["provider"], request["model"], request["api_mode"], request["method"], request["url"]) != (
             "openai", authorization.model, "responses", "POST", "https://api.openai.com/v1/responses"):
         raise ValueError("Context request provider identity differs")
@@ -102,7 +107,8 @@ def validate_context_packet(ready, request, terminal, *, writer_transport=None):
             request_to_transport_ms = (sink_tick - request_started) / 1_000_000
     return {"turn": turn, "authorization": authorization, "payload": payload,
             "elapsed_ms": elapsed_ms, "request_to_ready_ms": request_to_ready_ms,
-            "request_to_transport_ms": request_to_transport_ms, "prepared_bytes": len(body)}
+            "request_to_transport_ms": request_to_transport_ms, "prepared_bytes": len(body),
+            "full_turn_copies": full_turn_copies}
 
 
 def summarize_host_trace(detail, ready, terminal):
@@ -162,11 +168,23 @@ class ContextCapture:
 
     @contextmanager
     def install(self):
+        from application_state.agent_conversation.types import Turn
         from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
         from apps.live_control_server.services.agent_turn_trace import host_work_observer
 
         owner = self
         original_authorize, original_run = PlanJevWriter.authorize, PlanJevWriter.run
+        original_copy = Turn.__deepcopy__
+        copies_by_turn = Counter()
+        copy_lock = Lock()
+
+        def copy_turn(turn, memo=None):
+            copied = original_copy(turn, memo)
+            if owner.request_started_monotonic_ns is not None:
+                with copy_lock:
+                    if copies_by_turn is not None:
+                        copies_by_turn[turn.turn_id] += 1
+            return copied
 
         class DenyWriterIO(httpx.AsyncBaseTransport):
             async def handle_async_request(self, request):
@@ -182,6 +200,7 @@ class ContextCapture:
         guard = DenyWriterIO()
 
         def authorize(writer, prepared):
+            nonlocal copies_by_turn
             owner.authorization_calls += 1
             if owner.authorization_calls != 1 or not writer.shared:
                 raise ContextReadyStop("Context capture requires one shared native writer")
@@ -191,11 +210,15 @@ class ContextCapture:
                 return False
             # Original authorization has populated writer.record's lifecycle
             # state and completed APP, Rules and exact prompt-witness admission.
-            now, tick = datetime.now(timezone.utc), monotonic_ns()
             turn, event = writer.adapter.turn, writer.authorization
             if writer.prepared is not prepared:
                 raise ContextReadyStop("Writer lifecycle has not retained its prepared context")
             trace = getattr(writer.adapter, "trace", None)
+            with copy_lock:
+                now, tick = datetime.now(timezone.utc), monotonic_ns()
+                full_turn_copies = (copies_by_turn[turn.turn_id]
+                                    if owner.request_started_monotonic_ns is not None else None)
+                copies_by_turn = None
             owner.ready = {
                 "schema": "dmb_benchmark_context_ready_v1", "world_id": turn.world_id,
                 "surface_id": owner.surface_id,
@@ -206,6 +229,7 @@ class ContextCapture:
                 "frame_sha256": event.frame_sha256, "accepted_at": turn.accepted_at.isoformat(),
                 "ready_at": now.isoformat(), "ready_monotonic_ns": tick,
                 "request_started_monotonic_ns": owner.request_started_monotonic_ns,
+                "full_turn_copies": full_turn_copies,
                 "host_spans": deepcopy(trace.spans) if trace is not None else None,
                 "host_trace_id": trace.trace_id if trace is not None else None,
             }
@@ -232,6 +256,7 @@ class ContextCapture:
                 raise
 
         with ExitStack() as scope:
+            scope.enter_context(patch.object(Turn, "__deepcopy__", copy_turn))
             scope.enter_context(patch.object(PlanJevWriter, "authorize", authorize))
             scope.enter_context(patch.object(PlanJevWriter, "run", run))
             if owner.surface_id == "build":

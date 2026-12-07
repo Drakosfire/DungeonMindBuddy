@@ -422,6 +422,7 @@ def report_case(case, base):
                 "request_timing_basis": ("Same-process monotonic clock from ordinary request dispatch to post-authorization context-ready; includes bootstrap, excludes capture installation, artifact IO and cleanup"
                     if context_packet["request_to_ready_ms"] is not None else "Unknown: historical request-start tick was not retained"),
                 "prepared_request_bytes": context_packet["prepared_bytes"],
+                "full_turn_copies": context_packet["full_turn_copies"],
                 "host_spans": documents["context-ready"].get("host_spans"),
                 "host_span_limits": "Existing pre-stop spans; cumulative/nested durations overlap and are not additive. Open phases are unfinished, not zero-cost.",
                 "timing_basis": "APP accepted_at to UTC observed immediately after real input authorization; same-host wallclock correlation, not nanosecond accuracy; excludes artifact IO and cleanup",

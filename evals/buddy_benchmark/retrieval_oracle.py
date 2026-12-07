@@ -124,6 +124,7 @@ def score(oracle_path, readback_path, manifest, base):
             packet_tokens=len(encoder.encode_ordinary(content)), section_tokens={k:len(encoder.encode_ordinary(json.dumps(v,ensure_ascii=False,separators=(',',':')))) for k,v in frame.items()},
             graph_assertions=len((frame.get('native_assertions') or {}).get('assertions',[])),
             context_ready_ms=packet['request_to_ready_ms'],
+            full_turn_copies=packet['full_turn_copies'],
             host_spans=ready['host_spans'], controller_received_calls=calls))
     return dict(schema='buddy_retrieval_score_v1', oracle_sha256=digest(oracle_path.read_bytes()), readback_sha256=digest(readback_path.read_bytes()),
         tokenizer='o200k_base', token_accounting='Estimated packet tokens. Section estimates omit outer keys and separators and are not additive.',

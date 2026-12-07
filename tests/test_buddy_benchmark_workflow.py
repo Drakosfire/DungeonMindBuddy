@@ -1124,6 +1124,44 @@ def test_context_network_guard_is_below_sdk_preparation_and_restored(tmp_path, m
     assert PlanJevWriter.run is direct_run and PlanJevWriter.authorize is original
 
 
+def test_context_counts_completed_deep_copies_for_the_captured_turn(tmp_path, monkeypatch):
+    from datetime import datetime, timezone
+    from time import monotonic_ns
+
+    from application_state.agent_conversation.types import Turn
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from evals.buddy_benchmark.context_capture import ContextCapture
+
+    turn = Turn.model_construct(world_id='world', conversation_id=uuid4(), turn_id=uuid4(), attempt=1,
+        accepted_at=datetime.now(timezone.utc), graph_context_receipt=SimpleNamespace(
+            context_receipt_sha256='a' * 64, work_context=SimpleNamespace(surface_id='plan')))
+    other = turn.model_copy(update={'turn_id': uuid4()})
+    prepared = SimpleNamespace(provider='openai', model='test', api_mode='responses',
+        method='POST', url='https://api.openai.com/v1/responses', body=b'{}',
+        body_size=2, body_sha256=sha256(b'{}').hexdigest())
+    event = SimpleNamespace(event_id=uuid4(), provider_attempt_id=uuid4(), frame_sha256='b' * 64)
+    writer = SimpleNamespace(shared=True, prepared=prepared, authorization=event,
+                             adapter=SimpleNamespace(turn=turn))
+
+    def authorize(_writer, _prepared):
+        assert deepcopy(turn) == turn
+        return True
+
+    monkeypatch.setattr(PlanJevWriter, 'authorize', authorize)
+    original_copy = Turn.__deepcopy__
+    stop = ContextCapture(tmp_path, writer_transport=True)
+    with stop.install():
+        deepcopy(turn)  # Before the request starts.
+        stop.request_started_monotonic_ns = monotonic_ns()
+        assert turn.model_copy(deep=True) == turn
+        turn.model_copy()
+        deepcopy(other)
+        assert PlanJevWriter.authorize(writer, prepared) is True
+        deepcopy(turn)  # After writer-ready, before the local transport.
+        assert stop.ready['full_turn_copies'] == 2
+    assert Turn.__deepcopy__ is original_copy
+
+
 def test_transport_capture_intercepts_exact_bytes_and_never_delegates(tmp_path, monkeypatch):
     import asyncio
     import httpx
