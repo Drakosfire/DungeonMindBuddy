@@ -337,16 +337,23 @@ ballot also opened one Graph selection. Each recorded four Jev requests and
 zero full Turn copies. Plan decoded once at the durable claim and zero times
 from there through writer admission. Build decoded once at the claim and once
 at `authorize_pending_build_opening_with_prompt`, then zero times through
-writer admission. The Build ballot listed the passage before its two pages.
-Build settled the pages first, so the passage was the final actual read. The
-inline proof checked the last listed handle and skipped closure. App then ran
-the normal completion proof and committed `conclude_native_read_batch`
-separately. Qualify closure against the completed reads while retaining the
-locked Rules gate. Separately, carry the Build claim proof through first
-authorization with the existing current-claim and exact prompt checks. Each
-boundary needs a matched fixed pair. The two turns leave cohort and serving
-latency unmeasured.
+writer admission. Carry the Build claim proof into first authorization with
+the existing current-claim and exact prompt checks. The draft-bearing claim
+must use the image committed after draft capture. Check that the ordinary
+opening reaches Jev with one fewer full Turn decode and no new full copy.
 [Operations, evidence digests and packet sizes](../Reports/evidence/shared-retrieval-held-composition.json)
+
+**Mixed-ballot closure.** The Build ballot listed the passage before its two
+pages, and Build settled the pages first. The old inline proof checked the
+last listed handle and left conclusion to a separate commit. Draft #6251 uses
+the final source body and still proves every selected read under the locked
+Rules gate. The matched held Build pair reduced observation plus closure
+from **2 to 1 App commits**, **33 to 17 SELECT tags**, and **18.36 to 7.70 ms**.
+The four exact Jev inputs, two ordered pages, one passage, and 7,242-byte writer
+packet matched. The ordinary test reopens that passage exactly and refuses
+closure with an unfulfilled page. Both recovery boundaries passed on the
+held composition. Serving latency and cohort coverage remain open.
+[#6251](https://github.com/Drakosfire/DungeonMindBuddy/pull/6251) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
 
 **Pinned registered reference.** Isolated ordinary Build on `80a5e9daf38`
 reached **15/15 packets, 72/72 evidence items, 3,526 exact reopens, and a

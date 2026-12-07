@@ -1852,5 +1852,58 @@
       "The Build ballot listed section, page, page with a finish-if-successful plan. The pending driver settles pages before the body, so the section was the final actual read. terminal_passage_closure checks the final listed handle and returned before the prospective completion proof. The observation scope has no native_batch_read_proof or native_batch_rules_gate tags. Standalone closure records both tags and succeeds without intervening retrieval. Qualify closure against the completed selection, preserve the locked Rules gate and keep verified observations after refusal.",
       "Final signed-in ordinary routes, anchored controls, production second hop and interruption, serving latency, all-route recap cap and the registered 15-case cohort remain to verify after the hold. No paid calls or Gold were used for this entry."
     ]
+  },
+  "mixed_passage_closure": {
+    "pr": "6251",
+    "previous_head": "64b588198cc0ff2e5e7b66166b8483c5a125616a",
+    "reviewed_head": "992f5db6b1203a25c2a994f1e9a9680c7a9668fd",
+    "target_head": "792b891c71a8ba63c6de48c66bfcd816ce4f27c9",
+    "held_parent": "e2a4806a99f46e8742591e0892abb249ea6ad073",
+    "held_candidate": "dbf6674cd9efa785c25696aa8f157b484d516088",
+    "held_candidate_tree": "ce68f8199dd86ed281597e7b432371d40a0ea1f9",
+    "reason": "The selected passage preceded the pages in the ballot. Build completed pages before the passage. The old terminal proof stopped at the last listed handle and left closure to a standalone transaction. The shared App owner now checks the final source body and proves the entire selected batch before consulting the existing locked Rules gate.",
+    "fixed_response_build_pair": {
+      "control": "Use only the exact prior terminal_passage_closure function in the parent arm. Both arms exercise ordinary Build, with two saved pages plus one exact selected Worldbuilding passage. Reset the local App between arms and stop at the guarded local writer transport.",
+      "parent": {
+        "commits": 2,
+        "select_tags": 33,
+        "mutation_tags": 4,
+        "full_turn_decodes": 0,
+        "settlement_wall_ms": 18.362,
+        "post_to_verified_writer_ready_ms": 842.454
+      },
+      "candidate": {
+        "commits": 1,
+        "select_tags": 17,
+        "mutation_tags": 2,
+        "full_turn_decodes": 0,
+        "settlement_wall_ms": 7.7,
+        "post_to_verified_writer_ready_ms": 573.017
+      },
+      "matched_jev_request_sha256_in_order": [
+        "ec5d94db030852879df10986b3cc9c59b79dc4c3f8b0a32166e331a1871eb137",
+        "f5cd5697763575b49ffa92020b5c82afa9d3769877c21528d6c9eb2aa671286d",
+        "49a904ad6799ea4d89fc89082f486025de9a9d6604dbe6a19c27864ceb309edf",
+        "119efaa26588d2b889de0ff0016de37115a81d399d22d5ad1e4c6168fd41f11f"
+      ],
+      "matched_ordered_page_sha256": [
+        "261d548f33fc8d98e546bab13c0b89d311fa35aacdb57d67b18be558060fdc77",
+        "73d90812c3c8bf473384b4f0bca662d204393960a9c508f163d2abef95823545"
+      ],
+      "matched_passage_sha256": [
+        "30eed1e8919edce8abf2ffe67acd170b1b75bbdc141d83e84c48293dc28bf9c3"
+      ],
+      "matched_writer_packet_bytes": 7242,
+      "matched_writer_packet_sha256": "5917bef8a2e2340f041e27df501ecfd360a513eb938d9aa2098497ab34d2b92c",
+      "limits": "Single parent-first local pair. Measured App scope savings are bounded by the passage observation and closure operations. The POST-to-ready difference includes other work and order effects. There were no paid calls and no Gold."
+    },
+    "verification": {
+      "baseline_regression": "The new ordinary mixed-ballot case failed on the previous head because conclude_native_read_batch ran separately.",
+      "standalone_candidate": "9 passed. The ordinary mixed case closes with the observation, refuses closure if its exact page read is removed, and reopens the saved passage by digest. Plan multi-extent success, interruption and settled Rules checks passed. Play partial capture and unresolved or malformed Rules refusal checks passed.",
+      "standalone_build_recovery": "Both restart variants returned the same pre-retrieval 503 on the previous and updated exact heads. Both recovered on the held composition without another Jev or Core acquisition.",
+      "composed": "7 passed, including the matched pair, mixed Build, both Build restart boundaries, same-ballot Plan, cited Plan second hop and byte-limit refusal.",
+      "independent_review": "No actionable findings at the pinned draft head. A dedicated mixed Graph-object terminal ballot and access revocation after closure before reclaimed writer authorization remain unexercised together.",
+      "owned_app_cleaned_up": true
+    }
   }
 }
