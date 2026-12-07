@@ -2942,7 +2942,27 @@ export function WorldPlanAgentConversation({
   const [localComposerDrafts, setLocalComposerDrafts] = useState<Record<string, string>>({});
   const composerDrafts = sharedConversation?.worldId === worldId ? sharedConversation.composerDrafts : localComposerDrafts;
   const setComposerDrafts = sharedConversation?.worldId === worldId ? sharedConversation.setComposerDrafts : setLocalComposerDrafts;
-  const composerDraftKey = isBuild ? `build:${buildMode?.savedSource?.documentId ?? "unavailable"}` : isReadOnly ? `play:${playMode?.admittedRun?.runId ?? "unadmitted"}` : `plan:${documentId ?? "unsaved"}`;
+  const admittedComposerRunId = playMode?.admittedRun?.runId;
+  const runDraftKey = `play:${admittedComposerRunId ?? "unadmitted"}`;
+  const parentPlanId = playMode?.admittedRun?.worldId === worldId ? playMode.admittedRun.parentPlanId : undefined;
+  const retainedRunScope = parentPlanId ? JSON.stringify([worldId, parentPlanId, admittedComposerRunId]) : null;
+  const [selectedRetainedRunScope, setSelectedRetainedRunScope] = useState<string | null>(null);
+  const usingRetainedRunDraft = retainedRunScope !== null && selectedRetainedRunScope === retainedRunScope;
+  const retainedRunReferences = useMemo(() => {
+    if (!parentPlanId || !admittedComposerRunId) return false;
+    try {
+      return readComposerReferences(sessionStorage, worldId, admittedComposerRunId, "play").references.length > 0
+        || readComposerReferenceRecoveries(sessionStorage, worldId, admittedComposerRunId, "play").length > 0;
+    } catch {
+      // Keep unreadable bytes reachable through the existing recovery controls.
+      return true;
+    }
+    // Recheck retained references after the user returns to the Adventure draft.
+  }, [admittedComposerRunId, parentPlanId, usingRetainedRunDraft, worldId]);
+  const sharedPlanDraftId = parentPlanId && !usingRetainedRunDraft ? parentPlanId : null;
+  const composerDraftKey = isBuild
+    ? `build:${buildMode?.savedSource?.documentId ?? "unavailable"}`
+    : isReadOnly && !sharedPlanDraftId ? runDraftKey : `plan:${sharedPlanDraftId ?? documentId ?? "unsaved"}`;
   const composerMessage = composerDrafts[composerDraftKey] ?? "";
   const [appearanceProposal, setAppearanceProposal] = useState<AppearanceAccent | null>(null);
   const setComposerMessage = (action: string | ((current: string) => string)) => {
@@ -3022,8 +3042,9 @@ export function WorldPlanAgentConversation({
   }, [verifiedWorldId]);
   const [graphCredentialStatus, setGraphCredentialStatus] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const referenceSurface=isBuild?'build' as const:isReadOnly?'play' as const:'plan' as const;
-  const referenceWorld=(isBuild||!isReadOnly||playMode?.admittedRun?.worldId===verifiedWorldId)?verifiedWorldId:null,referencePage=isBuild?buildMode?.savedSource?.documentId:!isReadOnly?documentId:playMode?.admittedRun?.runId;
+  const referenceSurface = isBuild ? "build" : isReadOnly && !sharedPlanDraftId ? "play" : "plan";
+  const referenceWorld = (isBuild || !isReadOnly || playMode?.admittedRun?.worldId === verifiedWorldId) ? verifiedWorldId : null;
+  const referencePage = isBuild ? buildMode?.savedSource?.documentId : isReadOnly ? sharedPlanDraftId ?? admittedComposerRunId : documentId;
   const referenceScopeKey=referenceWorld&&referencePage?composerReferenceKey(referenceWorld,referencePage,referenceSurface):null;
   const [composerReferenceState,setComposerReferenceState]=useState<{key:string|null;draft:ComposerReferenceDraft|null;error:string|null}>({key:null,draft:null,error:null});
   const composerReferences=composerReferenceState.key===referenceScopeKey?composerReferenceState.draft?.references??[]:[];
@@ -5797,7 +5818,7 @@ export function WorldPlanAgentConversation({
     setPendingPlayTurn(stored);
     if(composerEditGenerationRef.current===composerGenerationAtSubmit){
       if(referenceWorld&&referencePage&&referenceDraftAtSubmit&&referenceInput){
-        try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id,'play');setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
+        try{const draft=writeComposerReferences(sessionStorage,referenceWorld,referencePage,referenceDraftAtSubmit.serialized,[],request.turn_id,referenceSurface);setComposerReferenceState({key:referenceScopeKey,draft,error:null});}
         catch(reason){setError(String(reason));}
       }
       setComposerMessage((current) => current.trim() === question ? "" : current);
@@ -8809,6 +8830,14 @@ export function WorldPlanAgentConversation({
       </div>}
       {sharedConversation?.worldId === worldId && sharedConversation.composerDraftWarning
         ? <p role="status">{sharedConversation.composerDraftWarning}</p> : null}
+      {retainedRunScope && (usingRetainedRunDraft || composerDrafts[runDraftKey] || retainedRunReferences)
+        ? <button type="button" disabled={composerBusy} onClick={event => {
+          event.currentTarget.closest("section")?.querySelector("textarea")?.focus({ preventScroll: true });
+          composerEditGenerationRef.current += 1;
+          setSelectedRetainedRunScope(usingRetainedRunDraft ? null : retainedRunScope);
+        }}>
+          {usingRetainedRunDraft ? "Return to Adventure draft" : "Open saved Run draft"}
+        </button> : null}
 
       {!activityBusy && readOnlyCheckKey
         ? readOnlyCheckKey === pausedReadOnlyCheck?.key

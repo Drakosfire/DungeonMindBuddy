@@ -326,6 +326,7 @@ function PlaySurfacePublisher({
     ? {
       worldId: admittedRun.world_id,
       runId: admittedRun.run_id,
+      parentPlanId: admittedRun.playable_artifact_id,
       runRevision: admittedRun.run_revision,
       ...(contentBasis ? { contentBasis } : {}),
       surfaceInstanceId: publication.identity.instanceKey,

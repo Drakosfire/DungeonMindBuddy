@@ -16,6 +16,9 @@ locates its entry points.
 - Keep Prep and Run under one Adventure entry in the shared header. Within
   Adventure, keep the two workspace views in the same position and return to
   the selected Plan or run while working in the same World.
+- Carry unsent Buddy text and selected references between a saved Plan and
+  its admitted run. Keep the request tied to whichever view the GM sends it
+  from. Preserve any earlier run-specific draft with its original references.
 - Put World, account, and Appearance controls in shared chrome. Put page
   identity and primary document actions in the surface toolbar. Build and Plan
   are the examples for keeping a saved title and Save near the top while leaving

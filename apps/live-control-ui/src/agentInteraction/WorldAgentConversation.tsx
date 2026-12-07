@@ -18,6 +18,7 @@ import "./WorldAgentConversation.css";
 export interface AdmittedWorldPlayConversationContext {
   worldId: string;
   runId: string;
+  parentPlanId?: string;
   runRevision: number;
   contentBasis?: import("../api/types").WorldPlayContentBasis;
   surfaceInstanceId: string;
@@ -109,6 +110,7 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
   const token = useRef(Symbol("world-play-conversation"));
   const worldId = context?.worldId ?? null;
   const runId = context?.runId ?? null;
+  const parentPlanId = context?.parentPlanId ?? null;
   const runRevision = context?.runRevision ?? null;
   const editionRevision = context?.contentBasis?.edition_revision ?? null;
   const editionRevisionId = context?.contentBasis?.edition_revision_id ?? null;
@@ -116,13 +118,15 @@ export function usePublishWorldPlayConversation(context: AdmittedWorldPlayConver
   const surfaceInstanceId = context?.surfaceInstanceId ?? null;
   const beatTitle = context?.beatTitle ?? null;
   const sceneTitle = context?.sceneTitle ?? null;
+  const beatId = context?.beatId ?? null;
+  const sceneId = context?.sceneId ?? null;
   const inspectedSceneId = context?.inspectedSceneId ?? null;
   useLayoutEffect(() => {
     if (!registry) return;
     registry.registerPlay(token.current, context, unavailableReason);
     return () => registry.unregisterPlay(token.current);
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [registry?.registerPlay, registry?.unregisterPlay, worldId, runId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, inspectedSceneId, unavailableReason]);
+  }, [registry?.registerPlay, registry?.unregisterPlay, worldId, runId, parentPlanId, runRevision, editionRevision, editionRevisionId, contentSha, surfaceInstanceId, beatTitle, sceneTitle, beatId, sceneId, inspectedSceneId, unavailableReason]);
 }
 
 export function usePublishWorldBuildConversation(context: SavedWorldBuildConversationContext | null, presentationHosts?: PlanConversationPresentationHosts, composeBridge?: BuildComposeBridge | null) {
