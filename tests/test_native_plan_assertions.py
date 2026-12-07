@@ -1713,12 +1713,14 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
 def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_preparation(
         lane, tmp_path, monkeypatch, native_read_admission_probes, saved_page_only):
-    from apps.live_control_server.services import plan_source_turn
+    from apps.live_control_server.services import agent_turn_trace, plan_source_turn
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.native_plan_opening import NativePlanAuthorScopeObservedV1
     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphQueryStartedV1
 
     monkeypatch.setenv("DMB_SELECTIVE_PREPARATION", "1")
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log", traces.append)
     calls = []
     finished_intents = []
     finish = repository.finish_retrieval_checkpoint
@@ -1747,6 +1749,10 @@ def test_fresh_ordinary_plan_routes_deferred_source_and_graph_to_selective_prepa
     turn = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False,
         None, None, False, native_read_admission_probes,
         related_page=saved_page_only, saved_page_only=saved_page_only)
+    (claim,) = [row for trace in traces for row in trace.get('app_storage', ())
+                if row['operation'] == 'durable_turn_claim']
+    assert claim['metrics']['claim_context_trace_start']['count'] == 1
+    assert claim['metrics']['commit']['count'] == 1
     assert len(calls) == (0 if saved_page_only else 1)
     assert finished_intents == (["saved_page_only"] if saved_page_only else [])
     if saved_page_only:

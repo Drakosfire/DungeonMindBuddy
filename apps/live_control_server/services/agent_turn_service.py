@@ -2686,6 +2686,7 @@ class _PolicyExecutionAdapter:
                 claim = self.service.claim_turn(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
                     expected_revision=self.turn.revision, lease_seconds=120, **handoff_fields,
+                    **({'start_trace': True} if opening_handoff is not None else {}),
                 )
         if claim.disposition != "claimed":
             raise AgentTurnServiceError(
@@ -2703,10 +2704,12 @@ class _PolicyExecutionAdapter:
         if (plan_request_dialogue is not None or plan_jev_request is not None or self._is_build_turn() or os.environ.get("DMB_CONTEXT_TRACE_CAPTURE") == "1"
                 or os.environ.get("DMB_AGENT_PROMPT_CAPTURE") == "1"):
             if capture is None:
-                self.context_capture = ContextTraceCollector(self.fence)
+                initial_trace = None
+                if opening_handoff is not None:
+                    initial_trace, opening_handoff.initial_trace = opening_handoff.initial_trace, None
             else:
                 initial_trace, self.build_draft_record = capture
-                self.context_capture = ContextTraceCollector(self.fence, initial_trace=initial_trace)
+            self.context_capture = ContextTraceCollector(self.fence, initial_trace=initial_trace)
             if self.context_compaction_report is not None:
                 self.context_capture.compaction(self.context_compaction_report,
                                                graph_world_id=self.bootstrap.world_scope.world_id)

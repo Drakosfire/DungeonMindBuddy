@@ -343,6 +343,7 @@ class NativeCheckpointHandoff:
 
     committed: tuple[Turn, repo.RetrievalCheckpointImage] | None = None
     fresh_retrieval_claim: tuple[Turn, tuple[str, str, str]] | None = None
+    initial_trace: TurnContextTraceV1 | None = None
 
     def take_fresh_claim(self, runtime_view, world_id, conversation_id, turn_id, revision, attempt):
         fresh, self.fresh_retrieval_claim = self.fresh_retrieval_claim, None
@@ -1824,11 +1825,12 @@ class AgentConversationService:
 
     def claim_turn(self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
                    expected_revision: int, lease_seconds: int = DEFAULT_TURN_CLAIM_LEASE_SECONDS,
-                   checkpoint_handoff=None, runtime_view=None,
+                   checkpoint_handoff=None, runtime_view=None, start_trace=False,
                    ) -> TurnClaimReceipt:
         return self._claim_turn(
             world_id, conversation_id, turn_id, expected_revision=expected_revision,
             lease_seconds=lease_seconds, checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view,
+            start_trace=start_trace,
         )
 
     def _claim_turn(
@@ -1842,12 +1844,14 @@ class AgentConversationService:
         after_claim=None,
         checkpoint_handoff=None,
         runtime_view=None,
+        start_trace=False,
     ) -> TurnClaimReceipt:
         world_id = _world_id(world_id)
         _validate_turn_claim_lease(lease_seconds)
         interrupted_after_dispatch = False
         interrupted_domain = "Graph"
         fresh_retrieval_claim = None
+        initial_trace = None
         with self._transaction() as conn:
             assert_connection_at_head(conn)
             turn = repo.lock_turn(conn, world_id, turn_id)
@@ -2059,6 +2063,12 @@ class AgentConversationService:
                 if after_claim is not None:
                     claimed, row_version = after_claim(conn, claimed, row_version)
                 if row_version is not None:
+                    if start_trace and after_claim is None and self._authorize_transaction is None:
+                        with storage_phase("claim_context_trace_start"):
+                            initial_trace = begin_context_trace_locked(conn, world_id=world_id,
+                                conversation_id=conversation_id, turn_id=turn_id,
+                                expected_revision=claimed.revision, attempt=claimed.attempt,
+                                trace_id=uuid4(), started_at=datetime.now(UTC))
                     fresh_retrieval_claim = claimed, row_version
                     runtime_claim = runtime_view.model_copy(update={name: getattr(claimed, name) for name in (
                         'revision', 'status', 'attempt', 'assistant_text', 'failure_code', 'completed_at',
@@ -2073,6 +2083,7 @@ class AgentConversationService:
             )
         if fresh_retrieval_claim is not None:
             checkpoint_handoff.fresh_retrieval_claim = fresh_retrieval_claim
+            checkpoint_handoff.initial_trace = initial_trace
         return receipt
 
     def append_native_statement_events(self, world_id, conversation_id, turn_id, *,

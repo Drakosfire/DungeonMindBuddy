@@ -1370,6 +1370,11 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
+    if mode in {'work', 'graph'}:
+        (claim,) = [row for trace in logs for row in trace.get('app_storage', ())
+                    if row['operation'] == 'durable_turn_claim']
+        assert claim['metrics']['claim_context_trace_start']['count'] == 1
+        assert claim['metrics']['commit']['count'] == 1
     if mode in {'work', 'automatic', 'graph'}:
         from application_state.agent_conversation.native_play_source_settlement import (
             NativePlaySourceSettledV1, NativePlaySourceStartedV1,

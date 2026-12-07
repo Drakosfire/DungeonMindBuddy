@@ -138,7 +138,9 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
     assert trace.native_assertion_steps is None
 
 
-@pytest.mark.parametrize("entry_refusal", [None, "claim_root", "checkpoint", "request", "access", "expiry", "work_checkpoint"])
+@pytest.mark.parametrize("entry_refusal", [
+    None, "trace_start_failure", "claim_root", "checkpoint", "request", "access", "expiry", "work_checkpoint",
+])
 def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         lane, tmp_path, monkeypatch, entry_refusal):
     from application_state.agent_conversation import repository
@@ -151,6 +153,20 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
 
     def unexpected_preparation(*args, **kwargs):
         pytest.fail("An anchored Build discussion attempted preparation")
+
+    if entry_refusal == "trace_start_failure":
+        from application_state.agent_conversation import service as app_service
+        from application_state.errors import ApplicationStateConflictError
+
+        begin_trace = app_service.begin_context_trace_locked
+        aborted_traces = []
+
+        def abort_after_trace(conn, **identity):
+            trace = begin_trace(conn, **identity)
+            aborted_traces.append(trace.turn_id)
+            raise ApplicationStateConflictError('Injected failure after initial trace insert')
+
+        monkeypatch.setattr(app_service, "begin_context_trace_locked", abort_after_trace)
 
     if entry_refusal == "claim_root":
         guard_claim = repository.guard_fresh_retrieval_claim
@@ -223,7 +239,11 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         assert not case.decisions.calls and not case.writer.calls
         assert not any(type(event) is t.ProviderOutcomeEventV1 and event.outcome == "sdk_entered"
                        for event in case.turn.graph_context_execution.events)
-        if entry_refusal == "claim_root":
+        if entry_refusal == "trace_start_failure":
+            assert aborted_traces == [case.turn.turn_id]
+            assert case.turn.status == 'accepted' and not case.turn.graph_context_execution.events
+            assert not AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)
+        elif entry_refusal == "claim_root":
             assert replaced == [case.turn.turn_id]
             assert not any(isinstance(event, t.ProviderAttemptAuthorizedEventV1)
                            for event in case.turn.graph_context_execution.events)
@@ -240,6 +260,11 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
     assert intent.discussion_scope == "anchored"
     assert resolution.resolution["source_scope"] == "anchored" and case.turn.status == "completed"
     (trace,) = [row for row in traces if row.get("jev_transport")]
+    (claim_scope,) = [row for row in trace['app_storage'] if row['operation'] == 'durable_turn_claim']
+    assert claim_scope['metrics']['claim_context_trace_start']['count'] == 1
+    assert claim_scope['metrics']['commit']['count'] == 1
+    (initial_trace,) = AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)
+    assert initial_trace.execution_start_sequence == 0 and initial_trace.attempt == case.turn.attempt
     for operation in ("authorize_pending_build_opening_with_prompt", "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                       "record_pending_build_opening_intent", "record_build_requested_work_resolution"):
         step = next(row for row in trace["app_storage"] if row["operation"] == operation)
