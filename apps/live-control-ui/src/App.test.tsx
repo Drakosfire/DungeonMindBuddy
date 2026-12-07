@@ -841,7 +841,7 @@ describe("App inspector integration", () => {
     expect(screen.getByRole("link", { name: "Adventure", hidden: true })).toHaveClass("active");
     expect(screen.getByRole("navigation", { name: "Command board navigation" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
-    expect(await screen.findByRole("heading", { name: "Earlier campaign sessions" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Campaign run" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
     expect(liveApi.getPlayActiveRun).toHaveBeenCalledTimes(2);
     expect(liveApi.getPlayRun).not.toHaveBeenCalled();
@@ -850,7 +850,7 @@ describe("App inspector integration", () => {
     expect(screen.queryByTestId("play-start-run-submit")).not.toBeInTheDocument();
     expect(await screen.findByRole("link", { name: /Resume session/ })).toHaveAttribute(
       "href",
-      `/play?run=${PLAY_RUN_ID}`,
+      `/adventure?run=${PLAY_RUN_ID}&mode=run`,
     );
     expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
     expect(screen.queryByText(/ofConks/i)).not.toBeInTheDocument();
@@ -897,7 +897,7 @@ describe("App inspector integration", () => {
     expect(liveApi.putPlayActiveRun).not.toHaveBeenCalled();
     expect(await screen.findByRole("link", { name: /Resume session/ })).toHaveAttribute(
       "href",
-      `/play?run=${PLAY_RUN_ID}`,
+      `/adventure?run=${PLAY_RUN_ID}&mode=run`,
     );
   });
 
@@ -955,25 +955,21 @@ describe("App inspector integration", () => {
 
     expect(await screen.findByRole("link", { name: /Resume session/ })).toHaveAttribute(
       "href",
-      `/play?run=${PLAY_RUN_ID}`,
+      `/adventure?run=${PLAY_RUN_ID}&mode=run`,
     );
     expect(screen.getByRole("heading", {name:"Bring your next session to life"})).toBeInTheDocument();
     expect(screen.getByRole("link", {name:/Resume session/})).toBeInTheDocument();
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
   });
 
-  it("exposes Start New as an explicit chooser action without clearing the active Run", async () => {
+  it("keeps the active Run open without showing a Load control", async () => {
     mockReadyPlayRun();
     window.history.pushState({}, "", `/play?run=${PLAY_RUN_ID}`);
     render(<App />);
 
     expect(await screen.findByTestId("play-current-moment-cockpit")).toBeInTheDocument();
     await waitFor(() => expect(liveApi.putPlayActiveRun).toHaveBeenCalledWith(PLAY_RUN_ID));
-    await userEvent.setup().click(screen.getByTestId("play-load-run"));
-
-    expect(window.location.search).toBe("?choose=1");
-    expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
+    expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
   });
 

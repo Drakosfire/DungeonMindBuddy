@@ -242,7 +242,7 @@ describe("Play selected-World admission", () => {
     expect(new URLSearchParams(window.location.search).get('run')).toBe(runId);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
     // Admission consumes only this read-only inspection intent. Explicit ordinary Load retains its normal semantics.
-    fireEvent.click(screen.getByTestId('play-load-run'));
+    act(() => { window.history.pushState({}, '', '/play?world=world-b&choose=1&plan=' + artifactId); window.dispatchEvent(new PopStateEvent('popstate')); });
     fireEvent.click(await screen.findByTestId(`play-session-${runId}`));
     await waitFor(()=>expect(putWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith('world-b',runId));
   });
@@ -384,7 +384,7 @@ describe("Play selected-World admission", () => {
     });
     expect(screen.queryByTestId(`play-session-${runId}`)).not.toBeInTheDocument();
   });
-  it("puts the selected Plan's active session first with its title and notes, without creating anything", async () => {
+  it("shows only the selected Plan's latest run with its title and notes", async () => {
     window.history.replaceState({}, "", `/play?world=world-b&choose=1&plan=${artifactId}`);
     vi.mocked(getWorldPlayActiveRun).mockResolvedValue(worldActiveRun(runId));
     const active = worldRun({ progress: { ...worldRun().progress, notes_by_element_id: { "scene:gate": "The gate is sealed", "scene:empty": " " } } });
@@ -392,7 +392,7 @@ describe("Play selected-World admission", () => {
     const other = worldRun({ run_id: "ffffffff-ffff-4fff-8fff-ffffffffffff", playable_artifact_id: newerWorkRevisionId, updated_at: "2026-10-19T00:00:00Z" });
     vi.mocked(listWorldPlayRuns).mockResolvedValue({
       schema_version: "dmb_world_play_runs_list_v2",
-      records: [other, newer, active],
+      records: [other, { ...active, updated_at: "2026-10-18T18:20:00Z" }, newer],
       source_titles: { [artifactId]: "Approach to Edge" },
     });
     render(<PlaySurfacePage />);
@@ -404,17 +404,16 @@ describe("Play selected-World admission", () => {
     expect(resume).toHaveTextContent("1 saved note");
     expect(resume).toHaveTextContent("Last played");
     expect(resume).not.toHaveTextContent(runId);
-    expect(screen.getByText("Other sessions (1)").parentElement).not.toHaveAttribute("open");
-    expect(screen.getByText("Sessions from other Plans (1)").parentElement).not.toHaveAttribute("open");
-    expect(screen.getByText("Start a new session from this Plan").parentElement).not.toHaveAttribute("open");
+    expect(screen.queryByText("Other sessions (1)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Sessions from other Plans (1)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Start a new session from this Plan")).not.toBeInTheDocument();
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
     expect(putWorldPlayRunProgress).not.toHaveBeenCalled();
     expect(screen.getAllByRole("link", { name: /Resume session/ })).toHaveLength(1);
   });
 
-  it("keeps sessions usable when titles and active metadata fail, using the newest matching session", async () => {
+  it("uses the newest matching run when titles are unavailable", async () => {
     window.history.replaceState({}, "", `/play?world=world-b&choose=1&plan=${artifactId}`);
-    vi.mocked(getWorldPlayActiveRun).mockRejectedValue(new Error("metadata unavailable"));
     vi.mocked(listWorldPlayRuns).mockResolvedValue({ schema_version: "dmb_world_play_runs_list_v2", records: [worldRun(), worldRun({ run_id: secondRunId, updated_at: "2026-10-18T18:10:00Z" })] });
     render(<PlaySurfacePage />);
     const resume = await screen.findByRole("link", { name: /Resume session · Saved session/ });
@@ -430,7 +429,7 @@ describe("Play selected-World admission", () => {
     render(<PlaySurfacePage />);
     expect(await screen.findByText("You haven’t played this Plan yet. Start a session below.")).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /Resume session/ })).not.toBeInTheDocument();
-    expect(screen.getByText("Start a new session from this Plan").parentElement).toHaveAttribute("open");
+    expect(screen.getByText("Start this Adventure").parentElement).toHaveAttribute("open");
   });
 
   it("rejects a foreign World V2 Run without using campaign V1", async () => {
@@ -518,11 +517,17 @@ describe("Play selected-World admission", () => {
     expect(putPlayActiveRun).not.toHaveBeenCalled();
   });
 
-  it("selects the same Run again after another World pointer is read and the chooser is reopened", async () => {
+  function openPlayRoute(href: string) {
+    act(() => {
+      window.history.pushState({}, "", href);
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+  }
+
+  it("selects the same Run again after another World pointer is read", async () => {
     mockReadyWorldRuns([runId, secondRunId]);
     vi.mocked(getWorldPlayActiveRun).mockResolvedValueOnce(worldActiveRun(secondRunId));
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
-    const user = userEvent.setup();
     render(<PlaySurfacePage />);
 
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
@@ -532,13 +537,11 @@ describe("Play selected-World admission", () => {
       window.history.pushState({}, "", "/play?world=world-b");
       window.dispatchEvent(new PopStateEvent("popstate"));
     });
-    await waitFor(() => expect(window.location.search).toBe(`?world=world-b&run=${secondRunId}`));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("run")).toBe(secondRunId));
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
     expect(putWorldPlayActiveRun).toHaveBeenCalledTimes(1);
 
-    await user.click(screen.getByTestId("play-load-run"));
-    const firstRun = await screen.findByTestId(`play-session-${runId}`);
-    await user.click(firstRun);
+    openPlayRoute(`/play?world=world-b&run=${runId}`);
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
 
     await waitFor(() => expect(putWorldPlayActiveRun).toHaveBeenCalledTimes(2));
@@ -558,7 +561,7 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByTestId("play-active-run-save-warning")).toHaveTextContent("pointer write failed");
     expect(putWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith("world-b", runId);
 
-    await user.click(screen.getByTestId("play-load-run"));
+    openPlayRoute(`/play?world=world-b&choose=1&plan=${artifactId}`);
     await user.click(await screen.findByTestId(`play-session-${runId}`));
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
 
@@ -610,8 +613,7 @@ describe("Play selected-World admission", () => {
 
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
     await waitFor(() => expect(putWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith("world-b", runId));
-    await user.click(screen.getByTestId("play-load-run"));
-    await user.click(await screen.findByTestId(`play-session-${secondRunId}`));
+    openPlayRoute(`/play?world=world-b&run=${secondRunId}`);
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
 
     await act(async () => {

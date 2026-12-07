@@ -208,11 +208,9 @@ and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.
 - **Play decisions.** A decision heading should sit directly above the choices.
   Keep the readable title and full button labels in a compact group that wraps
   at narrow widths. Reserve extra space for authored framing and consequences.
-- **Adventure with a row for two icons.** A row containing only Play and a
-  history icon takes space from the workspace even when both icons are
-  compact. Keep Play with the Adventure toolbar’s primary actions. If the
-  history icon opens saved sessions, place it with **Saved sessions** and
-  use one entry point for that destination.
+- **Adventure transport.** Keep Play, Stop and Reset with the Adventure
+  toolbar’s primary actions. Play opens the Adventure’s existing run or
+  starts its first run. Reset returns to the opening card of the same run.
 - **Plan at an intermediate window width.** When the account button wraps
   onto a row by itself, the shared header consumes another row and pushes the
   plan down while leaving most of that row empty. Check widths around the
