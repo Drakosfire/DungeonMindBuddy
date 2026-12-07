@@ -71,9 +71,12 @@ class _NativeReadOperation:
     def carries_selected_checkpoint(self):
         from .native_batch_completion import conclude_selected_batch
 
+        if self.producer is observe_body_reads_locked:
+            return type(self.arguments.get('capture')) is tuple and self.arguments.get('read') is None
         return self.producer in (
             authorize_read, observe_read, authorize_direct_sources_locked,
             observe_direct_sources_locked, conclude_selected_batch,
+            authorize_body_search_locked, observe_body_search_locked, authorize_body_reads_locked,
         )
 
     def follows_selected_checkpoint(self, prior):
@@ -91,10 +94,17 @@ class _NativeReadOperation:
         if self.producer is observe_direct_sources_locked:
             # The group producer checks the exact issued grant sequence and order.
             return type(prior) is NativeDirectSourceAuthorizedV1
+        if self.producer is observe_body_search_locked:
+            return (type(prior) is NativeBodySearchAuthorizedV1
+                    and prior.event_id == self.arguments['authorization_event_id'])
+        if self.producer is observe_body_reads_locked:
+            # Settlement verifies the exact durable group and the captured prefix.
+            return type(prior) is NativeBodyReadAuthorizedV1
         return type(prior) in (
             NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, RelatedPageRead,
             NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1,
             NativePlanAssertionReadObservedV2, NativeDirectSourceObservedV1,
+            NativeBodySearchObservedV1, NativeBodyReadObservedV1,
         )
 
     def materialize_admitted(self, conn, turn):

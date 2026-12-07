@@ -383,6 +383,7 @@ def _detach_retrieval_suffix(updated, runtime_view):
 
 def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
                          revision, attempt, event, *, selected_read=None):
+    from .native_corpus import NativeBodyReadObservedV1, NativeBodySearchObservedV1
     from .native_execution import (
         NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, NativeWriterAuthorizedV1, SurfaceNativeExecutionV1,
     )
@@ -416,7 +417,8 @@ def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_
                 return owned
             return None
         if type(event) is NativeRetrievalAuthorizedV1:
-            if event.play_intent_opening is not True and type(prior) is NativePlaySourceSettledV1:
+            if event.play_intent_opening is not True and type(prior) in (
+                    NativePlaySourceSettledV1, NativeBodySearchObservedV1, NativeBodyReadObservedV1):
                 return owned
             return None
     if type(event) is ProviderOutcomeEventV1:

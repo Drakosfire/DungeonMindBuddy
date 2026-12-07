@@ -940,9 +940,10 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
     assert updated.graph_context_execution.policy.max_provider_attempts > 0
 
 
-@pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
+@pytest.mark.parametrize("mode",["work","selected","automatic","passage","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
     application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,*,acquisition_timeout=False,
+    two_passages=False,
 ):
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
     from apps.live_control_server.routes import agent
@@ -961,6 +962,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     from tests.test_plan_jev_writer import WriterWire
     from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
     import httpx
+    passage = mode == 'passage'
     graph_lane=request.getfixturevalue('published_lane') if mode in {'graph','object','mixed'} else None
     service,sub,_frame=make_submission(edition=True,world=graph_lane.world.world_id if graph_lane is not None else None)
     world=sub.world_id
@@ -974,10 +976,15 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         "handoff": ("different_destination", "Explain the requested destination"),
         "scene_edit": ("play_edit", "Direct the user to the scene edit control"),
     }
-    if mode in {'selected','automatic','source_failure'} or mode in deferred_work:
+    if mode in {'selected','automatic','source_failure'} or passage or mode in deferred_work:
         from apps.live_control_server.integrations.dungeonmind import native_corpus_source as native_owner
         from tests.test_native_corpus_source_access import GM
         old,ref,_sections=selected(source_case)
+        if two_passages:
+            from tests.test_native_corpus_source_access import admit
+
+            admit(source_case, name='second-episode', body=(
+                '# Opening\nA second field note.\n# Episode\nThe source-local episode ended by the gate.\n'))
         source_case.bound.managed_world_id=world
         core=native_owner.prepare_native_source_context(managed_world_id=world,principal=GM,
             repository=source_case.repo,resolve_identity=lambda _:source_case.bound)
@@ -1030,6 +1037,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             'Use the original Longmont C2 Session 3 recap to explain what the mages agreed about the storms. '
             'Quote the exact supporting sentence and cite it. Answer in chat only, without changing the scene.'
         )})
+    if passage:
+        intent = intent.model_copy(update={'message': 'Search the original sources for the source-local episode and quote the exact passage.'})
     if mode=='memory':
         from application_state.play.session_review import commit_review,ReviewCommand
         basis=sub.play_context_receipt
@@ -1080,15 +1089,19 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             if acquisition_timeout and not opening:
                 self.calls.append(request)
                 raise httpx2.ReadTimeout('Synthetic ambiguous acquisition outcome', request=request)
-            if not opening and mode not in {'automatic','rules','graph'}:
+            if not opening and mode not in {'automatic','rules','graph','passage'}:
                 return await super().handle_async_request(request)
             self.calls.append(request)
             answers={}
             for name,question in body['questions'].items():
                 include=name.startswith('candidate_') and body['state']['candidates'][int(name.split('_')[1])]['kind']==('public_rules_lookup' if mode=='rules' else 'Native Graph object; open its complete admitted statement and assertion support' if mode=='graph' else 'Explicit admitted full-source read; metadata choice, not evidence') and len(self.calls)==2
+                if passage and name.startswith('candidate_'):
+                    candidate = body['state']['candidates'][int(name.split('_')[1])]
+                    include = (candidate['kind'].startswith('Source lexical navigation') if len(self.calls) == 2
+                               else candidate['kind'] == 'Exact source section' and 'Episode' in candidate['label'])
                 if opening:
                     choice = (deferred_work[mode][0] if mode in deferred_work else
-                              'read_source' if mode in {'automatic','rules','graph','preparation_failure'} else 'discuss')
+                              'read_source' if mode in {'automatic','rules','graph','passage','preparation_failure'} else 'discuss')
                 else:
                     if name == 'post_read_plan':
                         choice = 'finish_if_selected_reads_succeed'
@@ -1108,7 +1121,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             selected=next(row for source in work['current_play'] if source['source_kind']=='scene_note'
                 for row in source['text_blocks'])
             answer_segments=[dict(kind='authored_excerpt',selection_id=selected['selection_id'])]
-            if mode in {'selected','automatic','mixed'}:
+            if mode in {'selected','automatic','mixed','passage'}:
                 excerpts=evidence['native_body_evidence']['excerpts']
                 assert len(excerpts)==1
                 answer_segments.append(dict(kind='native_body_claim',text=excerpts[0]['text'].strip(),
@@ -1153,7 +1166,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         graph_resolver=lambda *_args:pytest.fail('No classic Graph fallback'),
         plan_graph_resolver=lambda *_args:pytest.fail('No legacy Play Graph bootstrap'))
     logs = []
-    if mode in {'work', 'automatic', 'rules', 'graph', 'receipt_failure'}:
+    if mode in {'work', 'automatic', 'rules', 'graph', 'passage', 'receipt_failure'}:
         monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
             lambda payload: logs.append(agent_turn_trace.retained_trace_payload(payload)))
     if mode == 'receipt_failure':
@@ -1325,7 +1338,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
+    expected_decisions = 3 if mode in {'rules', 'passage'} else 2 if mode in {'automatic', 'graph'} else 1
     assert len(decisions.calls) == expected_decisions
     assert len(wire.calls) == 1
     if mode in {'work', 'automatic'}:
@@ -1433,7 +1446,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         recorded = [event.requested_work for event in stored.graph_context_execution.events
                     if type(event) is NativePlayIntentSelectedV1]
         assert recorded == [deferred_work[mode][0] if mode in deferred_work else
-                            "read_source" if mode in {"automatic", "rules", "graph"} else "discuss"]
+                            "read_source" if mode in {"automatic", "rules", "graph", "passage"} else "discuss"]
     if mode in deferred_work:
         assert deferred_work[mode][1] in wire.calls[0].content.decode()
         assert not any(isinstance(event, t.NativeAuthoredSourceReadV1)
@@ -1468,6 +1481,31 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             dict(role='assistant',content=response.answer.text)]
         assert 'surface_work' not in state
     if mode in {'selected','automatic','mixed'}:assert stored.completion.native_body_citations
+    if passage:
+        from hashlib import sha256
+        from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+        from apps.live_control_server.services.agent_native_source_sections import open_native_body_excerpt
+        from tests.test_native_authored_source_references import BODY as source_body
+
+        [trace] = [row for row in logs if row.get('jev_transport')]
+        read_operations = {'authorize_native_body_search', 'observe_native_body_search',
+                           'authorize_native_body_reads', 'observe_native_body_reads', 'conclude_native_read_batch'}
+        operations = [row for row in trace['app_storage'] if row['operation'] in read_operations]
+        assert len(operations) == 5 and {row['operation'] for row in operations} == read_operations
+        assert all('turn_decode_validation' not in row['metrics'] and row['metrics']['commit']['count'] == 1
+                   for row in operations)
+        discovery, = [row for row in operations if row['operation'] == 'observe_native_body_search']
+        continuation, = [row for row in trace['app_storage']
+                         if row['operation'] == 'authorize_plan_jev_provider'
+                         and row['start_offset_ms'] >= discovery['end_offset_ms']]
+        assert 'turn_decode_validation' not in continuation['metrics']
+        [read] = [e for e in stored.graph_context_execution.events if type(e) is NativeBodyReadObservedV1]
+        opened = open_native_body_excerpt(world_id=world, turn_id=stored.turn_id, citation_index=0,
+            principal=GM, repository=source_case.repo, resolve_identity=lambda _: source_case.bound)
+        [citation] = stored.completion.native_body_citations
+        assert opened.citation == citation and citation.read_event_id == read.event_id
+        assert opened.content == read.excerpt.text and opened.content != source_body
+        assert sha256(opened.content.encode()).hexdigest() == citation.excerpt_sha256
     if mode == "automatic":
         conclusion, = [event for event in stored.graph_context_execution.events
                        if event.kind == "native_read_batch_concluded_v1"]
@@ -1785,6 +1823,112 @@ def test_play_writer_checkpoint_refuses_storage_drift(
         closed = load_turn_rules_locked(conn, reopened, require_unbound=True)
     assert closed.revision == rules.revision + 1
     assert closed.execution == rules.execution.model_copy(update={"state": "failed"})
+
+
+def test_play_passage_checkpoint_refuses_replaced_marker_after_capture(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+    from application_state.errors import ApplicationStateIntegrityError
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_retrieval_checkpoint
+    observe = AgentConversationService.observe_native_body_reads
+    refused = []
+    settlement_errors = []
+
+    def replace_marker(conn, turn, image):
+        if type(turn.graph_context_execution.events[-1]) is NativeBodyReadAuthorizedV1:
+            refused.append(turn)
+            assert conn.execute(
+                'UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s',
+                (turn.turn_id,),
+            ).rowcount == 1
+        return guard(conn, turn, image)
+
+    def settle(self, *args, **fields):
+        [material] = fields['capture']
+        assert 'source-local episode' in material.text
+        try:
+            return observe(self, *args, **fields)
+        except ApplicationStateIntegrityError as exc:
+            settlement_errors.append(str(exc))
+            raise
+
+    monkeypatch.setattr(repository, 'guard_retrieval_checkpoint', replace_marker)
+    monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', settle)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, 'passage', request,
+        )
+    [prior] = refused
+    assert len(settlement_errors) == 1
+    reopened = AgentConversationService().inspect_turn(world_id=prior.world_id, turn_id=prior.turn_id)
+    assert reopened.status in {'interrupted', 'failed'} and reopened.completion is None
+    assert reopened.graph_context_execution.events == prior.graph_context_execution.events
+
+
+@pytest.mark.parametrize('changed_view', [False, True])
+def test_play_passage_checkpoint_settles_only_captured_prefix(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, changed_view,
+):
+    from application_state import storage_observation
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import agent_turn_service
+
+    execute = agent_turn_service.execute_agent_turn
+    read = native_corpus_source.read_native_corpus_member
+    observe = AgentConversationService.observe_native_body_reads
+    requests, attempted, settled = [], [], []
+
+    def record_request(body, **fields):
+        requests.append((body, fields))
+        return execute(body, **fields)
+
+    def interrupt_second_member(**fields):
+        attempted.append(fields['member'])
+        if len(attempted) == 2:
+            raise RuntimeError('Interrupted synthetic source reader')
+        return read(**fields)
+
+    def observe_prefix(self, *args, **fields):
+        [capture] = fields['capture']
+        assert capture.member == attempted[0]
+        if changed_view:
+            fields['runtime_view'] = fields['runtime_view'].model_copy(update={'user_text': 'Different runtime view'})
+        metric = 'turn_decode_validation'
+        with storage_observation.observe_storage() as owned:
+            metrics = owned if owned is not None else storage_observation._active.get().metrics
+            before = metrics[metric].count if metric in metrics else 0
+            updated, fresh = observe(self, *args, **fields)
+            after = metrics[metric].count if metric in metrics else 0
+        assert fresh and after - before == int(changed_view)
+        settled.append(updated)
+        return updated, fresh
+
+    monkeypatch.setattr(agent_turn_service, 'execute_agent_turn', record_request)
+    # Exercise per-member failure even when the composed Core owner can batch two bodies.
+    monkeypatch.setattr(native_corpus_source, 'read_selected_native_body_batch', lambda **_fields: None, raising=False)
+    monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', interrupt_second_member)
+    monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', observe_prefix)
+    with pytest.raises(agent_turn_service.AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, 'passage', request, two_passages=True,
+        )
+    [admitted] = settled
+    reopened = AgentConversationService().inspect_turn(world_id=admitted.world_id, turn_id=admitted.turn_id)
+    assert reopened.status == 'interrupted' and reopened.completion is None
+    assert reopened.graph_context_execution.events == admitted.graph_context_execution.events
+    first, _ = [e for e in reopened.graph_context_execution.events if type(e) is NativeBodyReadAuthorizedV1]
+    [observed] = [e for e in reopened.graph_context_execution.events if type(e) is NativeBodyReadObservedV1]
+    assert observed.authorization_event_id == first.event_id and observed.excerpt is not None
+    [(body, fields)] = requests
+    with pytest.raises(agent_turn_service.AgentTurnServiceError):
+        execute(body, **fields)
+    assert len(attempted) == 2 and len(settled) == 1
 
 
 def test_play_direct_checkpoint_settles_partial_group_after_core_failure(
