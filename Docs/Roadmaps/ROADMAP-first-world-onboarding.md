@@ -10,7 +10,30 @@ On desktop, the commissioned writer can explore *Sizzek’s Apprentice* while si
 
 The immediate deliverable is one playable original scene that demonstrates the workflow the writer can repeat across the one-shot. Keep navigation and keyboard access usable throughout. Mobile refinement, additional adventures and the wider capability audit can follow this desktop path.
 
-## Delivery order and acceptance
+## Current delivery priorities
+
+1. **Unify Plan and Play as one surface.** Bring scene preparation, editing,
+   inspection, branching, and live session controls into the same workspace.
+   Treat actions from either surface as available in the unified workspace by
+   default. Bring any proposed exception to the user for discussion when a
+   concrete workflow shows why the action belongs apart. Keep the same card,
+   outline position, and party state as the GM moves between prep and live work.
+   Make the scope of a change clear and verify what an existing run and a fresh
+   run each inherit.
+2. **Make saved documents easy to open in that workspace.** Open a linked
+   document in one action and let the GM find and open any saved World document
+   by name, including pages that were never attached to a scene. Read the actual
+   saved page in place, with its relevant passage, maps, images, and statblocks
+   where present. Closing the reader takes one action and returns to the same
+   scene, scroll position, and pending work. Use the Exchange rehearsal to test
+   both entry points, including whether a second Build window is still faster.
+
+Seamlessness applies across Buddy. People may need to read, prepare, edit,
+inspect, improvise, or check a rule from whichever surface they are using. Use
+the action and its target to decide what controls to show, and preserve the work
+in progress when the user opens or returns from another view.
+
+## Onboarding walkthrough and acceptance
 
 | Step | Work at the first point the journey breaks | Evidence that closes the step |
 | --- | --- | --- |
@@ -21,9 +44,9 @@ The immediate deliverable is one playable original scene that demonstrates the w
 
 The [desktop one-shot guide](../Guides/GUIDE-desktop-one-shot.md) records the verified production walkthrough and the steps from Build through Play. Keep the short written reference and matching captioned video available where the writer needs them. Use existing feedback and focused checks on each break.
 
-## Next desktop milestone: outline a session worth running
+## Outline and scene workflow
 
-The single-scene walkthrough establishes the starting point. The next delivery target is a whole session the GM can understand in one view. The [outline-first design](../Design/DESIGN-outline-first-plan.md) works through two ingested adventures and illustrates the proposed screens. Deliver these as separate reviewable changes in order.
+The single-scene walkthrough establishes the starting point for a whole session the GM can understand in one view. The [outline-first design](../Design/DESIGN-outline-first-plan.md) works through two ingested adventures and illustrates the proposed screens. Use these slices to qualify the outline within the unified workspace.
 
 | Slice | User outcome | Focused acceptance |
 | --- | --- | --- |
@@ -40,7 +63,7 @@ Extend slices 1 and 2 above with shared scene selection across the Plan and Play
 
 In slice 4, let a GM add a session-local fork, enter it immediately or leave it available, and connect it back to an existing prepared scene. Verify that connecting or inspecting leaves the current scene in place. Follow the exit, reopen the prepared encounter, reload, and check the visited route and scene notes. A separate follow-up adds **Keep in adventure** with explicit review and recovery when a prepared destination has changed.
 
-Use the [three-frame walkthrough](../Design/DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour) as a desktop paper prototype. Ask the GM to add an opening, improvise the mill, reconnect to the tower and explain where the party is after each action. Record whether they can resume the fight and predict what a fresh session inherits. Use the results to decide whether to consolidate the navbar entries into **Adventure**. The core interaction can ship behind the existing shortcuts.
+Use the [three-frame walkthrough](../Design/DESIGN-outline-first-plan.md#one-workspace-from-cold-open-to-live-detour) as a desktop paper prototype. Ask the GM to add an opening, improvise the mill, reconnect to the tower and explain where the party is after each action. Record whether they can resume the fight and predict what a fresh session inherits. Use the results to test how the entry points lead into the single workspace.
 
 **Flow outline in Contents.** Plan maps authored destinations from the open document. Play maps the captured session edition and marks the current scene while the GM browses. Choose an option to inspect its destination in the outline, then open that scene card. Return to **Flow outline** to pick up at the same scroll position. In editable Plan Document view, **Insert scene** on a path introduces a card and keeps its original onward destination. Verify the deployed fire route and lookahead against Hempholm before treating the walkthrough as complete.
 
@@ -233,21 +256,22 @@ session. Earlier encounter rehearsals establish specific paths but leave
 the same live-session handoff to be tested.
 
 Use the [shared workspace design](../Design/DESIGN-first-world-onboarding.md#one-workspace-for-prep-and-live-play)
-as the delivery target. Work through these slices in order and qualify each
-in the ordinary desktop UI.
+as the delivery target. Follow the [current delivery priorities](#current-delivery-priorities)
+and use these checks to qualify the experience in the ordinary desktop UI.
 
-1. Open Graph nodes and saved Build pages from the active Exchange card
-   or a World search. Verify that the document opens directly and closing
-   either viewer preserves the scene and the GM's place.
-2. Use the same Buddy conversation in Prep and Run. Ask what Fellinor told
+1. Prepare and run from the same workspace. Edit one read-aloud line in
+   place, add an improvised fork, and reconnect it to a prepared card.
+   Reopen and verify the edit, fork, and party position. Start a fresh run
+   and verify it uses the intended prep with fresh party state.
+2. Open the saved Exchange page from the card and find a separate unattached
+   document by name. Read the saved content in place and close it to resume
+   the scene. Use the same return behavior to verify an embedded Graph node
+   and a node found through search.
+3. Use the same Buddy conversation while preparing and running. Ask what Fellinor told
    Bonogo, develop a puzzle and roll table from the Exchange, then correct
    the quartz dimensions in a follow-up. Check that evidence opens, authored
    facts are distinguishable from suggestions, and the conversation survives
    switching modes.
-3. Run from the same workspace. Edit one read-aloud line in place, add an
-   improvised fork, and reconnect it to a prepared card. Reopen and verify
-   the edit, fork, and party position. Start a fresh run and verify it uses
-   the intended prep with fresh party state.
 4. Exercise Combat in the same flow. Open the scene's prepared encounter,
    start it once, make a turn or HP change, reopen it, then return to the
    same scene and party position. Record any friction and repeat the
