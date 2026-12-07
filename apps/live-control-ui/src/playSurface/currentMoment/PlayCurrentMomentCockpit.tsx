@@ -257,6 +257,7 @@ function WorldReferenceSceneCard({ contextRailId, contextExpanded, partyContext,
         controls={planContextTarget && <div ref={planContextTarget} className="world-context-panel__controls-slot" />} />}
       {hasSceneContext ? <WorldContextPanel title="Scene context"
         references={references} onOpen={activateNode} content={props.scene.bodyContent} worldId={props.identity.worldId}
+        matchingPageScope={contextExpanded ? props.scene.id : undefined}
         controls={sceneContextTarget && <div ref={sceneContextTarget} data-scene-id={props.scene.id}
           className="world-context-panel__controls-slot" />}>
         {partyContext && <PartyLocations {...partyContext} startingReferences={references} onOpen={activateNode} />}

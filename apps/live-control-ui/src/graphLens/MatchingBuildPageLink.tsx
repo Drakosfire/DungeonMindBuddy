@@ -1,33 +1,19 @@
 import { useEffect, useState } from "react";
-import { listWorkspacePageInventory } from "../api/liveApi";
+import { buildPageTitleKey, loadMatchingBuildPages } from "./matchingBuildPages";
 import { navigatePrimaryAppHref, shouldInterceptPrimaryNavigationClick } from "../chrome/appNavigation";
 
 export function MatchingBuildPageLink({ worldId, label, onOpen }: { worldId: string; label: string; onOpen?: () => void }) {
-  const name = label.trim().toLocaleLowerCase();
+  const name = buildPageTitleKey(label);
   const key = JSON.stringify([worldId, name]);
   const [match, setMatch] = useState<{ key: string; id: string; title: string }>();
   useEffect(() => {
     if (!name) return;
     const abort = new AbortController();
-    async function findPage() {
-      let pageMatch: { key: string; id: string; title: string } | undefined;
-      let before: { updatedAt: string; documentId: string } | undefined;
-      do {
-        const result = await listWorkspacePageInventory({ worldId, status: "active" }, before, abort.signal);
-        if (abort.signal.aborted || result.schema_version !== "dmb_workspace_document_registry_v1") return;
-        for (const record of result.records) {
-          if (record.world_id !== worldId || record.kind !== "worldbuilding_source" ||
-            record.status !== "active" || record.title.trim().toLocaleLowerCase() !== name) continue;
-          if (pageMatch) return;
-          pageMatch = { key, id: record.document_id, title: record.title };
-        }
-        before = result.next_before_updated_at && result.next_before_document_id
-          ? { updatedAt: result.next_before_updated_at, documentId: result.next_before_document_id }
-          : undefined;
-      } while (before);
-      setMatch(pageMatch);
-    }
-    void findPage().catch(() => undefined);
+    void loadMatchingBuildPages(worldId, abort.signal).then(pages => {
+      if (abort.signal.aborted) return;
+      const page = pages.get(name);
+      setMatch(page ? { key, ...page } : undefined);
+    }).catch(() => undefined);
     return () => abort.abort();
   }, [key, name, worldId]);
 

@@ -4,6 +4,7 @@
   "lanes": {
     "fast": [
       "apps/live-control-ui/src/worldContext/PartyLocations.test.tsx",
+      "apps/live-control-ui/src/worldContext/WorldContextPanel.test.tsx",
       "apps/live-control-ui/src/worldContext/worldContextMedia.test.ts",
       "apps/live-control-ui/src/worldContext/worldContextReferences.test.ts",
       "apps/live-control-ui/src/api/nativeManualKnowledgeApi.test.ts",
