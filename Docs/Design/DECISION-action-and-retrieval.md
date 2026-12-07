@@ -749,6 +749,8 @@ The held shared writer path carries the committed Turn from retrieval into write
 
 Carry the checkpoint through selected lexical discovery and passage reads on the same claim. Commit the search and passage grants before Core I/O. Settle the exact verified capture prefix and advance only after App acknowledges it. Require zero full Turn decodes from search grant through writer authorization on the ordinary Play passage fixture. Change the runtime view to exercise locked reconstruction. Interrupt the second member of a two-grant group and verify only the first observation reopens and the unresolved read is never reposted automatically. [Held passage slice and focused evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6249)
 
+When the final selected passage group fully satisfies the controller’s finish plan, write the verified observations and the batch conclusion in one App transaction. Keep the prior grant durable before Core I/O. App checks the actual selected reads and current Rules settlement under lock. Incomplete reads and unresolved Rules leave the outcome recovery point without a conclusion. Explicit callers can still supply and replay their own conclusion event ID. Verify one final commit on an eligible ordinary turn, exact citation reopening, and a worker restart from each durable boundary without another retrieval or Jev call. [Held closure slice and exact evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6251)
+
 Graph read progress comes from the committed grant and outcome on every
 surface. An open grant can appear while materialization runs, and a saved or
 interrupted attempt shows the last committed state after reload. The trace

@@ -1563,5 +1563,92 @@
       }
     },
     "measurement_limits": "The first pair used distinct synthetic World identities. Packet hashes and ordered content digests matched, while artifact and revision IDs differed. The pinned repeat matched exact source identities. A body-bearing SELECT count is a component count. Core still reads withdrawal, span, and provenance state, and both arms check freshness twice. Fixed responses and writer transport off in timing runs. Serving latency and the production cohort remain open."
+  },
+  "terminal_passage_closure": {
+    "pr": "6251",
+    "head": "64b588198cc0ff2e5e7b66166b8483c5a125616a",
+    "stack_base": "792b891c71a8ba63c6de48c66bfcd816ce4f27c9",
+    "held_runtime_parent": "8b8fede9b9f576b260edbe1a110c98c7510713d4",
+    "held_runtime_candidate": "bb46ee46a3642ac29a684df5e1e7b58f00eafbce",
+    "held_runtime_candidate_tree": "41fddbcd93f17c07de0f8e8e6ae1dc674fc50fcf",
+    "fixture_source_revision_both_arms": "792b891c71a8ba63c6de48c66bfcd816ce4f27c9",
+    "matched_packets": [
+      {
+        "kind": "jev",
+        "sha256": "a5a387b97d488220d575b72dc7bb7f1f2e7c3681400da63eb3978eb68ed6acc5",
+        "utf8_bytes": 1057
+      },
+      {
+        "kind": "jev",
+        "sha256": "b8dc930548124dbd7e83f419e73fe8714edafdeb075c5fa26128c41e18b2aa74",
+        "utf8_bytes": 6386
+      },
+      {
+        "kind": "jev",
+        "sha256": "04845c23b820eb5668ac337a9958e739f065c6b675742260cc85266ad5119e22",
+        "utf8_bytes": 7299
+      },
+      {
+        "kind": "writer",
+        "sha256": "c6f8e9f767955d6f66e61e318ce89b4a6ffad46167eb9c07791afe609ac08f55",
+        "utf8_bytes": 5806
+      }
+    ],
+    "matched_ordered_passages": [
+      {
+        "artifact": "src:28c8a185c3d515ef5346b3c04420320a296ae43de87e693f8910fa923d716c7f",
+        "revision": "srev:ca283aa8c34b3f2b51b604e6dfa54b3a3869e4499666691af6439cc160a7cdcc",
+        "content_sha256": "8aa0d7e7e34e57b922684bde9c5b218b260734cac3669e64c908c90403d9a774",
+        "start_byte": 29,
+        "end_byte": 91,
+        "slice_sha256": "e2ca391d8fdfeca6596bd7b01d22e2829090b29b4ae4d9146bd2c39ec86a1bc0"
+      }
+    ],
+    "parent": {
+      "app_elapsed_ms": 9.577,
+      "trace_to_local_writer_authorization_ms": 626.865,
+      "counts": {
+        "turn_decode_validation": 0,
+        "sql_select": 29,
+        "sql_mutation": 4,
+        "commit": 2,
+        "connection": 1
+      },
+      "turn_deep_copies": 0
+    },
+    "candidate": {
+      "app_elapsed_ms": 3.226,
+      "trace_to_local_writer_authorization_ms": 612.317,
+      "counts": {
+        "turn_decode_validation": 0,
+        "sql_select": 15,
+        "sql_mutation": 2,
+        "commit": 1,
+        "connection": 0
+      },
+      "turn_deep_copies": 0
+    },
+    "focused_checks": {
+      "exact_head_passed": 10,
+      "held_candidate_passed": 9,
+      "app_clones_cleaned_up": true,
+      "boundary_evidence": [
+        "Ordinary Play reopens the exact passage.",
+        "Explicit caller conclusion and replay preserve the requested event identity.",
+        "Plan closes with a settled Rules ledger and leaves an unknown Core grant unresolved without another read.",
+        "Ordinary Play retains the observation when unresolved or malformed in-cap Rules state blocks closure.",
+        "Ordinary Build resumes after the standalone observation or after the combined closure without dispatching retrieval again."
+      ],
+      "inherited_failure": "The held baseline [True] Plan interruption assertion expected a claim-owner RuntimeError. The Core exception happened outside that owner. The corrected test verifies the durable unresolved grant and no second read.",
+      "earlier_candidate_failure": "A temporary Rules-absence requirement forced separate closure on ordinary Build because it opens a Rules ledger before acquisition. The final draft uses the existing locked Rules settlement predicate.",
+      "limits": "The existing checkpoint limits still reject oversized Rules payloads or bindings. The preservation witness uses malformed in-cap Rules data."
+    },
+    "earlier_held_observation": {
+      "head": "2773b03d72c5d35079833de99d38232b21821038",
+      "app_elapsed_ms": 3.419,
+      "trace_to_local_writer_authorization_ms": 737.768,
+      "note": "Earlier composed candidate before the shared Rules gate. The same fixed Play fixture measured a shorter App span and longer trace-to-local-writer than the held parent."
+    },
+    "measurement_limits": "One exact fixed-response local pair with writer transport off. The changed App scope is separate from trace start to local writer authorization. Production and final cohort qualification remain open."
   }
 }
