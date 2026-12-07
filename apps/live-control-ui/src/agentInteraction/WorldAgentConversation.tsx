@@ -18,6 +18,7 @@ import "./WorldAgentConversation.css";
 export interface AdmittedWorldPlayConversationContext {
   worldId: string;
   runId: string;
+  parentPlanId?: string;
   runRevision: number;
   contentBasis?: import("../api/types").WorldPlayContentBasis;
   surfaceInstanceId: string;

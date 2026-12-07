@@ -193,13 +193,13 @@ function PlanPublisher({ documentId, editBridge = null, dock = false }: { docume
     {registration}
   </DocumentConversationDock> : registration();
 }
-function PlayPublisher({ admitted, sessionCopy = false, editContent, runRevision = 3 }: { admitted: boolean; sessionCopy?: boolean; editContent?: PlayRunContent; runRevision?: number }) {
+function PlayPublisher({ admitted, sessionCopy = false, editContent, runRevision = 3, parentPlanId }: { admitted: boolean; sessionCopy?: boolean; editContent?: PlayRunContent; runRevision?: number; parentPlanId?: string }) {
   const context = useMemo(() => ({ surfaceId: "play" as const, label: "Play", campaignId: null,
     documentId: null, sessionNumber: null, ambientSummary: "World Run", sourceEnvelope: null }), []);
   const run = useMemo(() => admitted && !sessionCopy ? ({ worldId: WORLD, runId: editContent?.run_id ?? RUN,
-    runRevision, surfaceInstanceId: "play-instance",
+    runRevision, parentPlanId, surfaceInstanceId: "play-instance",
     contentBasis: { edition_revision: 0, edition_revision_id: null, content_sha256: editContent?.content_sha256 ?? SHA },
-    beatId: "beat:crossing", sceneId: "scene:west-gate", beatTitle: "The Crossing", sceneTitle: "West Gate" }) : null, [admitted, sessionCopy, editContent, runRevision]);
+    beatId: "beat:crossing", sceneId: "scene:west-gate", beatTitle: "The Crossing", sceneTitle: "West Gate" }) : null, [admitted, sessionCopy, editContent, runRevision, parentPlanId]);
   usePublishAgentSurfaceContext(context);
   usePublishWorldPlayConversation(run, sessionCopy ? SESSION_COPY_AGENT_UNAVAILABLE : null);
   return null;
@@ -255,8 +255,9 @@ function SceneEditorFixture({ content, allowed, onUnsubmitted }: { content: Play
 }
 function OpenGuidance({repeatCorrelation}:{repeatCorrelation?:string}){const tour=useGuidedTour();return <><button onClick={()=>tour?.open()}>Open guidance</button>{repeatCorrelation?<button onClick={()=>tour?.recordConversationDispatch(repeatCorrelation,tour.captureScope())}>Repeat request registration</button>:null}</>;}
 function TourBoundary({enabled,world,children,repeatCorrelation}:{enabled:boolean;world:string;children:ReactNode;repeatCorrelation?:string}){return enabled?<WorldGuidedTour worldId={world}><OpenGuidance repeatCorrelation={repeatCorrelation}/>{children}</WorldGuidedTour>:children;}
-function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, planDock = false }: {
+function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = true, editBridge = null, editContent, buildBridge, buildSourceRevision,buildSourceId, buildClean = false, planDock = false, parentPlanId }: {
   guided?:boolean;repeatCorrelation?:string;initial?: "plan" | "play" | "build"; admitted?: boolean; editBridge?: WorldPlanEditBridge | null; editContent?: PlayRunContent; buildBridge?: BuildComposeBridge | null; buildSourceRevision?: number;buildSourceId?:string;buildClean?:boolean;planDock?:boolean;
+  parentPlanId?: string;
 }) {
   const [surface, setSurface] = useState(initial);
   const [sessionCopy, setSessionCopy] = useState(false);
@@ -272,7 +273,7 @@ function Harness({ guided=false,repeatCorrelation,initial = "plan", admitted = t
       <button type="button" onClick={() => setRunRevision(value => value === 3 ? 4 : 3)}>Switch Run revision</button>
       <button type="button" onClick={() => setSessionCopy(value => !value)}>Use session copy</button>
       <ProposalFixture /><NewerPendingFixture />
-      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} dock={planDock} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} />}
+      {surface === "plan" ? <PlanPublisher documentId={documentId} editBridge={editBridge} dock={planDock} /> : surface === "build" ? <BuildPublisher admitted={admitted && world === WORLD} bridge={buildBridge} sourceRevision={buildSourceRevision} sourceId={buildSourceId} clean={buildClean} /> : <PlayPublisher admitted={admitted && world === WORLD} sessionCopy={sessionCopy} editContent={editContent} runRevision={runRevision} parentPlanId={parentPlanId} />}
       {editContent ? <SceneEditorFixture content={editContent} allowed={!sessionCopy} onUnsubmitted={setSessionCopy} /> : null}
       <AgentInteractionChrome />
       <WorldAgentConversation surface={surface} worldId={world} worldName="Test World" />
@@ -4199,6 +4200,67 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(localStorage.getItem(key)).toBe(envelope);
     expect(postWorldPlanAgentTurn).toHaveBeenCalledTimes(1);
     expect(postWorldAgentNewConversation).not.toHaveBeenCalled();
+  });
+
+  it("keeps the same transcript and composer draft for a Plan and its admitted run", async () => {
+    const references = [authoredRef("west-gate")];
+    writeComposerReferences(sessionStorage, WORLD, "plan-one", null, references, null, "plan");
+    const view = render(<Harness parentPlanId="plan-one" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await screen.findByText("Original Plan answer");
+    fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Ask about the west gate" } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    expect(await screen.findByLabelText("Message DungeonBuddy")).toHaveValue("Ask about the west gate");
+    expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(references[0].label);
+    expect(screen.getByText("Original Plan answer")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "Ask about both gates" } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    expect(await screen.findByLabelText("Message DungeonBuddy")).toHaveValue("Ask about both gates");
+    expect(readComposerReferences(sessionStorage, WORLD, "plan-one", "plan").references).toEqual(references);
+    fireEvent.click(screen.getByRole("button", { name: "Switch Plan document" }));
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+    view.unmount();
+    render(<Harness initial="play" parentPlanId="plan-one" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    expect(await screen.findByLabelText("Message DungeonBuddy")).toHaveValue("Ask about both gates");
+    expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(references[0].label);
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    expect(postWorldPlanAgentTurn).not.toHaveBeenCalled();
+  });
+
+  it("preserves a retained Run reference draft alongside the shared adventure draft", async () => {
+    const planReference = authoredRef("prep-selection");
+    const runReference = authoredRef("run-selection");
+    writeComposerReferences(sessionStorage, WORLD, "plan-one", null, [planReference], null, "plan");
+    const original = writeComposerReferences(sessionStorage, WORLD, RUN, null, [runReference], null, "play");
+    render(<Harness parentPlanId="plan-one" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    await screen.findByText("Original Plan answer");
+    fireEvent.change(await screen.findByLabelText("Message DungeonBuddy"), { target: { value: "Question for the prepared scene" } });
+    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    expect(screen.getByRole("region", { name: "Play request references" })).toHaveTextContent(runReference.label);
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
+    fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Question for the prepared scene");
+    expect(readComposerReferences(sessionStorage, WORLD, RUN, "play")).toEqual(original);
+  });
+
+  it("submits shared adventure references with the admitted Run request", async () => {
+    const references = [authoredRef("west-gate")];
+    writeComposerReferences(sessionStorage, WORLD, "plan-one", null, references, null, "plan");
+    vi.mocked(postWorldPlayAgentTurn).mockImplementation(() => new Promise(() => {}));
+    render(<Harness initial="play" parentPlanId="plan-one" />);
+    fireEvent.click(await screen.findByRole("button", { name: "Open" }));
+    const composer = await screen.findByLabelText("Message DungeonBuddy");
+    fireEvent.change(composer, { target: { value: "What do we know about the gate?" } });
+    const send = screen.getByRole("button", { name: "Send message" });
+    await waitFor(() => expect(send).toBeEnabled());
+    fireEvent.click(send);
+    await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1));
+    const request = vi.mocked(postWorldPlayAgentTurn).mock.calls[0]![0];
+    expect(request.primary_work.object_id).toBe(RUN);
+    expect(request.authored_references).toEqual(authoredReferences(references));
+    expect(readComposerReferences(sessionStorage, WORLD, "plan-one", "plan").submittedTurnId).toBe(request.turn_id);
   });
 
   it("keeps one transcript and restores unsent drafts to their original Plan or Run", async () => {
