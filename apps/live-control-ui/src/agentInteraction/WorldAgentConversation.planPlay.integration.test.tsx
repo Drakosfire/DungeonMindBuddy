@@ -4249,6 +4249,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.change(screen.getByLabelText("Message DungeonBuddy"), { target: { value: "" } });
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("");
     fireEvent.click(screen.getByRole("button", { name: "Return to Adventure draft" }));
+    expect(screen.getByLabelText("Message DungeonBuddy")).toHaveFocus();
     fireEvent.click(screen.getByRole("button", { name: "Switch surface" }));
     expect(screen.getByLabelText("Message DungeonBuddy")).toHaveValue("Question for the prepared scene");
     expect(readComposerReferences(sessionStorage, WORLD, RUN, "play")).toEqual(original);

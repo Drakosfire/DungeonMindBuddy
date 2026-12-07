@@ -8831,7 +8831,8 @@ export function WorldPlanAgentConversation({
       {sharedConversation?.worldId === worldId && sharedConversation.composerDraftWarning
         ? <p role="status">{sharedConversation.composerDraftWarning}</p> : null}
       {retainedRunScope && (usingRetainedRunDraft || composerDrafts[runDraftKey] || retainedRunReferences)
-        ? <button type="button" disabled={composerBusy} onClick={() => {
+        ? <button type="button" disabled={composerBusy} onClick={event => {
+          event.currentTarget.closest("section")?.querySelector("textarea")?.focus({ preventScroll: true });
           composerEditGenerationRef.current += 1;
           setSelectedRetainedRunScope(usingRetainedRunDraft ? null : retainedRunScope);
         }}>
