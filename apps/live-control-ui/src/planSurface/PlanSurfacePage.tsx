@@ -212,25 +212,27 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
 }
 
 export function PlanSurfacePage() {
+  return <AppChrome activeRoute="plan" workspaceLayout="bounded"><PlanWorkspace /></AppChrome>;
+}
+
+export function PlanWorkspace() {
   const selectedWorld = useSelectedWorld();
   const managedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   if (selectedWorld.kind === "loading") {
-    return <AppChrome activeRoute="plan"><main className="app-status"><p>Resolving selected World…</p></main></AppChrome>;
+    return <main className="app-status"><p>Resolving selected World…</p></main>;
   }
   if (selectedWorld.kind === "error") {
-    return <AppChrome activeRoute="plan"><main className="app-status app-error"><h1>Plan</h1><p>{selectedWorld.message}</p></main></AppChrome>;
+    return <main className="app-status app-error"><h1>Plan</h1><p>{selectedWorld.message}</p></main>;
   }
   if (managedWorldId) return (
     <WorldOwnedPlanPage key={managedWorldId} worldId={managedWorldId} worldName={selectedWorld.kind === "managed" ? selectedWorld.name : managedWorldId} />
   );
 
   return (
-    <AppChrome activeRoute="plan">
-      <main className="app-status plan-world-entry" aria-label="Plan workspace">
-        <h1>Plan your next session</h1>
-        <SurfaceWorldPicker surface="plan" />
-      </main>
-    </AppChrome>
+    <main className="app-status plan-world-entry" aria-label="Plan workspace">
+      <h1>Plan your next session</h1>
+      <SurfaceWorldPicker surface="plan" />
+    </main>
   );
 }
 
@@ -2596,7 +2598,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     } : undefined;
   return (
     <WorldPlanGraphReferenceActivationProvider worldId={worldId} ownerKey={editorIdentity} editor={editor} enabled={status==='ready'}>
-    <TourImageProvider worldId={worldId} documentId={documentId} blockedReason={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict ? "Open a ready Plan and resolve its recovery or fidelity block before using Image Studio." : null} verified={currentTourPlan?{pin:planPin(worldId,currentTourPlan.documentId,currentTourPlan.pin),assetIds:currentTourPlan.assetIds}:null}><AppChrome activeRoute="plan" workspaceLayout="bounded">
+    <TourImageProvider worldId={worldId} documentId={documentId} blockedReason={!documentId || status !== "ready" || fidelityBlocked || recoveryConflict ? "Open a ready Plan and resolve its recovery or fidelity block before using Image Studio." : null} verified={currentTourPlan?{pin:planPin(worldId,currentTourPlan.documentId,currentTourPlan.pin),assetIds:currentTourPlan.assetIds}:null}>
       <PlanTourObservation label={title} verified={currentTourPlan} error={startPlayError} saved={tourPlanSave} registryRevision={savedBasis.status==="verified"?savedBasis.revision:null}/>
       <WorldPlanSurfaceContext
         worldId={worldId}
@@ -3260,7 +3262,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         onClearPlayableEditTarget={clearPlayableEditTarget}
       />}
       </PlanConversationDockAdapter>
-    </AppChrome></TourImageProvider>
+    </TourImageProvider>
     </WorldPlanGraphReferenceActivationProvider>
   );
 }

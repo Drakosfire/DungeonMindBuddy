@@ -37,8 +37,7 @@ const LocalWorldSurface = deferredComponent(
   () => import("./localWorld/localWorldSurface/LocalWorldSurface").then(module => ({ default: module.LocalWorldSurface })),
   "local World",
 );
-const PlanSurfacePage = deferredComponent(() => import("./planSurface/PlanSurfacePage").then(module => ({ default: module.PlanSurfacePage })), "Plan");
-const PlaySurfacePage = deferredComponent(() => import("./playSurface/PlaySurfacePage").then(module => ({ default: module.PlaySurfacePage })), "Play");
+const AdventureWorkspace = deferredComponent(() => import("./adventure/AdventureWorkspace").then(module => ({ default: module.AdventureWorkspace })), "Adventure");
 const BuildSurfacePage = deferredComponent(() => import("./buildSurface/BuildSurfacePage").then(module => ({ default: module.BuildSurfacePage })), "Build");
 const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage").then(module => ({ default: module.StatblockPage })), "Statblock");
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat");
@@ -283,14 +282,12 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   }
   const pageAdmitted = admission.kind !== "loading";
   let content;
-  if (!pageAdmitted) {
+  if (route === "plan" || route === "play") {
+    content = <AdventureWorkspace route={route} admitted={pageAdmitted} />;
+  } else if (!pageAdmitted) {
     content = <main className="app-status" role="status">Verifying page selection…</main>;
   } else if (route === "graph") {
     content = <BuddyGraphPage />;
-  } else if (route === "plan") {
-    content = <PlanSurfacePage />;
-  } else if (route === "play") {
-    content = <PlaySurfacePage />;
   } else if (route === "ingest") {
     // Graph Review reads its exact-run handoff at mount. Back/forward that
     // changes or clears that identity must replace the old review controller.

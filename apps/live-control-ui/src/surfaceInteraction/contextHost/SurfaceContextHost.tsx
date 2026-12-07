@@ -15,13 +15,15 @@ function compareContributions(
   return left.id.localeCompare(right.id);
 }
 
-export function SurfaceContextHost() {
+export function SurfaceContextHost({ surfaceId }: { surfaceId?: string } = {}) {
   const store = useOptionalSurfaceContext();
   const contributions = store?.contributions ?? {};
 
   const sortedContributions = useMemo(
-    () => Object.values(contributions).sort(compareContributions),
-    [contributions],
+    () => Object.values(contributions)
+      .filter(contribution => surfaceId === undefined || contribution.surfaceIdentity.surfaceId === surfaceId)
+      .sort(compareContributions),
+    [contributions, surfaceId],
   );
 
   if (!store || sortedContributions.length === 0) {
