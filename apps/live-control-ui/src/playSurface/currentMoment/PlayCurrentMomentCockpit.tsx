@@ -65,6 +65,8 @@ export interface PlayCurrentMomentCockpitProps {
   onPlanContextTarget?: (target: HTMLDivElement | null) => void;
   onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
+  initialInspectedSceneId?: string | null;
+  onCardFocusChange?: (sceneId: string | null) => void;
 }
 
 type SceneNoteFailure = "conflict" | "unknown" | "rejected" | "unconfirmed" | "recovered";
@@ -464,6 +466,8 @@ export function PlayCurrentMomentCockpit({
   onAuthoritativeRun,
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
+  initialInspectedSceneId,
+  onCardFocusChange,
   onSceneBodyTarget,
   onPlanContextTarget,
   onSceneContextTarget,
@@ -484,7 +488,8 @@ export function PlayCurrentMomentCockpit({
     ])
     : JSON.stringify([run.schema_version, run.run_id]);
   const mutationsOpen = !externalMutationBlocked && (mutationStatus === "idle" || mutationStatus === "saving");
-  const [workspace, setWorkspace] = useState<PlayWorkspace>({ kind: "current" });
+  const [workspace, setWorkspace] = useState<PlayWorkspace>(() => initialInspectedSceneId
+    ? { kind: "scene-inspect", sceneId: initialInspectedSceneId } : { kind: "current" });
   const [beatCollapsed, setBeatCollapsed] = useState(narrowPlayViewport);
   const [glanceCollapsed, setGlanceCollapsed] = useState(true);
   const [moreOpen, setMoreOpen] = useState(false);
@@ -522,7 +527,6 @@ export function PlayCurrentMomentCockpit({
     mountedRef.current = true;
     liveRunIdRef.current = run.run_id;
     liveRunIdentityRef.current = runIdentity;
-    setWorkspace({ kind: "current" });
     setNotesOpen(false);
     setMoreOpen(false);
     const compactPanels = compactLayoutRef.current;
@@ -536,6 +540,11 @@ export function PlayCurrentMomentCockpit({
       requestSerialRef.current += 1;
     };
   }, [runIdentity]);
+
+  useEffect(() => {
+    setWorkspace(initialInspectedSceneId
+      ? { kind: "scene-inspect", sceneId: initialInspectedSceneId } : { kind: "current" });
+  }, [runIdentity, initialInspectedSceneId]);
 
   useEffect(() => {
     const cockpit = cockpitRef.current;
@@ -652,6 +661,7 @@ export function PlayCurrentMomentCockpit({
       onAuthoritativeRun(updated,tourDispatch);
       onMutationStatus("idle");
       setWorkspace({ kind: "current" });
+      onCardFocusChange?.(null);
     } catch (error) {
       if (!mountedRef.current || liveRunIdRef.current !== boundRunId
         || liveRunIdentityRef.current !== boundRunIdentity || requestSerialRef.current !== serial) {
@@ -924,6 +934,7 @@ export function PlayCurrentMomentCockpit({
   const closeToCurrent = () => {
     setMoreOpen(false);
     setWorkspace({ kind: "current" });
+    onCardFocusChange?.(null);
     restoreWorkspaceFocus();
   };
 
@@ -962,7 +973,9 @@ export function PlayCurrentMomentCockpit({
       setGlanceCollapsed(true);
     }
     setMoreOpen(false);
-    setWorkspace(!activeFork && scene.id === currentScene?.id ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
+    const isCurrent = !activeFork && scene.id === currentScene?.id;
+    setWorkspace(isCurrent ? { kind: "current" } : { kind: "scene-inspect", sceneId: scene.id });
+    onCardFocusChange?.(isCurrent ? null : scene.id);
   };
 
   const browseAdjacentScene = (direction: -1 | 1) => {

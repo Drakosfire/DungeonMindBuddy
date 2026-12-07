@@ -694,6 +694,16 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(liveApi.putPlayRunProgress).not.toHaveBeenCalled();
   });
 
+  it("shows a handed-off card without advancing the live Run", () => {
+    const onAuthoritativeRun = vi.fn();
+    const deck = readyWorldDeck(worldRunRecord());
+    render(<PlayCurrentMomentCockpit deck={deck} mutationStatus="idle" onMutationStatus={() => {}}
+      onAuthoritativeRun={onAuthoritativeRun} initialInspectedSceneId="scene:courtyard" />);
+    expect(screen.getByRole("combobox", { name: "Inspect scene" })).toHaveValue("scene:courtyard");
+    expect(screen.getByRole("button", { name: "Make Courtyard current" })).toBeInTheDocument();
+    expect(onAuthoritativeRun).not.toHaveBeenCalled();
+  });
+
   it("navigates from the inspected Scene and keeps Run record behind More by default", async () => {
     const user = userEvent.setup();
     vi.stubGlobal("ResizeObserver", undefined);

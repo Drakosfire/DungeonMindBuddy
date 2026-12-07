@@ -7,10 +7,12 @@ import "./AdventureWorkspaceNavigation.css";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
 type AdventureSelection = { worldId: string; planId: string | null; runId?: string };
+type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: string; runId?: string; sceneId: string | null };
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   toolbarHost: HTMLDivElement | null;
   rememberAdventure: (selection: AdventureSelection) => void;
+  rememberCardFocus: (focus: AdventureCardFocus) => void;
 };
 
 const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
@@ -24,6 +26,14 @@ export function useAdventureSelection(worldId: string | null, planId: string | n
   useLayoutEffect(() => {
     if (worldId) rememberAdventure?.({ worldId, planId, runId });
   }, [rememberAdventure, worldId, planId, runId]);
+}
+
+export function useAdventureCardFocus(route: AdventureCardFocus["route"], worldId: string | null,
+  planId: string | null, sceneId: string | null, runId?: string) {
+  const rememberCardFocus = useWorkspacePrimaryNavigation()?.rememberCardFocus;
+  useLayoutEffect(() => {
+    if (worldId && planId) rememberCardFocus?.({ route, worldId, planId, sceneId, runId });
+  }, [rememberCardFocus, route, worldId, planId, sceneId, runId]);
 }
 
 export function ChromeSkipLink({ contentId, contentRef }: {
@@ -79,6 +89,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : null;
   const [adventure, setAdventure] = useState<AdventureSelection>();
+  const [cardFocus, rememberCardFocus] = useState<AdventureCardFocus>();
   const rememberAdventure = useCallback((selection: AdventureSelection) => {
     setAdventure(previous => previous?.worldId === selection.worldId && previous.planId === selection.planId &&
       (!selection.runId || selection.runId === previous.runId) ? previous : selection);
@@ -93,6 +104,11 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         else if (adventure.planId) query.set("plan", adventure.planId);
         else query.set("choose", "1");
       }
+      if (target !== route && cardFocus?.route === route && cardFocus.worldId === worldId
+        && cardFocus.planId === adventure.planId && cardFocus.sceneId && adventure.runId
+        && (route === "plan" || cardFocus.runId === adventure.runId)) {
+        query.set("card", cardFocus.sceneId);
+      }
     }
     return buildAdventureHref(target === "plan" ? "prep" : "run", query);
   }
@@ -105,7 +121,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, rememberAdventure }}>
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, rememberAdventure, rememberCardFocus }}>
       <div className="workspace-frame">
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">

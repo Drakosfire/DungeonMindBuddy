@@ -49,7 +49,7 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
+import { useAdventureCardFocus, useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
@@ -96,6 +96,14 @@ function subscribeLocation(onStoreChange: () => void): () => void {
 
 function playLocationSearch(): string {
   return window.location.search;
+}
+
+function playAuthoritySearch(): string {
+  const params = new URLSearchParams(playLocationSearch());
+  if (!params.has("card")) return playLocationSearch();
+  params.delete("card");
+  const search = params.toString();
+  return search ? `?${search}` : "";
 }
 
 function playRunQuery(search: string): string | null {
@@ -638,7 +646,7 @@ export function RunWorkspace() {
 function PlayRuntimePage() {
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
-  const locationSearch = useSyncExternalStore(subscribeLocation, playLocationSearch, () => "");
+  const locationSearch = useSyncExternalStore(subscribeLocation, playAuthoritySearch, () => "");
   const runQuery = playRunQuery(locationSearch);
   const initialPlanId = playPlanQuery(locationSearch);
   const initialPlanRevisionPin = playPlanRevisionPin(locationSearch);
@@ -1181,6 +1189,18 @@ function PlayRuntimePage() {
   const [sceneBodyTarget, setSceneBodyTarget] = useState<HTMLDivElement | null>(null);
   const inspectedSceneId = inspected && inspected.runId === activeRunId && inspected.sceneId !== currentWorldScene?.id
     ? inspected.sceneId : undefined;
+  const requestedCard = runQuery === activeRunId ? new URLSearchParams(playLocationSearch()).get("card") : null;
+  const initialInspectedSceneId = !admittedRun?.progress.active_fork_id && requestedCard !== currentWorldScene?.id
+    && v2Deck?.beats.some(beat => beat.scenes.some(scene => scene.id === requestedCard)) ? requestedCard : null;
+  useAdventureCardFocus("play", adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null,
+    inspectedSceneId ?? currentWorldScene?.id ?? null, adventureRun?.run_id);
+  const updateCardHint = (sceneId: string | null) => {
+    const url = new URL(window.location.href);
+    if (!activeRunId || url.searchParams.get("run") !== activeRunId || !url.searchParams.has("card")) return;
+    if (sceneId) url.searchParams.set("card", sceneId);
+    else url.searchParams.delete("card");
+    window.history.replaceState(window.history.state, "", url);
+  };
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
@@ -1260,6 +1280,8 @@ function PlayRuntimePage() {
           ) : null}
           <PlayCurrentMomentCockpit
             onInspectedSceneChange={onInspectedSceneChange}
+            initialInspectedSceneId={initialInspectedSceneId}
+            onCardFocusChange={updateCardHint}
             onSceneBodyTarget={v2Deck.effectiveContent ? setSceneBodyTarget : undefined}
             onPlanContextTarget={v2Deck.effectiveContent ? setPlanContextTarget : undefined}
             onSceneContextTarget={v2Deck.effectiveContent ? setSceneContextTarget : undefined}

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { useAdventureSelection, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { useAdventureCardFocus, useAdventureSelection, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
@@ -16,6 +16,26 @@ vi.mock("../selectedWorld/WorldSelector", () => ({ WorldSelector: ({ creationPat
 vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (props: { activeRoute?: string }) => <button data-active-route={props.activeRoute}>World graph: Elderwyld · Ready</button> }));
 
 describe("compact command-board navigation", () => {
+  it("hands the focused card to the other mode only for the linked adventure", () => {
+    function Selection({ route, plan, run }: { route: "plan" | "play"; plan: string; run?: string }) {
+      useAdventureSelection("elderwyld", plan, run);
+      useAdventureCardFocus(route, "elderwyld", plan, "scene:bath-house", run);
+      return null;
+    }
+    const workspace = (route: "plan" | "play", plan: string, run?: string) =>
+      <WorkspacePrimaryNavigation route={route}><Selection route={route} plan={plan} run={run} /></WorkspacePrimaryNavigation>;
+    const view = render(workspace("play", "session31", "rehearsal"));
+    const modes = within(screen.getByRole("navigation", { name: "Adventure workspace" }));
+    expect(modes.getByRole("link", { name: "Prep" })).toHaveAttribute("href",
+      "/adventure?world=elderwyld&documentId=session31&card=scene%3Abath-house");
+    view.rerender(workspace("plan", "session31"));
+    expect(modes.getByRole("link", { name: "Run" })).toHaveAttribute("href",
+      "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
+    view.rerender(workspace("plan", "another"));
+    expect(modes.getByRole("link", { name: "Run" })).toHaveAttribute("href",
+      "/adventure?world=elderwyld&plan=another&mode=run");
+  });
+
   it("recalls exact Prep and Run targets in the shared header", () => {
     function SelectedCard({ plan, run }: { plan: string | null; run?: string }) {
       useAdventureSelection("elderwyld", plan, run);

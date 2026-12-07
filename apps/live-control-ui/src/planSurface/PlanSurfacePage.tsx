@@ -75,7 +75,7 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
+import { useAdventureCardFocus, useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -1168,6 +1168,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       url.searchParams.set("world", worldId);
       url.searchParams.set("documentId", nextDocumentId);
       url.searchParams.delete("view");
+      url.searchParams.delete("card");
       window.history.pushState({}, "", `${url.pathname}${url.search}`);
       setRouteCardsViewRequested(false);
       setSelectedCardViewIdentity(null);
@@ -1268,6 +1269,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     url.searchParams.set("world", worldId);
     url.searchParams.delete("documentId");
     url.searchParams.delete("view");
+    url.searchParams.delete("card");
     window.history.pushState({}, "", `${url.pathname}${url.search}`);
     setRouteCardsViewRequested(false);
     setSelectedCardViewIdentity(null);
@@ -2247,16 +2249,21 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
     ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
   const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
-  const rememberedSceneId = useMemo(() => documentId
-    ? readPlanScenePosition(worldId, documentId) : null, [worldId, documentId, navigationIdentity]);
-  const requestedSceneId = sceneNavigation?.identity === navigationIdentity
-    ? sceneNavigation.sceneId : rememberedSceneId;
+  const query = new URLSearchParams(window.location.search);
+  const cardHint = documentId && query.get("documentId") === documentId ? query.get("card") : null;
+  const handedOffSceneId = navigationScenes.some(scene => scene.id === cardHint) ? cardHint : null;
+  const rememberedSceneId = useMemo(() => documentId ? readPlanScenePosition(worldId, documentId) : null,
+    [worldId, documentId, navigationIdentity]);
+  const requestedSceneId = handedOffSceneId ?? (sceneNavigation?.identity === navigationIdentity
+    ? sceneNavigation.sceneId : rememberedSceneId);
   // Cards always opens a scene. Null/stale cursors cannot revive the retired outline destination.
   const {activateProjectionTool:openSceneEncounterTool, setPaneOpen, close: closeToolbox}=useAgentInteraction();
   const { sourcesSlot, imagesSlot } = usePlanToolboxSlots(status === "ready");
   const askSlot = useAskPluginSlotOptional();
   const navigationSceneId = navigationScenes.some(scene => scene.id === requestedSceneId)
     ? requestedSceneId : navigationScenes[0]?.id ?? null;
+  useAdventureCardFocus("plan", status === "ready" ? worldId : null, documentId,
+    requestedSceneId === navigationSceneId ? navigationSceneId : null);
   const cardScopeEpoch = useRef({ key: "", generation: 0 });
   const navigationSceneTitle=navigationScenes.find(scene=>scene.id===navigationSceneId)?.title ?? "Scene";
   const currentTourPlan=canStartPlayFromSavedPlan&&!savedPlanDirty&&savedBasis.status==="verified"&&tourVerifiedPlan?.documentId===documentId&&tourVerifiedPlan.worldId===worldId&&tourVerifiedPlan.objectRevision===savedBasis.revision&&tourVerifiedPlan.pin.contentSha256===savedBasis.contentSha256?tourVerifiedPlan:null;
@@ -2314,11 +2321,21 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setCardEditNotice(null);
   }, [editor, cardsViewActive, composing, navigationSceneId, navigationIdentity]);
 
+  const rememberPlanScene = (sceneId: string | null) => {
+    if (!documentId) return;
+    writePlanScenePosition(worldId, documentId, sceneId);
+    const url = new URL(window.location.href);
+    if (url.searchParams.get("documentId") === documentId && url.searchParams.has("card")) {
+      url.searchParams.delete("card");
+      window.history.replaceState(window.history.state, "", url);
+    }
+  };
+
   const navigatePlanScene = (sceneId: string | null) => {
     if (!isCurrentEditTarget(true) || (sceneId !== null && !navigationScenes.some(scene => scene.id === sceneId))) return;
     if (sceneId !== navigationSceneId) planViewEpochRef.current += 1;
     setSceneNavigation({ identity: navigationIdentity, sceneId });
-    if (documentId) writePlanScenePosition(worldId, documentId, sceneId);
+    rememberPlanScene(sceneId);
     setSceneNavigationNotice(null);
     const target = sceneId ? { kind: "scene" as const, id: sceneId } : null;
     selectPlayableTarget(target && selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
@@ -2480,15 +2497,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, [documentId, savedBasis, selectableTargetKeys, worldId]);
 
   useLayoutEffect(() => {
+    const restoreSceneId = handedOffSceneId ?? rememberedSceneId;
     if (status !== "ready" || currentCardProjection.status !== "ready" || !documentId
-      || sceneNavigation?.identity === navigationIdentity || !rememberedSceneId
-      || !navigationScenes.some(scene => scene.id === rememberedSceneId)) return;
-    setSceneNavigation({ identity: navigationIdentity, sceneId: rememberedSceneId });
-    const target = { kind: "scene" as const, id: rememberedSceneId };
+      || !restoreSceneId || !navigationScenes.some(scene => scene.id === restoreSceneId)
+      || (sceneNavigation?.identity === navigationIdentity
+        && (!handedOffSceneId || sceneNavigation.sceneId === restoreSceneId))) return;
+    setSceneNavigation({ identity: navigationIdentity, sceneId: restoreSceneId });
+    const target = { kind: "scene" as const, id: restoreSceneId };
     selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
-    if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: rememberedSceneId });
+    if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: restoreSceneId });
   }, [status, currentCardProjection, documentId, navigationIdentity, rememberedSceneId,
-    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget]);
+    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget, handedOffSceneId]);
 
   const selectPlayableEditTarget = useCallback((target: WorldPlanCardTarget) => {
     if (savedBasis.status !== "verified" || !documentId
@@ -2746,7 +2765,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                               try {
                                 const inserted = insertSceneBeforeOutlineCard(active, sceneId, title);
                                 setSceneNavigation({ identity: navigationIdentity, sceneId: inserted });
-                                writePlanScenePosition(worldId, documentId, inserted);
+                                rememberPlanScene(inserted);
                                 setDocumentSceneJump({ identity: editorIdentity, sceneId: inserted });
                                 setOutlinePreview(null);
                                 setStartPlayError(null);
@@ -2935,7 +2954,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
                 if (issues.length) throw new Error(markdownFidelityWarningText(issues));
                 const sceneId = insertSceneOnPlanPath(active, optionId, targetId, title);
                 setSceneNavigation({ identity: navigationIdentity, sceneId });
-                writePlanScenePosition(worldId, documentId, sceneId);
+                rememberPlanScene(sceneId);
                 setDocumentSceneJump({ identity: editorIdentity, sceneId });
               } : undefined} /> : null}
         <div
