@@ -4752,6 +4752,12 @@ it('connects a named choice from the selected scene without using the editor cur
   fireEvent.click(prep.getByRole('button', {name: 'Add connected choice'}));
   expect(prep.queryByRole('form')).not.toBeInTheDocument();
   expect(prep.getByRole('button', {name: 'Add a choice'})).toHaveFocus();
+  const cardEditor = () => (screen.getByTestId("world-owned-plan-markdown-editor").querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+  const withChoice = cardEditor().getJSON();
+  act(() => { cardEditor().commands.undo(); });
+  expect(JSON.stringify(cardEditor().getJSON())).not.toContain("The quiet lane");
+  act(() => { cardEditor().commands.redo(); });
+  expect(cardEditor().getJSON()).toEqual(withChoice);
   fireEvent.click(screen.getByRole('button', {name: 'Flow outline'}));
   const flow = within(screen.getByRole('dialog', {name: 'Adventure flow'}));
   expect(flow.getByText('Go back', {exact: false})).toBeInTheDocument();

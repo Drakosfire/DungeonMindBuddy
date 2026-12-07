@@ -15,6 +15,12 @@ import { closeHistory, isHistoryTransaction } from "@tiptap/pm/history";
 export type CardScope = { active: boolean; sceneId: string | null };
 export const planCardScopeKey = new PluginKey<CardScope>("planCardScope");
 const unscoped: CardScope = { active: false, sceneId: null };
+const structuralHistory = new WeakMap<Editor, { before: PMNode; after: PMNode }[]>();
+
+function isRecordedStructureChange(editor: Editor, from: PMNode, to: PMNode): boolean {
+  return structuralHistory.get(editor)?.some(({ before, after }) =>
+    (before.eq(from) && after.eq(to)) || (after.eq(from) && before.eq(to))) ?? false;
+}
 
 /** Resolve on every transaction. Ordinary headings and Choices stay in the scene. */
 export function planCardRange(doc: PMNode, sceneId: string | null) {
@@ -131,9 +137,16 @@ export function setPlanCardScope(editor: Editor, scope: CardScope) {
 export function withPlanStructureEditing<T>(editor: Editor, edit: () => T): T {
   const scope = planCardScopeKey.getState(editor.state);
   if (!scope?.active) return edit();
+  const before = editor.state.doc;
   setPlanCardScope(editor, { active: false, sceneId: null });
   try {
-    return edit();
+    const result = edit();
+    const after = editor.state.doc;
+    if (!before.eq(after)) {
+      const history = structuralHistory.get(editor) ?? [];
+      structuralHistory.set(editor, [...history.slice(-99), { before, after }]);
+    }
+    return result;
   } finally {
     setPlanCardScope(editor, scope);
   }
@@ -152,6 +165,7 @@ export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId
         const scope = planCardScopeKey.getState(state);
         if (!tr.docChanged || !scope?.active) return true;
         if (planCardChangeAllowed(state.doc, tr.doc, scope.sceneId)) return true;
+        if (isHistoryTransaction(tr) && isRecordedStructureChange(editor, state.doc, tr.doc)) return true;
         if ((tr.getMeta(planContextEdit) === true || isHistoryTransaction(tr))
           && planContextChangeAllowed(state.doc, tr.doc)) return true;
         if ((tr.getMeta(cardTitleEdit) === true || isHistoryTransaction(tr))
@@ -283,6 +297,9 @@ export function exportPlanCardMarkdown(
 ): string {
   if (!scope?.active) return preserveLeadingYamlFrontmatter(source, canonical);
   const sourceDoc = editor.schema.nodeFromJSON(markdownToTiptapDoc(source).doc);
+  if (isRecordedStructureChange(editor, sourceDoc, editor.state.doc)) {
+    return preserveLeadingYamlFrontmatter(source, canonical);
+  }
   const originalContext = planContextEntries(sourceDoc.toJSON().content ?? []);
   const updatedContext = planContextEntries(editor.state.doc.toJSON().content ?? []);
   if (JSON.stringify(originalContext) !== JSON.stringify(updatedContext)

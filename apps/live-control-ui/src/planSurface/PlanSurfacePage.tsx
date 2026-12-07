@@ -652,8 +652,19 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const visualDocument = editor?.getJSON() ?? editorContent;
   const cardProjectionDocument = composing ? flattenPresentation(visualDocument) : visualDocument;
   const playableStructure = indexPlayableStructureV2(cardProjectionDocument);
+  const currentCardProjection = useMemo(
+    () => buildWorldPlanCardProjectionModel({
+      document: cardProjectionDocument,
+      markdown,
+      sourceWarnings: fidelityWarnings,
+    }),
+    [cardProjectionDocument, markdown, fidelityWarnings],
+  );
+  const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
+    ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
+  const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
   const cardsViewActive = status === "ready" && !sourceEditing && !composing
-    && playableStructure.status === "ready" && playableStructure.index.scenes.length > 0;
+    && currentCardProjection.status === "ready" && navigationScenes.length > 0;
   const editorIdentityRef = useRef(editorIdentity);
   editorIdentityRef.current = editorIdentity;
   const isCurrentEditTarget = useMemo(() => {
@@ -848,7 +859,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const structureState = editor?.state;
     const structureDraftGeneration = editGenerationRef.current;
     const structureSelectionGeneration = selectionGenerationRef.current;
-    const structureActions = planStructureActions(editor);
+    const structureActions = planStructureActions(editor, true);
     const sceneCueReady = canInsertAfterSceneCue(editor);
     const structureProtected = saving || createUncertain || recoveryConflict || pendingWriteRef.current !== null;
     const indexed = editor ? indexPlayableStructureV2(editor.getJSON()) : null;
@@ -928,8 +939,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               if (!structureState || structureProtectionRef.current || !active.isEditable || active.isDestroyed) return;
               try {
                 if (structureDraftGeneration !== editGenerationRef.current || structureSelectionGeneration !== selectionGenerationRef.current) throw new Error("The Plan or cursor changed. Choose the structure action again.");
-                if(item.operation==='promote')promotePlanHeading(active,item.kind,structureState);
-                else insertPlanStructure(active, item.kind, structureState, item.operation==='insert-before' ? 'before-scene' : 'default');
+                withPlanStructureEditing(active, () => {
+                  if (item.operation === 'promote') promotePlanHeading(active, item.kind, structureState);
+                  else insertPlanStructure(active, item.kind, structureState, item.operation === 'insert-before' ? 'before-scene' : 'default');
+                });
                 setError(null);
               }
               catch (cause) { setError(cause instanceof Error ? cause.message : "Could not add playable structure."); }
@@ -2209,17 +2222,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       if (startPlayRequestRef.current === request && selectedViewIsCurrent(selectionEpoch, selectedDocumentId)) setStartingPlay(false);
     }
   };
-  const currentCardProjection = useMemo(
-    () => buildWorldPlanCardProjectionModel({
-      document: cardProjectionDocument,
-      markdown,
-      sourceWarnings: fidelityWarnings,
-    }),
-    [cardProjectionDocument, markdown, fidelityWarnings],
-  );
-  const navigationNodes = useMemo(() => currentCardProjection.status === "ready"
-    ? flattenNodes(currentCardProjection.roots) : [], [currentCardProjection]);
-  const navigationScenes = navigationNodes.filter(node => node.kind === "scene");
   const query = new URLSearchParams(window.location.search);
   const cardHint = documentId && query.get("documentId") === documentId ? query.get("card") : null;
   const handedOffSceneId = navigationScenes.some(scene => scene.id === cardHint) ? cardHint : null;
@@ -2512,7 +2514,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const state=worldEditStateGetterRef.current(),editor=state.editor;
     if(!state.canEdit||!editor||editor.isDestroyed||!Number.isSafeInteger(position)||position<0||position>editor.state.doc.content.size)
       throw new Error('Choose a valid position in the editable Plan.');
-    if(cardsViewActive)throw new Error('Choose a position within the current card. The suggestion’s current placement is retained.');
+    if(!planCardSelectionAllowed(editor, position))throw new Error('Choose a position within the current card. The suggestion’s current placement is retained.');
     clearPlayableEditTarget();selectedPlayableTargetRef.current=null;setSelectedPlayableTarget(null);
     if(!editor.commands.setTextSelection(position))throw new Error('The Plan could not select that placement.');
     return captureWorldPlanAuthoringTarget(worldEditStateGetterRef.current(),()=>worldEditStateGetterRef.current(),identity);
