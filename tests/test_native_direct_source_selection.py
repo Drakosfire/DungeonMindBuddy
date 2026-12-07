@@ -2272,6 +2272,47 @@ def test_direct_recap_group_only_falls_back_for_unavailable_slots(monkeypatch, d
         assert opened == [('replacement', 'unchanged'), ('incumbent',)]
 
 
+def test_grouped_recap_terms_preserve_individual_nomination_across_waves(monkeypatch):
+    fresh = SimpleNamespace(access=object(), source_presentation={})
+    recaps, matches = [], {}
+    for index, session in enumerate((10, 10, 11)):
+        key = (f'artifact-{index}', 'revision', 'a' * 64)
+        fresh.source_presentation[key] = ('campaign', session, None)
+        source = SimpleNamespace(
+            source_artifact=SimpleNamespace(source_artifact_id=key[0]),
+            source_revision=SimpleNamespace(source_revision_id=key[1], content_sha256=key[2]),
+        )
+        refs = (f'{index}-late', f'{index}-early')
+        for ref, term in zip(refs, ('zulu', 'alpha00'), strict=True):
+            pin = SimpleNamespace(evidence_ref_id=ref, start_byte=100, end_byte=200)
+            matches[ref] = SimpleNamespace(pin=pin, matched_terms=(term,))
+        recaps.append((index, key, source, refs, ()))
+
+    calls = []
+
+    def search(access, refs, terms, *, max_matches):
+        assert access is fresh.access and max_matches == len(refs)
+        calls.append((tuple(refs), terms))
+        return SimpleNamespace(complete=True, matches=tuple(
+            matches[ref] for ref in refs if matches[ref].matched_terms[0] in terms
+        ))
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    query = {'session', 'recap', '10', '11', 'zulu'} | {f'alpha{i:02d}' for i in range(16)}
+    prefetched = core._prefetch_direct_recap_matches(fresh, query, recaps)
+    assert set(prefetched) == {0, 1}
+    assert [len(refs) for refs, _ in calls] == [4, 4]
+    assert calls[0][1][0] == '11' and calls[1][1][-1] == 'zulu'
+
+    calls.clear()
+    for index, _, source, refs, _ in recaps:
+        grouped = core._nominate_direct_recap(fresh, source, query, refs,
+                                              prefetched_matches=prefetched.get(index))
+        individual = core._nominate_direct_recap(fresh, source, query, refs)
+        assert grouped.pin == individual.pin == matches[refs[1]].pin
+    assert [terms[0] for _, terms in calls[::2]] == ['11', '11', '10', '10']
+
+
 @pytest.mark.parametrize('mode, expected', [
     ('exact', ('companion',)),
     ('other-section', ('incumbent',)),
