@@ -30,6 +30,11 @@ locates its entry points.
 - Use the Adventure Toolbox in both Prep and Run. Keep rule lookup,
   scene encounters, and World statblocks in that drawer. Use the current
   scene and workspace to scope actions from a tool.
+- Review shared navigation and surface toolbars as one vertical stack. Place
+  related actions together in the existing toolbar. Give a separate row to
+  controls only when the workflow needs that space. Check desktop and narrow
+  widths around actual wrap points. Keep primary actions visible and group
+  secondary actions in an existing disclosure when space runs short.
 - Put World, account, and Appearance controls in shared chrome. Put page
   identity and primary document actions in the surface toolbar. Build and Plan
   are the examples for keeping a saved title and Save near the top while leaving
@@ -183,6 +188,11 @@ and [hosted Wayfinder evidence](../Reports/REPORT-wayfinder-hosted-verification.
 - **Play decisions.** A decision heading should sit directly above the choices.
   Keep the readable title and full button labels in a compact group that wraps
   at narrow widths. Reserve extra space for authored framing and consequences.
+- **Adventure with a row for two icons.** A row containing only Play and a
+  history icon takes space from the workspace even when both icons are
+  compact. Keep Play with the Adventure toolbar’s primary actions. If the
+  history icon opens saved sessions, place it with **Saved sessions** and
+  use one entry point for that destination.
 - **Plan at an intermediate window width.** When the account button wraps
   onto a row by itself, the shared header consumes another row and pushes the
   plan down while leaving most of that row empty. Check widths around the
