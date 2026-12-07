@@ -1,4 +1,3 @@
-import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { adventureHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
@@ -1214,9 +1213,6 @@ function PlayRuntimePage() {
       <RunStateTourObservations run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
       <PlayTourObservation run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
       {loadStatus !== "chooser" ? <PlaySurfaceContext id="play-page-context" order={10} identity={playSurfaceContextIdentity(admittedRun, runQuery)}>
-        {adventureRun && adventureNavigation && <SurfaceNavbarIconButton icon="stop" label="Stop play"
-          disabled={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
-          onClick={adventureNavigation.stopPlay} />}
         <SurfaceContextAction type="button" data-testid="play-load-run" data-guided-control="recovery" onClick={navigateToChooser}>Load</SurfaceContextAction>
         {selectedWorldId ? <WorkspaceTrashControl showTrash={false} worldId={selectedWorldId}
           current={v2Deck?.effectiveContent && admittedRun ? {kind:"session", id:admittedRun.run_id,
@@ -1284,6 +1280,8 @@ function PlayRuntimePage() {
               data-testid="play-session-copy-agent-notice">{"Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes."}</p>
           ) : null}
           <PlayCurrentMomentCockpit
+            onStopPlay={adventureRun ? adventureNavigation?.stopPlay : undefined}
+            stopPlayDisabled={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
             onInspectedSceneChange={onInspectedSceneChange}
             initialInspectedSceneId={initialInspectedSceneId}
             onCardFocusChange={updateCardHint}

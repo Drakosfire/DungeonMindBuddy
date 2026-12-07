@@ -1,8 +1,8 @@
-import type { ButtonHTMLAttributes } from "react";
+import type { ComponentPropsWithRef } from "react";
 import "./surfaceNavbar.css";
 
 /** Shared compact authoring actions; owners retain callbacks and admission rules. */
-export function SurfaceNavbarIconButton({ icon, label, showLabel = false, visibleLabel, className = "", title, ...props }: Omit<ButtonHTMLAttributes<HTMLButtonElement>, "children" | "aria-label"> & {
+export function SurfaceNavbarIconButton({ icon, label, showLabel = false, visibleLabel, className = "", title, ...props }: Omit<ComponentPropsWithRef<"button">, "children" | "aria-label"> & {
   icon: "save" | "new" | "import" | "play" | "stop" | "reset" | "move" | "remove";
   label: string;
   showLabel?: boolean;

@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { isAdventureRoute, type AppRouteKey } from "./appChromeConfig";
 import { adventureHref as buildAdventureHref, navigatePrimaryAppHref } from "./appNavigation";
@@ -10,6 +11,9 @@ type AdventureCardFocus = { route: "plan" | "play"; worldId: string; planId: str
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   toolbarHost: HTMLDivElement | null;
+  transportHost: HTMLDivElement | null;
+  requestTransportFocus: (route: "plan" | "play") => void;
+  focusTransport: (button: HTMLButtonElement | null) => void;
   rememberAdventure: (selection: AdventureSelection) => void;
   rememberCardFocus: (focus: AdventureCardFocus) => void;
   resumeRunHref?: string;
@@ -20,6 +24,12 @@ const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
 
 export function useWorkspacePrimaryNavigation() {
   return useContext(WorkspaceNavigationContext);
+}
+
+export function AdventureTransport({ children }: { children: ReactNode }) {
+  const chrome = useWorkspacePrimaryNavigation();
+  if (!chrome) return children;
+  return chrome.transportHost && createPortal(children, chrome.transportHost);
 }
 
 export function useAdventureSelection(worldId: string | null, planId: string | null, runId?: string) {
@@ -120,6 +130,16 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     }
     return buildAdventureHref(target === "plan" ? "prep" : "run", query);
   }
+  const [transportHost, setTransportHost] = useState<HTMLDivElement | null>(null);
+  const transportFocus = useRef<"plan" | "play" | null>(null);
+  const requestTransportFocus = useCallback((destination: "plan" | "play") => {
+    transportFocus.current = destination;
+  }, []);
+  const focusTransport = useCallback((button: HTMLButtonElement | null) => {
+    if (!button || button.disabled || transportFocus.current !== route) return;
+    transportFocus.current = null;
+    button.focus();
+  }, [route]);
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
   const [primaryActionsRef, setPrimaryActionsRef] = useState<PrimaryActionsRef | undefined>();
   const registerPrimaryActions = useCallback((actionsRef: PrimaryActionsRef) => {
@@ -129,11 +149,12 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, rememberAdventure, rememberCardFocus,
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, transportHost, requestTransportFocus, focusTransport, rememberAdventure, rememberCardFocus,
       resumeRunHref: rememberedRunId ? adventureHref("play") : undefined,
       stopPlay: () => {
         if (!stoppedRunKey || !selectedAdventure?.runId) return;
         try { sessionStorage.setItem(stoppedRunKey, selectedAdventure.runId); } catch { /* optional navigation memory */ }
+        requestTransportFocus("plan");
         navigatePrimaryAppHref(adventureHref("plan"));
       },
     }}>
@@ -142,6 +163,7 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
           <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
             signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
+          {isAdventureRoute(route) && <div className="surface-context-host__slot" ref={setTransportHost} />}
           <div ref={setToolbarHost} style={{ display: "contents" }} />
         </header>
         <div id={contentId} ref={content} className="workspace-frame__content">{children}</div>

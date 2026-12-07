@@ -75,7 +75,7 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
+import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -566,7 +566,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, [worldId, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
   useAdventureSelection(status === "ready" ? worldId : null, documentId);
-  const resumeRunHref = useWorkspacePrimaryNavigation()?.resumeRunHref;
+  const adventureNavigation = useWorkspacePrimaryNavigation();
+  const resumeRunHref = guidance?.tracking ? undefined : adventureNavigation?.resumeRunHref;
   const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [retryTarget, setRetryTarget] = useState<
     { kind: "initial" } | { kind: "document"; documentId: string } | null
@@ -2795,14 +2796,16 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             </SurfaceContextPopover>
           )}
           {status === "ready" && documentId && <SurfaceContextAction onClick={() => navigatePrimaryAppHref(
-            adventureHref("run", new URLSearchParams({world: worldId, plan: documentId}))
+            adventureHref("run", new URLSearchParams({world: worldId, plan: documentId, choose: "1"}))
           )}>Saved sessions</SurfaceContextAction>}
-          <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!navigationScenes.length}
-            onClick={() => navigatePlanScene(navigationScenes[0]?.id ?? null)} />
+          <AdventureTransport>
           {resumeRunHref && status === "ready" && !offerPlayPreparation
-            ? <SurfaceNavbarIconButton icon="play" label="Resume play" className="world-plan-context-toolbar__start"
-                disabled={savedPlanDirty} onClick={() => navigatePrimaryAppHref(resumeRunHref)} />
-            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton icon="play" showLabel={offerPlayPreparation}
+            ? <SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" label="Resume play" className="world-plan-context-toolbar__start"
+                disabled={savedPlanDirty} onClick={() => {
+                  adventureNavigation?.requestTransportFocus("play");
+                  navigatePrimaryAppHref(resumeRunHref);
+                }} />
+            : <SurfaceContextPopover title="Start Play" className="surface-context-popover--wide" open={sessionStart?.documentId===documentId&&sessionStart?.worldId===worldId} onOpenChange={open=>{if(!open)setSessionStart(null);}} align="end" trigger={<SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" showLabel={offerPlayPreparation}
             label={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             visibleLabel={offerPlayPreparation ? "Prepare for Play" : startingPlay ? "Verifying saved Plan…" : "Start Play"}
             className="world-plan-context-toolbar__start" data-testid="world-plan-start-play"
@@ -2816,9 +2819,13 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} onStarted={runId=>{
+              adventureNavigation?.requestTransportFocus("play");
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
           </SurfaceContextPopover>}
+          <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!navigationScenes.length}
+            onClick={() => navigatePlanScene(navigationScenes[0]?.id ?? null)} />
+          </AdventureTransport>
           {offerPlayPreparation && playPreparationNeedsEditor && (
             <span id="world-plan-prepare-play-reason" className="sr-only">Return to the editor to prepare the whole Plan.</span>
           )}

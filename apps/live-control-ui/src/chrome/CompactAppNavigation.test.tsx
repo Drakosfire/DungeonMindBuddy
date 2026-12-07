@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
@@ -21,8 +21,10 @@ describe("compact command-board navigation", () => {
       useAdventureSelection("elderwyld", plan, run);
       useAdventureCardFocus(route, "elderwyld", plan, "scene:bath-house", run);
       const controls = useWorkspacePrimaryNavigation();
-      return route === "play" ? <button onClick={controls?.stopPlay}>Stop play</button>
-        : controls?.resumeRunHref ? <a href={controls.resumeRunHref}>Resume play</a> : null;
+      return <AdventureTransport>{route === "play"
+        ? <button ref={controls?.focusTransport} onClick={controls?.stopPlay}>Stop play</button>
+        : controls?.resumeRunHref && <button ref={controls.focusTransport} data-href={controls.resumeRunHref}>Resume play</button>}
+      </AdventureTransport>;
     }
     const workspace = (route: "plan" | "play", plan: string, run?: string) =>
       <WorkspacePrimaryNavigation route={route}><Selection route={route} plan={plan} run={run} /></WorkspacePrimaryNavigation>;
@@ -34,13 +36,14 @@ describe("compact command-board navigation", () => {
       "/adventure?world=elderwyld&documentId=session31&card=scene%3Abath-house");
     view.rerender(workspace("plan", "session31"));
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
-    expect(screen.getByRole("link", { name: "Resume play" })).toHaveAttribute("href",
+    expect(screen.getByRole("button", { name: "Resume play" })).toHaveFocus();
+    expect(screen.getByRole("button", { name: "Resume play" })).toHaveAttribute("data-href",
       "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
     view.rerender(workspace("plan", "another"));
-    expect(screen.queryByRole("link", { name: "Resume play" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Resume play" })).not.toBeInTheDocument();
     view.unmount();
     render(workspace("plan", "session31"));
-    expect(screen.getByRole("link", { name: "Resume play" })).toHaveAttribute("href",
+    expect(screen.getByRole("button", { name: "Resume play" })).toHaveAttribute("data-href",
       "/adventure?world=elderwyld&run=rehearsal&card=scene%3Abath-house&mode=run");
     sessionStorage.clear();
     window.history.replaceState({}, "", "/");
