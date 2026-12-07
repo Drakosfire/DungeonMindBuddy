@@ -280,7 +280,7 @@ export function WorldPlanCardProjection({ worldId, documentId, document, markdow
   selectedEditTarget = null, onSelectEditTarget, selectionStale = false, onActivateGraphNode }: {
   worldId: string; documentId: string; document: JSONContent; markdown: string;
   sourceWarnings: readonly string[]; basis: WorldPlanCardBasis; isDirty: boolean;
-  sceneId: string | null; onReturnToDocument: () => void;
+  sceneId: string | null; onReturnToDocument?: () => void;
   editableTargetKeys?: ReadonlySet<string>; selectedEditTarget?: WorldPlanCardTarget | null;
   onSelectEditTarget?: (target: WorldPlanCardTarget) => void; selectionStale?: boolean;
   onActivateGraphNode?: (nodeId: string, trigger?: HTMLElement) => void;
@@ -292,11 +292,11 @@ export function WorldPlanCardProjection({ worldId, documentId, document, markdow
     data-testid="world-plan-cards" role="alert" aria-label="Cards unavailable">
     <h2>Cards are unavailable for this Plan</h2>
     <ul>{model.diagnostics.map((diagnostic, index) => <li key={`${diagnostic.code}:${index}`}>{diagnostic.message}</li>)}</ul>
-    <button type="button" onClick={onReturnToDocument}>Open Document</button>
+    {onReturnToDocument && <button type="button" onClick={onReturnToDocument}>Open Document</button>}
   </section>;
   if (!scene) return <section className="world-plan-cards" data-testid="world-plan-cards" aria-label="Cards unavailable">
     <h2>{nodes.some(node => node.kind === "scene") ? "Choose a scene in Contents" : "No marked scenes yet"}</h2>
-    <button type="button" onClick={onReturnToDocument}>Open Document</button>
+    {onReturnToDocument && <button type="button" onClick={onReturnToDocument}>Open Document</button>}
   </section>;
   const beat = nodes.find(node => node.kind === "beat" && node.id === scene.parentId);
   const editAction = (kind: "scene" | "choice" | "option", id: string) => {

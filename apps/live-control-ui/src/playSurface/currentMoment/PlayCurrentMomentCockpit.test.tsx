@@ -475,17 +475,11 @@ describe("PlayCurrentMomentCockpit", () => {
     expect(screen.getByRole("button", { name: "Show scene: Tunnel Breach" })).toHaveTextContent("Ask Brin about the gate.");
     expect(screen.getByRole("button", { name: "Show scene: Tunnel Breach" })).not.toHaveTextContent("Lysandra");
 
-    const contextToggle = screen.getByRole("button", { name: "Context", exact: true });
-    expect(contextToggle).toHaveAttribute("aria-controls", rail.id);
-    fireEvent.click(contextToggle);
-    expect(contextToggle).toHaveAttribute("aria-expanded", "false");
-    expect(rail).not.toBeVisible();
-
+    expect(screen.queryByRole("button", { name: "Context", exact: true })).not.toBeInTheDocument();
+    expect(rail).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Show scene: North Gate" }));
     const inspected = screen.getByTestId("play-workspace-inspect");
-    expect(inspected.querySelector(".play-context-rail")).not.toBeVisible();
-    fireEvent.click(contextToggle);
-    expect(contextToggle).toHaveAttribute("aria-expanded", "true");
+    expect(inspected.querySelector(".play-context-rail")).toBeVisible();
     expect(within(inspected).getByRole("button", { name: "Open Gate in the World viewer" })).toBeVisible();
     expect(inspected.querySelector(".surface-card-layout")).not.toHaveTextContent("Location: Gate");
     expect(within(inspected).getByRole("button", { name: "Make North Gate current" })).toBeVisible();

@@ -127,6 +127,18 @@ export function setPlanCardScope(editor: Editor, scope: CardScope) {
   }
   editor.view.dispatch(tr);
 }
+/** Structured card actions validate the complete graph and write synchronously. */
+export function withPlanStructureEditing<T>(editor: Editor, edit: () => T): T {
+  const scope = planCardScopeKey.getState(editor.state);
+  if (!scope?.active) return edit();
+  setPlanCardScope(editor, { active: false, sceneId: null });
+  try {
+    return edit();
+  } finally {
+    setPlanCardScope(editor, scope);
+  }
+}
+
 export const PlanCardEditing = Extension.create<{ onBlocked: () => void; worldId: string | null; onFollowScene: (id: string) => void; onEditSceneButton: (id: string, label: string) => void }>({
   name: "planCardEditing",
   addOptions: () => ({ onBlocked: () => {}, worldId: null, onFollowScene: () => {}, onEditSceneButton: () => {} }),

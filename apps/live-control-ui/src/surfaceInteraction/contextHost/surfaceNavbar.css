@@ -15,7 +15,7 @@
 .app-chrome-header .surface-context-host :where(.build-document-selector--context, #world-plan-document-select) { order:10; flex:1 1 8rem; min-width:6rem; max-width:22rem; }
 .app-chrome-header .surface-context-host .build-document-selector--context .surface-context-select { width:100%; min-width:0; max-width:none; }
 .app-chrome-header .surface-context-host .surface-navbar-icon--new, .app-chrome-header .surface-context-host .build-document-create--context > .surface-context-popover:first-child { order:20; }
-.app-chrome-header .surface-context-host :where(.build-source-actions, .build-extraction-slot, .world-plan-view-switch, .play-surface-context__outline, .play-surface-context__previous, .play-surface-context__next, .play-surface-context__return, .play-surface-context__notes, .play-surface-context__more, .world-plan-context-toolbar > button, .build-document-create--context > .surface-context-popover:last-child) { order:40; }
+.app-chrome-header .surface-context-host :where(.build-source-actions, .build-extraction-slot, .play-surface-context__outline, .play-surface-context__previous, .play-surface-context__next, .play-surface-context__return, .play-surface-context__notes, .play-surface-context__more, .world-plan-context-toolbar > button, .build-document-create--context > .surface-context-popover:last-child) { order:40; }
 .app-chrome-header .surface-context-host :where(.build-surface-context__save-status, .world-plan-context-toolbar__save, [data-testid="play-canvas-save-status"]) { order:80; margin-left:auto; flex:0 1 auto; min-width:0; max-width:13rem; }
 .app-chrome-header .surface-context-host .durable-save-status { display:flex; flex-direction:column; align-items:flex-start; gap:0; font-size:.68rem; line-height:1.3; }
 .app-chrome-header .surface-context-host button.surface-navbar-icon--save { order:85; }
@@ -27,8 +27,6 @@
 .surface-navbar-recovery__panel .build-draft-recovery { display:flex; flex-wrap:wrap; gap:.35rem; }
 .surface-navbar-recovery:not([open]) > .surface-navbar-recovery__panel { display:none; }
 .app-chrome-header .surface-context-host .world-plan-context-toolbar__save { white-space:normal; }
-.app-chrome-header .surface-context-host .world-plan-view-switch { display:inline-flex; flex-wrap:nowrap; gap:2px; margin:0; }
-.app-chrome-header .surface-context-host .world-plan-view-switch button { min-height:2rem; padding:.3rem .4rem; }
 .app-chrome-header .surface-context-host .build-extraction-slot > details > summary { min-height:2rem; display:flex; align-items:center; padding:.3rem .45rem; box-sizing:border-box; }
 @media (max-width:900px) {
   .app-chrome-header .surface-context-host :where(.build-document-selector--context, #world-plan-document-select) { max-width:15rem; }
