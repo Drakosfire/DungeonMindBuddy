@@ -1222,7 +1222,7 @@ function PlayRuntimePage() {
         contentBasis={v2Deck?.effectiveContent ? { edition_revision: v2Deck.effectiveContent.edition_revision, edition_revision_id: v2Deck.effectiveContent.edition_revision_id, content_sha256: v2Deck.effectiveContent.content_sha256 } : null}
         currentMoment={currentWorldBeat ? { beatId: currentWorldBeat.id, beatTitle: currentWorldBeat.title,
           sceneId: currentWorldScene?.id ?? null, sceneTitle: currentWorldScene?.title ?? null } : null} />
-      {loadStatus === "chooser" ? (
+      {loadStatus === "chooser" && !runQuery ? (
         <PlayChooser
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "all"}`}
           continuityWarning={detail}
