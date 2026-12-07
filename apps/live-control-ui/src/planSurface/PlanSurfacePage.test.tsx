@@ -4571,10 +4571,12 @@ it("does not restore a scene absent from the current Plan draft", async () => {
   mockSavedPlanForAgent(savedAgentPlanId,7,7,currentTwoScenePlanMarkdown);
   const prepare = vi.spyOn(liveApi,"prepareTiptapMarkdownWrite");
   window.history.replaceState({},"",`/plan?world=${worldId}&documentId=${savedAgentPlanId}&view=cards`);
-  render(<SelectedWorldProvider locationSnapshot={window.location.pathname+window.location.search}><VerifiedPlanPage /></SelectedWorldProvider>);
+  render(<SelectedWorldProvider locationSnapshot={window.location.pathname+window.location.search}><AgentEnabledPlanPage /></SelectedWorldProvider>);
   await screen.findByTestId("world-owned-plan-markdown-editor");
   const arrival = await screen.findByRole("button",{name:"Show scene: Arrival"});
   await waitFor(()=>expect(arrival).toHaveAttribute("aria-current","true"));
+  await openPlanConversation();
+  expect(within(savedWorldPlanConversation()).getByRole("group", { name: "Question focus" })).toHaveTextContent("Arrival");
   expect(screen.getByRole("button",{name:"Previous scene",exact:true})).toBeDisabled();
   expect(prepare).not.toHaveBeenCalled();
 });

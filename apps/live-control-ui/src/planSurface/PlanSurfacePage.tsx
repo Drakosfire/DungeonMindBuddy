@@ -2470,17 +2470,17 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   }, [documentId, savedBasis, selectableTargetKeys, worldId]);
 
   useLayoutEffect(() => {
-    const restoreSceneId = handedOffSceneId ?? rememberedSceneId ?? (cardsViewActive ? navigationSceneId : null);
+    const restoreSceneId = cardsViewActive ? navigationSceneId : rememberedSceneId;
     if (status !== "ready" || currentCardProjection.status !== "ready" || !documentId
       || !restoreSceneId || !navigationScenes.some(scene => scene.id === restoreSceneId)
       || (sceneNavigation?.identity === navigationIdentity
-        && (!handedOffSceneId || sceneNavigation.sceneId === restoreSceneId))) return;
+        && (cardsViewActive ? sceneNavigation.sceneId === restoreSceneId : true))) return;
     setSceneNavigation({ identity: navigationIdentity, sceneId: restoreSceneId });
     const target = { kind: "scene" as const, id: restoreSceneId };
     selectPlayableTarget(selectableTargetKeys.has(worldPlanCardTargetKey(target)) ? target : null);
     if (!cardsViewActive) setDocumentSceneJump({ identity: editorIdentity, sceneId: restoreSceneId });
   }, [status, currentCardProjection, documentId, navigationIdentity, rememberedSceneId,
-    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget, handedOffSceneId, navigationSceneId]);
+    sceneNavigation, cardsViewActive, editorIdentity, selectableTargetKeys, selectPlayableTarget, navigationSceneId]);
 
   const selectPlayableEditTarget = useCallback((target: WorldPlanCardTarget) => {
     if (savedBasis.status !== "verified" || !documentId
