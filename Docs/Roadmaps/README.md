@@ -8,6 +8,10 @@ roadmap for the connected Buddy demonstration. Its bounded assignment is
 The [2026-09-26 reconciliation](../Reports/REPORT-DEMO-roadmap-reconciliation-2026-09-26.md)
 records the transfer and ownership boundaries.
 
+## Graph authoring and automatic ingestion
+
+The [graph writing roadmap](ROADMAP-graph-writing.md) sequences manual and conversational authoring before automatic corpus publication.
+
 ## Conversation
 
 The [conversation roadmap](ROADMAP-conversation-experience.md) sequences prose delivery, transcript continuity, and recovery across surfaces. The [product goals](../Design/GOALS-conversation-experience.md) define what the GM should experience.
