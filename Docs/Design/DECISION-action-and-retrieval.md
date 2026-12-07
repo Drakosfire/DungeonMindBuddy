@@ -72,6 +72,10 @@ The shared preparation, reads, and checkpoint repository are in use. Runtime
 ownership of the admitted Turn still varies by route. Close the remaining
 handoffs within these owners. The [prepared slice ledger](../Roadmaps/ROADMAP-shared-retrieval.md#prepared-slices-and-release-order)
 records the draft changes separately from the serving ownership map below.
+The [release rehearsal](../Roadmaps/ROADMAP-shared-retrieval.md#prepared-slices-and-release-order)
+pins the verified held tree and the exact draft dependencies. Use the ordinary
+Build, Plan, and Play checks after each affected owner lands, then qualify the
+final serving revision and cohort.
 
 | Boundary | Ordinary owner and reason | Regression check |
 | --- | --- | --- |

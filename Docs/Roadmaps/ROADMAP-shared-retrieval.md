@@ -204,6 +204,24 @@ The Q06 counts describe the isolated run. [#6058](https://github.com/Drakosfire/
 
 These drafts have independent local proofs. Recheck each exact head and current main when the release hold lifts. Land each parent before rebasing and reviewing its child. The lanes can reach main independently, with fixture overlaps resolved during rebase.
 
+**Release rehearsal on fetched main.** The local tree `7e9698d5f719` on
+`aeb4414a5098` preserves all 48 held retrieval paths and all 18 paths changed on
+main since the old base, verified by exact Git blobs and modes. Thirteen focused
+checks passed. They covered the ordinary Build mixed ballot at Q06 scale,
+Plan's cited second hop, anchored Build, Plan and Play, capped Graph support,
+and interrupted passage settlement. The rehearsal uses the pinned Core fixture,
+fixed responses and a local writer. Production acceptance stays open.
+[Exact rehearsal and draft heads](../Reports/evidence/shared-retrieval-held-composition.json)
+
+Start with [#6206](https://github.com/Drakosfire/DungeonMindBuddy/pull/6206).
+Its exact patch applied to fetched main and the local review head passed nine
+checks, including new provenance and Rules substitution rollback cases. Apply
+that test follow-up to #6206 when preparing it for merge. Keep the forty-nine
+observed drafts in their own review scopes. Git previews succeeded for the 14
+main roots on the pinned base and all 35 stack links resolve to their recorded
+parent heads. Child PRs need a fresh base and exact-head review when their
+parents land. [First-slice and topology evidence](../Reports/evidence/shared-retrieval-held-composition.json)
+
 | Lane and order | Measured work removed | Remaining boundary |
 | --- | --- | --- |
 | Jev admission and selection [#6206](https://github.com/Drakosfire/DungeonMindBuddy/pull/6206) → [#6209](https://github.com/Drakosfire/DungeonMindBuddy/pull/6209) → [#6211](https://github.com/Drakosfire/DungeonMindBuddy/pull/6211) → [#6212](https://github.com/Drakosfire/DungeonMindBuddy/pull/6212) | Inline authorization and selection each remove one readback decode. The Play acquisition ballot carries its checkpoint through entry, outcome and selection. Plan commits work selection and readonly session admission together. | One initial locked admission remains on inline paths. Session-owned Plan appends keep their zero-decode path. The draft counts overlap at shared boundaries. |
@@ -238,7 +256,7 @@ These drafts have independent local proofs. Recheck each exact head and current 
 | Shared writer checkpoint [#6242](https://github.com/Drakosfire/DungeonMindBuddy/pull/6242) after #6241 | Writer authorization, SDK entry, and response stay on the existing suffix. The composed ordinary Plan pair kept the 5,213-byte packet and exact citations. Authorization fell **62.4 → 11.9 ms**, SDK entry **61.2 → 10.8 ms**, and reply capture including outcome **74.4 → 26.0 ms**. | Final completion stayed about **89 ms**. Keep the one-shot send fence and atomic retirement with Rules acceptance. Writer-off dispatch-to-ready was about **702 ms** in both arms. Qualify the production cohort after release. |
 | Benchmark fixture [#6243](https://github.com/Drakosfire/DungeonMindBuddy/pull/6243) | Each ordinary Plan test turn keeps its own scripted Jev order. The second capture reaches the local writer transport sink after the first capture stops at writer-ready. | Test-only PR from main. Retain the fresh conversation, exact bytes and detailed timing checks. |
 
-**Release ordering after #6242.** The older inline-specific code in #6232 and #6233 has no caller once the shared writer uses #6242. Preserve their proofs on the new path. The local composition carries the exact guarded marker into the shared Plan append, refuses physical marker replacement, avoids full execution serialization, and refuses timestamp substitution in the Build append. Keep these checks when rebasing the writer slice onto its landed dependencies. [Exact held composition and qualification](../Reports/evidence/shared-retrieval-held-composition.json)
+**Release ordering after #6242.** The shared writer path takes over the inline-specific writer implementations in #6232 and #6233. Carry their proofs forward on the shared path. When preparing #6234, apply only its own changes after removing the #6232 parent from the stack. A local three-way preview of that patch onto #6230 applied cleanly. Requalify it on then-current main before merging, then rebase its children. Keep the physical marker replacement, full execution serialization avoidance, and Build timestamp substitution checks when the writer slice lands. [Exact preview and shared writer proofs](../Reports/evidence/shared-retrieval-held-composition.json)
 
 **Combined local check.** Main `f48bc435252` plus checkpoint head `81203295774`, saved-page head `0f2489522e6`, and Graph support head `e403d418f20` produced verification tree `e657d8eb3e4d4864d75aca85c1db1e898d4495a6`. All 27 focused cases passed on one disposable App with fixed provider responses. The cases covered Build anchoring and exact reopen, Plan saved-page order and failure prefix, Plan Graph-need settlement and citation reopen, Play anchored and source-required turns, checkpoint replacement and expiry, no resend on unknown outcome, and shared source-plus-Graph recap admission. The App clone was removed. This combined check preceded the mixed-ballot proof and #6219. The final production timing comparison and cohort remain open.
 
