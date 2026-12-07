@@ -571,7 +571,7 @@ function PlayChooser({
         <h1>{(initialPlanId ? example?.title || titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
         <p className="play-welcome-intro">Run your game with scenes, read-alouds, images and Buddy beside you.</p>
         <p className="play-muted">Take scene notes and edit as you improvise. Your changes save to this session’s copy, keeping the Plan intact.</p>
-        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
+        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId, ...(initialPlanId ? {documentId:initialPlanId} : {})}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
         {continuityWarning ? <p role="alert" className="play-continuity-warning" data-testid="play-active-run-warning">{continuityWarning}</p> : null}
         <LocalPlaySetupHint message={continuityWarning ?? detail} />
       </header>

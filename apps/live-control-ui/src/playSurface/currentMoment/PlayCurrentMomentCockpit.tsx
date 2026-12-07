@@ -18,7 +18,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   LiveApiError,
@@ -479,6 +479,9 @@ export function PlayCurrentMomentCockpit({
   onSceneContextTarget,
 }: PlayCurrentMomentCockpitProps) {
   const focusTransport = useWorkspacePrimaryNavigation()?.focusTransport;
+  const stopButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!stopPlayDisabled) focusTransport?.(button);
+  }, [focusTransport, stopPlayDisabled]);
   const contextRailId = useId();
   const [contextExpanded, setContextExpanded] = useState(true);
   const guidance=useGuidedTour();
@@ -1104,7 +1107,7 @@ export function PlayCurrentMomentCockpit({
           <WorldContextRailToggle expanded={contextExpanded} controls={contextRailId}
             onToggle={() => setContextExpanded(value => !value)} />}
         <AdventureTransport>
-        {onStopPlay && <SurfaceNavbarIconButton ref={focusTransport} icon="stop" label="Stop play"
+        {onStopPlay && <SurfaceNavbarIconButton ref={stopButtonRef} icon="stop" label="Stop play"
           disabled={stopPlayDisabled} onClick={onStopPlay} />}
         <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!deck.beats.some(beat => beat.scenes.length)}
           onClick={() => {
