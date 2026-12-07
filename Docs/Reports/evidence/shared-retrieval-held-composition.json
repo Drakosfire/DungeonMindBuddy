@@ -806,5 +806,122 @@
       "app_clones_cleaned_up": true
     },
     "comparison_limits": "Fixed synthetic replies and writer transport off. Separate ordinary controls re-open the exact citation. The two-source failure test verifies durable reopening of both grants and the first observation after a second-source Core failure and private suffix isolation. The production cohort and serving timings remain open."
+  },
+  "shared_writer_checkpoint_admission": {
+    "pr": "6248",
+    "head": "45c6e49613cdfe72dda061ebaf709703d70aced8",
+    "stack_base": "1bda24430d02fd2992abcd1320216d8131bc97ec",
+    "held_runtime_parent": "987f452af4b3780aa5adaf2564876a38880cbf38",
+    "held_runtime_candidate": "3517cbb784ffad382dcdf50cf3fe7043175a22c1",
+    "held_runtime_candidate_tree": "62df6454a7f2df1504ef1126bb82815c12615983",
+    "fixture_source_revision_both_arms": "987f452af4b3780aa5adaf2564876a38880cbf38",
+    "source_required": {
+      "matched_packets": [
+        {
+          "kind": "jev",
+          "sha256": "dfaae286f88acaddf034e73c037cc52653daa253c9fd274384be4606f673bad0",
+          "utf8_bytes": 1165
+        },
+        {
+          "kind": "jev",
+          "sha256": "6935c27473746dde863965f4e84b1cacbdea8d910295978525528a2cfa9f224f",
+          "utf8_bytes": 6494
+        },
+        {
+          "kind": "writer",
+          "sha256": "079d5b6dad4ea8e09ea3ab45506add9844f8215793eec8b385a0fba426cae1e5",
+          "utf8_bytes": 5963
+        }
+      ],
+      "parent": {
+        "app_elapsed_ms": 16.344,
+        "trace_to_local_writer_authorization_ms": 592.991,
+        "counts": {
+          "turn_decode_validation": 1,
+          "sql_select": 20,
+          "sql_mutation": 3,
+          "commit": 1,
+          "connection": 1
+        },
+        "turn_deep_copies": 0,
+        "checkpoint_used": false
+      },
+      "candidate": {
+        "app_elapsed_ms": 14.488,
+        "trace_to_local_writer_authorization_ms": 567.674,
+        "counts": {
+          "turn_decode_validation": 0,
+          "sql_select": 20,
+          "sql_mutation": 3,
+          "commit": 1,
+          "connection": 1
+        },
+        "turn_deep_copies": 0,
+        "checkpoint_used": true
+      }
+    },
+    "saved_scene": {
+      "matched_packets": [
+        {
+          "kind": "jev",
+          "sha256": "26770c91e973823b5b213ba53228fffa51dc183b3818e3bf60cf8c22993400ee",
+          "utf8_bytes": 1171
+        },
+        {
+          "kind": "writer",
+          "sha256": "6a97bfe7e1abafb0b3c231ab75a1b57695bb6b4a20a271c762beb2346ffde669",
+          "utf8_bytes": 5314
+        }
+      ],
+      "parent": {
+        "app_elapsed_ms": 13.83,
+        "trace_to_local_writer_authorization_ms": 298.219,
+        "counts": {
+          "turn_decode_validation": 1,
+          "sql_select": 20,
+          "sql_mutation": 3,
+          "commit": 1,
+          "connection": 1
+        },
+        "turn_deep_copies": 0,
+        "checkpoint_used": false
+      },
+      "candidate": {
+        "app_elapsed_ms": 16.508,
+        "trace_to_local_writer_authorization_ms": 301.295,
+        "counts": {
+          "turn_decode_validation": 0,
+          "sql_select": 20,
+          "sql_mutation": 3,
+          "commit": 1,
+          "connection": 1
+        },
+        "turn_deep_copies": 0,
+        "checkpoint_used": true
+      }
+    },
+    "focused_checks": {
+      "exact_head_passed": 6,
+      "held_parent_pair_passed": 2,
+      "held_candidate_passed": 8,
+      "app_clones_cleaned_up": true,
+      "ordinary_reopen": [
+        "source-required Play",
+        "saved-scene Play",
+        "Rules-selected Play"
+      ],
+      "refusals": [
+        "replaced checkpoint marker",
+        "changed Rules revision",
+        "unexpected Rules binding",
+        "Rules substitution after the write on the held lifecycle"
+      ],
+      "initial_test_failures": [
+        "The provider adapter wrapped the App error. The final checks observe the refusal at the owning App boundary.",
+        "Failure recovery closes the unused Rules ledger. The final checks prove exactly one failure-state revision and no writer admission."
+      ]
+    },
+    "review": "Independent Codex review at exact head after requiring both Rules accepted-binding columns remain null in the locked Rules admission read.",
+    "comparison_limits": "One fixed-response, writer-off local pair per fixture. Distinguish the App authorization scope from trace start to local authorization. The timing directions differ in both scopes. Separate ordinary controls reopen the saved output. The writer-off stop reopens the known-not-sent outcome. Serving latency and the final production cohort remain open."
   }
 }
