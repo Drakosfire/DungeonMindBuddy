@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { getCommittedPageSnapshot, listWorkspacePageInventory } from "../api/liveApi";
 import { WorldContextPanel } from "./WorldContextPanel";
@@ -50,10 +50,11 @@ it.each([false, true])("reads only an unambiguous committed page after reopening
       loaded_revision: 1,
     });
     const openGraph = vi.fn();
-    render(<main aria-label="Current scene: Exchange">
-      <WorldContextPanel title="Scene context" worldId="edge" matchingPageScope="exchange-scene" onOpen={openGraph}
+    const sceneView = (sceneId: string) => <main aria-label="Current scene">
+      <WorldContextPanel title="Scene context" worldId="edge" matchingPageScope={sceneId} onOpen={openGraph}
         references={[{ label: record.title, nodeId: "exchange-node", role: "Location", explicit: true }]} />
-    </main>);
+    </main>;
+    const { rerender } = render(sceneView("exchange-scene"));
     const scene = screen.getByRole("main");
     const readPage = await within(scene).findByRole("button", { name: /Read matching Build page/ });
     if (duplicate) {
@@ -82,6 +83,12 @@ it.each([false, true])("reads only an unambiguous committed page after reopening
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("main")).toBe(scene);
     expect(readPage).toHaveFocus();
+    if (!duplicate) {
+      fireEvent.click(readPage);
+      expect(await screen.findByRole("dialog")).toBeVisible();
+      await act(async () => { rerender(sceneView("bath-house")); });
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    }
   } finally {
     for (const name of Object.keys(methods)) {
       if (Object.hasOwn(original, name)) Object.defineProperty(dialogPrototype, name, original[name]);

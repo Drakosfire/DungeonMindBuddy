@@ -27,7 +27,7 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     matches: ReadonlyMap<string, MatchingBuildPage | null>;
   }>();
   const [pagePreview, setPagePreview] = useState<{
-    worldId: string;
+    scope: string;
     page: MatchingBuildPage;
     trigger: HTMLButtonElement;
   }>();
@@ -45,6 +45,9 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     }).catch(() => undefined);
     return () => abort.abort();
   }, [inventoryScope, worldId]);
+  useEffect(() => {
+    setPagePreview(preview => preview?.scope === inventoryScope ? preview : undefined);
+  }, [inventoryScope]);
   const { maps, sources } = worldContextMaterial(content ?? []);
   return (
     <aside className="world-context-panel" aria-label={title}>
@@ -63,9 +66,9 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
               return <li key={entry.nodeId}>
                 <SurfaceContextAction aria-label={`Open ${entry.label} in the World viewer`}
                   onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</SurfaceContextAction>
-                {page && worldId && <SurfaceContextAction aria-label={`Read matching Build page: ${page.title}`}
+                {page && inventoryScope && <SurfaceContextAction aria-label={`Read matching Build page: ${page.title}`}
                   title={`Read matching Build page: ${page.title}`}
-                  onClick={event => setPagePreview({ worldId, page, trigger: event.currentTarget })}>
+                  onClick={event => setPagePreview({ scope: inventoryScope, page, trigger: event.currentTarget })}>
                   <span aria-hidden="true">📖</span>
                 </SurfaceContextAction>}
                 {onRemove && entry.explicit && <SurfaceContextAction aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
@@ -87,8 +90,8 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
       </details>}
       {!references.length && !maps.length && !sources.length && <p>No World references yet.</p>}
       {children}
-      {pagePreview && pagePreview.worldId === worldId &&
-        <SavedBuildReferenceDialog key={pagePreview.page.id} page={pagePreview.page} worldId={pagePreview.worldId}
+      {pagePreview && worldId && pagePreview.scope === inventoryScope &&
+        <SavedBuildReferenceDialog key={pagePreview.page.id} page={pagePreview.page} worldId={worldId}
           onClose={() => {
             pagePreview.trigger.focus({ preventScroll: true });
             setPagePreview(undefined);
