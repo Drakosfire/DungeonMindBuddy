@@ -4740,9 +4740,11 @@ it('attaches a saved Build section through the selected Plan scene and reopens i
   expect(read).toHaveBeenCalledTimes(3);
 });
 
-it('inserts a named card before the selected outline card', async () => {
+it.each(["", "&card=scene%3Aarrival"])('inserts a named card before the selected outline card (%s)', async cardHint => {
   mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
-  render(<SelectedWorldProvider locationSnapshot={`/plan?world=${worldId}&documentId=${savedAgentPlanId}`}><VerifiedPlanPage /></SelectedWorldProvider>);
+  const url = `/adventure?world=${worldId}&documentId=${savedAgentPlanId}${cardHint}`;
+  window.history.replaceState({}, "", url);
+  render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
   const outlineButton = await screen.findByRole('button', { name: 'Edit cards and choices', exact: true });
   fireEvent.click(outlineButton);
   const outline = within(screen.getByRole('list', { name: 'Plan cards' }));
@@ -4751,6 +4753,7 @@ it('inserts a named card before the selected outline card', async () => {
   fireEvent.change(insert.getByLabelText('New card title'), { target: { value: 'Across the bridge' } });
   fireEvent.click(insert.getByRole('button', { name: 'Insert card' }));
   expect(await screen.findByRole('region', { name: 'Prepare Across the bridge' })).toBeVisible();
+  expect(new URLSearchParams(window.location.search).has("card")).toBe(false);
   fireEvent.click(outlineButton);
   const entries = within(await screen.findByRole('list', { name: 'Plan cards' })).getAllByRole('listitem');
   expect(entries.findIndex(entry => entry.textContent?.startsWith('Across the bridge')))
