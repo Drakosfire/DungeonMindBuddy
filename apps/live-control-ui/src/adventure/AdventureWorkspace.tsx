@@ -11,7 +11,11 @@ const RunWorkspace = deferredComponent(
 );
 
 export function AdventureWorkspace({ route, admitted }: { route: "plan" | "play"; admitted: boolean }) {
-  return <AppChrome activeRoute={route} workspaceLayout={route === "plan" ? "bounded" : "content"}>
+  return <AppChrome
+    activeRoute={route}
+    contextScope={{ surfaceId: route, admitted }}
+    workspaceLayout={route === "plan" ? "bounded" : "content"}
+  >
     {!admitted ? <main className="app-status" role="status">Verifying page selection…</main>
       : route === "plan" ? <PrepWorkspace /> : <RunWorkspace />}
   </AppChrome>;

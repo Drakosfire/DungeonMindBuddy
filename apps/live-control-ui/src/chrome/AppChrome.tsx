@@ -11,6 +11,7 @@ import { ChromeSkipLink, useChromeOffset, useWorkspacePrimaryNavigation } from "
 
 interface AppChromeProps {
   workspaceLayout?: "content" | "bounded";
+  contextScope?: { surfaceId: AppRouteKey; admitted: boolean };
   activeRoute: AppRouteKey;
   primaryActionsRef?: (element: HTMLDivElement | null) => void;
   contextToolbarRef?: (element: HTMLDivElement | null) => void;
@@ -25,6 +26,7 @@ export function AppChrome({
   activeRoute,
   localOnlyNavigation = false,
   workspaceLayout = "content",
+  contextScope,
   children,
 }: AppChromeProps) {
   const { winner: secondaryContext } = usePeekRegionState();
@@ -44,6 +46,19 @@ export function AppChrome({
   }, [registerPrimaryActions, primaryActionsRef]);
   useChromeOffset(chromeHeaderRef, !workspaceChrome);
   const savedCenterScrollRef = useRef<{ element: HTMLElement; top: number } | null>(null);
+  const pendingPeekScrollRef = useRef<number | null>(null);
+  const admitted = contextScope?.admitted ?? true;
+
+  useLayoutEffect(() => {
+    return () => {
+      if (pendingPeekScrollRef.current !== null) {
+        cancelAnimationFrame(pendingPeekScrollRef.current);
+        pendingPeekScrollRef.current = null;
+      }
+      savedNarrowScrollYRef.current = null;
+      savedCenterScrollRef.current = null;
+    };
+  }, [activeRoute, admitted]);
 
   useLayoutEffect(() => {
     const center = centerRef.current;
@@ -59,19 +74,25 @@ export function AppChrome({
   }, [supportsSharedPeek]);
 
   useLayoutEffect(() => {
-    if (!supportsSharedPeek) return;
+    if (!supportsSharedPeek || !admitted) return;
     const previousKind = priorSecondaryKindRef.current;
     const nextKind = secondaryContext?.kind ?? null;
     const narrow = window.matchMedia?.("(max-width: 900px)").matches ?? false;
 
     if (previousKind === null && nextKind !== null && narrow) {
       savedNarrowScrollYRef.current = window.scrollY;
-      requestAnimationFrame(() => window.scrollTo({ top: 0, behavior: "auto" }));
+      if (pendingPeekScrollRef.current !== null) cancelAnimationFrame(pendingPeekScrollRef.current);
+      pendingPeekScrollRef.current = requestAnimationFrame(() => {
+        pendingPeekScrollRef.current = null;
+        window.scrollTo({ top: 0, behavior: "auto" });
+      });
     } else if (previousKind !== null && nextKind === null && savedNarrowScrollYRef.current !== null) {
       const returnY = savedNarrowScrollYRef.current;
       savedNarrowScrollYRef.current = null;
       const centerReadingPosition = savedCenterScrollRef.current;
-      requestAnimationFrame(() => {
+      if (pendingPeekScrollRef.current !== null) cancelAnimationFrame(pendingPeekScrollRef.current);
+      pendingPeekScrollRef.current = requestAnimationFrame(() => {
+        pendingPeekScrollRef.current = null;
         window.scrollTo({ top: returnY, behavior: "auto" });
         if (centerReadingPosition?.element.isConnected) {
           centerReadingPosition.element.scrollTop = centerReadingPosition.top;
@@ -80,7 +101,7 @@ export function AppChrome({
     }
 
     priorSecondaryKindRef.current = nextKind;
-  }, [supportsSharedPeek, secondaryContext?.kind]);
+  }, [activeRoute, admitted, supportsSharedPeek, secondaryContext?.kind]);
 
   const mainContent = (
     <div ref={contentRef} id={contentId} tabIndex={-1} className="app-wrap" data-workspace-layout={workspaceLayout}>
@@ -98,7 +119,7 @@ export function AppChrome({
   );
 
   const contextualControls = <>
-    <SurfaceContextHost />
+    {admitted && <SurfaceContextHost surfaceId={contextScope?.surfaceId} />}
     {contextToolbarRef && <div ref={contextToolbarRef} />}
   </>;
 
