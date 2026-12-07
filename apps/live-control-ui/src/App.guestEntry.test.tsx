@@ -534,7 +534,7 @@ describe("canonical local guest entry", () => {
       "/api/live/index-graph/graph",
     ]);
 
-    await user.click(screen.getByRole("link", { name: "Plan" }));
+    await user.click(screen.getByRole("link", { name: "Adventure" }));
     await waitFor(() => expect(window.location.pathname).toBe("/plan"));
     expect(screen.queryByRole("link", { name: "Sign in with DungeonMind" })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/auth/session")).toHaveLength(1);
@@ -555,7 +555,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Start with a connection" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan");
+    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan");
     expect(screen.getByRole("link", { name: "Sign in with DungeonMind" })).toHaveAttribute(
       "href", "/api/auth/login?return_to=%2Fgraph",
     );
@@ -1143,7 +1143,7 @@ describe("canonical local guest entry", () => {
       expect(screen.getByLabelText(/^Account:/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add object" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan?world=world-a");
+      expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan?world=world-a");
       expect(fetchMock.mock.calls.every(([path]) => [
         "/api/auth/session", "/api/live/world-containers/lookup?managed_world_id=world-a", "/api/live/native-graph-explorer/graph",
       ].includes(String(path)))).toBe(true);

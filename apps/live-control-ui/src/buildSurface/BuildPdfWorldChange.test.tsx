@@ -113,15 +113,15 @@ it("protects an unsaved PDF review from header navigation and permits leaving af
   const name = await screen.findByRole("textbox", { name: "Creature name" });
   fireEvent.change(name, { target: { value: "Unsaved creature" } });
   document.addEventListener("click", (event) => event.preventDefault(), { once: true });
-  fireEvent.click(screen.getByRole("link", { name: "Plan" }), { ctrlKey: true });
+  fireEvent.click(screen.getByRole("link", { name: "Adventure" }), { ctrlKey: true });
   expect(confirm).not.toHaveBeenCalled();
-  await user.click(screen.getByRole("link", { name: "Plan" }));
+  await user.click(screen.getByRole("link", { name: "Adventure" }));
   expect(confirm).toHaveBeenCalledWith("Leave without saving your statblock edits?");
   expect(window.location.pathname + window.location.search).toBe("/build?world=world-a&pdfReview=review");
   expect(name).toHaveValue("Unsaved creature");
   await user.click(screen.getByRole("button", { name: "Save review draft" }));
   await waitFor(() => expect(screen.getByText("Draft saved")).toBeInTheDocument());
-  await user.click(screen.getByRole("link", { name: "Plan" }));
+  await user.click(screen.getByRole("link", { name: "Adventure" }));
   expect(confirm).toHaveBeenCalledTimes(1);
   expect(window.location.pathname + window.location.search).toBe("/plan?world=world-a");
   confirm.mockRestore();

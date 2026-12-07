@@ -13,6 +13,9 @@ locates its entry points.
   and keep navigation visible by default. The compass collapses it. Carry the
   selected World through navigation and preserve ordinary link behavior,
   including opening another tab and browser Back.
+- Keep Prep and Run under one Adventure entry in the shared header. Within
+  Adventure, keep the two workspace views in the same position and return to
+  the selected Plan or run while working in the same World.
 - Put World, account, and Appearance controls in shared chrome. Put page
   identity and primary document actions in the surface toolbar. Build and Plan
   are the examples for keeping a saved title and Save near the top while leaving

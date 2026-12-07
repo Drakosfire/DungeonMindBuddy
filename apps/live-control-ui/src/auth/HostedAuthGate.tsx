@@ -16,7 +16,7 @@ function SignedOutNavigation() {
   }}>Skip to content</a><nav className="signed-out-nav app-site-nav app-site-nav--compact" data-expanded="true" aria-label="Buddy navigation">
     <a className="signed-out-nav__brand" href="/">DungeonMind · Buddy</a>
     <div className="signed-out-nav__routes app-site-nav__routes">
-      <AppNavigationLinks current={item => item.href === pathname} />
+      <AppNavigationLinks current={item => item.href === pathname || (item.href === "/plan" && pathname === "/play")} />
       <a className="signed-out-nav__external" href="https://www.dungeonmind.net/">DungeonMind.net ↗</a>
     </div>
   </nav></>;

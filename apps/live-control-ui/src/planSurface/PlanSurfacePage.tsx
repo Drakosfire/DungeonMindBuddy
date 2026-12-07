@@ -74,6 +74,7 @@ import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
 import { AppChrome } from "../chrome/AppChrome";
+import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
@@ -565,6 +566,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     return () => { cancelled = true; };
   }, [worldId, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
+  useAdventureSelection(status === "ready" ? worldId : null, documentId);
   const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [retryTarget, setRetryTarget] = useState<
     { kind: "initial" } | { kind: "document"; documentId: string } | null

@@ -139,16 +139,17 @@ it.each(["wrong World", "expired session", "idle expiry"])("reuses the guest Wor
   await screen.findByRole("textbox", { name: "Page title" });
   const user = userEvent.setup();
   const header = screen.getByTestId("app-chrome-header");
-  for (const name of ["Plan", "Play", "Build"]) {
+  for (const name of ["Adventure", "Run", "Build"]) {
     const link = within(header).getByRole("link", { name, exact: true });
     await user.click(link);
-    expect(link).toHaveAttribute("aria-current", "page");
+    expect(within(header).getByRole("link", { name: name === "Run" ? "Adventure" : name, exact: true }))
+      .toHaveAttribute("aria-current", "page");
     expect(screen.queryByText("Verifying World selection…")).not.toBeInTheDocument();
   }
   expect(bootstrapRequests()).toEqual(["/api/live/index-graph/session", "/api/live/index-graph/world"]);
   if (failure === "idle expiry") {
     expired = true;
-    await user.click(within(header).getByRole("link", { name: "Plan", exact: true }));
+    await user.click(within(header).getByRole("link", { name: "Adventure", exact: true }));
     await within(header).findByText("Fresh Sizzek World");
     expect(bootstrapRequests().slice(2)).toEqual([
       "/api/live/index-graph/session", "/api/live/index-graph/session?restart_expired=1", "/api/live/index-graph/world",
