@@ -3602,7 +3602,8 @@ it.each(["append","promote","decision"])("authors playable structure through Pla
       expect(screen.getByRole('table')).toHaveTextContent('Optional');
     }
     act(()=>oldAction());
-    expect(screen.getAllByRole("heading",{name:mode!=='promote'?"New Beat":"Preparation",exact:true})).toHaveLength(1);
+    const beatNodes = screen.getByTestId("world-owned-plan-markdown-editor").querySelectorAll('[data-dmb-playable-kind="beat"]');
+    expect(Array.from(beatNodes, node => node.textContent)).toEqual([mode !== "promote" ? "New Beat" : "Preparation"]);
     expect(prepare).not.toHaveBeenCalled();expect(commit).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole("button",{name:"Save Plan",exact:true}));
     await waitFor(()=>expect(commit).toHaveBeenCalledOnce());
