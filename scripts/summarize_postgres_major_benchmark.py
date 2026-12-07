@@ -225,7 +225,7 @@ def _summarize(directory: Path) -> str:
         f"- Shared-World contention matrix complete (3 repeats per engine): {'yes' if _full_contention_matrix(contention_results) else 'no'}",
         f"- Synthetic fixture restore parity complete: {'yes' if parity_complete else 'no'}",
         f"- Recorded raw failed transactions: {failures}; recorded app-service errors: {app_errors}; failed app runs: {failed_app_runs}. Incomplete runs can have additional unrecorded failures; inspect their logs.",
-        "- Performance acceptance gate: pending operator agreement; this report applies no pass/fail threshold to latency or throughput deltas.",
+        "- Performance acceptance: this report applies no pass/fail threshold to latency or throughput deltas; evaluate the agreed gate against an appropriate workload separately.",
         "",
         "## Raw pgbench",
         "",
