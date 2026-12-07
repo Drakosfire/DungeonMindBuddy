@@ -630,9 +630,13 @@ function statusCopy(status: PlayLoadStatus, detail: string | null): { title: str
 }
 
 export function PlaySurfacePage() {
+  return <AppChrome activeRoute="play"><RunWorkspace /></AppChrome>;
+}
+
+export function RunWorkspace() {
   const search=useSyncExternalStore(subscribeLocation,playLocationSearch,()=>"");
   const world=useSelectedWorld();const params=new URLSearchParams(search);const revision=params.get("evidence_revision");const run=params.get("run");
-  if(revision!==null&&run&&world.kind==="managed")return <AppChrome activeRoute="play"><SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)}/></AppChrome>;
+  if(revision!==null&&run&&world.kind==="managed")return <SessionEvidenceViewer worldId={world.worldId} runId={run} revision={Number(revision)}/>;
   return <PlayRuntimePage/>;
 }
 function PlayRuntimePage() {
@@ -1188,7 +1192,7 @@ function PlayRuntimePage() {
 
 
   return (
-    <TourRunProvider run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null}><AppChrome activeRoute="play">
+    <TourRunProvider run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null}>
       <RunStateTourObservations run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
       <PlayTourObservation run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
       {loadStatus !== "chooser" ? <PlaySurfaceContext id="play-page-context" order={10} identity={playSurfaceContextIdentity(admittedRun, runQuery)}>
@@ -1309,6 +1313,6 @@ function PlayRuntimePage() {
           ) : null}
         </main>
       ) : null}
-    </AppChrome></TourRunProvider>
+    </TourRunProvider>
   );
 }
