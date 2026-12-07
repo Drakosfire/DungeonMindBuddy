@@ -5,7 +5,7 @@ import {
   SurfaceContextHost,
 } from "../surfaceInteraction/contextHost";
 import { PeekRegionSlot, usePeekRegionState } from "../surfaceInteraction/peekHost";
-import type { AppRouteKey } from "./appChromeConfig";
+import { isAdventureRoute, type AppRouteKey } from "./appChromeConfig";
 import { CompactAppNavigation } from "./CompactAppNavigation";
 import { ChromeSkipLink, useChromeOffset, useWorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 
@@ -119,7 +119,8 @@ export function AppChrome({
   );
 
   const contextualControls = <>
-    {admitted && <SurfaceContextHost surfaceId={contextScope?.surfaceId} />}
+    {admitted && <SurfaceContextHost surfaceId={contextScope?.surfaceId}
+      transportRef={isAdventureRoute(activeRoute) ? workspaceChrome?.setTransportHost : undefined} />}
     {contextToolbarRef && <div ref={contextToolbarRef} />}
   </>;
 

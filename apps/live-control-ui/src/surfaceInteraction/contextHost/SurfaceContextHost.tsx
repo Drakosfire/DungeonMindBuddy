@@ -15,7 +15,10 @@ function compareContributions(
   return left.id.localeCompare(right.id);
 }
 
-export function SurfaceContextHost({ surfaceId }: { surfaceId?: string } = {}) {
+export function SurfaceContextHost({ surfaceId, transportRef }: {
+  surfaceId?: string;
+  transportRef?: (element: HTMLDivElement | null) => void;
+} = {}) {
   const store = useOptionalSurfaceContext();
   const contributions = store?.contributions ?? {};
 
@@ -32,6 +35,7 @@ export function SurfaceContextHost({ surfaceId }: { surfaceId?: string } = {}) {
 
   return (
     <div className="surface-context-host" data-testid="surface-context-host">
+      {transportRef && <div className="adventure-transport-controls" ref={transportRef} role="group" aria-label="Adventure playback" />}
       {sortedContributions.map((contribution) => (
         <div key={contribution.id} className="surface-context-host__slot">
           {contribution.content}

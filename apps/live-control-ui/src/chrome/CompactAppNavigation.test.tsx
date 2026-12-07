@@ -5,6 +5,7 @@ import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWo
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
+import { SurfaceContextProvider, useSurfaceContextContribution } from "../surfaceInteraction/contextHost";
 import userEvent from '@testing-library/user-event';
 import {GuidedTourProvider,useGuidedTour} from '../guidedTour/GuidedTour';
 import {TestTourLauncher} from '../guidedTour/TestTourLauncher';
@@ -17,7 +18,14 @@ vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (prop
 
 describe("compact command-board navigation", () => {
   it("stops and resumes the linked Adventure, carrying the card without separate mode tabs", () => {
+    const contribution = {
+      id: "adventure-test",
+      order: 10,
+      surfaceIdentity: { surfaceId: "plan", instanceKey: "test-adventure" },
+      content: <button>Toolbox</button>,
+    };
     function Selection({ route, plan, run }: { route: "plan" | "play"; plan: string; run?: string }) {
+      useSurfaceContextContribution(contribution);
       useAdventureSelection("elderwyld", plan, run);
       useAdventureCardFocus(route, "elderwyld", plan, "scene:bath-house", run);
       const controls = useWorkspacePrimaryNavigation();
@@ -27,10 +35,19 @@ describe("compact command-board navigation", () => {
       </AdventureTransport>;
     }
     const workspace = (route: "plan" | "play", plan: string, run?: string) =>
-      <WorkspacePrimaryNavigation route={route}><Selection route={route} plan={plan} run={run} /></WorkspacePrimaryNavigation>;
+      <AgentInteractionProvider><PeekRegionProvider><SurfaceContextProvider>
+        <WorkspacePrimaryNavigation route={route}>
+          <AppChrome activeRoute={route}><Selection route={route} plan={plan} run={run} /></AppChrome>
+        </WorkspacePrimaryNavigation>
+      </SurfaceContextProvider></PeekRegionProvider></AgentInteractionProvider>;
     const view = render(workspace("play", "session31", "rehearsal"));
     const header = screen.getByTestId("app-chrome-header");
     expect(screen.queryByRole("navigation", { name: "Adventure workspace" })).not.toBeInTheDocument();
+    const toolbar = within(screen.getByTestId("surface-context-host"));
+    expect(toolbar.getByRole("group", { name: "Adventure playback" })).toContainElement(
+      toolbar.getByRole("button", { name: "Stop play" }),
+    );
+    expect(toolbar.getByRole("button", { name: "Toolbox" })).toBeVisible();
     fireEvent.click(screen.getByRole("button", { name: "Stop play" }));
     expect(window.location.pathname + window.location.search).toBe(
       "/adventure?world=elderwyld&documentId=session31&card=scene%3Abath-house");
