@@ -202,3 +202,33 @@ author can fix them.
 Use Plan context for references that matter across the session. Use Scene
 context for the location, people, and other references specific to that
 scene. Show both in Play and keep the scopes visible when changing scenes.
+
+#### One workspace for prep and live play
+
+The December 6 Session 31 dogfood exposed gaps where Build documents and
+Graph nodes should support a live scene. The GM could not reliably open
+those references during play or use Buddy for questions beyond the current
+scene. In Plan, the conversation experience felt limited to finding
+sources. Editing a live card interrupted the work. The GM switched to
+PRIMUS for the Tower Salvage Exchange design conversation.
+
+Use one adventure workspace with **Prep** and **Run** modes. Both use the
+same scene cards, outline, context rail, and conversation. Run adds the
+active scene, party position, choices, session forks, and encounters.
+Let the GM edit the current card directly, insert a fork, and reconnect
+it to a prepared card. Make the edit destination clear during play.
+Keep live party state and choices with the run so a fresh session starts
+from the intended prep.
+
+From either mode, one click on a node or saved document reference opens
+its viewer beside the card. A document reference shows the actual saved
+Build document. A node shows its useful details and linked evidence.
+The GM can also look up material beyond the attached references. Closing
+the viewer preserves the card, scroll position, and active scene.
+
+Use the same Buddy composer in Prep and Run. The current card and session
+give Buddy a starting point. The question determines whether it needs a
+saved World document, Graph evidence, or neither. Cite established World
+facts, label invented material, and keep general questions and follow-up
+corrections available in the same conversation. Keep discussion, media
+generation, and document edits explicit actions.
