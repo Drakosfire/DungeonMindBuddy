@@ -253,6 +253,40 @@ in the ordinary desktop UI.
    same scene and party position. Record any friction and repeat the
    affected part after fixing it.
 
+### Signed-in Session 31 rehearsal baseline
+
+The rehearsal used the original Session 31 Plan for inspection and a fresh
+run from the existing exact-recovery test Plan for writes. The original
+Plan, Build page, and Graph data were inspected without edits.
+
+- **Prep.** Opened Flow outline and selected Exchange. Closing and
+  reopening the outline reset its selected item to the prologue.
+- **References.** In the test run, Next scene previewed the cold open,
+  Make Current activated it, and selecting then confirming Exchange
+  followed the prepared branch. Fellinor's attached reference opened the
+  Graph viewer in one action. Exchange's attached reference opened the
+  Graph object in one action, and its matching-page link opened the saved
+  Build page in a second action. This left Play. One browser Back restored
+  Exchange and the saved edits. Inspecting Bath House and returning to the
+  current Exchange took one action each without committing a group move.
+  Exact scroll position and unattached World search remain to be checked.
+- **Buddy.** The safe reply cited Graph evidence and reported that it
+  lacked exact instructions. The saved Exchange Build page had a passage
+  with those instructions. The creative reply produced a labeled puzzle
+  and d6 table, but missed the Build page's Inventory and Concrete stock
+  examples sections. The quartz answer used 2.65 g/cm³ and estimated
+  331 lb. A follow-up with only corrected dimensions returned 248 lb.
+  The conversation showed pending status and reopened with saved replies.
+- **Run edits.** Editing the Exchange card body and creating a session fork
+  that rejoined the next prepared Exchange card both survived reload.
+  Opening the editor took one keyboard action. Typing and leaving the editor
+  initiated autosave. The change was a GM cue in the test copy. A second
+  fresh run started at the prologue and its Exchange card lacked both
+  session changes. The rehearsal did not exercise a read-aloud correction.
+- **Combat and interruption.** The test copy's active Bath House card
+  mentioned a prepared encounter but offered no launch control. The
+  Combat round trip and controlled conversation failure remain open.
+
 ## Evidence entering this milestone
 
 The [Sizzek assessment](../Reports/REPORT-sizzek-surface-experience-2026-12-02.md) observed a generic signed-out Home and an empty signed-in Sizzek Plan. The [navigation audit](../Reports/REPORT-navigation-readiness-2026-12-02.md) later verified World creation into Build and a persistent new-World graph object. The [December 3 production walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) covered signed-out exploration and followed an original passage through Build, Plan and Play in a separate World.
