@@ -544,15 +544,21 @@ def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monke
     assert epochs == [first.authority.acquisition_epoch, second.authority.acquisition_epoch]
 
 
-@pytest.mark.parametrize('outcome', ['complete', 'failure', 'epoch-change', 'mixed'])
+@pytest.mark.parametrize('outcome', [
+    'complete', 'failure', 'epoch-change', 'mixed', 'batch-complete', 'batch-failure', 'batch-epoch-change',
+])
 def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     publication_lane, tmp_path, monkeypatch, outcome,
 ):
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
+    from dungeonmind.domain.errors import PersistenceUnavailableError
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     mixed = outcome == 'mixed'
+    batched = outcome.startswith('batch-')
+    failed = outcome.endswith('failure')
+    stale_epoch = outcome.endswith('epoch-change')
     bodies = tuple(f'# Chapter {index}\n\nDistinct evidence for the bridge {index}.\n'
                    for index in range(3 if mixed else 2))
     extra_sources = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
@@ -566,6 +572,8 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         return publish(**kwargs)
 
     adapters, snapshots, opened, groups = [], [], [], []
+    body_waves, provenance_waves = [], []
+    in_group = False
     reader = core.DirectNativeSourceBatch.read_body_group
     refresh = core.refresh_native_text_source_access_scope
     open_member = core.open_native_corpus_member
@@ -574,23 +582,31 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         snapshots.append(True)
         return refresh(**kwargs)
 
-    def inspect_read(prepared, evidence_id):
+    def check_committed_grants():
         adapter = adapters[-1]
         turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.fence.turn.turn_id)
         grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
         assert len(grants) == (5 if mixed else 3)
         assert not any(type(event) is NativeDirectSourceObservedV1 for event in turn.graph_context_execution.events)
+
+    def inspect_read(prepared, evidence_id):
+        check_committed_grants()
         opened.append(prepared.admitted_source_metadata[0].source_artifact.source_artifact_id)
-        if outcome == 'failure' and len(opened) == 2:
+        if failed and len(opened) == 2:
             raise RuntimeError('Injected second worldbuilding read failure')
         return open_member(prepared, evidence_id)
 
     def identify_group(batch, keys, **kwargs):
+        nonlocal in_group
         groups.append(keys)
         count = len(snapshots)
-        result = reader(batch, keys, **kwargs)
+        in_group = True
+        try:
+            result = reader(batch, keys, **kwargs)
+        finally:
+            in_group = False
         assert len(snapshots) - count == 2
-        assert bool(result) == (outcome != 'epoch-change')
+        assert bool(result) is not stale_epoch
         return result
 
     def send(client, _world, body, _decisions):
@@ -601,6 +617,26 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
     monkeypatch.setattr(core, 'refresh_native_text_source_access_scope', count_refresh)
     monkeypatch.setattr(core, 'open_native_corpus_member', inspect_read)
     monkeypatch.setattr(core.DirectNativeSourceBatch, 'read_body_group', identify_group)
+    if batched:
+        view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
+        provenance = view_type.get_provenance_snapshot
+
+        def load_body_wave(view, keys):
+            if in_group:
+                check_committed_grants()
+                body_waves.append(tuple(keys))
+                if failed:
+                    raise PersistenceUnavailableError('Injected body wave failure')
+            return tuple(view.get_native_text_source(source_artifact_id=artifact, source_revision_id=revision,
+                span_id=span) for artifact, revision, span in keys)
+
+        def count_provenance(view, **fields):
+            if in_group:
+                provenance_waves.append(fields)
+            return provenance(view, **fields)
+
+        monkeypatch.setattr(view_type, 'get_native_text_sources', load_body_wave, raising=False)
+        monkeypatch.setattr(view_type, 'get_provenance_snapshot', count_provenance)
     if mixed:
         view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
         install_recap_passage_reader(monkeypatch, type(view), [])
@@ -615,7 +651,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
                 key=lambda item: positions.get(item.source_revision.content_sha256, 2)))
 
         monkeypatch.setattr(core.NativeCorpusContext, 'admitted_source_metadata', property(ordered_metadata))
-    if outcome == 'epoch-change':
+    if stale_epoch:
         is_current = core.DirectNativeSourceBatch.group_is_current
 
         def epoch_changed(batch, epoch):
@@ -628,7 +664,7 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         native_corpus_sources=extra_sources, before_provider=lambda adapter, _: adapters.append(adapter),
         capture_pending=True, dispatch=send)
     turn = case.turn
-    if outcome != 'failure':
+    if not failed:
         assert turn.status == 'completed', case.response.text
         assert len(turn.completion.native_body_citations) == (4 if mixed else 3)
     grants = [event for event in turn.graph_context_execution.events if type(event) is NativeDirectSourceAuthorizedV1]
@@ -640,12 +676,19 @@ def test_ordinary_direct_worldbuilding_group_shares_scope_and_keeps_order(
         assert observed[1].excerpt is None
         assert [row[0] for row in keys] == expected[2:]
         expected.pop(1)
-    if outcome == 'failure':
+    if batched:
+        [wave] = body_waves
+        assert [item[0] for item in wave] == expected
+        if not failed:
+            [snapshot] = provenance_waves
+            assert list(snapshot['artifact_ids']) == expected
+    if failed:
         assert turn.status == 'interrupted' and turn.completion is None
         assert opened == expected[:2]
         assert [event.authorization_event_id for event in observed] == [grants[0].event_id]
     else:
-        assert opened == (expected * 2 if outcome == 'epoch-change' else expected)
+        expected_single_opens = (expected if stale_epoch else []) if batched else expected * (2 if stale_epoch else 1)
+        assert opened == expected_single_opens
         assert [event.authorization_event_id for event in observed] == [grant.event_id for grant in grants]
         for index, event in enumerate(row for row in observed if row.excerpt is not None):
             url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{turn.turn_id}/native-body-excerpts/{index}'

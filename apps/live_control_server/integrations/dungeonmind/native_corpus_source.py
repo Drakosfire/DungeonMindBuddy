@@ -1636,7 +1636,7 @@ class DirectNativeSourceBatch:
         # or more sources. Use the existing direct wave bound for retained bodies.
         if not 3 <= len(keys) <= self.published_group_limit:
             return None
-        results = []
+        results = None
         failure = None
         try:
             with ExitStack() as scope:
@@ -1646,13 +1646,22 @@ class DirectNativeSourceBatch:
                 selected = tuple(self._eligible_source(fresh, key) for key in keys)
                 if any(source is not None and is_recap_artifact(source.source_artifact) for source in selected):
                     return None
-                for key, source in zip(keys, selected, strict=True):
-                    before_read()
-                    try:
-                        results.append(self._read_eligible_source(fresh, key, source, ''))
-                    except Exception as exc:
-                        failure = exc
-                        break
+                shared_read = (getattr(fresh.access.source_view, 'get_native_text_sources', None) is not None
+                               and all(source is not None and source.evidence_ref_ids for source in selected))
+                if shared_read:
+                    for _ in keys:
+                        before_read()
+                    results = self._read_body_wave(fresh, keys, selected)
+                if results is None:
+                    results = []
+                    for key, source in zip(keys, selected, strict=True):
+                        if not shared_read:
+                            before_read()
+                        try:
+                            results.append(self._read_eligible_source(fresh, key, source, ''))
+                        except Exception as exc:
+                            failure = exc
+                            break
             epoch = fresh.access.source_view.epoch
             if not self.group_is_current(epoch):
                 return None
@@ -1660,6 +1669,27 @@ class DirectNativeSourceBatch:
             # Replay in order through the existing fresh single-read boundary.
             return None
         return _DirectSourceGroup(epoch, tuple(results), frozenset(), failure)
+
+    def _read_body_wave(self, fresh, keys, selected):
+        """Keep the first exact reference and one provenance lookup for the wave."""
+        refs = tuple(min(source.evidence_ref_ids) for source in selected)
+        try:
+            opened = open_admitted_native_text_batch(fresh.access, refs)
+            if any(row.status != 'available' for row in opened):
+                return None  # Ordered reads can try later evidence or settle a partial group.
+            snapshot = fresh.access.source_view.get_provenance_snapshot(
+                artifact_ids=tuple(dict.fromkeys(key[0] for key in keys)),
+                revision_ids=tuple(dict.fromkeys(key[1] for key in keys)),
+            )
+            results = []
+            for key, source, ref, row in zip(keys, selected, refs, opened, strict=True):
+                context = replace(fresh, _selected_metadata=source)
+                evidence = fresh.access.parsed.get_evidence(ref)
+                member, body = _build_native_corpus_member(context, evidence, row, snapshot)
+                results.append(self._direct_body(fresh, key, member, body))
+            return results
+        except (PersistenceIntegrityError, PersistenceUnavailableError, ValueError):
+            return None
 
     def read_published_group(self, keys, *, user_text) -> _DirectSourceGroup | None:
         """Read replayable slots together and leave single-only slots for fresh reads."""
@@ -1748,8 +1778,6 @@ class DirectNativeSourceBatch:
         return self._read_eligible_source(fresh, key, self._eligible_source(fresh, key), user_text)
 
     def _read_eligible_source(self, fresh, key, eligible, user_text):
-        from application_state.agent_conversation.native_corpus import build_native_full_document
-
         if eligible is None:
             return None  # Revoked or unavailable; never substitute a different source.
         # Nomination and citation naming need metadata for this exact source only.
@@ -1767,13 +1795,18 @@ class DirectNativeSourceBatch:
             if result is None:
                 continue
             member, body = result
-            if (member.artifact.source_artifact_id, member.revision.source_revision_id,
-                    member.revision.content_sha256) != key:
-                raise ValueError("Direct source opening changed the exact selected revision")
-            result = build_native_full_document(fresh.authority, member, body)
-            _guest_access(self.prepared.principal, self.authority.managed_world_id)
-            return result
+            return self._direct_body(fresh, key, member, body)
         return None
+
+    def _direct_body(self, fresh, key, member, body):
+        from application_state.agent_conversation.native_corpus import build_native_full_document
+
+        if (member.artifact.source_artifact_id, member.revision.source_revision_id,
+                member.revision.content_sha256) != key:
+            raise ValueError("Direct source opening changed the exact selected revision")
+        result = build_native_full_document(fresh.authority, member, body)
+        _guest_access(self.prepared.principal, self.authority.managed_world_id)
+        return result
 
 
 def read_direct_native_source(prepared, *, authority, source_artifact_id, source_revision_id, content_sha256,
