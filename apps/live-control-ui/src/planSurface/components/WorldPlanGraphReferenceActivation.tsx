@@ -119,11 +119,7 @@ export function WorldPlanGraphReferenceActivationProvider({worldId,ownerKey,edit
         const page = triggerPageRef.current;
         const pageIdentity = triggerPageIdentityRef.current;
         if (page?.isConnected && pageIdentity && page.dataset.planSurfaceIdentity === pageIdentity) {
-          const toolbars = Array.from(page.ownerDocument.querySelectorAll<HTMLElement>("[data-plan-toolbar-identity]"))
-            .filter((candidate) => candidate.dataset.planToolbarIdentity === pageIdentity && !candidate.closest("[hidden]"));
-          trigger = toolbars.length === 1 ? toolbars[0]!.querySelector<HTMLElement>(
-            '.world-plan-view-switch button[aria-pressed="true"]',
-          ) : null;
+          trigger = page.querySelector<HTMLElement>('nav[aria-label="Contents"] button[aria-current="true"]');
         } else {
           trigger = null;
         }

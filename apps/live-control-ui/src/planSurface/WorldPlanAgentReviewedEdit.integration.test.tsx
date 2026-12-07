@@ -1063,7 +1063,7 @@ it("rejects a conversation switch during deferred native Save without changing t
 
 async function currentSceneBodyRoundTrip(
   source: string, sceneId: string, replacement: string, originalBody: string,
-  verifySaved: (markdown: string) => void, changeViewDuringSave: boolean | "round-trip" | "scene" = false,
+  verifySaved: (markdown: string) => void, changeViewDuringSave: false | "round-trip" | "scene" = false,
 ) {
   setupWorldApi();
   const current = setupPlanAuthoringIntegration(planRecord(), source, replacement);
@@ -1083,7 +1083,6 @@ async function currentSceneBodyRoundTrip(
     const before = editor.getJSON();
     const target = await resolvePlayableBodyTarget(editor, {kind: "scene", id: sceneId});
     expect(target.targetBodyMarkdown).toBe(originalBody);
-    fireEvent.click(within(screen.getByRole("group", {name: "Plan view"})).getByRole("button", {name: "Cards"}));
     const reader = await screen.findByRole("region", {name: "Focused Plan scene"});
     expect(within(reader).queryByRole("button", {name: "Select for Edit"})).not.toBeInTheDocument();
     fireEvent.click(await screen.findByRole("button", {name: "Open", exact: true}));
@@ -1117,13 +1116,8 @@ async function currentSceneBodyRoundTrip(
       current.commands.mockImplementation(async (...args) => {
         const review = await dispatch(...args);
         if (args[2].operation === "prepare") {
-          if (changeViewDuringSave === "scene") {
-            fireEvent.click(screen.getByRole("button", {name: "Show scene: Second scene"}));
-          } else {
-            const views = screen.getByRole("group", {name: "Plan view"});
-            fireEvent.click(within(views).getByRole("button", {name: "Cards", exact: true}));
-            if (changeViewDuringSave === "round-trip") fireEvent.click(within(views).getByRole("button", {name: "Cards", exact: true}));
-          }
+          fireEvent.click(screen.getByRole("button", { name: "Show scene: Second scene" }));
+          if (changeViewDuringSave === "round-trip") fireEvent.click(screen.getByRole("button", { name: "Previous scene" }));
         }
         return review;
       });
@@ -1199,15 +1193,9 @@ it("saves a reviewed focused Scene edit with a protected multi-paragraph sibling
     });
 });
 
-it("refuses a Cards view change after preparation before confirming a Scene Save", async () => {
-  await currentSceneBodyRoundTrip(protectedScenePlanMarkdown, "scene:dogfood-smoke",
-    "A clearly synthetic scene used only to verify the local Plan-to-Play path. No campaign canon.\n\nOne reviewed cue.",
-    "A clearly synthetic scene used only to verify the local Plan-to-Play path. No campaign canon.\n",
-    () => {}, true);
-});
-
-it("refuses a Cards-to-Document-to-Cards round trip during Scene Save preparation", async () => {
-  await currentSceneBodyRoundTrip(protectedScenePlanMarkdown, "scene:dogfood-smoke",
+it("refuses switching cards away and back during Scene Save preparation", async () => {
+  const source = protectedScenePlanMarkdown + "\n<!-- dmb-playable-element:v2 kind=scene id=scene:second -->\n### Second scene\n\nSecond scene body.\n";
+  await currentSceneBodyRoundTrip(source, "scene:dogfood-smoke",
     "A clearly synthetic scene used only to verify the local Plan-to-Play path. No campaign canon.\n\nOne reviewed cue.",
     "A clearly synthetic scene used only to verify the local Plan-to-Play path. No campaign canon.\n",
     () => {}, "round-trip");
@@ -1239,7 +1227,6 @@ it("does not apply a delayed Scene suggestion after navigating to another Scene"
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
     const before = editor.getJSON();
-    fireEvent.click(within(screen.getByRole("group", {name:"Plan view"})).getByRole("button", {name:"Cards"}));
     fireEvent.click(await screen.findByRole("button", {name:"Show scene: Quiet test scene"}));
     fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
     const conversation = await screen.findByRole("region", {name:"World conversation"});
@@ -1284,7 +1271,6 @@ it("does not submit a newer Scene request while the first capture is pending", a
     const surface = await screen.findByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & {editor:Editor}).editor;
     const before = editor.getJSON();
-    fireEvent.click(within(screen.getByRole("group", {name:"Plan view"})).getByRole("button", {name:"Cards"}));
     fireEvent.click(await screen.findByRole("button", {name:"Show scene: Quiet test scene"}));
     fireEvent.click(await screen.findByRole("button", {name:"Open", exact:true}));
     const conversation = await screen.findByRole("region", {name:"World conversation"});

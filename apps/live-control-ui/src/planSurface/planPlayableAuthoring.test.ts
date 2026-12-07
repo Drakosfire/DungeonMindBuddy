@@ -347,7 +347,10 @@ it('refuses promotion in a card-scoped editor instead of claiming an identity wa
  const {PlanCardEditing,setPlanCardScope}=await import('./planCardEditing');
  mount();editor.destroy();editor=new Editor({element:document.body.appendChild(document.createElement('div')),extensions:[...DEFAULT_MARKDOWN_EDITOR_EXTENSIONS,PlanCardEditing],editorProps:{handleScrollToSelection:()=>true},content:markdownToTiptapDoc('<!-- dmb-playable-element:v2 kind=beat id=beat:first -->\n## First\n\n<!-- dmb-playable-element:v2 kind=scene id=scene:existing -->\n### Existing\n\n### Ordinary\n\nBody.').doc});
  setPlanCardScope(editor,{active:true,sceneId:'scene:existing'});selectHeading('Ordinary');const before=editor.getJSON();
- expect(planStructureActions(editor)[1].disabledReason).toContain('Open Document');expect(()=>promote('scene')).toThrow('Open Document');expect(editor.getJSON()).toEqual(before);
+ expect(planStructureActions(editor)[1].disabledReason).toContain('structure controls');
+ expect(planStructureActions(editor, true)[1].disabledReason).toBeNull();
+ expect(()=>promote('scene')).toThrow('structure controls');
+ expect(editor.getJSON()).toEqual(before);
 });
 
 it('does not regenerate an existing current identity or register non-roundtrippable content',()=>{

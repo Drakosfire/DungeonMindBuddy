@@ -67,7 +67,7 @@ function sceneHeadingPosition(state: EditorState) {
   return marker.status==='canonical' && marker.identity.kind==='scene' ? $from.before(1) : null;
 }
 
-export function planStructureActions(editor: Editor | null): PlanStructureAction[] {
+export function planStructureActions(editor: Editor | null, allowScopedActions = false): PlanStructureAction[] {
   const info = editor && !editor.isDestroyed ? outline(editor.state) : null;
   const heading=editor && !editor.isDestroyed ? ordinaryHeading(editor.state) : null;
   const version = info?.version ?? 'v2';
@@ -78,7 +78,7 @@ export function planStructureActions(editor: Editor | null): PlanStructureAction
       kind, operation:promote?'promote':'insert',
       label: promote ? `Make this a ${kind==='beat'?'Beat':'Scene'}` : kind === rootKind ? `Add ${kind === 'beat' ? 'Beat' : 'Scene'}` : version === 'v2' ? 'Add Scene to this Beat' : 'Add Beat to this Scene',
       disabledReason: !editor || !editor.isEditable || editor.isDestroyed ? 'Edit this Plan to add playable structure.'
-        : planCardScopeKey.getState(editor.state)?.active ? 'Open Document to change playable structure.'
+        : !allowScopedActions && planCardScopeKey.getState(editor.state)?.active ? 'Use the adventure’s structure controls.'
         : info?.error ?? (kind !== rootKind && info?.parentEnd == null ? `Place the cursor inside a ${version === 'v2' ? 'Beat' : 'Scene'} first.` : null),
     };
   });

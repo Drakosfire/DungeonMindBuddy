@@ -22,6 +22,8 @@ locates its entry points.
   keeps the mode and clears selectors owned by the previous World.
   Carry the focused card between a saved Plan and its admitted run when the
   destination still has that scene. This changes the card in view only.
+  Open playable adventures on a card by default. Put choice creation on the
+  card where the new choice will appear.
 - Carry unsent Buddy text and selected references between a saved Plan and
   its admitted run. Keep the request tied to whichever view the GM sends it
   from. Preserve any earlier run-specific draft with its original references.
@@ -73,10 +75,11 @@ and [prepared table node](../../apps/live-control-ui/src/preparedTables/Prepared
   a direct **+ Add** action even when the panel is empty. It opens
   search and results inside the corresponding Document, Plan, or Scene context panel.
   Keep attached references visible and bound the initial result list. The
-  surface toolbar’s **Context** button hides or reopens the whole column,
+  Build toolbar’s **Context** button hides or reopens the whole column,
   including its resize handle, and gives the page the released space. Size the
   desktop workspace for the document and its rail together. Let the document
   fill the space next to the rail within the surface’s outer gutters.
+  In Adventure, keep the context rail beside the card without a toolbar toggle.
 - Put item actions beside their target. A saved reference can open its World
   object from its own row in one dialog that stays open as it loads. Use a
   document link for a confirmed page target. Label a same-title match as a
