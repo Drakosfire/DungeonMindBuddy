@@ -3,7 +3,7 @@ import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashContr
 import { dungeonMindLoginHref, useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import { useEffect, useLayoutEffect, useId, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
-import { APP_NAV_ITEMS, type AppRouteKey } from "./appChromeConfig";
+import { APP_NAV_ITEMS, matchesAppNavRoute, type AppRouteKey } from "./appChromeConfig";
 import { AppNavigationLinks } from "./AppNavigationLinks";
 import { interceptPrimaryNavigationClick, primaryAppNavigationTarget, shouldInterceptPrimaryNavigationClick } from "./appNavigation";
 import { AppChromeWorldGraphStatus } from "./AppChromeWorldGraphStatus";
@@ -95,7 +95,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     observer.observe(active);
     return () => observer.disconnect();
   }, [activeRoute, expanded]);
-  const current = APP_NAV_ITEMS.find((item) => item.route === activeRoute)?.label ?? "Buddy";
+  const current = APP_NAV_ITEMS.find(item => matchesAppNavRoute(item, activeRoute))?.label ?? "Buddy";
   const dismiss = (event: KeyboardEvent) => {
     if (event.key !== "Escape" || !expanded) return;
     event.preventDefault();
@@ -132,7 +132,7 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     </button>
     {!expanded ? <span className="app-nav-current">{current}</span> : null}
     <div id={routesId} ref={routes} className="app-site-nav__routes" hidden={!expanded} onKeyDown={dismiss}>
-      <AppNavigationLinks current={item => item.route === activeRoute}
+      <AppNavigationLinks current={item => matchesAppNavRoute(item, activeRoute)}
         hrefFor={item => item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
         onNavigate={navigate} />
     </div>

@@ -308,7 +308,7 @@ describe("App inspector integration", () => {
     expect(screen.getByRole("button", { name: "Create World" })).toBeDisabled();
     expect(screen.getByRole("button", { name: "Edit World title" })).toBeInTheDocument();
     const navigation = screen.getByRole("navigation", { name: "Command board navigation" });
-    expect(within(navigation).getByRole("link", { name: "Plan" })).toHaveAttribute("href", "/plan");
+    expect(within(navigation).getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan");
     expect(within(navigation).getByRole("link", { name: "Build" })).toHaveAttribute("href", "/build");
     expect(screen.queryByRole("link", { name: /live control/i })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /live play/i })).not.toBeInTheDocument();
@@ -335,11 +335,10 @@ describe("App inspector integration", () => {
     expect(screen.getByRole("heading", { name: "Your world, ready for the table." })).toBeInTheDocument();
     expect(links.map((link) => link.getAttribute("href"))).toEqual([
       "/",
-      "/graph",
-      "/plan",
-      "/play",
-      "/ingest",
       "/build",
+      "/plan",
+      "/graph",
+      "/ingest",
       "/combat",
     ]);
     expect(within(nav).queryByRole("link", { name: "Live Control" })).not.toBeInTheDocument();
@@ -839,7 +838,7 @@ describe("App inspector integration", () => {
     render(<App />);
 
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Play", hidden: true })).toHaveClass("active");
+    expect(screen.getByRole("link", { name: "Adventure", hidden: true })).toHaveClass("active");
     expect(screen.getByRole("navigation", { name: "Command board navigation" })).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "Bring your next session to life" })).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Earlier campaign sessions" })).toBeInTheDocument();

@@ -251,7 +251,7 @@ describe("App same-document primary navigation", () => {
       expect(await screen.findByRole("textbox", { name: "Live query" })).toBeEnabled();
       expect(surface).toHaveBeenCalledTimes(1);
 
-      const launcher = within(commandBoardNav()).getByRole("link", { name: "Plan" });
+      const launcher = within(commandBoardNav()).getByRole("link", { name: "Adventure" });
       expect(launcher).toHaveAttribute("href", "/plan");
       fireEvent.click(launcher);
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
@@ -268,7 +268,8 @@ describe("App same-document primary navigation", () => {
       expect(await screen.findByTestId("build-surface-empty")).toBeInTheDocument();
       expect(window.location.pathname).toBe("/build");
 
-      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Play" }));
+      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Adventure" }));
+      fireEvent.click(await screen.findByRole("link", { name: "Run" }));
       expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
       expect(window.location.pathname).toBe("/play");
       expect(within(commandBoardNav()).getByRole("link", { name: "Combat Tracker" })).toHaveAttribute("href", "/combat");
@@ -296,7 +297,7 @@ describe("App same-document primary navigation", () => {
 
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Ingest" }));
       expect(await screen.findByRole("heading", { name: "Give your World a little more to remember." })).toBeInTheDocument();
-      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Plan" }));
+      fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Adventure" }));
       expect(await screen.findByRole("heading", { name: "Plan your next session" })).toBeInTheDocument();
       fireEvent.click(within(commandBoardNav()).getByRole("link", { name: "Build" }));
       expect(await screen.findByTestId("build-surface-empty")).toBeInTheDocument();
@@ -396,7 +397,7 @@ describe("App same-document primary navigation", () => {
     await user.pointer({ keys: "[MouseRight]", target: combat });
     expect(window.location.pathname).toBe("/ingest");
 
-    const plan = within(nav).getByRole("link", { name: "Plan" });
+    const plan = within(nav).getByRole("link", { name: "Adventure" });
     plan.dispatchEvent(
       new MouseEvent("click", { bubbles: true, cancelable: true, button: 0, ctrlKey: true }),
     );
