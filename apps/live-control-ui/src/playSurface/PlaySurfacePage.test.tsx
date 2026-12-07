@@ -246,6 +246,27 @@ describe("Play selected-World admission", () => {
     fireEvent.click(await screen.findByTestId(`play-session-${runId}`));
     await waitFor(()=>expect(putWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith('world-b',runId));
   });
+  it("opens the exact bound run through guided recovery even when another run is newer", async () => {
+    mockReadyWorldRuns([runId, secondRunId]);
+    const pins = runPins(worldRun());
+    const scope: NavigationScope = {
+      worldId: "world-b", walkthroughId: "guided-recovery", epoch: 0, step: "recovery", index: 10,
+      bindings: { plan: pins.parent, run: pins.target },
+    };
+    vi.mocked(listWorldPlayRuns).mockResolvedValue({
+      schema_version: "dmb_world_play_runs_list_v2",
+      records: [worldRun(), worldRun({ run_id: secondRunId, updated_at: "2026-10-18T18:10:00Z" })],
+    });
+    render(<TourNavigationProvider registry={new TourNavigationRegistry(() => scope)}>
+      <PlaySurfacePage /><TourNavigationActions scope={scope} onOpened={() => {}} />
+    </TourNavigationProvider>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open saved Run recovery" }));
+
+    expect(await screen.findByTestId(`play-session-${runId}`)).toBeInTheDocument();
+    expect(screen.queryByTestId(`play-session-${secondRunId}`)).not.toBeInTheDocument();
+    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", expect.any(AbortSignal), artifactId);
+  });
+
   it('refuses a rolled-back bound Run on guided route entry before active-selection persistence',async()=>{
     mockReadyWorldRuns([runId]);const pins=runPins(worldRun()),scope:NavigationScope={worldId:'world-b',walkthroughId:'guided-run',epoch:0,step:'progress',index:8,bindings:{plan:pins.parent,run:pins.target}};
     scope.bindings.run={...pins.target,revision:2};

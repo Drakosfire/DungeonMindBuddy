@@ -3,6 +3,7 @@ import {runPins} from '../guidedTour/ownerPins';
 import type {WorldPlayRunRecordV2} from '../api/types';
 import {WorldSessionPreparation, type PlanHandoffReview} from '../combat/WorldSessionPreparation';
 import {inspectSession,cancelSession,type WorldSessionRequest,type SessionSource} from '../combat/runEncountersApi';
+import { latestAdventureRun } from "./adventureRun";
 import {exactIntent,withIntentLock} from '../combat/exactIntent';
 import { useCallback, useEffect, useRef, useState } from "react";
 
@@ -14,6 +15,7 @@ import {
   getCommittedWorkspaceRevision,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedRunbooks,
+  listWorldPlayRuns,
   listWorkspaceDocuments,
   putWorldPlayRun,
   putPlayRun,
@@ -77,6 +79,7 @@ type StartRunPanelScope = {
 export function StartRunPanel({
   onStarted,
   direct = false,
+  reuseExistingRun = false,
   onPrepareScene,
   planReview,
   productCampaignId = null,
@@ -87,6 +90,7 @@ export function StartRunPanel({
 }: {
   onStarted: (runId: string) => void;
   direct?: boolean;
+  reuseExistingRun?: boolean;
   onPrepareScene?: (sceneId: string) => void;
   planReview?: PlanHandoffReview;
   productCampaignId?: string | null;
@@ -147,12 +151,23 @@ export function StartRunPanel({
     }).catch(error => { if (current) setPreparationSourceError(String(error instanceof Error ? error.message : error)); });
     return () => { current = false; };
   }, [verifiedWorldId, selectedDocumentId, initialPlanId, retainedWorldAttempt, pinnedRevision, pinnedWorkId, pinnedDigest]);
-  async function retainSession(binding:WorldStartRunBinding){
+  async function retainSession(binding: WorldStartRunBinding, selectionGeneration: number, resolveExisting: (runId: string) => void) {
     if(!sessionKey||binding.worldId!==verifiedWorldId)throw new Error('Session World changed before retention');
-    await withIntentLock(sessionKey,()=>{
+    await withIntentLock(sessionKey, async () => {
       if(!mountedRef.current||scopeRef.current.worldId!==binding.worldId)throw new Error('Session World changed before retention');
       const raw=localStorage.getItem(sessionKey);
       if(raw&&exactIntent(JSON.parse(raw))!==exactIntent(binding))throw new Error('Resolve the existing retained session creation first.');
+      if (reuseExistingRun && binding.playableKind === "plan") {
+        const { records } = await listWorldPlayRuns(binding.worldId, undefined, binding.playableArtifactId);
+        const existing = latestAdventureRun(records, binding.playableArtifactId);
+        if (existing) {
+          resolveExisting(existing.run_id);
+          throw new Error("This Adventure already has a run.");
+        }
+        if (!isCurrentSelection(renderedScope, binding.playableArtifactId, selectionGeneration)) {
+          throw new Error("Adventure changed before retention.");
+        }
+      }
       localStorage.setItem(sessionKey,JSON.stringify(binding));setRetainedWorldAttempt(binding);setAttempt(binding);
     });
   }
@@ -410,6 +425,7 @@ export function StartRunPanel({
         },
       }
       : liveWorldStartRunDeps;
+    let existingRunId: string | null = null;
     const result = scope.worldId
       ? await executeStartWorldRunAttempt({
         selectedDocumentId: documentId,
@@ -419,7 +435,7 @@ export function StartRunPanel({
         attempt: currentAttempt as WorldStartRunBinding | null,
         phase,
         confirmedRequest,
-        retainAttempt: retainSession,
+        retainAttempt: binding => retainSession(binding, selectionGeneration, runId => { existingRunId = runId; }),
         deps: worldDeps,
       })
       : await executeStartRunAttempt({
@@ -429,6 +445,10 @@ export function StartRunPanel({
         deps: liveStartRunDeps,
       });
     if (phase === "fresh" ? !isCurrentSelection(scope, documentId, selectionGeneration) : !isCurrentScope(scope)) return;
+    if (existingRunId) {
+      onStarted(existingRunId);
+      return;
+    }
     if (result.outcome === "ready") {
       if (startedRef.current === result.binding.runId) return;
       if("worldId" in result.binding)await clearRetainedSession(result.binding);
@@ -454,7 +474,7 @@ export function StartRunPanel({
     setAttempt(result.binding ?? currentAttempt);
     setAttemptStatus("blocked");
     setAttemptDetail(result.detail);
-  }, [initialPlanId, initialPlanRevisionPin, isCurrentScope, isCurrentSelection, onStarted, recordTourCreation, tour?.captureScope, renderedScope, runbooks, selectedDocumentId, selectedPlan, confirmedRequest, sessionKey]);
+  }, [reuseExistingRun, initialPlanId, initialPlanRevisionPin, isCurrentScope, isCurrentSelection, onStarted, recordTourCreation, tour?.captureScope, renderedScope, runbooks, selectedDocumentId, selectedPlan, confirmedRequest, sessionKey]);
 
   const resolvedCampaignId = resolveBlankRunbookCampaignId(productCampaignId, campaignDraft);
   const currentWorldBlankAttempt = renderedScope.worldId != null

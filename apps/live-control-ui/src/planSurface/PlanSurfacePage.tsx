@@ -2213,7 +2213,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setStartPlayError(null);
     try {
       if (direct && !guidance?.tracking) {
-        const inventory = await listWorldPlayRuns(worldId);
+        const inventory = await listWorldPlayRuns(worldId, undefined, selectedDocumentId);
         if (!isCurrent()) return;
         const run = latestAdventureRun(
           inventory.records.filter(candidate => candidate.world_id === worldId), selectedDocumentId,
@@ -2773,7 +2773,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             disabled={offerPlayPreparation ? !editor || playPreparationNeedsEditor || structureProtectionRef.current
               : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
-            {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} onStarted={runId=>{
+            {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} reuseExistingRun={!guidance?.tracking} onStarted={runId=>{
               adventureNavigation?.requestTransportFocus("play");
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}

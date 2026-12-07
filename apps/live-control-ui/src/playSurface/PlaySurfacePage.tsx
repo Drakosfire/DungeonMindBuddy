@@ -212,8 +212,8 @@ function replaceToRun(runId: string): void {
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
-function navigateToChooser(): void {
-  window.history.pushState({}, "", playHref({ choose: "1" }));
+function navigateToChooser(planId: string, runId: string): void {
+  window.history.pushState({}, "", playHref({ choose: "1", plan: planId, recoveryRun: runId }));
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
@@ -396,9 +396,11 @@ function PlaySurfacePublisher({
 function PlayChooser({
   continuityWarning,
   initialPlanId: requestedPlanId,
+  recoveryRunId,
   initialPlanRevisionPin,
 }: {
   continuityWarning?: string | null;
+  recoveryRunId: string | null;
   initialPlanId: string | null;
   initialPlanRevisionPin: ReturnType<typeof playPlanRevisionPin>;
 }) {
@@ -482,7 +484,7 @@ function PlayChooser({
       setRecords([]);
       try {
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, controller.signal)
+          ? await listWorldPlayRuns(selectedWorldId, controller.signal, requestedPlanId ?? undefined)
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
@@ -510,7 +512,7 @@ function PlayChooser({
       cancelled = true;
       controller.abort();
     };
-  }, [selectedWorldId, trashInventoryVersion]);
+  }, [requestedPlanId, selectedWorldId, trashInventoryVersion]);
 
   useEffect(() => {
     setLinkedPlanTitle(null);
@@ -526,7 +528,9 @@ function PlayChooser({
   }, [example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
   const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const recommended = initialPlanId ? latestAdventureRun(records, initialPlanId)
+  const recoveryRun = recoveryRunId && records.find(record => record.run_id === recoveryRunId
+    && record.playable_artifact_id === initialPlanId);
+  const recommended = initialPlanId ? recoveryRun || latestAdventureRun(records, initialPlanId)
     : selectedWorldId ? undefined : ordered.find(record => record.run_id === activeId) ?? ordered[0];
   const recommendedId = recommended?.run_id;
   const [endedRunId, setEndedRunId] = useState<string | null>(null);
@@ -587,7 +591,7 @@ function PlayChooser({
         <summary>Start this Adventure</summary>
         <StartRunPanel
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "runbook-chooser"}`}
-          onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
+          reuseExistingRun onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
           initialPlanId={selectedWorldId ? initialPlanId : null}
           initialPlanRevisionPin={selectedWorldId ? initialPlanRevisionPin ?? example?.pin ?? null : null}
         />
@@ -1194,7 +1198,7 @@ function PlayRuntimePage() {
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
-  useTourNavigationOwner(selectedWorldId?{worldId:selectedWorldId,surface:'play',objectId:admittedRun?.run_id??null,targets:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[runPins(admittedRun).target]:[],parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[{id:'play-recovery',step:'recovery',label:'Open saved Run recovery',target:runPins(admittedRun).target,impact:'departure',perform:request=>{if(request.isCurrent())navigateToChooser();}}]:[],select:(pin,request)=>{if(request.isCurrent()){tourNavigation?.beginDestination(request.scope);navigateToRun(pin.objectId);}}}:null);
+  useTourNavigationOwner(selectedWorldId?{worldId:selectedWorldId,surface:'play',objectId:admittedRun?.run_id??null,targets:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[runPins(admittedRun).target]:[],parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[{id:'play-recovery',step:'recovery',label:'Open saved Run recovery',target:runPins(admittedRun).target,impact:'departure',perform:request=>{if(request.isCurrent())navigateToChooser(admittedRun.playable_artifact_id, admittedRun.run_id);}}]:[],select:(pin,request)=>{if(request.isCurrent()){tourNavigation?.beginDestination(request.scope);navigateToRun(pin.objectId);}}}:null);
 
 
   return (
@@ -1221,6 +1225,7 @@ function PlayRuntimePage() {
         <PlayChooser
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "all"}`}
           continuityWarning={detail}
+          recoveryRunId={new URLSearchParams(locationSearch).get("recoveryRun")}
           initialPlanId={initialPlanId}
           initialPlanRevisionPin={initialPlanRevisionPin}
         />

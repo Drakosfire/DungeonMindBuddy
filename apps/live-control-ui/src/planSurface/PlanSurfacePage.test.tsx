@@ -3341,6 +3341,7 @@ it("starts the exact saved Plan without a review screen or editor remount", asyn
   fireEvent.click(start);
   expect(start).toBeDisabled();
   expect(start).toHaveAccessibleName("Verifying saved Plan…");
+  await waitFor(() => expect(finishVerification).toBeDefined());
   await act(async () => { finishVerification(committed); });
 
   await screen.findByRole('heading',{name:'Play this Plan'});

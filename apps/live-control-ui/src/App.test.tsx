@@ -867,8 +867,8 @@ describe("App inspector integration", () => {
     render(<App />);
 
     expect(await screen.findByTestId("play-current-moment-cockpit")).toBeInTheDocument();
-    expect(window.location.pathname).toBe("/play");
-    expect(window.location.search).toBe(`?run=${PLAY_RUN_ID}`);
+    expect(window.location.pathname).toBe("/adventure");
+    expect(new URLSearchParams(window.location.search).get("run")).toBe(PLAY_RUN_ID);
     expect(liveApi.getPlayRun).toHaveBeenCalledWith(PLAY_RUN_ID, { ensureNativeReady: true });
     expect(liveApi.listPlayRuns).not.toHaveBeenCalled();
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
