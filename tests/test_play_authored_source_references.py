@@ -1261,6 +1261,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert {row['operation'] for row in app} == graph_operations
         assert all(row['metrics']['native_graph_event']['count'] == 1
                    and 'native_graph_access' not in row['metrics'] for row in app)
+        assert all('turn_decode_validation' not in row['metrics']
+                   and row['metrics']['commit']['count'] == 1 for row in app)
         pre_grant = [row for row in logged['retrieval_work'] if row['operation'].startswith('native_graph_read_')
                      and row['end_offset_ms'] <= app[0]['start_offset_ms']]
         assert [row['operation'] for row in pre_grant] == [
@@ -1582,6 +1584,83 @@ def test_play_preparation_handoff_refuses_replaced_checkpoint(
     reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
     assert reopened.status in {"interrupted", "failed"} and reopened.completion is None
     assert reopened.graph_context_execution.events == events
+
+
+@pytest.mark.parametrize("boundary", ["grant", "observation"])
+def test_play_graph_read_checkpoint_refuses_replaced_marker(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, boundary,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadAuthorizedV1
+    from application_state.agent_conversation.native_plan_statements import NativePlanStatementReadAuthorizedV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_retrieval_checkpoint
+    refused = []
+    predecessors = ((NativeRetrievalSelectedV1, NativeRetrievalSelectedV2) if boundary == "grant"
+                    else (NativePlanAssertionReadAuthorizedV1, NativePlanStatementReadAuthorizedV1))
+
+    def replace_marker(conn, turn, image):
+        events = turn.graph_context_execution.events
+        if type(events[-1]) not in predecessors:
+            return guard(conn, turn, image)
+        refused.append((turn.world_id, turn.turn_id, list(events)))
+        with conn.transaction(force_rollback=True):
+            assert conn.execute(
+                "UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                (turn.turn_id,),
+            ).rowcount == 1
+            return guard(conn, turn, image)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", replace_marker)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "graph", request,
+        )
+    [(world_id, turn_id, events)] = refused
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"interrupted", "failed"} and reopened.completion is None
+    assert reopened.graph_context_execution.events == events
+
+
+def test_play_graph_core_failure_keeps_grant_without_reposting(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request,
+):
+    from application_state.agent_conversation import AgentConversationService
+    from apps.live_control_server.services import agent_turn_service, native_graph_reads
+
+    service = AgentConversationService()
+    execute = agent_turn_service.execute_agent_turn
+    requests = []
+    grants = []
+
+    def record_request(body, **kwargs):
+        requests.append((body, kwargs))
+        return execute(body, **kwargs)
+
+    def fail_after_grant(context, grant, principal, **kwargs):
+        world_id = context.query.authority.managed_world_id
+        pointer = service.get_world_pointer(world_id)
+        turn, = service.list_turns(world_id, pointer.active_conversation_id)
+        assert turn.status == "running" and turn.graph_context_execution.events[-1] == grant
+        grants.append((turn.world_id, turn.turn_id, list(turn.graph_context_execution.events)))
+        raise ValueError("Synthetic Core failure after selected Graph grant")
+
+    monkeypatch.setattr(agent_turn_service, "execute_agent_turn", record_request)
+    monkeypatch.setattr(native_graph_reads, "read_selected", fail_after_grant)
+    with pytest.raises(agent_turn_service.AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "graph", request,
+        )
+    [(world_id, turn_id, events)] = grants
+    reopened = service.inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"interrupted", "failed"} and reopened.completion is None
+    assert reopened.graph_context_execution.events == events
+    [(body, options)] = requests
+    with pytest.raises(agent_turn_service.AgentTurnServiceError):
+        execute(body, **options)
+    assert len(grants) == 1
 
 
 def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(

@@ -67,6 +67,16 @@ class _NativeReadOperation:
             return "source"
         return None
 
+    def materialize_admitted(self, conn, turn):
+        """Use only the already guarded binding for this closed producer."""
+        from .native_execution import _locked_native_read_turn
+
+        token = _locked_native_read_turn.set(turn)
+        try:
+            return self(conn, turn)
+        finally:
+            _locked_native_read_turn.reset(token)
+
     def __call__(self, conn, turn):
         from application_state.errors import ApplicationStateValidationError
         family = self.timing_family

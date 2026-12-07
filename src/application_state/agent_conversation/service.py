@@ -382,7 +382,7 @@ def _detach_retrieval_suffix(updated, runtime_view):
 
 
 def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
-                         revision, attempt, event):
+                         revision, attempt, event, *, selected_graph_read=None):
     from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
     from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
     from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
@@ -399,6 +399,26 @@ def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_
             or not execution.events):
         return None
     events = execution.events
+    if selected_graph_read is not None:
+        from .native_plan_assertions import (
+            NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1,
+            NativePlanAssertionReadObservedV2,
+        )
+        from .native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
+        from .native_reads import authorize_read
+        from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+
+        prior = events[-1]
+        if selected_graph_read.producer is authorize_read:
+            compatible = type(prior) in (
+                NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
+                NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1,
+                NativePlanAssertionReadObservedV2,
+            )
+        else:
+            compatible = (type(prior) in (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1)
+                          and prior.event_id == selected_graph_read.arguments['authorization_event_id'])
+        return owned if compatible else None
     if type(execution.policy.action) is NativePlayActionV1:
         prior = events[-1]
         if type(event) is NativePlaySourceStartedV1:
@@ -2291,6 +2311,12 @@ class AgentConversationService:
             and type(_runtime_view.graph_context_execution) is SurfaceNativeExecutionV1
             and type(_runtime_view.graph_context_execution.policy.action) is NativePlayActionV1
         )
+        from .native_reads import _NativeReadOperation, authorize_read, observe_read
+
+        selected_graph_read = None
+        if (type(native_source_materializer) is _NativeReadOperation
+                and native_source_materializer.producer in (authorize_read, observe_read)):
+            selected_graph_read = native_source_materializer
         opening_checkpoint = None
         jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
@@ -2301,10 +2327,11 @@ class AgentConversationService:
                     and owned[0].graph_context_execution.events[-1].controller_attempt_id == event.controller_attempt_id):
                 opening_checkpoint = owned
         elif (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
-                and (native_selection or type(event) is ProviderOutcomeEventV1 or play_preparation_step)):
+                and (native_selection or type(event) is ProviderOutcomeEventV1 or play_preparation_step
+                     or selected_graph_read is not None)):
             jev_checkpoint = _take_jev_checkpoint(
                 _checkpoint_handoff, _runtime_view, world_id, conversation_id, turn_id,
-                expected_revision, expected_attempt, event,
+                expected_revision, expected_attempt, event, selected_graph_read=selected_graph_read,
             )
         measure = _measure or (lambda _name: nullcontext())
         if _connection is not None:
@@ -2799,7 +2826,10 @@ class AgentConversationService:
             # Materialize only after every existing owner/Rules writer fence.
             source_batch = None
             if native_source_materializer is not None:
-                event = self._materialize_execution_source(native_source_materializer, conn, turn)
+                if selected_graph_read is not None and jev_checkpoint is not None:
+                    event = selected_graph_read.materialize_admitted(conn, turn)
+                else:
+                    event = self._materialize_execution_source(native_source_materializer, conn, turn)
                 if type(event) is NativeReadBatchConcludedV1:
                     from .rules_authority_store import load_turn_rules_locked
                     from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
@@ -2846,7 +2876,8 @@ class AgentConversationService:
                 if any(known):
                     if not all(known) or any(prior != item for prior, item in zip(known, produced)):
                         raise ApplicationStateConflictError("Native source events were partially reused or changed")
-                    return turn, False
+                    return (_runtime_view if selected_graph_read is not None and jev_checkpoint is not None
+                            else turn), False
                 if source_batch is not None:
                     event = source_batch[-1]
             produced = source_batch or (event,)
@@ -3275,22 +3306,26 @@ class AgentConversationService:
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=None, duplicate_key="event_id",
-            native_source_materializer=_NativeReadOperation(producer, arguments))
+            native_source_materializer=_NativeReadOperation(producer, arguments),
+            _checkpoint_handoff=checkpoint_handoff, _runtime_view=runtime_view)
 
     def authorize_native_read(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, record_kind, record_ids):
+            expected_revision, expected_attempt, event_id, record_kind, record_ids,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_reads import authorize_read
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
-            producer=authorize_read, event_id=event_id, record_kind=record_kind, record_ids=record_ids)
+            producer=authorize_read, event_id=event_id, record_kind=record_kind, record_ids=record_ids,
+            checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
 
     def observe_native_read(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, authorization_event_id, reads, unavailable_ids):
+            expected_revision, expected_attempt, event_id, authorization_event_id, reads, unavailable_ids,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_reads import observe_read
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             producer=observe_read, event_id=event_id, authorization_event_id=authorization_event_id,
-            reads=reads, unavailable_ids=unavailable_ids)
+            reads=reads, unavailable_ids=unavailable_ids, checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
 
     def authorize_pending_build_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
