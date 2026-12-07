@@ -692,5 +692,62 @@
       "app_clones_cleaned_up": true
     },
     "limits": "Fixed synthetic responses, local writer-off runs and ordinary reopen controls. These controls prove the removed full decode and SELECTs. They leave the final cohort and production latency open."
+  },
+  "shared_selected_graph_read": {
+    "pr": "6246",
+    "head": "95873e577453d49139f7294ff94630c8b4cf226b",
+    "executable_head": "5e806b904452b6c0697df6d5644a942bd483c967",
+    "stack_base": "53c4daaa6ff601e6d0375a7e0f3cf70608da644c",
+    "held_runtime_parent": "ad71f8369f6f5395c75ce3e11111701f2cf20c50",
+    "held_runtime_candidate": "e2ec7b66394c69a82b96e0b0fcc27aaf967ccf6a",
+    "held_verification_commit": "ce803bba1bd6ef127b69535244aa422886c2af37",
+    "held_verification_tree": "ad15a454b840c9b3ccdb3d6a87f4f3445b83780c",
+    "fixture_source_revision_both_arms": "ad71f8369f6f5395c75ce3e11111701f2cf20c50",
+    "matched_packets": [
+      {
+        "kind": "jev",
+        "sha256": "535a89628a71fa47cdc11ea6634bada350d70e47a3c482f436a701c8529244fb",
+        "utf8_bytes": 986
+      },
+      {
+        "kind": "jev",
+        "sha256": "81112c84ccde9c18235b5e52620348eee250f4329eff64c63f62159d69c5cc05",
+        "utf8_bytes": 7005
+      },
+      {
+        "kind": "writer",
+        "sha256": "dc92abe46870bd549815f38b9f6c83ed07b970fe0a78b1c4043fcd1d82abea6a",
+        "utf8_bytes": 7277
+      }
+    ],
+    "parent": {
+      "app_elapsed_ms": 36.401,
+      "counts": {
+        "turn_decode_validation": 4,
+        "sql_select": 62,
+        "commit": 4,
+        "sql_mutation": 8
+      },
+      "turn_deep_copies": 0,
+      "trace_to_local_writer_authorization_ms": 769.933
+    },
+    "candidate": {
+      "app_elapsed_ms": 27.049,
+      "counts": {
+        "turn_decode_validation": 0,
+        "sql_select": 56,
+        "commit": 4,
+        "sql_mutation": 8
+      },
+      "turn_deep_copies": 0,
+      "trace_to_local_writer_authorization_ms": 762.976
+    },
+    "focused_checks": {
+      "exact_head_passed": 6,
+      "held_runtime_passed": 8,
+      "held_final_reopen_and_partial_outcome_passed": 2,
+      "app_clones_cleaned_up": true
+    },
+    "comparison_limits": "Fixed responses and writer transport off. The first unpinned comparison varied Play context and assertion order and is excluded from packet parity and the matched elapsed results. The pinned comparison stabilizes fixture identities and keeps the same fixture source in both arms. Serving latency and final production cohort remain open."
   }
 }
