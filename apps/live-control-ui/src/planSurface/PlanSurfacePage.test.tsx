@@ -4638,6 +4638,18 @@ it("does not restore a scene absent from the current Plan draft", async () => {
   expect(prepare).not.toHaveBeenCalled();
 });
 
+it("opens the selected Adventure's saved-session chooser explicitly", async () => {
+  mockSavedPlanForAgent(savedAgentPlanId, 7, 7, currentTwoScenePlanMarkdown);
+  const url = `/adventure?world=${worldId}&documentId=${savedAgentPlanId}`;
+  window.history.replaceState({}, "", url);
+  render(<SelectedWorldProvider locationSnapshot={url}><VerifiedPlanPage /></SelectedWorldProvider>);
+  fireEvent.click(await screen.findByRole("button", { name: "Saved sessions" }));
+  expect(window.location.pathname).toBe("/adventure");
+  expect(Object.fromEntries(new URLSearchParams(window.location.search))).toEqual({
+    world: worldId, plan: savedAgentPlanId, choose: "1", mode: "run",
+  });
+});
+
 it("opens the scene handed off from Run ahead of the previous Prep card", async () => {
   const { writePlanScenePosition } = await import("./planScenePosition");
   writePlanScenePosition(worldId, savedAgentPlanId, "scene:arrival");

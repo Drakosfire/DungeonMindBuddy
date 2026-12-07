@@ -49,7 +49,7 @@ import type { PlayRunContent } from "./playRunContentTypes";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
-import { useAdventureCardFocus, useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
+import { useAdventureCardFocus, useAdventureSelection, useWorkspacePrimaryNavigation } from "../chrome/WorkspacePrimaryNavigation";
 import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
 import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
@@ -571,7 +571,7 @@ function PlayChooser({
         <h1>{(initialPlanId ? example?.title || titles[initialPlanId] || linkedPlanTitle : null) || "Bring your next session to life"}</h1>
         <p className="play-welcome-intro">Run your game with scenes, read-alouds, images and Buddy beside you.</p>
         <p className="play-muted">Take scene notes and edit as you improvise. Your changes save to this session’s copy, keeping the Plan intact.</p>
-        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
+        {selectedWorldId ? <p className="play-welcome-plan"><a href={adventureHref("prep", new URLSearchParams({world:selectedWorldId, ...(initialPlanId ? {documentId:initialPlanId} : {})}))}>Open a Plan →</a><span>Prepare scenes, then press Play to begin a session.</span></p> : null}
         {continuityWarning ? <p role="alert" className="play-continuity-warning" data-testid="play-active-run-warning">{continuityWarning}</p> : null}
         <LocalPlaySetupHint message={continuityWarning ?? detail} />
       </header>
@@ -1108,6 +1108,7 @@ function PlayRuntimePage() {
       : null;
   const admittedRun = v2Deck?.run ?? null;
   const adventureRun = admittedRun?.schema_version === "dmb_world_play_run_record_v2" ? admittedRun : null;
+  const adventureNavigation = useWorkspacePrimaryNavigation();
   useAdventureSelection(adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null, adventureRun?.run_id);
   const sessionCopyIdentity = v2Deck?.effectiveContent
     ? JSON.stringify([v2Deck.effectiveContent.world_id, v2Deck.effectiveContent.run_id, v2Deck.effectiveContent.origin])
@@ -1279,6 +1280,8 @@ function PlayRuntimePage() {
               data-testid="play-session-copy-agent-notice">{"Save your session changes before asking Buddy. Buddy will use the saved session copy and current-scene notes."}</p>
           ) : null}
           <PlayCurrentMomentCockpit
+            onStopPlay={adventureRun ? adventureNavigation?.stopPlay : undefined}
+            stopPlayDisabled={sessionCopyBlocked || tableHeld || mutationStatus !== "idle"}
             onInspectedSceneChange={onInspectedSceneChange}
             initialInspectedSceneId={initialInspectedSceneId}
             onCardFocusChange={updateCardHint}

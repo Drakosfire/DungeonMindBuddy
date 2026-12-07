@@ -645,8 +645,8 @@ describe("canonical local guest entry", () => {
     render(<App />);
     expect(await screen.findByRole("link", { name: "Explore the graph" })).toHaveAttribute("href", "/graph");
     expect(screen.getByRole("link", { name: "Read the sources" })).toHaveAttribute("href", "/build");
-    expect(screen.getByRole("link", { name: "Open Adventure Prep" })).toHaveAttribute("href", "/adventure");
-    expect(screen.getByRole("link", { name: "Open Adventure Run" })).toHaveAttribute("href", "/adventure?mode=run");
+    expect(screen.getByRole("link", { name: "Open the adventure" })).toHaveAttribute("href", "/adventure");
+    expect(screen.queryByRole("link", { name: "Open Adventure Run" })).not.toBeInTheDocument();
   });
 
   it.each(["/", "/#buddy-about", "/#buddy-home-main"])("keeps Home and its introductory anchors public at %s", async location => {

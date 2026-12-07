@@ -1,3 +1,5 @@
+import { AdventureTransport, useWorkspacePrimaryNavigation } from "../../chrome/WorkspacePrimaryNavigation";
+import { SurfaceNavbarIconButton } from "../../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { RailResizeHandle } from "../../shared/RailResizeHandle";
 import { PartyLocations } from "../../worldContext/PartyLocations";
 import type { WorldContextReference } from "../../worldContext/worldContextReferences";
@@ -16,7 +18,7 @@ import {useGuidedTour,type TourDispatchScope} from '../../guidedTour/GuidedTour'
 import { SurfaceCardLayout } from "../../shared/SurfaceCardLayout";
 import { ContentsToggle } from "../../shared/Contents";
 import { CardSceneNavigation } from "../../shared/CardSceneNavigation";
-import { useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
+import { useCallback, useEffect, useId, useRef, useState, type ComponentProps, type KeyboardEvent } from "react";
 
 import {
   LiveApiError,
@@ -66,6 +68,8 @@ export interface PlayCurrentMomentCockpitProps {
   onSceneBodyTarget?: (target: HTMLDivElement | null) => void;
   onInspectedSceneChange?: (sceneId: string | null) => void;
   initialInspectedSceneId?: string | null;
+  onStopPlay?: () => void;
+  stopPlayDisabled?: boolean;
   onCardFocusChange?: (sceneId: string | null) => void;
 }
 
@@ -467,11 +471,17 @@ export function PlayCurrentMomentCockpit({
   onNoteUnsubmittedChange,
   onInspectedSceneChange,
   initialInspectedSceneId,
+  onStopPlay,
+  stopPlayDisabled,
   onCardFocusChange,
   onSceneBodyTarget,
   onPlanContextTarget,
   onSceneContextTarget,
 }: PlayCurrentMomentCockpitProps) {
+  const focusTransport = useWorkspacePrimaryNavigation()?.focusTransport;
+  const stopButtonRef = useCallback((button: HTMLButtonElement | null) => {
+    if (!stopPlayDisabled) focusTransport?.(button);
+  }, [focusTransport, stopPlayDisabled]);
   const contextRailId = useId();
   const [contextExpanded, setContextExpanded] = useState(true);
   const guidance=useGuidedTour();
@@ -1096,6 +1106,15 @@ export function PlayCurrentMomentCockpit({
         {worldOwnedRun && (workspaceKind === "scene-inspect" || (workspaceKind === "current" && (activeFork || currentScene))) &&
           <WorldContextRailToggle expanded={contextExpanded} controls={contextRailId}
             onToggle={() => setContextExpanded(value => !value)} />}
+        <AdventureTransport>
+        {onStopPlay && <SurfaceNavbarIconButton ref={stopButtonRef} icon="stop" label="Stop play"
+          disabled={stopPlayDisabled} onClick={onStopPlay} />}
+        <SurfaceNavbarIconButton icon="reset" label="Reset to opening card" disabled={!deck.beats.some(beat => beat.scenes.length)}
+          onClick={() => {
+            const root = deck.beats.find(beat => beat.scenes.length)?.scenes[0];
+            if (root) openInspect(root);
+          }} />
+        </AdventureTransport>
         <CardSceneNavigation scenes={deck.beats.flatMap(beat => beat.scenes)} sceneId={inspectedScene?.id ?? currentScene?.id ?? null}
             hidden={workspaceKind !== "current" && workspaceKind !== "scene-inspect"}
             onSelect={id => { const scene = sceneInAnyBeat(deck, id); if (scene) openInspect(scene); }} />
