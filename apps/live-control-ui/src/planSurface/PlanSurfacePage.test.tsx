@@ -4541,7 +4541,7 @@ it("publishes Rules Lookup from the actual native managed Plan and preserves wri
   const toolbox = controls.getByRole("button", { name: "Toolbox", exact: true });
   expect(toolbox).toHaveAttribute("data-guided-control", "image");
   fireEvent.click(toolbox);
-  expect(await screen.findByRole("heading", { name: "Plan Toolbox" })).toBeInTheDocument();
+  expect(await screen.findByRole("heading", { name: "Adventure Toolbox" })).toBeInTheDocument();
   expect(document.querySelectorAll('[data-guided-control~="image"]')).toHaveLength(1);
   expect(document.querySelector('[data-guided-control~="image"]')).toBe(toolbox);
   const tools = within(screen.getByRole("navigation", { name: "Toolbox tools" }));

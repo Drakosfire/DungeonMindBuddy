@@ -7,7 +7,7 @@ import {RunStateTourObservations} from '../guidedTour/RunObservations';
 import {PlayTourObservation} from '../guidedTour/OwnerObservations';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
 import {TABLE_TOOL,TABLE_PROJECTION,TABLE_BINDING_ID,pendingTableKey,usePreparedTablesProjection,type PreparedTablesBinding} from "../preparedTables/preparedTablesProjection";
-import {COMBAT_TOOL, COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
+import {COMBAT_PROJECTION, useCombatProjection} from "../combat/combatProjection";
 import { RULES_LOOKUP_TOOL, RULES_LOOKUP_PROJECTION, useRulesLookupProjection } from "../rulesLookup/rulesLookupProjection";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
@@ -50,6 +50,8 @@ import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentC
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
 import { AppChrome } from "../chrome/AppChrome";
 import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
+import { ADVENTURE_SCENE_ENCOUNTER_TOOL, AdventureToolboxAction } from "../shared/AdventureToolboxAction";
+import { STATBLOCK_WORKBENCH_PROJECTION, STATBLOCK_WORKBENCH_TOOL, useStatblockWorkbenchProjection } from "../statblocks/statblockWorkbenchProjection";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
 import type { RunbookMutationStatus } from "./currentMoment/playRunMutation";
@@ -294,6 +296,7 @@ function PlaySurfacePublisher({
 }) {
   const activeForkId = admittedRun?.progress.active_fork_id;
   const conversationBlocked = sessionCopy || Boolean(activeForkId);
+  const showStatblocks = Boolean(admittedRun) && !guestBuildActive();
   const authority = useMemo(
     () => playPublicationAuthority({ admittedRun, runQuery }),
     [admittedRun, runQuery],
@@ -317,10 +320,12 @@ function PlaySurfacePublisher({
       ...agentContextContribution,
       ambientSummary: sessionCopy ? "Play session copy · Agent context unavailable" : authority.ambientSummary,
     },
-    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [{ ...COMBAT_TOOL, label: "Scene encounter" }] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
-    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
+    tools: [RULES_LOOKUP_TOOL, ...(!activeForkId ? [ADVENTURE_SCENE_ENCOUNTER_TOOL] : []),
+      ...(showStatblocks ? [STATBLOCK_WORKBENCH_TOOL] : []), ...(preparedTables ? [TABLE_TOOL] : []), ...(onImagesSlot ? [playImagesTool] : [])],
+    projections: [RULES_LOOKUP_PROJECTION, COMBAT_PROJECTION, ...(showStatblocks ? [STATBLOCK_WORKBENCH_PROJECTION] : []),
+      ...(preparedTables ? [TABLE_PROJECTION] : []), ...(onImagesSlot ? [playImagesProjection] : [])],
     projectionBindings: preparedTables ? [{id:TABLE_BINDING_ID,value:preparedTables}] : [],
-  }), [authority, agentContextContribution, sessionCopy, activeForkId, preparedTables, onImagesSlot]);
+  }), [authority, agentContextContribution, sessionCopy, activeForkId, showStatblocks, preparedTables, onImagesSlot]);
 
   usePublishWorldPlayConversation(!conversationBlocked && contentBasis != null && admittedRun?.schema_version === "dmb_world_play_run_record_v2"
     ? {
@@ -353,14 +358,14 @@ function PlaySurfacePublisher({
 
   usePublishSurfaceInteraction(publication);
   useRulesLookupProjection("play", true);
+  useStatblockWorkbenchProjection("play");
   const runEncounterContext=useMemo(()=>!activeForkId&&admittedRun?.schema_version==='dmb_world_play_run_record_v2'&&currentMoment?.sceneId?{
     worldId:admittedRun.world_id,runId:admittedRun.run_id,sceneId:currentMoment.sceneId,sceneTitle:currentMoment.sceneTitle??'Scene',tourRun:runPins(admittedRun),
   }:null,[activeForkId,admittedRun,currentMoment?.sceneId,currentMoment?.sceneTitle]);
   useCombatProjection("play", true,runEncounterContext);
   usePreparedTablesProjection();
   usePublishAgentSurfaceContext(agentContext);
-  const { activateProjectionTool, setPaneOpen, active, close, registerProjectionCatalog } = useAgentInteraction();
-  const toolboxOpen = active?.kind === "tool";
+  const { activateProjectionTool, setPaneOpen, registerProjectionCatalog } = useAgentInteraction();
   useEffect(() => {
     if (!onImagesSlot) return;
     return registerProjectionCatalog({
@@ -375,10 +380,7 @@ function PlaySurfacePublisher({
   ]}:null);
   return (
     <PlaySurfaceContext id="play-scene-tools" order={20} identity={publication.identity}>
-      <SurfaceContextAction type="button" aria-expanded={toolboxOpen}
-        onClick={() => { if (toolboxOpen) close(); else void activateProjectionTool(RULES_LOOKUP_TOOL.id); }}>
-        Toolbox
-      </SurfaceContextAction>
+      <AdventureToolboxAction />
     </PlaySurfaceContext>
   );
 }
