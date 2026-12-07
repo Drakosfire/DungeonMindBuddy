@@ -2097,5 +2097,104 @@
       "independent_review": "Exact-head Codex review found no actionable issues. A dedicated externally authorized no-draft trace-start case remains outside this run.",
       "owned_app_cleaned_up": true
     }
+  },
+  "held_q06_scale": {
+    "historical_q06": {
+      "capture": "recap-integrated-5924-prepared/captures/Q06/Q06/context-stop.json",
+      "capture_sha256": "12ed0dd3c361db87a400997a2e5cd8f39f14a1534526069fde5818153e14d9ab",
+      "ballot_sequence": 24,
+      "next_ballot_sequence": 126,
+      "counts_selected": {
+        "native-direct-source": 29,
+        "native-body": 35,
+        "saved-authored-page": 2
+      },
+      "saved_pages": 2,
+      "direct_outcomes": 29,
+      "direct_available": 25,
+      "direct_without_excerpt": 4,
+      "body_outcomes": {
+        "markdown_sections_v1": 3,
+        "native_published_recap_passage_v1": 16
+      },
+      "limits": "The 35 selected passages are votes. The ledger contains 19 distinct successful body observations in this window. The count does not assign a cause to each other selected handle."
+    },
+    "held_synthetic_ordinary_build": {
+      "commit": "dc37f05e2d98fdfd7411fb827d26b3b7a2d01f8e",
+      "tree": "977cdad46869cc0c3e801b6b93b21c3eca96f329",
+      "core_fixture_commit": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+      "reproduction": "Use publication_lane and install_recap_passage_reader from tests/test_native_direct_source_selection.py and the ordinary _fresh_case POST from tests/test_surface_native_build_ordinary.py. Publish 29 distinct labeled synthetic recaps with two proper spans each. Give each one matching bridge evidence and an unrelated paragraph. Publish one Worldbuilding Markdown document with 19 independently matching Field note sections and an unmatched preface. Set DMB_SHARED_RETRIEVAL_SAVED_PAGES=1 and add the two optional Worldbuilding pages. The fixed Jev response selects lexical discovery, then votes to include only the 29 fixture direct recap offers, 19 Field note sections, and two optional pages with finish-if-selected-reads-succeed. Use ContextCapture with a guarded local writer sink. Instrument the repository Turn decode, Turn deep copy and Core term adapter calls until writer-ready. Compare each body interval with the originally published fixture bytes and verify its digest in durable observation and writer packet order.",
+      "local_fixture": "out/held-q06-shape/test_q06_shape.py",
+      "fixture_sha256": "920f38b8e2e7ed431b133ebe34411ad8d558f0c5d7fcde02b9931a825dcfe13a",
+      "local_result": "out/held-q06-shape/result.json",
+      "result_sha256": "863974ba575a4cbc72488947decc28c0855f7495ef089f31cfa4f7cdb704c1d2",
+      "counts_selected": {
+        "native-direct-source": 29,
+        "native-body": 19,
+        "saved-authored-page": 2
+      },
+      "direct_available": 29,
+      "body_available": 19,
+      "whole_turn_decodes_through_writer_ready": 1,
+      "full_turn_copies_through_writer_ready": 0,
+      "decoded_operations": [
+        "durable_turn_claim"
+      ],
+      "jev_requests": 3,
+      "jev_request_sha256_in_order": [
+        "cbe1b7b55191aa8ddbeb7844d38af41dccdefa252a6b032f5a9df74550078471",
+        "b2c452b349cbe622a15c89cf4647e8c87f04eb809078979043e196732e44fd2f",
+        "f47574ce09e6156f2bf8e72181f872db44597dec958f461dfd5de31400df3f43"
+      ],
+      "writer_bytes": 23322,
+      "writer_sha256": "40ad23af7d93940bf7e4160c1f2a8e280ad3cf15229afd0c71a5172d447dbcca",
+      "source_byte_comparisons": 48,
+      "writer_excerpts_in_observation_order": 48,
+      "app_scopes": 38,
+      "app_commit_tags": 44,
+      "app_select_tags": 448,
+      "acquisition_scopes": [
+        {
+          "operation": "read_pending_app_pages",
+          "commits": 1,
+          "select_tags": 17,
+          "full_turn_decodes": 0
+        },
+        {
+          "operation": "authorize_native_direct_sources",
+          "commits": 1,
+          "select_tags": 16,
+          "full_turn_decodes": 0
+        },
+        {
+          "operation": "observe_native_direct_sources",
+          "commits": 1,
+          "select_tags": 16,
+          "full_turn_decodes": 0
+        },
+        {
+          "operation": "observe_native_body_reads",
+          "commits": 1,
+          "select_tags": 17,
+          "full_turn_decodes": 0
+        }
+      ],
+      "direct_recap_term_calls": 29,
+      "direct_recap_term_pins_per_call": 2,
+      "earlier_lexical_term_calls": 1,
+      "recap_passage_open_sizes": [
+        29
+      ],
+      "post_to_writer_ready_ms_diagnostic": 1219.999,
+      "earlier_local_valid_run_ms": 1164.132,
+      "failures_retained": "The first fixture attempts used an operation outside the offered global criteria. After using valid per-candidate votes, all 29 direct grants settled unavailable when the synthetic recaps contained no matching terms. That case still opened the 19 requested non-recap sections and reached writer-ready. The reported successful control adds matching terms to the recap fixtures. It uses the same runtime.",
+      "unavailable_variant": {
+        "unavailable_direct": 29,
+        "available_body": 19,
+        "writer_bytes": 13808
+      },
+      "limits": "The 19 selected sections in this fixture are Worldbuilding. Historical Q06 captured 16 published recap and three Markdown sections after 35 passage votes. The in-memory Core adapter counts calls and verifies bytes, without measuring PostgreSQL term-search cost. The local writer transport stops before a saved answer; byte comparisons are against fixture sources. Exact saved citation reopening is independently covered by the ordinary mixed Build and direct recap tests. Independent fixture runs have different request hashes, so their wall times do not estimate a speedup. No paid provider calls, Gold, production access, or registered cohort inference.",
+      "owned_app_cleaned_up": true
+    }
   }
 }

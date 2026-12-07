@@ -195,7 +195,7 @@ Delete unearned work. Reuse still-valid proofs and relevant evidence. Batch or o
 **Shipped progress.** The earlier isolated Q06 paid **18 commits and 192 ms** in progress scopes. Graph and source progress now derive from grants and outcomes. Keep zero standalone progress commits, live activity during reads, and accurate partial history after reload. [Graph rollout](https://github.com/Drakosfire/DungeonMindBuddy/pull/6092#issuecomment-7441527640) · [Source rollout](https://github.com/Drakosfire/DungeonMindBuddy/pull/6095#issuecomment-7441947956) · [Readback owner](../../src/application_state/agent_conversation/native_replay.py)
 
 1. **Carry the admitted Turn through the remaining Plan and Play Jev appends.** #6195 recorded two full decodes per generic Plan authorization and three at Plan work selection, which took **2.307 s**. The Play saved-scene control decoded twice at each opening write. The held stack removes redundant readbacks and carries the Play opening and later acquisition checkpoints. On the measured ordinary Plan discussion path, [#6230](https://github.com/Drakosfire/DungeonMindBuddy/pull/6230) starts the shared checkpoint at intent authorization. That initial lock still decodes the claimed Turn once. The SDK outcomes, intent observation and Graph-need authorization reuse it. [#6229](https://github.com/Drakosfire/DungeonMindBuddy/pull/6229) extends that proof through the Graph decision and settlement. Keep one private typed prefix per active attempt. Guard current pointer, claim, access, and exact checkpoint, then advance after commit acknowledgement. Require zero routine full reloads after admission at each restored boundary on an uninterrupted Q06-shaped turn. Count copies separately and retain recovery from the committed checkpoint. [Live evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6195#issuecomment-7461553949) · [State ownership](../Design/DECISION-action-and-retrieval.md#keep-the-admitted-prefix-in-memory-between-steps)
-2. **Finish same-ballot batching where compatible reads still split.** One earlier Q06 ballot covered **two saved pages, 29 direct-source reads, and 19 body passages that opened**. Use the shared producers and count the remaining duplicate locks, decodes, checks, and commits against exact ordered evidence. Keep grants before I/O and exact pins, access, and per-item outcomes after I/O, including partial failures. [Selected-read dispatcher](../../apps/live_control_server/services/plan_jev_driver.py)
+2. **Finish same-ballot batching where compatible reads still split.** The earlier Q06 ballot selected **two saved pages, 29 direct sources, and 35 passage handles**. Both pages, 25 direct recap passages, and 19 selected passages opened. Use the shared producers and count remaining duplicate locks, decodes, checks, and commits against exact ordered evidence. Keep grants before I/O and exact pins, access, and per-item outcomes after I/O, including partial failures. [Selected-read dispatcher](../../apps/live_control_server/services/plan_jev_driver.py) · [Retained selection counts](../Reports/evidence/shared-retrieval-held-composition.json)
 3. **Remove repeated prefix proofs where they still run.** Reuse the guarded checkpoint and validate new grant events against the admitted prefix. Keep refusal on changed pointer, attempt, revision, access, or expiry. Count whole-Turn hashes, copies, and decodes. [Saved-page and grant owner](../../src/application_state/agent_conversation/service.py) · [Earlier SDK-entry comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/6061#issuecomment-7440048613)
 
 The Q06 counts describe the isolated run. [#6058](https://github.com/Drakosfire/DungeonMindBuddy/pull/6058#issuecomment-7439894309) subsequently removed the duplicate protected response on live Build. Keep the exact response that selection verifies. Use short fixed-response checks with exact request and writer bytes, ordered evidence, citation reopens and the changed failure boundary. The passage and final production gates still apply.
@@ -375,6 +375,28 @@ packet matched. The ordinary test reopens that passage exactly and refuses
 closure with an unfulfilled page. Both recovery boundaries passed on the
 held composition. Serving latency and cohort coverage remain open.
 [#6251](https://github.com/Drakosfire/DungeonMindBuddy/pull/6251) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
+
+**Q06-scale Build check.** One synthetic ordinary ballot on `dc37f05e2d98`
+opened two saved pages, 29 bounded recap passages through direct reads, and
+19 exact Worldbuilding sections. The run decoded the Turn once at claim,
+with zero full Turn reloads after claim and zero full copies through
+writer-ready. The four acquisition commits covered the pages, direct grants,
+direct outcomes with the passage grants, and passage outcomes with closure.
+The 23,322-byte writer packet contained all 48 source excerpts in durable
+observation order, and each excerpt matched its fixture bytes and digest.
+This writer-off check uses synthetic material and Core's in-memory adapter.
+The retained Q06 corpus and serving latency still need their registered checks.
+[Pins, counters, and reproduction](../Reports/evidence/shared-retrieval-held-composition.json)
+
+**Next Core boundary.** The Q06-scale check counted one 29-slot recap
+passage open and **29 separate term searches** to choose those passages.
+The pinned Core API can admit the fixture's 58 candidate pins within its
+count bound. Compare batching only recaps with identical effective terms
+under the same fresh scope. Preserve exact per-recap rank and tie order, all
+candidate and byte limits, current access, and ordered fallback on incomplete
+responses. Measure Core SQL and foreground time with the PostgreSQL adapter
+and require exact provisional choices, writer bytes, and citation reopening.
+[Current nomination owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py) · [Pinned Core search](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/application/vnext/native_source_access.py#L562)
 
 **Pinned registered reference.** Isolated ordinary Build on `80a5e9daf38`
 reached **15/15 packets, 72/72 evidence items, 3,526 exact reopens, and a
