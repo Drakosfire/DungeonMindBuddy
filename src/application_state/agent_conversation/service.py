@@ -382,7 +382,7 @@ def _detach_retrieval_suffix(updated, runtime_view):
 
 
 def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_id,
-                         revision, attempt, event, *, selected_graph_read=None):
+                         revision, attempt, event, *, selected_read=None):
     from .native_execution import NATIVE_PLAN_ACTION_TYPES, NativePlayActionV1, SurfaceNativeExecutionV1
     from .native_play_source_settlement import NativePlaySourceSettledV1, NativePlaySourceStartedV1
     from .native_retrieval import NativePlayIntentSelectedV1, NativeRetrievalAuthorizedV1
@@ -399,26 +399,8 @@ def _take_jev_checkpoint(handoff, runtime_view, world_id, conversation_id, turn_
             or not execution.events):
         return None
     events = execution.events
-    if selected_graph_read is not None:
-        from .native_plan_assertions import (
-            NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1,
-            NativePlanAssertionReadObservedV2,
-        )
-        from .native_plan_statements import NativePlanStatementReadAuthorizedV1, NativePlanStatementReadObservedV1
-        from .native_reads import authorize_read
-        from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
-
-        prior = events[-1]
-        if selected_graph_read.producer is authorize_read:
-            compatible = type(prior) in (
-                NativeRetrievalSelectedV1, NativeRetrievalSelectedV2,
-                NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1,
-                NativePlanAssertionReadObservedV2,
-            )
-        else:
-            compatible = (type(prior) in (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1)
-                          and prior.event_id == selected_graph_read.arguments['authorization_event_id'])
-        return owned if compatible else None
+    if selected_read is not None:
+        return owned if selected_read.follows_selected_checkpoint(events[-1]) else None
     if type(execution.policy.action) is NativePlayActionV1:
         prior = events[-1]
         if type(event) is NativePlaySourceStartedV1:
@@ -2311,12 +2293,12 @@ class AgentConversationService:
             and type(_runtime_view.graph_context_execution) is SurfaceNativeExecutionV1
             and type(_runtime_view.graph_context_execution.policy.action) is NativePlayActionV1
         )
-        from .native_reads import _NativeReadOperation, authorize_read, observe_read
+        from .native_reads import _NativeReadOperation
 
-        selected_graph_read = None
+        selected_read = None
         if (type(native_source_materializer) is _NativeReadOperation
-                and native_source_materializer.producer in (authorize_read, observe_read)):
-            selected_graph_read = native_source_materializer
+                and native_source_materializer.carries_selected_checkpoint):
+            selected_read = native_source_materializer
         opening_checkpoint = None
         jev_checkpoint = None
         if type(_checkpoint_handoff) is NativeCheckpointHandoff and type(event) is BuildRequestedWorkResolutionV1:
@@ -2328,10 +2310,10 @@ class AgentConversationService:
                 opening_checkpoint = owned
         elif (type(self) is AgentConversationService and type(_checkpoint_handoff) is NativeCheckpointHandoff
                 and (native_selection or type(event) is ProviderOutcomeEventV1 or play_preparation_step
-                     or selected_graph_read is not None)):
+                     or selected_read is not None)):
             jev_checkpoint = _take_jev_checkpoint(
                 _checkpoint_handoff, _runtime_view, world_id, conversation_id, turn_id,
-                expected_revision, expected_attempt, event, selected_graph_read=selected_graph_read,
+                expected_revision, expected_attempt, event, selected_read=selected_read,
             )
         measure = _measure or (lambda _name: nullcontext())
         if _connection is not None:
@@ -2826,8 +2808,8 @@ class AgentConversationService:
             # Materialize only after every existing owner/Rules writer fence.
             source_batch = None
             if native_source_materializer is not None:
-                if selected_graph_read is not None and jev_checkpoint is not None:
-                    event = selected_graph_read.materialize_admitted(conn, turn)
+                if selected_read is not None and jev_checkpoint is not None:
+                    event = selected_read.materialize_admitted(conn, turn)
                 else:
                     event = self._materialize_execution_source(native_source_materializer, conn, turn)
                 if type(event) is NativeReadBatchConcludedV1:
@@ -2876,7 +2858,7 @@ class AgentConversationService:
                 if any(known):
                     if not all(known) or any(prior != item for prior, item in zip(known, produced)):
                         raise ApplicationStateConflictError("Native source events were partially reused or changed")
-                    return (_runtime_view if selected_graph_read is not None and jev_checkpoint is not None
+                    return (_runtime_view if selected_read is not None and jev_checkpoint is not None
                             else turn), False
                 if source_batch is not None:
                     event = source_batch[-1]
@@ -2970,9 +2952,12 @@ class AgentConversationService:
                     from .native_execution import _validate_owned_context_binding
 
                     with storage_phase("execution_validation"), measure("first_jev_send_prospective_validation"):
-                        owned_event = type(event).model_validate(event.model_dump(mode="python", by_alias=True))
+                        owned_suffix = [
+                            type(item).model_validate(item.model_dump(mode="python", by_alias=True))
+                            for item in events[len(execution.events):]
+                        ]
                         updated_execution = _validate_owned_context_binding(turn.graph_context_receipt,
-                            execution.model_copy(update={"events": [*execution.events, owned_event]}))
+                            execution.model_copy(update={"events": [*execution.events, *owned_suffix]}))
                 elif type(execution) in (SurfaceNativeExecutionV1, BuildPendingExecutionV1):
                     with measure("first_jev_send_prospective_validation"):
                         updated_execution = self._bind_execution_append(turn.graph_context_receipt,

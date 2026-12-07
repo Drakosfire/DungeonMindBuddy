@@ -67,6 +67,36 @@ class _NativeReadOperation:
             return "source"
         return None
 
+    @property
+    def carries_selected_checkpoint(self):
+        from .native_batch_completion import conclude_selected_batch
+
+        return self.producer in (
+            authorize_read, observe_read, authorize_direct_sources_locked,
+            observe_direct_sources_locked, conclude_selected_batch,
+        )
+
+    def follows_selected_checkpoint(self, prior):
+        from .build_related_pages import RelatedPageRead
+        from .native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1
+        from .native_plan_assertions import (
+            NativePlanAssertionReadAuthorizedV1, NativePlanAssertionReadObservedV1,
+            NativePlanAssertionReadObservedV2,
+        )
+        from .native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+
+        if self.producer is observe_read:
+            return (type(prior) in (NativePlanStatementReadAuthorizedV1, NativePlanAssertionReadAuthorizedV1)
+                    and prior.event_id == self.arguments['authorization_event_id'])
+        if self.producer is observe_direct_sources_locked:
+            # The group producer checks the exact issued grant sequence and order.
+            return type(prior) is NativeDirectSourceAuthorizedV1
+        return type(prior) in (
+            NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, RelatedPageRead,
+            NativePlanStatementReadObservedV1, NativePlanAssertionReadObservedV1,
+            NativePlanAssertionReadObservedV2, NativeDirectSourceObservedV1,
+        )
+
     def materialize_admitted(self, conn, turn):
         """Use only the already guarded binding for this closed producer."""
         from .native_execution import _locked_native_read_turn

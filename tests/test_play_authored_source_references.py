@@ -1348,6 +1348,15 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert len(selections) == expected_decisions
         assert all('turn_decode_validation' not in metrics and metrics['commit']['count'] == 1
                    for metrics in [*outcomes[:2 * expected_decisions], *selections])
+    if mode == "automatic":
+        source_scopes = [row for row in logged["app_storage"] if row["operation"] in {
+            "authorize_native_direct_sources", "observe_native_direct_sources", "conclude_native_read_batch",
+        }]
+        assert [row["operation"] for row in source_scopes] == [
+            "authorize_native_direct_sources", "observe_native_direct_sources", "conclude_native_read_batch",
+        ]
+        assert all("turn_decode_validation" not in row["metrics"]
+                   and row["metrics"]["commit"]["count"] == 1 for row in source_scopes)
     openings=[json.loads(call.content) for call in decisions.calls
               if 'requested_work' in json.loads(call.content)['questions']]
     assert len(openings) == 1
@@ -1670,6 +1679,46 @@ def test_play_graph_core_failure_keeps_grant_without_reposting(
     with pytest.raises(agent_turn_service.AgentTurnServiceError):
         execute(body, **options)
     assert len(grants) == 1
+
+
+@pytest.mark.parametrize("boundary", ["grant", "observation", "closure"])
+def test_play_direct_source_checkpoint_refuses_replaced_marker(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request, boundary,
+):
+    from application_state.agent_conversation import AgentConversationService, repository
+    from application_state.agent_conversation.native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+
+    guard = repository.guard_retrieval_checkpoint
+    refused = []
+    predecessors = {
+        "grant": (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2),
+        "observation": (NativeDirectSourceAuthorizedV1,),
+        "closure": (NativeDirectSourceObservedV1,),
+    }[boundary]
+
+    def replace_marker(conn, turn, image):
+        events = turn.graph_context_execution.events
+        if type(events[-1]) not in predecessors:
+            return guard(conn, turn, image)
+        refused.append((turn.world_id, turn.turn_id, list(events)))
+        with conn.transaction(force_rollback=True):
+            assert conn.execute(
+                "UPDATE agent.plan_execution_checkpoint SET event_count=event_count WHERE turn_id=%s",
+                (turn.turn_id,),
+            ).rowcount == 1
+            return guard(conn, turn, image)
+
+    monkeypatch.setattr(repository, "guard_retrieval_checkpoint", replace_marker)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    [(world_id, turn_id, events)] = refused
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"interrupted", "failed"} and reopened.completion is None
+    assert reopened.graph_context_execution.events == events
 
 
 def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(
