@@ -1540,6 +1540,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
     def claim_build_with_draft(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, lease_seconds: int, draft: Any,
+        checkpoint_handoff: NativeCheckpointHandoff | None = None, runtime_view: Turn | None = None,
     ) -> tuple[Any, tuple[Any, Any] | None]: ...
 
     def settle_build_native_query(
@@ -2651,6 +2652,8 @@ class _PolicyExecutionAdapter:
             list(receipt.assembled_input.dispatched_evidence_ref_ids),
         ))
         assert self.turn is not None
+        from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+        from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
         from application_state.agent_conversation.native_context import is_semantic_build_input
 
         capture = None
@@ -2662,6 +2665,13 @@ class _PolicyExecutionAdapter:
             and is_semantic_build_input(self.turn.graph_context_receipt)
             and not self.turn.graph_context_execution.events
         )
+        if type(self.service) is AgentConversationService and (
+            plan_request_dialogue is not None or type(plan_jev_request) is NativePlayIntentDecisionInputV1
+            or type(self.pending_build_access) is PendingBuildWorldAccess
+        ):
+            opening_handoff = NativeCheckpointHandoff()
+        handoff_fields = ({'checkpoint_handoff': opening_handoff, 'runtime_view': self.turn}
+                          if opening_handoff is not None else {})
         measure_storage = getattr(self.trace, "measure_app_storage", nullcontext)
         with (
             self.trace.phase("durable_turn_claim") if self.trace is not None else nullcontext(),
@@ -2670,22 +2680,12 @@ class _PolicyExecutionAdapter:
             if capture_with_claim:
                 claim, capture = self.service.claim_build_with_draft(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
-                    expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
+                    expected_revision=self.turn.revision, lease_seconds=120, draft=draft, **handoff_fields,
                 )
             else:
-                from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
-                from application_state.agent_conversation.jev_retrieval_contract import NativePlayIntentDecisionInputV1
-
-                if type(self.service) is AgentConversationService and (
-                    plan_request_dialogue is not None or type(plan_jev_request) is NativePlayIntentDecisionInputV1
-                    or type(self.pending_build_access) is PendingBuildWorldAccess
-                ):
-                    opening_handoff = NativeCheckpointHandoff()
                 claim = self.service.claim_turn(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
-                    expected_revision=self.turn.revision, lease_seconds=120,
-                    **({'checkpoint_handoff': opening_handoff, 'runtime_view': self.turn}
-                       if opening_handoff is not None else {}),
+                    expected_revision=self.turn.revision, lease_seconds=120, **handoff_fields,
                 )
         if claim.disposition != "claimed":
             raise AgentTurnServiceError(

@@ -247,6 +247,113 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         assert step["metrics"]["commit"]["count"] == 1
 
 
+@pytest.mark.parametrize('obstruction', [
+    None, 'replaced_root', 'capture_rollback', 'capture_before', 'capture_after', 'external_authorization',
+])
+def test_working_draft_opening_uses_the_committed_capture(lane, tmp_path, monkeypatch, obstruction):
+    from application_state.agent_conversation import repository
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateIntegrityError
+    from apps.live_control_server.services import agent_turn_trace
+
+    traces, draft_ids, blocked, external_checks = [], [], [], []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
+    claim = AgentConversationService.claim_build_with_draft
+
+    def observe_claim(service, *args, **kwargs):
+        if obstruction == 'external_authorization':
+            with monkeypatch.context() as patch:
+                patch.setattr(service, '_authorize_transaction',
+                    lambda conn, *, read_only: external_checks.append(read_only))
+                receipt, capture = claim(service, *args, **kwargs)
+            assert kwargs['checkpoint_handoff'].fresh_retrieval_claim is None
+            return receipt, capture
+        receipt, capture = claim(service, *args, **kwargs)
+        owned, _ = kwargs['checkpoint_handoff'].fresh_retrieval_claim
+        assert owned == receipt.turn and owned is not receipt.turn
+        (private_event,) = owned.graph_context_execution.events
+        (runtime_event,) = receipt.turn.graph_context_execution.events
+        assert private_event == runtime_event and private_event.record is not runtime_event.record
+        assert capture[1] == private_event.record
+        draft_ids.append(private_event.event_id)
+        return receipt, capture
+
+    monkeypatch.setattr(AgentConversationService, 'claim_build_with_draft', observe_claim)
+    if obstruction == 'replaced_root':
+        guard = repository.guard_fresh_retrieval_claim
+
+        def replace_capture(conn, turn, version):
+            (event,) = turn.graph_context_execution.events
+            assert draft_ids == [event.event_id]
+            with conn.transaction(force_rollback=True):
+                assert conn.execute('UPDATE agent.turn SET updated_at=updated_at WHERE turn_id=%s',
+                                    (turn.turn_id,)).rowcount == 1
+                blocked.append(turn.turn_id)
+                return guard(conn, turn, version)
+
+        monkeypatch.setattr(repository, 'guard_fresh_retrieval_claim', replace_capture)
+    elif obstruction in {'capture_rollback', 'capture_before', 'capture_after'}:
+        acknowledge = repository.acknowledge_inline_execution_append
+
+        def fail_after_capture(conn, turn, execution, **kwargs):
+            assert kwargs['expected_row_version'] is not None
+            blocked.append(turn.turn_id)
+            if obstruction in {'capture_before', 'capture_after'}:
+                if obstruction == 'capture_before':
+                    when, change = 'BEFORE', "NEW.request_fingerprint := repeat('e', 64); RETURN NEW;"
+                    message = 'changed its acknowledged Turn'
+                else:
+                    when, change = 'AFTER', ("UPDATE agent.turn SET request_fingerprint=repeat('e', 64) "
+                                             "WHERE turn_id=NEW.turn_id; RETURN NULL;")
+                    message = 'changed after SQL acknowledgement'
+                conn.execute(f"""
+                    CREATE FUNCTION pg_temp.change_draft_fingerprint() RETURNS trigger LANGUAGE plpgsql AS $$
+                    BEGIN {change} END;
+                    $$
+                """)
+                conn.execute(f"""
+                    CREATE TRIGGER change_draft_fingerprint {when} UPDATE OF graph_context_execution ON agent.turn
+                    FOR EACH ROW EXECUTE FUNCTION pg_temp.change_draft_fingerprint()
+                """)
+                with pytest.raises(ApplicationStateIntegrityError, match=message) as refused:
+                    acknowledge(conn, turn, execution, **kwargs)
+                raise refused.value
+            updated, _ = acknowledge(conn, turn, execution, **kwargs)
+            assert updated is not None and len(updated.graph_context_execution.events) == 1
+            raise ApplicationStateConflictError('Injected failure after draft acknowledgement')
+
+        monkeypatch.setattr(repository, 'acknowledge_inline_execution_append', fail_after_capture)
+
+    def send(client, world, body, decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, 'anchored_discussion', True, False, False,
+        message='Brainstorm with me using this page.', requested_work='discuss', source_need='anchored',
+        dispatch=send, capture_pending=True)
+    if obstruction == 'external_authorization':
+        assert case.response.status_code == 200, case.response.status_code
+        assert False in external_checks and len(case.decisions.calls) == 1
+        (captured,) = [event for event in case.turn.graph_context_execution.events
+                       if type(event) is t.BuildDraftContextCapturedV1]
+        assert captured.record.snapshot.model_dump(mode='json', by_alias=True) == case.request['build_draft_context']['snapshot']
+        return
+    if obstruction is not None:
+        assert case.response.status_code >= 400, case.response.status_code
+        assert blocked == [case.turn.turn_id] and not case.decisions.calls and not case.writer.calls
+        if obstruction.startswith('capture_'):
+            assert case.turn.status == 'accepted' and not case.turn.graph_context_execution.events
+            assert not AgentConversationService().list_context_trace_attempts(world_id=case.world, turn_id=case.turn.turn_id)
+        else:
+            (event,) = case.turn.graph_context_execution.events
+            assert draft_ids == [event.event_id]
+        return
+    assert case.response.status_code == 200, case.response.status_code
+    assert len(case.decisions.calls) == len(draft_ids) == 1
+    measured = {row['operation']: row['metrics'] for trace in traces for row in trace.get('app_storage', ())}
+    assert measured['durable_turn_claim']['turn_decode_validation']['count'] == 1
+    assert 'turn_decode_validation' not in measured['authorize_pending_build_opening_with_prompt']
+
+
 @pytest.mark.parametrize('mode', ['legacy', 'pending', 'recover', 'cited-recover'])
 def test_aw_edge_table_proposal_saves_and_reopens(lane, tmp_path, monkeypatch, mode):
     table = (

@@ -1765,7 +1765,7 @@ class AgentConversationService:
         return receipt.turn
 
     def claim_build_with_draft(self, world_id, conversation_id, turn_id, *,
-                               expected_revision, lease_seconds, draft):
+                               expected_revision, lease_seconds, draft, checkpoint_handoff=None, runtime_view=None):
         """Commit the claimed attempt, its trace origin and exact working draft together."""
         from .build_draft_context import BuildDraftContextRecordV1, native_build_action
         from .native_context import is_semantic_build_input
@@ -1773,7 +1773,7 @@ class AgentConversationService:
 
         capture = None
 
-        def start_capture(conn, claimed):
+        def start_capture(conn, claimed, row_version):
             nonlocal capture
             execution = claimed.graph_context_execution
             if (execution is None or native_build_action(execution) is None
@@ -1795,19 +1795,30 @@ class AgentConversationService:
             event = BuildDraftContextCapturedV1(
                 event_id=uuid4(), sequence=0, kind="build_draft_context_captured_v1", record=record,
             )
+            # The capture and claim share a transaction. Publish its new tuple
+            # to the runtime only after the outer claim transaction commits.
+            draft_handoff = (NativeCheckpointHandoff(fresh_retrieval_claim=(claimed, row_version))
+                             if row_version is not None else None)
             updated, fresh = self._append_graph_execution_event(
                 claimed.world_id, claimed.conversation_id, claimed.turn_id,
                 expected_revision=claimed.revision, expected_attempt=claimed.attempt,
                 event=event, duplicate_key="event_id", _connection=conn, _claimed_draft_turn=claimed,
+                _checkpoint_handoff=draft_handoff,
             )
             if not fresh:
                 raise ApplicationStateConflictError("Working draft capture was already committed")
             capture = trace, record
-            return updated
+            if draft_handoff is None:
+                return updated, None
+            captured, row_version = draft_handoff.fresh_retrieval_claim
+            if captured is not updated:
+                raise ApplicationStateIntegrityError("Working draft capture lost its acknowledged root")
+            return updated, row_version
 
         claim = self._claim_turn(
             world_id, conversation_id, turn_id, expected_revision=expected_revision,
             lease_seconds=lease_seconds, after_claim=start_capture,
+            checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view,
         )
         return claim, capture
 
@@ -2006,7 +2017,7 @@ class AgentConversationService:
                 retain_fresh_claim_root = False
                 if (type(self) is AgentConversationService and type(checkpoint_handoff) is NativeCheckpointHandoff
                         and type(runtime_view) is Turn and runtime_view is not turn and runtime_view == turn
-                        and turn.attempt == 0 and after_claim is None):
+                        and turn.attempt == 0 and (after_claim is None or self._authorize_transaction is None)):
                     from .native_context import (
                         NativeBuildRequestQueryV1, NativePlayWorldPendingV1, SurfaceNativeContextReceiptV1,
                     )
@@ -2020,14 +2031,17 @@ class AgentConversationService:
                         and type(execution) is SurfaceNativeExecutionV1
                         and not execution.events
                     )
-                    retain_fresh_claim_root = (
-                        fresh_native_opening and (
-                            type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1
-                            and type(execution.policy.action) is NativePlayActionV1
-                            or type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
-                            and type(execution.policy.action) is NativeBuildActionV1
-                            and execution.policy.build_request_opening is True
-                        ) or eligible_opening_intent_checkpoint(turn, status='accepted')
+                    build_opening = (fresh_native_opening
+                        and type(turn.graph_context_receipt.native_query) is NativeBuildRequestQueryV1
+                        and type(execution.policy.action) is NativeBuildActionV1
+                        and execution.policy.build_request_opening is True)
+                    play_opening = (fresh_native_opening
+                        and type(turn.graph_context_receipt.native_query) is NativePlayWorldPendingV1
+                        and type(execution.policy.action) is NativePlayActionV1)
+                    retain_fresh_claim_root = build_opening or (
+                        after_claim is None and (
+                            play_opening or eligible_opening_intent_checkpoint(turn, status='accepted')
+                        )
                     )
                 claimed, row_version = repo.claim_turn(
                     conn,
@@ -2043,13 +2057,15 @@ class AgentConversationService:
                         "turn claim expired or changed while it was being acquired"
                     )
                 if after_claim is not None:
-                    claimed = after_claim(conn, claimed)
+                    claimed, row_version = after_claim(conn, claimed, row_version)
                 if row_version is not None:
                     fresh_retrieval_claim = claimed, row_version
-                    claimed = runtime_view.model_copy(update={name: getattr(claimed, name) for name in (
+                    runtime_claim = runtime_view.model_copy(update={name: getattr(claimed, name) for name in (
                         'revision', 'status', 'attempt', 'assistant_text', 'failure_code', 'completed_at',
                         'updated_at', 'claim_expires_at',
                     )})
+                    claimed = (_detach_retrieval_suffix(claimed, runtime_claim)
+                               if after_claim is not None else runtime_claim)
                 receipt = TurnClaimReceipt(disposition="claimed", turn=claimed)
         if interrupted_after_dispatch:
             raise ApplicationStateConflictError(
@@ -3119,6 +3135,14 @@ class AgentConversationService:
                         and type(execution.policy.action) in (NativeBuildActionV1, NativePlayActionV1)
                         and starts_source_checkpoint):
                     updated = repo.append_retrieval_checkpoint(conn, turn, updated_execution, start_checkpoint=True)
+                elif (_claimed_draft_turn is turn and type(event) is BuildDraftContextCapturedV1
+                        and type(_checkpoint_handoff) is NativeCheckpointHandoff
+                        and _checkpoint_handoff.fresh_retrieval_claim is not None):
+                    _, row_version = _checkpoint_handoff.fresh_retrieval_claim
+                    updated, captured_version = repo.acknowledge_inline_execution_append(conn, turn, updated_execution,
+                        expected_row_version=row_version)
+                    if updated is not None:
+                        _checkpoint_handoff.fresh_retrieval_claim = updated, captured_version
                 else:
                     updated = self._persist_execution_append(
                         conn, world_id=world_id, turn_id=turn_id,

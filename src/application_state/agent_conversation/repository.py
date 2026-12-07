@@ -2342,15 +2342,21 @@ def update_graph_execution(
     return None if row is None else _turn_from_row(conn, row)
 
 
-@storage_phase("write_readback")
 def acknowledge_inline_jev_append(conn, turn, execution):
-    """Acknowledge a validated inline Jev append against the caller's locked Turn."""
+    return acknowledge_inline_execution_append(conn, turn, execution)[0]
+
+
+@storage_phase("write_readback")
+def acknowledge_inline_execution_append(conn, turn, execution, *, expected_row_version=None):
+    """Acknowledge the validated append and its exact final tuple under the root lock."""
     from .native_execution import _join_turn_fields, _join_turn_lifecycle
     from .rules_authority_reads import validate_base_composition_summary
 
     changed = {"revision", "updated_at", "graph_context_execution"}
     columns = [name.strip() for name in _TURN_BASE_COLS.split(",")]
-    stable = [name for name in columns if name not in changed] + ["answer_composition_kind"]
+    stable = [name for name in columns if name not in changed] + [
+        "answer_composition_kind", "request_fingerprint", "idempotency_fingerprint", "submitted_intent_schema",
+    ]
     exact_json = {"graph_context_receipt", "completion", "play_context_receipt"}
     previous = ", ".join(stable)
 
@@ -2362,6 +2368,8 @@ def acknowledge_inline_jev_append(conn, turn, execution):
 
     before_fields = comparable_fields("prior")
     after_fields = comparable_fields("t")
+    stamp_predicate = ("AND (t.tableoid::text, t.xmin::text, t.ctid::text) = (%s, %s, %s)"
+                       if expected_row_version is not None else "")
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
             f"""
@@ -2377,25 +2385,30 @@ def acknowledge_inline_jev_append(conn, turn, execution):
               AND t.status='running' AND t.claim_expires_at>clock_timestamp()
               AND NOT EXISTS (
                   SELECT 1 FROM agent.plan_execution_checkpoint c WHERE c.turn_id=t.turn_id)
-            RETURNING t.ctid::text AS tuple_id, t.revision, t.updated_at,
+              {stamp_predicate}
+            RETURNING t.tableoid::text AS table_id, t.xmin::text AS transaction_id,
+                t.ctid::text AS tuple_id, t.revision, t.updated_at,
                 ROW({after_fields}) IS NOT DISTINCT FROM ROW({before_fields})
                 AND pg_catalog.jsonb_send(t.graph_context_execution)
                     = pg_catalog.jsonb_send(payload.execution) AS exact
             """,
             (turn.world_id, turn.turn_id, turn.revision,
-             Jsonb(execution.model_dump(mode="json", by_alias=True)), turn.attempt),
+             Jsonb(execution.model_dump(mode="json", by_alias=True)), turn.attempt,
+             *(expected_row_version or ())),
         )
         ack = cur.fetchone()
         if ack is None:
-            return None
+            return None, None
         if ack["revision"] != turn.revision + 1 or ack["exact"] is not True:
             raise ApplicationStateIntegrityError("Inline Jev append changed its acknowledged Turn")
         # AFTER triggers run after RETURNING. Verify the final tuple and read its
         # Rules summary and bounded provenance in a single storage round trip.
+        row_version = ack["table_id"], ack["transaction_id"], ack["tuple_id"]
         cur.execute(
             f"""
             WITH final AS MATERIALIZED (
-                SELECT turn_id, ctid::text=%s AS exact, {_rules_summary_select("agent.turn")}
+                SELECT turn_id, (tableoid::text, xmin::text, ctid::text)=(%s, %s, %s) AS exact,
+                    {_rules_summary_select("agent.turn")}
                 FROM agent.turn WHERE world_id=%s AND turn_id=%s
             )
             SELECT final.exact, final.rules_summary, refs.*
@@ -2408,7 +2421,7 @@ def acknowledge_inline_jev_append(conn, turn, execution):
             ) refs ON TRUE
             ORDER BY {_TURN_REFERENCE_ORDER}
             """,
-            (ack["tuple_id"], turn.world_id, turn.turn_id),
+            (*row_version, turn.world_id, turn.turn_id),
         )
         final = cur.fetchall()
     if not final or final[0]["exact"] is not True:
@@ -2422,7 +2435,7 @@ def acknowledge_inline_jev_append(conn, turn, execution):
                                           graph_context_execution=execution))
     _join_turn_fields(updated.graph_context_receipt, execution, updated.completion, updated.assistant_text)
     _join_turn_lifecycle(updated)
-    return updated
+    return updated, row_version
 
 
 def interrupt_expired_graph_execution(
