@@ -1,3 +1,4 @@
+import { latestAdventureRun } from "../playSurface/adventureRun";
 import { adventureHref, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
@@ -17,7 +18,7 @@ import {planPin} from '../guidedTour/ownerPins';
 import {PlanTourObservation,type TourPlanSave} from '../guidedTour/OwnerObservations';
 import {capturePlanPlacementCatalog} from './agentEdit/planPlacementCatalog';
 import {readPlanAuthoringReview,type PlanReviewApplication} from "../api/planAuthoringReviewApi";
-import {SurfaceContextAction,SurfaceContextPopover} from '../surfaceInteraction/contextHost';
+import {SurfaceContextPopover} from '../surfaceInteraction/contextHost';
 import {deferredComponent} from '../ui/deferredComponent';
 import { useAskPluginSlotOptional } from '../agentInteraction/AskPluginSlot';
 import {useAgentInteraction} from '../agentInteraction/useAgentInteraction';
@@ -63,6 +64,7 @@ import {
   getWorldOwnedPlanCommittedRevision,
   getWorldOwnedPlanSnapshot,
   listWorldOwnedPlans,
+  listWorldPlayRuns,
   prepareTiptapMarkdownWrite,
 } from "../api/liveApi";
 import type { WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
@@ -2210,6 +2212,18 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setStartingPlay(true);
     setStartPlayError(null);
     try {
+      if (direct && !guidance?.tracking) {
+        const inventory = await listWorldPlayRuns(worldId, undefined, selectedDocumentId);
+        if (!isCurrent()) return;
+        const run = latestAdventureRun(
+          inventory.records.filter(candidate => candidate.world_id === worldId), selectedDocumentId,
+        );
+        if (run) {
+          adventureNavigation?.requestTransportFocus("play");
+          navigatePrimaryAppHref(adventureHref("run", new URLSearchParams({world: worldId, run: run.run_id})));
+          return;
+        }
+      }
       const verified = await verifySelectedSavedPlan(isCurrent);
       if (verified && isCurrent()) setSessionStart({documentId:verified.documentId,worldId:verified.worldId,
         pin:verified.pin,direct});
@@ -2739,9 +2753,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               )}
             </SurfaceContextPopover>
           )}
-          {status === "ready" && documentId && <SurfaceContextAction onClick={() => navigatePrimaryAppHref(
-            adventureHref("run", new URLSearchParams({world: worldId, plan: documentId, choose: "1"}))
-          )}>Saved sessions</SurfaceContextAction>}
           <AdventureTransport>
           {resumeRunHref && status === "ready" && !offerPlayPreparation
             ? <SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" label="Resume play" className="world-plan-context-toolbar__start"
@@ -2762,7 +2773,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             disabled={offerPlayPreparation ? !editor || playPreparationNeedsEditor || structureProtectionRef.current
               : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
-            {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} onStarted={runId=>{
+            {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} reuseExistingRun={!guidance?.tracking} onStarted={runId=>{
               adventureNavigation?.requestTransportFocus("play");
               const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}

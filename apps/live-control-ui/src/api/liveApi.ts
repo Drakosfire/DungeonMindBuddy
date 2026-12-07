@@ -4229,9 +4229,10 @@ export async function putPlayRunProgress(
   );
 }
 
-export async function listWorldPlayRuns(worldId: string, signal?: AbortSignal): Promise<WorldPlayRunsListResponseV2> {
+export async function listWorldPlayRuns(worldId: string, signal?: AbortSignal, playableArtifactId?: string): Promise<WorldPlayRunsListResponseV2> {
+  const filter = playableArtifactId ? `&playable_artifact_id=${encodeURIComponent(playableArtifactId)}` : "";
   const response = await apiFetch<WorldPlayRunsListResponseV2>(
-    `/api/live/world-play-runs/v2?${worldQuery(worldId)}`,
+    `/api/live/world-play-runs/v2?${worldQuery(worldId)}${filter}`,
     signal ? { signal } : undefined,
   );
   if (

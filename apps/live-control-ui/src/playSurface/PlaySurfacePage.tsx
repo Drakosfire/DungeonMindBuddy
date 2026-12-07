@@ -1,3 +1,4 @@
+import { latestAdventureRun } from "./adventureRun";
 import { adventureHref } from "../chrome/appNavigation";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
 import {matchesNavigationTarget,useTourNavigationOwner,useTourNavigationGuard,useTourNavigationRegistry} from '../guidedTour/Navigation';
@@ -64,7 +65,6 @@ import { SessionReviewPanel } from "./review/SessionReviewPanel";
 import {readSessionReview} from "./review/sessionReviewApi";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { StartRunPanel } from "./StartRunPanel";
-import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 import { PlaySurfaceContext, playSurfaceContextIdentity } from "./components/PlaySurfaceContext";
 import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
 import {
@@ -212,8 +212,8 @@ function replaceToRun(runId: string): void {
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
-function navigateToChooser(): void {
-  window.history.pushState({}, "", playHref({ choose: "1" }));
+function navigateToChooser(planId: string, runId: string): void {
+  window.history.pushState({}, "", playHref({ choose: "1", plan: planId, recoveryRun: runId }));
   window.dispatchEvent(new PopStateEvent("popstate"));
 }
 
@@ -396,9 +396,11 @@ function PlaySurfacePublisher({
 function PlayChooser({
   continuityWarning,
   initialPlanId: requestedPlanId,
+  recoveryRunId,
   initialPlanRevisionPin,
 }: {
   continuityWarning?: string | null;
+  recoveryRunId: string | null;
   initialPlanId: string | null;
   initialPlanRevisionPin: ReturnType<typeof playPlanRevisionPin>;
 }) {
@@ -453,16 +455,6 @@ function PlayChooser({
   }, [selectedWorldId, showGuestExample, trashInventoryVersion]);
 
   const [activeId, setActiveId] = useState<string | null>(null);
-  const [endedIds,setEndedIds]=useState<string[]>([]);
-  useEffect(()=>{
-    let cancelled=false;setEndedIds([]);
-    if(selectedWorldId){
-      const queue=[...records],ended:string[]=[];
-      const worker=async()=>{while(!cancelled&&queue.length){const record=queue.shift()!;try{if((await readSessionReview(record.run_id,selectedWorldId)).review?.status==="ended")ended.push(record.run_id)}catch{/* Session itself remains openable if review metadata is unavailable. */}}};
-      void Promise.all(Array.from({length:Math.min(3,records.length)},worker)).then(()=>{if(!cancelled)setEndedIds(ended)});
-    }
-    return()=>{cancelled=true};
-  },[records,selectedWorldId]);
 
   useEffect(() => {
     let cancelled = false;
@@ -476,10 +468,9 @@ function PlayChooser({
           .map(record => [record.document_id, record.title])));
       }).catch(() => { /* Session links retain their fallback title. */ });
     }
-    void Promise.resolve(continuityWarning ? null : selectedWorldId ? getWorldPlayActiveRun(selectedWorldId) : getPlayActiveRun())
+    void Promise.resolve(continuityWarning || selectedWorldId ? null : getPlayActiveRun())
       .then(active => {
         if (cancelled || !active) return;
-        if (selectedWorldId && !isWorldPlayActiveRunState(active, selectedWorldId)) return;
         setActiveId(active.run_id);
       }).catch(() => { /* The list remains usable without Resume metadata. */ });
     return () => { cancelled = true; };
@@ -493,7 +484,7 @@ function PlayChooser({
       setRecords([]);
       try {
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, controller.signal)
+          ? await listWorldPlayRuns(selectedWorldId, controller.signal, requestedPlanId ?? undefined)
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
@@ -521,7 +512,7 @@ function PlayChooser({
       cancelled = true;
       controller.abort();
     };
-  }, [selectedWorldId, trashInventoryVersion]);
+  }, [requestedPlanId, selectedWorldId, trashInventoryVersion]);
 
   useEffect(() => {
     setLinkedPlanTitle(null);
@@ -537,10 +528,20 @@ function PlayChooser({
   }, [example, initialPlanId, selectedWorldId, status, titles, trashInventoryVersion]);
 
   const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
-  const matching = initialPlanId ? ordered.filter(record => record.playable_artifact_id === initialPlanId) : ordered;
-  const other = initialPlanId ? ordered.filter(record => record.playable_artifact_id !== initialPlanId) : [];
-  const recommended = matching.find(record => record.run_id === activeId) ?? matching[0];
-  const remaining = matching.filter(record => record.run_id !== recommended?.run_id);
+  const recommended = recoveryRunId
+    ? records.find(record => record.run_id === recoveryRunId && record.playable_artifact_id === initialPlanId)
+    : initialPlanId ? latestAdventureRun(records, initialPlanId)
+    : selectedWorldId ? undefined : ordered.find(record => record.run_id === activeId) ?? ordered[0];
+  const recommendedId = recommended?.run_id;
+  const [endedRunId, setEndedRunId] = useState<string | null>(null);
+  useEffect(() => {
+    if (!selectedWorldId || !recommendedId) return;
+    let canceled = false;
+    void readSessionReview(recommendedId, selectedWorldId).then(({ review }) => {
+      if (!canceled) setEndedRunId(review?.status === "ended" ? recommendedId : null);
+    }).catch(() => { /* The run remains openable without review metadata. */ });
+    return () => { canceled = true; };
+  }, [recommendedId, selectedWorldId]);
   const dateLabel = (value: string) => {
     const date = new Date(value);
     return Number.isNaN(date.getTime()) ? "Date unavailable" : date.toLocaleString(undefined, {
@@ -552,9 +553,9 @@ function PlayChooser({
     const noteCount = Object.values(record.progress.notes_by_element_id).filter(note => note.trim()).length;
     return <li key={record.run_id}>
       <a className={primary ? "play-session-resume" : undefined}
-        data-testid={`play-session-${record.run_id}`} href={playHref({ run: record.run_id }) + (endedIds.includes(record.run_id)?"&review=1":"")}
-        onClick={event => { if(!endedIds.includes(record.run_id)){event.preventDefault(); navigateToRun(record.run_id);} }}>
-        <strong>{endedIds.includes(record.run_id)?"Session reflections":primary ? "Resume session" : "Open session"} · {title(record)}</strong>
+        data-testid={`play-session-${record.run_id}`} href={playHref({ run: record.run_id }) + (endedRunId === record.run_id?"&review=1":"")}
+        onClick={event => { if(endedRunId !== record.run_id){event.preventDefault(); navigateToRun(record.run_id);} }}>
+        <strong>{endedRunId === record.run_id?"Session reflections":primary ? "Resume session" : "Open session"} · {title(record)}</strong>
         <span className="play-muted">Last played {dateLabel(record.updated_at)} · {noteCount} saved {noteCount === 1 ? "note" : "notes"}</span>
       </a>
       <details className="play-session-details"><summary>Session details</summary>
@@ -576,29 +577,22 @@ function PlayChooser({
         <LocalPlaySetupHint message={continuityWarning ?? detail} />
       </header>
       {!selectedWorldId ? <SurfaceWorldPicker surface="play" /> : null}
-      <section data-testid="play-existing-runs" aria-label="Saved sessions">
-        {selectedWorldId || records.length > 0 ? <h2>{selectedWorldId ? "Your sessions" : "Earlier campaign sessions"}</h2> : null}
+      <section data-testid="play-existing-runs" aria-label="Adventure run">
+        {selectedWorldId || records.length > 0 ? <h2>{selectedWorldId ? "Adventure run" : "Campaign run"}</h2> : null}
         {status === "loading" ? <p>Loading sessions…</p> : null}
         {status === "recovery_pending" ? <p role="alert">Your sessions are being recovered. Please try again when recovery finishes.</p> : null}
         {status === "unavailable" ? <p role="alert">{detail ?? "Saved sessions are unavailable."}</p> : null}
-        {selectedWorldId && status === "ready" && matching.length === 0 ? <p className="play-muted">
-          {initialPlanId ? "You haven’t played this Plan yet. Start a session below." : "No sessions in this World yet. Open a Plan and press Play to start one."}
+        {selectedWorldId && status === "ready" && !recommended ? <p className="play-muted">
+          {recoveryRunId ? "This saved run is unavailable." : initialPlanId
+            ? "You haven’t played this Plan yet. Start a session below." : "Open an Adventure and press Play to continue."}
         </p> : null}
         {status === "ready" && recommended ? <ul className="play-run-list">{sessionLink(recommended, true)}</ul> : null}
-        {status === "ready" && remaining.length > 0 ? <details className="play-session-group">
-          <summary>Other sessions ({remaining.length})</summary>
-          <ul className="play-run-list">{remaining.map(record => sessionLink(record))}</ul>
-        </details> : null}
-        {status === "ready" && other.length > 0 ? <details className="play-session-group">
-          <summary>Sessions from other Plans ({other.length})</summary>
-          <ul className="play-run-list">{other.map(record => sessionLink(record))}</ul>
-        </details> : null}
       </section>
-      {selectedWorldId ? <details className="play-session-group" open={Boolean(initialPlanId) && status === "ready" && matching.length === 0}>
-        <summary>{initialPlanId ? "Start a new session from this Plan" : "Start from an existing Runbook"}</summary>
+      {selectedWorldId && initialPlanId && status === "ready" && !recommended && !recoveryRunId ? <details className="play-session-group" open>
+        <summary>Start this Adventure</summary>
         <StartRunPanel
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "runbook-chooser"}`}
-          onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
+          reuseExistingRun onStarted={navigateToRun} productCampaignId={productCampaignId} verifiedWorldId={selectedWorldId}
           initialPlanId={selectedWorldId ? initialPlanId : null}
           initialPlanRevisionPin={selectedWorldId ? initialPlanRevisionPin ?? example?.pin ?? null : null}
         />
@@ -1205,7 +1199,7 @@ function PlayRuntimePage() {
   const publication = playPublicationAuthority({ admittedRun, runQuery });
   const blocked = v2Deck == null;
   useTourNavigationGuard(selectedWorldId?{worldId:selectedWorldId,reason:impact=>impact==='departure'&&(sessionCopyBlocked||tableHeld||mutationStatus!=='idle'||loadStatus==='loading')?'Finish saving or recover the current Run before navigating.':null}:null);
-  useTourNavigationOwner(selectedWorldId?{worldId:selectedWorldId,surface:'play',objectId:admittedRun?.run_id??null,targets:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[runPins(admittedRun).target]:[],parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[{id:'play-recovery',step:'recovery',label:'Open saved Run recovery',target:runPins(admittedRun).target,impact:'departure',perform:request=>{if(request.isCurrent())navigateToChooser();}}]:[],select:(pin,request)=>{if(request.isCurrent()){tourNavigation?.beginDestination(request.scope);navigateToRun(pin.objectId);}}}:null);
+  useTourNavigationOwner(selectedWorldId?{worldId:selectedWorldId,surface:'play',objectId:admittedRun?.run_id??null,targets:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[runPins(admittedRun).target]:[],parent:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?runPins(admittedRun).parent:undefined,inspections:admittedRun?.schema_version==='dmb_world_play_run_record_v2'?[{id:'play-recovery',step:'recovery',label:'Open saved Run recovery',target:runPins(admittedRun).target,impact:'departure',perform:request=>{if(request.isCurrent())navigateToChooser(admittedRun.playable_artifact_id, admittedRun.run_id);}}]:[],select:(pin,request)=>{if(request.isCurrent()){tourNavigation?.beginDestination(request.scope);navigateToRun(pin.objectId);}}}:null);
 
 
   return (
@@ -1213,7 +1207,6 @@ function PlayRuntimePage() {
       <RunStateTourObservations run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} content={v2Deck?.effectiveContent??null} blocked={sessionCopyBlocked||tableHeld||mutationStatus!=="idle"} acknowledgedRun={tourAcknowledgedRun}/>
       <PlayTourObservation run={admittedRun?.schema_version==="dmb_world_play_run_record_v2"?admittedRun:null} blocked={sessionCopyBlocked||mutationStatus!=="idle"} error={loadStatus==="integrity_failure"?detail:null}/>
       {loadStatus !== "chooser" ? <PlaySurfaceContext id="play-page-context" order={10} identity={playSurfaceContextIdentity(admittedRun, runQuery)}>
-        <SurfaceContextAction type="button" data-testid="play-load-run" data-guided-control="recovery" onClick={navigateToChooser}>Load</SurfaceContextAction>
         {selectedWorldId ? <WorkspaceTrashControl showTrash={false} worldId={selectedWorldId}
           current={v2Deck?.effectiveContent && admittedRun ? {kind:"session", id:admittedRun.run_id,
             title:`${("record" in v2Deck.snapshot ? v2Deck.snapshot.record.title : v2Deck.snapshot.title)} — ${currentWorldScene?.title ?? "Play session"}`,
@@ -1229,10 +1222,11 @@ function PlayRuntimePage() {
         contentBasis={v2Deck?.effectiveContent ? { edition_revision: v2Deck.effectiveContent.edition_revision, edition_revision_id: v2Deck.effectiveContent.edition_revision_id, content_sha256: v2Deck.effectiveContent.content_sha256 } : null}
         currentMoment={currentWorldBeat ? { beatId: currentWorldBeat.id, beatTitle: currentWorldBeat.title,
           sceneId: currentWorldScene?.id ?? null, sceneTitle: currentWorldScene?.title ?? null } : null} />
-      {loadStatus === "chooser" ? (
+      {loadStatus === "chooser" && !runQuery ? (
         <PlayChooser
           key={`${selectedWorldId ?? "campaign"}:${initialPlanId ?? "all"}`}
           continuityWarning={detail}
+          recoveryRunId={new URLSearchParams(locationSearch).get("recoveryRun")}
           initialPlanId={initialPlanId}
           initialPlanRevisionPin={initialPlanRevisionPin}
         />
