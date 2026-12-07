@@ -56,5 +56,6 @@ export function admittedDocumentHref(value: unknown): boolean {
 }
 
 export function owningDocumentHref(target: DocumentReference): string {
-  return `/${target.surface}?${new URLSearchParams({ world: target.worldId, documentId: target.documentId })}`;
+  const path = target.surface === 'plan' ? '/adventure' : '/build';
+  return `${path}?${new URLSearchParams({ world: target.worldId, documentId: target.documentId })}`;
 }

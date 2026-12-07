@@ -81,7 +81,7 @@ export function GraphIngestProjectionPanel({
 
   const openIngestRecap = () => {
     if (typeof window === "undefined") return;
-    window.location.assign(`/plan?tool=ingest-recap&session=${encodeURIComponent(sessionId)}`);
+    window.location.assign(`/adventure?tool=ingest-recap&session=${encodeURIComponent(sessionId)}`);
   };
 
   return (
