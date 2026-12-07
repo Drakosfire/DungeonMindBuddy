@@ -484,7 +484,7 @@ function PlayChooser({
       setRecords([]);
       try {
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, controller.signal, requestedPlanId ?? undefined)
+          ? await listWorldPlayRuns(selectedWorldId, controller.signal)
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
@@ -512,7 +512,7 @@ function PlayChooser({
       cancelled = true;
       controller.abort();
     };
-  }, [requestedPlanId, selectedWorldId, trashInventoryVersion]);
+  }, [selectedWorldId, trashInventoryVersion]);
 
   useEffect(() => {
     setLinkedPlanTitle(null);
