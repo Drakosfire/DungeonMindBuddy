@@ -1437,5 +1437,131 @@
       "warnings": "Ordinary Plan and Build emitted fixture-only Pydantic Graph binding serialization warnings."
     },
     "measurement_limits": "Two fixed-response local pairs in opposite execution orders with the writer transport off. Summed App durations cover seven appends. Trace-to-local-writer-authorization includes other work and moved in opposite directions in the two pairs. Writer client setup differs by 159.7 ms in the reverse pair. Local App savings do not establish a serving latency change."
+  },
+  "direct_worldbuilding_sql_batch": {
+    "pr": "6250",
+    "head": "e901988e8e02540179271a6a266da486a49515e2",
+    "stack_base": "3a5663c68d91f7805f5be20a24ac391be3b46e6c",
+    "held_runtime_parent": "311b0350d493a5ec639af13e35bdd691fbc0b1a8",
+    "held_runtime_candidate": "8b8fede9b9f576b260edbe1a110c98c7510713d4",
+    "held_runtime_candidate_tree": "ae9e8097df65efc57dc654422f90ac4d84319a2d",
+    "core_pin": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+    "fixture_world_seed": "2ef85e0e-4612-4bfd-aa67-3426817e126e",
+    "local_evidence_directory": "out/direct-core-body-wave-local",
+    "matched_writer_off": {
+      "jev_sha256": [
+        "ec5d94db030852879df10986b3cc9c59b79dc4c3f8b0a32166e331a1871eb137",
+        "329a4bcee2e395c93e22a34f66830ac5cf012a68f565b58a34edb9e906ad516a",
+        "495a6d498fb1dfeb1616c732a86a91dbefbbab097da59eaac707ec0f776fab08",
+        "e50f49444138b290ca11e9303856ff9a17040d7510313f869ccb6a8fc4bb1c99",
+        "8ac8a96874474795495df78c16cb52b339617f449cc6baf344255cda8967b5d8"
+      ],
+      "writer_sha256": "4192de8b617a6e86a26322e188e536e705bdc4ec0f7b09acd6311de1b2d191cd",
+      "writer_bytes": 7101,
+      "ordered_passages": [
+        {
+          "artifact": "src:8ee3a873f1a629c151cddc13d5b05768feff40b21b7e0e08368f51d14194ae58",
+          "revision": "srev:61392b844594a1c065d31fa61bbf430b43b1bcc375a30dc8701ff67f4643f706",
+          "content_sha256": "13496ba593ddb6cbe445e534eb5b5d9a9112d7223374100928c1864530b39095",
+          "start_byte": 0,
+          "end_byte": 49,
+          "slice_sha256": "13496ba593ddb6cbe445e534eb5b5d9a9112d7223374100928c1864530b39095"
+        },
+        {
+          "artifact": "src:2e31b1a83952b098123a7e48928d3bdc66f4baee6b440c2ca748b87064650d1d",
+          "revision": "srev:49ed6ed0c3d73629c18b39e6ed091c28cef3fd8fa4b0b34d64f96c4d3da4c29b",
+          "content_sha256": "a8249a72f99cc9ea610800871cbbfd2ef7dc79a4e3d30f43b3f569597b4abcd2",
+          "start_byte": 0,
+          "end_byte": 49,
+          "slice_sha256": "a8249a72f99cc9ea610800871cbbfd2ef7dc79a4e3d30f43b3f569597b4abcd2"
+        },
+        {
+          "artifact": "src:b43b8ffdbb207bd313787cca7875ebcc3c78cba4dd6a6507a547705393815f0f",
+          "revision": "srev:89c776015b8bf20f1145be36e3d3093532c5f0e41cebe42c09b2e48d369af16d",
+          "content_sha256": "e6da3b35ee0c198a2d6f138095d312d300ae120773bf0aff0074237286197b63",
+          "start_byte": 0,
+          "end_byte": 64,
+          "slice_sha256": "e6da3b35ee0c198a2d6f138095d312d300ae120773bf0aff0074237286197b63"
+        }
+      ]
+    },
+    "parent": {
+      "scope": {
+        "refreshes": 2,
+        "single_member_opens": 3,
+        "bulk_body_opens": 0,
+        "bulk_body_members": 0,
+        "provenance_requests": 3,
+        "body_sql_selects": 3,
+        "read_ms": 5.059
+      },
+      "writer_ready_ms": 823.723
+    },
+    "candidate": {
+      "scope": {
+        "refreshes": 2,
+        "single_member_opens": 0,
+        "bulk_body_opens": 1,
+        "bulk_body_members": 3,
+        "provenance_requests": 1,
+        "body_sql_selects": 1,
+        "read_ms": 3.6
+      },
+      "writer_ready_ms": 826.536
+    },
+    "real_postgres_reopen_controls": {
+      "complete": {
+        "refreshes": 2,
+        "single_member_opens": 0,
+        "bulk_body_opens": 1,
+        "bulk_body_members": 3,
+        "provenance_requests": 1,
+        "body_sql_selects": 1,
+        "read_ms": 3.684
+      },
+      "missing_second_slot": {
+        "refreshes": 2,
+        "single_member_opens": 3,
+        "bulk_body_opens": 1,
+        "bulk_body_members": 3,
+        "provenance_requests": 3,
+        "body_sql_selects": 4,
+        "read_ms": 9.028
+      }
+    },
+    "focused_checks": {
+      "exact_head_passed": 7,
+      "pinned_postgres_parent_passed": 1,
+      "pinned_postgres_candidate_passed": 3,
+      "app_clones_cleaned_up": true,
+      "notes": "The focused failure case keeps the verified first outcome when the second ordered read fails. The real PostgreSQL controls reopen all three citations through the ordinary endpoint in the normal and missing-slot paths."
+    },
+    "initial_unmatched_worlds": {
+      "base": {
+        "scope": {
+          "refreshes": 2,
+          "single_member_opens": 3,
+          "bulk_body_opens": 0,
+          "bulk_body_members": 0,
+          "provenance_requests": 3,
+          "body_sql_selects": 3,
+          "read_ms": 4.727
+        },
+        "writer_ready_ms": 806.749
+      },
+      "candidate": {
+        "scope": {
+          "refreshes": 2,
+          "single_member_opens": 0,
+          "bulk_body_opens": 1,
+          "bulk_body_members": 3,
+          "provenance_requests": 1,
+          "body_sql_selects": 1,
+          "read_ms": 3.707
+        },
+        "writer_ready_ms": 851.982
+      }
+    },
+    "measurement_limits": "The first pair used distinct synthetic World identities. Packet hashes and ordered content digests matched, while artifact and revision IDs differed. The pinned repeat matched exact source identities. A body-bearing SELECT count is a component count. Core still reads withdrawal, span, and provenance state, and both arms check freshness twice. Fixed responses and writer transport off in timing runs. Serving latency and the production cohort remain open."
   }
 }

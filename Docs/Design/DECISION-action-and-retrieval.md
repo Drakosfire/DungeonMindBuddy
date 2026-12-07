@@ -821,6 +821,10 @@ Grant and observation use the same source-owner and current-selection proof. The
 
 The preceding live Build grant spent **1,882.455 ms** with about **784 ms** in the owner, selection and authority scopes, which include both repeated and necessary work. Keep storage loading and acknowledgement separate from the producer proof in the matched comparison. [Live grant partition](../Reports/REPORT-send-to-saved-reply-observability.md#after-carrying-the-direct-source-grant-into-observation)
 
+#### Batch exact direct Worldbuilding bodies in Core
+
+After App commits the selected grants, an eligible Worldbuilding group uses one existing Core body-batch call and one provenance request. Core verifies each exact reference and Buddy rechecks the authority epoch and World binding before exposing the ordered results. Keep the existing group limit. If a batch member is unavailable, use the ordered reader and settle its verified prefix if a later read fails. A changed authority epoch requires fresh ordered reads. Registered recaps use the bounded passage reader and spend the shared recap allowance. Require exact packet and citation parity and count body-bearing SQL separately from the retained provenance, withdrawal and freshness work. [Held implementation and PostgreSQL evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6250)
+
 #### Reuse the locked owner for selected Graph observation
 
 After an authorized Graph read returns from Core, the pending Build observation already reads and validates the current Turn under the App lock. With the closed World access owner, the observation reuses that exact receipt and execution to find the current selection, check the unique retained grant, and construct the typed observation. The earlier path encoded and decoded the full Turn at App entry, at observation entry, during selection lookup, and again when constructing the observation. Plan and Play use the same typed observation constructor through their existing App owners. [App entry](../../src/application_state/agent_conversation/service.py) · [Observation owner](../../src/application_state/agent_conversation/native_reads.py)
