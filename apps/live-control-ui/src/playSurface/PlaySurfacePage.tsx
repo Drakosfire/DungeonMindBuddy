@@ -49,6 +49,7 @@ import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAge
 import { usePublishWorldPlayConversation } from "../agentInteraction/WorldAgentConversation";
 import { usePublishSurfaceInteraction } from "../agentInteraction/usePublishSurfaceInteraction";
 import { AppChrome } from "../chrome/AppChrome";
+import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
 import type { RunbookMutationStatus } from "./currentMoment/playRunMutation";
@@ -1095,6 +1096,8 @@ function PlayRuntimePage() {
       ? admission
       : null;
   const admittedRun = v2Deck?.run ?? null;
+  const adventureRun = admittedRun?.schema_version === "dmb_world_play_run_record_v2" ? admittedRun : null;
+  useAdventureSelection(adventureRun?.world_id ?? null, adventureRun?.playable_artifact_id ?? null, adventureRun?.run_id);
   const sessionCopyIdentity = v2Deck?.effectiveContent
     ? JSON.stringify([v2Deck.effectiveContent.world_id, v2Deck.effectiveContent.run_id, v2Deck.effectiveContent.origin])
     : null;

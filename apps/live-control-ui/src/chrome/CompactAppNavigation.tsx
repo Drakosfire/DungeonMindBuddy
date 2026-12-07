@@ -14,8 +14,9 @@ import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigatio
 import { AppearanceControl } from "../ui/AppearanceControl";
 import "./CompactAppNavigation.css";
 
-export function CompactAppNavigation({ activeRoute, localOnly = false, primaryActionsRef, signInReturnTo = "/" }: {
+export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = false, primaryActionsRef, signInReturnTo = "/" }: {
   activeRoute: AppRouteKey;
+  adventureHref?: string;
   localOnly?: boolean;
   primaryActionsRef?: (element: HTMLDivElement | null) => void;
   signInReturnTo?: string;
@@ -133,7 +134,10 @@ export function CompactAppNavigation({ activeRoute, localOnly = false, primaryAc
     {!expanded ? <span className="app-nav-current">{current}</span> : null}
     <div id={routesId} ref={routes} className="app-site-nav__routes" hidden={!expanded} onKeyDown={dismiss}>
       <AppNavigationLinks current={item => matchesAppNavRoute(item, activeRoute)}
-        hrefFor={item => item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href}
+        hrefFor={item => {
+          if (item.route === "plan" && adventureHref) return adventureHref;
+          return item.route && !localOnly && world.kind === "managed" ? worldScopedSurfaceHref(item.href, world.worldId) : item.href;
+        }}
         onNavigate={navigate} />
     </div>
     {primaryActionsRef && <div className="app-nav-primary-actions" ref={primaryActionsRef} />}

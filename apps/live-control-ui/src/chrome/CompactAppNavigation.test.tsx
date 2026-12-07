@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
 import { CompactAppNavigation } from "./CompactAppNavigation";
-import { WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
+import { useAdventureSelection, WorkspacePrimaryNavigation } from "./WorkspacePrimaryNavigation";
 import { AppChrome } from "./AppChrome";
 import { AgentInteractionProvider } from "../agentInteraction/AgentInteractionProvider";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
@@ -17,18 +17,23 @@ vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (prop
 
 describe("compact command-board navigation", () => {
   it("recalls exact Prep and Run targets in the shared header", () => {
-    const workspace = (route: "plan" | "play", locationSnapshot: string) =>
-      <WorkspacePrimaryNavigation route={route} locationSnapshot={locationSnapshot}>Card</WorkspacePrimaryNavigation>;
-    const view = render(workspace("plan", "/plan?world=elderwyld&documentId=session31"));
+    function SelectedCard({ plan, run }: { plan: string; run?: string }) {
+      useAdventureSelection("elderwyld", plan, run);
+      return <>Card</>;
+    }
+    const workspace = (route: "plan" | "play", plan: string, run?: string) =>
+      <WorkspacePrimaryNavigation route={route}><SelectedCard plan={plan} run={run} /></WorkspacePrimaryNavigation>;
+    const view = render(workspace("plan", "session31"));
     const header = screen.getByTestId("app-chrome-header");
     const modes = screen.getByRole("navigation", { name: "Adventure workspace" });
-    view.rerender(workspace("play", "/play?world=elderwyld&run=rehearsal"));
+    view.rerender(workspace("play", "session32", "rehearsal"));
     expect(screen.getByTestId("app-chrome-header")).toBe(header);
     expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("aria-current", "page");
-    expect(within(modes).getByRole("link", { name: "Prep" })).toHaveAttribute("href", "/plan?world=elderwyld&documentId=session31");
-    view.rerender(workspace("plan", "/plan?world=elderwyld&documentId=session31"));
+    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/play?world=elderwyld&run=rehearsal");
+    expect(within(modes).getByRole("link", { name: "Prep" })).toHaveAttribute("href", "/plan?world=elderwyld&documentId=session32");
+    view.rerender(workspace("plan", "session32"));
     expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&run=rehearsal");
-    view.rerender(workspace("plan", "/plan?world=elderwyld&documentId=another"));
+    view.rerender(workspace("plan", "another"));
     expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&plan=another");
   });
   it("preserves creation destinations while a World is selected", () => {

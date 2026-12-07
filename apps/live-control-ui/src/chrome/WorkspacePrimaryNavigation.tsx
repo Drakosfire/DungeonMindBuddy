@@ -7,15 +7,24 @@ import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigatio
 import "./AdventureWorkspaceNavigation.css";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
+type AdventureSelection = { worldId: string; planId: string; runId?: string };
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   toolbarHost: HTMLDivElement | null;
+  rememberAdventure: (selection: AdventureSelection) => void;
 };
 
 const WorkspaceNavigationContext = createContext<WorkspaceChrome | null>(null);
 
 export function useWorkspacePrimaryNavigation() {
   return useContext(WorkspaceNavigationContext);
+}
+
+export function useAdventureSelection(worldId: string | null, planId: string | null, runId?: string) {
+  const rememberAdventure = useWorkspacePrimaryNavigation()?.rememberAdventure;
+  useLayoutEffect(() => {
+    if (worldId && planId) rememberAdventure?.({ worldId, planId, runId });
+  }, [rememberAdventure, worldId, planId, runId]);
 }
 
 export function ChromeSkipLink({ contentId, contentRef }: {
@@ -59,11 +68,10 @@ export function useChromeOffset(headerRef: RefObject<HTMLElement | null>, enable
   }, [enabled, headerRef]);
 }
 
-export function WorkspacePrimaryNavigation({ route, localOnly = false, signInReturnTo, locationSnapshot, children }: {
+export function WorkspacePrimaryNavigation({ route, localOnly = false, signInReturnTo, children }: {
   route: AppRouteKey;
   localOnly?: boolean;
   signInReturnTo?: string;
-  locationSnapshot?: string;
   children: ReactNode;
 }) {
   const header = useRef<HTMLElement>(null);
@@ -71,34 +79,19 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   const contentId = useId();
   const world = useSelectedWorld();
   const worldId = world.kind === "managed" ? world.worldId : null;
-  const [adventureLocations, setAdventureLocations] = useState<Partial<Record<"plan" | "play", string>>>({});
-  useLayoutEffect(() => {
-    if (!isAdventureRoute(route) || !locationSnapshot || !worldId) return;
-    const current = new URL(locationSnapshot, window.location.origin);
-    if (current.pathname !== `/${route}` || current.searchParams.get("world") !== worldId ||
-      current.searchParams.has("evidence_revision")) return;
-    const href = current.pathname + current.search + current.hash;
-    setAdventureLocations(locations => {
-      if (locations[route] === href) return locations;
-      if (route === "plan" && locations.plan &&
-        new URL(locations.plan, window.location.origin).searchParams.get("documentId") !== current.searchParams.get("documentId")) {
-        return { plan: href };
-      }
-      return { ...locations, [route]: href };
-    });
-  }, [locationSnapshot, route, worldId]);
+  const [adventure, setAdventure] = useState<AdventureSelection>();
+  const rememberAdventure = useCallback((selection: AdventureSelection) => {
+    setAdventure(previous => previous?.worldId === selection.worldId && previous.planId === selection.planId &&
+      (!selection.runId || selection.runId === previous.runId) ? previous : selection);
+  }, []);
   function adventureHref(target: "plan" | "play") {
-    const remembered = adventureLocations[target];
-    if (remembered && worldId && new URL(remembered, window.location.origin).searchParams.get("world") === worldId) {
-      return remembered;
-    }
     const href = worldScopedSurfaceHref(`/${target}`, localOnly ? null : worldId);
-    if (target !== "play" || route !== "plan" || !locationSnapshot) return href;
-    const current = new URL(locationSnapshot, window.location.origin);
-    const planId = current.searchParams.get("documentId");
-    if (!planId || current.searchParams.get("world") !== worldId) return href;
+    if (!worldId || adventure?.worldId !== worldId) return href;
     const destination = new URL(href, window.location.origin);
-    destination.searchParams.set("plan", planId);
+    destination.searchParams.set("world", worldId);
+    if (target === "plan") destination.searchParams.set("documentId", adventure.planId);
+    else if (adventure.runId) destination.searchParams.set("run", adventure.runId);
+    else destination.searchParams.set("plan", adventure.planId);
     return destination.pathname + destination.search;
   }
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
@@ -110,11 +103,12 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
   useChromeOffset(header);
 
   return (
-    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost }}>
+    <WorkspaceNavigationContext.Provider value={{ registerPrimaryActions, toolbarHost, rememberAdventure }}>
       <div className="workspace-frame">
         <ChromeSkipLink contentId={contentId} contentRef={content} />
         <header ref={header} className="app-chrome-header" data-testid="app-chrome-header">
-          <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef} signInReturnTo={signInReturnTo} />
+          <CompactAppNavigation activeRoute={route} localOnly={localOnly} primaryActionsRef={primaryActionsRef}
+            signInReturnTo={signInReturnTo} adventureHref={isAdventureRoute(route) ? adventureHref(route) : undefined} />
           {isAdventureRoute(route) && <nav className="app-site-nav adventure-workspace-nav" aria-label="Adventure workspace">
             <a href={adventureHref("plan")} className={route === "plan" ? "active" : undefined} aria-current={route === "plan" ? "page" : undefined}
               onClick={interceptPrimaryNavigationClick}>Prep</a>
