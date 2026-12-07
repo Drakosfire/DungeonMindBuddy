@@ -923,5 +923,519 @@
     },
     "review": "Independent Codex review at exact head after requiring both Rules accepted-binding columns remain null in the locked Rules admission read.",
     "comparison_limits": "One fixed-response, writer-off local pair per fixture. Distinguish the App authorization scope from trace start to local authorization. The timing directions differ in both scopes. Separate ordinary controls reopen the saved output. The writer-off stop reopens the known-not-sent outcome. Serving latency and the final production cohort remain open."
+  },
+  "shared_selected_passage_checkpoint": {
+    "pr": "6249",
+    "head": "792b891c71a8ba63c6de48c66bfcd816ce4f27c9",
+    "stack_base": "45c6e49613cdfe72dda061ebaf709703d70aced8",
+    "held_runtime_parent": "3517cbb784ffad382dcdf50cf3fe7043175a22c1",
+    "held_runtime_candidate": "311b0350d493a5ec639af13e35bdd691fbc0b1a8",
+    "held_runtime_candidate_tree": "2bddf74f29ff26dabac8c40d8527ecb205767036",
+    "matched_packets": [
+      {
+        "kind": "jev",
+        "sha256": "a5a387b97d488220d575b72dc7bb7f1f2e7c3681400da63eb3978eb68ed6acc5",
+        "utf8_bytes": 1057
+      },
+      {
+        "kind": "jev",
+        "sha256": "b8dc930548124dbd7e83f419e73fe8714edafdeb075c5fa26128c41e18b2aa74",
+        "utf8_bytes": 6386
+      },
+      {
+        "kind": "jev",
+        "sha256": "04845c23b820eb5668ac337a9958e739f065c6b675742260cc85266ad5119e22",
+        "utf8_bytes": 7299
+      },
+      {
+        "kind": "writer",
+        "sha256": "c6f8e9f767955d6f66e61e318ce89b4a6ffad46167eb9c07791afe609ac08f55",
+        "utf8_bytes": 5806
+      }
+    ],
+    "matched_ordered_passages": [
+      {
+        "artifact": "src:28c8a185c3d515ef5346b3c04420320a296ae43de87e693f8910fa923d716c7f",
+        "revision": "srev:ca283aa8c34b3f2b51b604e6dfa54b3a3869e4499666691af6439cc160a7cdcc",
+        "content_sha256": "8aa0d7e7e34e57b922684bde9c5b218b260734cac3669e64c908c90403d9a774",
+        "start_byte": 29,
+        "end_byte": 91,
+        "slice_sha256": "e2ca391d8fdfeca6596bd7b01d22e2829090b29b4ae4d9146bd2c39ec86a1bc0"
+      }
+    ],
+    "parent_first": {
+      "parent": {
+        "app_scopes": [
+          {
+            "stage": "authorize_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 8.635,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 16,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 4.487,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "NativeRetrievalAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 17,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 11.924,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "authorize_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 8.617,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 16,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 4.507,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "conclude_selected_batch",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 17,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 9.168,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "NativeWriterAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 20,
+              "sql_mutation": 3,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 17.459,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          }
+        ],
+        "scope_totals": {
+          "turn_decode_validation": 7,
+          "sql_select": 116,
+          "sql_mutation": 15,
+          "commit": 7,
+          "connection": 5
+        },
+        "app_elapsed_ms": 64.798,
+        "turn_deep_copies": 0,
+        "trace_to_local_writer_authorization_ms": 699.276
+      },
+      "candidate": {
+        "app_scopes": [
+          {
+            "stage": "authorize_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 6.902,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 3.04,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "NativeRetrievalAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 9.993,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "authorize_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 7.247,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 2.682,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "conclude_selected_batch",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 6.892,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "NativeWriterAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 20,
+              "sql_mutation": 3,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 16.025,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          }
+        ],
+        "scope_totals": {
+          "turn_decode_validation": 0,
+          "sql_select": 106,
+          "sql_mutation": 15,
+          "commit": 7,
+          "connection": 5
+        },
+        "app_elapsed_ms": 52.78,
+        "turn_deep_copies": 0,
+        "trace_to_local_writer_authorization_ms": 821.044
+      }
+    },
+    "candidate_first": {
+      "parent": {
+        "app_scopes": [
+          {
+            "stage": "authorize_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 8.72,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 16,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 4.666,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "NativeRetrievalAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 17,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 11.376,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "authorize_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 8.599,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 16,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 4.538,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "conclude_selected_batch",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 17,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 9.602,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          },
+          {
+            "stage": "NativeWriterAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 1,
+              "sql_select": 20,
+              "sql_mutation": 3,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 18.674,
+            "turn_deep_copies": 0,
+            "checkpoint_used": false,
+            "opening": false
+          }
+        ],
+        "scope_totals": {
+          "turn_decode_validation": 7,
+          "sql_select": 116,
+          "sql_mutation": 15,
+          "commit": 7,
+          "connection": 5
+        },
+        "app_elapsed_ms": 66.174,
+        "turn_deep_copies": 0,
+        "trace_to_local_writer_authorization_ms": 854.774,
+        "writer_client_setup_ms": 237.4
+      },
+      "candidate": {
+        "app_scopes": [
+          {
+            "stage": "authorize_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 7.782,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_search_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 3.093,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "NativeRetrievalAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 9.101,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "authorize_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 6.282,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "observe_body_reads_locked",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 14,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 0
+            },
+            "elapsed_ms": 2.661,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "conclude_selected_batch",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 15,
+              "sql_mutation": 2,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 6.622,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          },
+          {
+            "stage": "NativeWriterAuthorizedV1",
+            "counts": {
+              "turn_decode_validation": 0,
+              "sql_select": 20,
+              "sql_mutation": 3,
+              "commit": 1,
+              "connection": 1
+            },
+            "elapsed_ms": 14.612,
+            "turn_deep_copies": 0,
+            "checkpoint_used": true,
+            "opening": false
+          }
+        ],
+        "scope_totals": {
+          "turn_decode_validation": 0,
+          "sql_select": 106,
+          "sql_mutation": 15,
+          "commit": 7,
+          "connection": 5
+        },
+        "app_elapsed_ms": 50.152,
+        "turn_deep_copies": 0,
+        "trace_to_local_writer_authorization_ms": 674.598,
+        "writer_client_setup_ms": 77.7
+      }
+    },
+    "focused_checks": {
+      "exact_head_passed": 6,
+      "held_candidate_passed": 7,
+      "fixed_response_timing_arms_passed": 4,
+      "app_clones_cleaned_up": true,
+      "boundary_evidence": [
+        "ordinary Play passage and citation reopen",
+        "stale checkpoint refuses settlement",
+        "ordinary Play two-grant partial settlement with and without a matching runtime view",
+        "unresolved read refusal on repost",
+        "ordinary Plan two bounded sections with Graph",
+        "ordinary Build guarded published passage"
+      ],
+      "initial_test_harness_failures": [
+        "Use the fixture source body alias in citation assertions.",
+        "Inject the failure in the Core integration actually imported by the read owner."
+      ],
+      "warnings": "Ordinary Plan and Build emitted fixture-only Pydantic Graph binding serialization warnings."
+    },
+    "measurement_limits": "Two fixed-response local pairs in opposite execution orders with the writer transport off. Summed App durations cover seven appends. Trace-to-local-writer-authorization includes other work and moved in opposite directions in the two pairs. Writer client setup differs by 159.7 ms in the reverse pair. Local App savings do not establish a serving latency change."
   }
 }

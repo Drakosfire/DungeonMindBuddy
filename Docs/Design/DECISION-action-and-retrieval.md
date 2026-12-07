@@ -747,6 +747,8 @@ The held fresh Plan claim owns the initial decode. It passes the committed typed
 
 The held shared writer path carries the committed Turn from retrieval into writer authorization. App checks the active conversation, claim, provenance, and exact checkpoint before using the in-memory prefix. Rules preparation can advance its ledger independently. Writer admission locks the current Rules ledger, requires the expected revision and empty accepted-binding fields, and binds the exact packet before committing both authorizations together. Require zero full Turn decodes and one authorization commit on eligible ordinary turns. Replace the checkpoint marker or change the Rules ledger in a focused check and verify the prior Turn reopens without writer admission. [Held implementation and local Play evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6248)
 
+Carry the checkpoint through selected lexical discovery and passage reads on the same claim. Commit the search and passage grants before Core I/O. Settle the exact verified capture prefix and advance only after App acknowledges it. Require zero full Turn decodes from search grant through writer authorization on the ordinary Play passage fixture. Change the runtime view to exercise locked reconstruction. Interrupt the second member of a two-grant group and verify only the first observation reopens and the unresolved read is never reposted automatically. [Held passage slice and focused evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6249)
+
 Graph read progress comes from the committed grant and outcome on every
 surface. An open grant can appear while materialization runs, and a saved or
 interrupted attempt shows the last committed state after reload. The trace
