@@ -17,11 +17,11 @@ vi.mock("./AppChromeWorldGraphStatus", () => ({ AppChromeWorldGraphStatus: (prop
 
 describe("compact command-board navigation", () => {
   it("recalls exact Prep and Run targets in the shared header", () => {
-    function SelectedCard({ plan, run }: { plan: string; run?: string }) {
+    function SelectedCard({ plan, run }: { plan: string | null; run?: string }) {
       useAdventureSelection("elderwyld", plan, run);
       return <>Card</>;
     }
-    const workspace = (route: "plan" | "play", plan: string, run?: string) =>
+    const workspace = (route: "plan" | "play", plan: string | null, run?: string) =>
       <WorkspacePrimaryNavigation route={route}><SelectedCard plan={plan} run={run} /></WorkspacePrimaryNavigation>;
     const view = render(workspace("plan", "session31"));
     const header = screen.getByTestId("app-chrome-header");
@@ -33,6 +33,8 @@ describe("compact command-board navigation", () => {
     expect(within(modes).getByRole("link", { name: "Prep" })).toHaveAttribute("href", "/plan?world=elderwyld&documentId=session32");
     view.rerender(workspace("plan", "session32"));
     expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&run=rehearsal");
+    view.rerender(workspace("plan", null));
+    expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&choose=1");
     view.rerender(workspace("plan", "another"));
     expect(within(modes).getByRole("link", { name: "Run" })).toHaveAttribute("href", "/play?world=elderwyld&plan=another");
   });

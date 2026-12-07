@@ -566,7 +566,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     return () => { cancelled = true; };
   }, [worldId, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
-  useAdventureSelection(worldId, status === "ready" ? documentId : null);
+  useAdventureSelection(status === "ready" ? worldId : null, documentId);
   const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [retryTarget, setRetryTarget] = useState<
     { kind: "initial" } | { kind: "document"; documentId: string } | null

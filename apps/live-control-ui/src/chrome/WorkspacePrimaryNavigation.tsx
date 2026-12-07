@@ -7,7 +7,7 @@ import { worldScopedSurfaceHref } from "../selectedWorld/worldSelectionNavigatio
 import "./AdventureWorkspaceNavigation.css";
 
 type PrimaryActionsRef = (element: HTMLDivElement | null) => void;
-type AdventureSelection = { worldId: string; planId: string; runId?: string };
+type AdventureSelection = { worldId: string; planId: string | null; runId?: string };
 type WorkspaceChrome = {
   registerPrimaryActions: (actionsRef: PrimaryActionsRef) => () => void;
   toolbarHost: HTMLDivElement | null;
@@ -23,7 +23,7 @@ export function useWorkspacePrimaryNavigation() {
 export function useAdventureSelection(worldId: string | null, planId: string | null, runId?: string) {
   const rememberAdventure = useWorkspacePrimaryNavigation()?.rememberAdventure;
   useLayoutEffect(() => {
-    if (worldId && planId) rememberAdventure?.({ worldId, planId, runId });
+    if (worldId) rememberAdventure?.({ worldId, planId, runId });
   }, [rememberAdventure, worldId, planId, runId]);
 }
 
@@ -89,9 +89,10 @@ export function WorkspacePrimaryNavigation({ route, localOnly = false, signInRet
     if (!worldId || adventure?.worldId !== worldId) return href;
     const destination = new URL(href, window.location.origin);
     destination.searchParams.set("world", worldId);
-    if (target === "plan") destination.searchParams.set("documentId", adventure.planId);
+    if (target === "plan" && adventure.planId) destination.searchParams.set("documentId", adventure.planId);
     else if (adventure.runId) destination.searchParams.set("run", adventure.runId);
-    else destination.searchParams.set("plan", adventure.planId);
+    else if (target === "play" && adventure.planId) destination.searchParams.set("plan", adventure.planId);
+    else if (target === "play") destination.searchParams.set("choose", "1");
     return destination.pathname + destination.search;
   }
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null);
