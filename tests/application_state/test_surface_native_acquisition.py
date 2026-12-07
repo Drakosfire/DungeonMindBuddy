@@ -887,6 +887,8 @@ def test_unavailable_assertion_settles_as_gap_without_fabricated_evidence(
         finish,
     )
 
+    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadObservedV2
+
     context, record = published_case("plan", published_lane)
     record = execution(context.context_receipt_sha256, record.policy)
     query_context, result = query(published_lane, scope_mode="world")
@@ -920,7 +922,7 @@ def test_unavailable_assertion_settles_as_gap_without_fabricated_evidence(
     observed = [
         e
         for e in case.turn.graph_context_execution.events
-        if type(e) is t.NativePlanAssertionReadObservedV1
+        if type(e) is NativePlanAssertionReadObservedV2
     ]
     assert (
         len(observed) == 1 and observed[0].status == "partial" and not observed[0].reads

@@ -1406,6 +1406,15 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             assert projection.assertions == sorted({(c.assertion_id, c.assertion_sha256)
                 for c in stored.completion.native_assertion_citations})
             assert replay.play_context.settled_world_graph == projection
+            from apps.live_control_server.services import native_graph_reads
+            from apps.live_control_server.services.native_statement_clause_reads import open_assertion_source
+            from tests.test_source_statements import BODY
+
+            monkeypatch.setattr(native_graph_reads, "resolve_managed_world_binding", query_context.resolve_binding)
+            opened = open_assertion_source(world_id=world, turn_id=stored.turn_id, citation_index=0,
+                                           principal=query_context.principal, service=service)
+            assert opened.citation == stored.completion.native_assertion_citations[0]
+            assert opened.content == BODY.splitlines(keepends=True)[0]
         else:
             assert response.play_context.settled_world_graph is None
 
