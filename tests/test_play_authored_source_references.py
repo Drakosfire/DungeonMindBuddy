@@ -1721,6 +1721,67 @@ def test_play_direct_source_checkpoint_refuses_replaced_marker(
     assert reopened.graph_context_execution.events == events
 
 
+def test_play_direct_checkpoint_settles_partial_group_after_core_failure(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request,
+):
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.native_corpus import NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services.agent_turn_service import AgentTurnServiceError
+    from tests.test_native_corpus_source_access import admit
+
+    original_selection = selected
+    original_read = native_corpus_source.DirectNativeSourceBatch.read
+    observe = AgentConversationService.observe_native_direct_sources
+    calls, committed = [], []
+
+    def admit_second_source(lane, **kwargs):
+        result = original_selection(lane, **kwargs)
+        admit(lane, "second", body="# Road\n\nThe bridge remains open.\n")
+        return result
+
+    def fail_second_read(batch, **kwargs):
+        calls.append(kwargs["source_artifact_id"])
+        if len(calls) == 2:
+            raise ValueError("Synthetic failure during the second direct Core read")
+        return original_read(batch, **kwargs)
+
+    def verify_partial(self, *args, **kwargs):
+        handoff = kwargs["checkpoint_handoff"]
+        before, _ = handoff.committed
+        grants = [event for event in before.graph_context_execution.events
+                  if type(event) is NativeDirectSourceAuthorizedV1]
+        assert len(grants) == 2
+        assert tuple(row["authorization_event_id"] for row in kwargs["reads"]) == (grants[0].event_id,)
+        runtime, fresh = observe(self, *args, **kwargs)
+        assert fresh
+        private, _ = handoff.committed
+        exposed, owned = (turn.graph_context_execution.events[-1] for turn in (runtime, private))
+        assert type(owned) is NativeDirectSourceObservedV1 and exposed == owned
+        assert exposed is not owned
+        event_id = exposed.event_id
+        try:
+            object.__setattr__(exposed, "event_id", grants[1].event_id)
+            assert owned.event_id == event_id
+        finally:
+            object.__setattr__(exposed, "event_id", event_id)
+        committed.append((runtime.world_id, runtime.turn_id, list(private.graph_context_execution.events)))
+        return runtime, fresh
+
+    monkeypatch.setattr(__name__ + ".selected", admit_second_source)
+    monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", fail_second_read)
+    monkeypatch.setattr(AgentConversationService, "observe_native_direct_sources", verify_partial)
+    with pytest.raises(AgentTurnServiceError):
+        test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+            application_state_dsn, monkeypatch, tmp_path, source_case, "automatic", request,
+        )
+    assert len(set(calls)) == 2
+    [(world_id, turn_id, events)] = committed
+    reopened = AgentConversationService().inspect_turn(world_id=world_id, turn_id=turn_id)
+    assert reopened.status in {"interrupted", "failed"}
+    assert reopened.completion is None and reopened.graph_context_execution.events == events
+
+
 def test_play_checkpoint_reopens_unknown_acquisition_without_reposting(
     application_state_dsn, monkeypatch, tmp_path, source_case, request,
 ):
