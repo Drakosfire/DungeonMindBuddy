@@ -1269,7 +1269,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         field,value = {'revision':('graph_revision','rev:missing'), 'node':('node_id','ent:missing'),
             'reference_world':('managed_world_id','foreign-world')}[failure]
         selected = selected.model_copy(update={'references':(selected.references[0].model_copy(update={field:value}),)})
-    if authored_source or direct_source == 'covered-batch' or native_source_text is not None:
+    if authored_source or direct_source in {'covered-batch', 'lexical-then-page-and-passage'} or native_source_text is not None:
         from dungeonmind.application.vnext import publish_native_text_source_evidence, list_admitted_native_text_sources
         from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
         from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
@@ -1291,6 +1291,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 payload={'context_type': 'recap_passage', 'planned': False})]
             spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
+                          and direct_source != 'lexical-then-page-and-passage'
                           else 'dungeonbuddy.source:worldbuilding')
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
@@ -1467,6 +1468,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source == 'lexical-then-page-and-passage':
+                sections = {i for i, c in enumerate(candidates)
+                            if c['kind'] == 'Exact source section' and 'Episode' in c['label']}
+                selected = ({i for i, c in enumerate(candidates)
+                             if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
+                            if not sections else sections | {i for i, c in enumerate(candidates)
+                             if c['kind'] == 'Saved authored Worldbuilding page' and c['label'] in optional_contents})
             if direct_source in {'lexical-then-direct', 'lexical-then-direct-with-body'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
@@ -6254,6 +6262,50 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
     replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
     assert replay.status_code == 200, replay.text
     assert (span.model_dump(mode="json") | {"text": content}) in replay.json()["excerpts"]
+
+
+def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_batch_completion import terminal_passage_closure
+    from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+    from apps.live_control_server.services import agent_turn_trace
+
+    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        requested_work='discuss', read_optional_page=True, native_body='direct_support',
+        direct_source='lexical-then-page-and-passage', finish_after_reads=True,
+        capture_pending=True, cite_optional_page=True, dispatch=send)
+    assert case.response.status_code == 200, case.response.text
+    execution = case.turn.graph_context_execution
+    events = execution.events
+    conclusion, = [event for event in events if event.kind == 'native_read_batch_concluded_v1']
+    selection, = [event for event in events if event.event_id == conclusion.selection_event_id]
+    section, page = selection.selected_handles
+    assert section.startswith('native-body:') and page.startswith('saved-authored-page:')
+    page_read, = [event for event in events if event.kind == 'build_related_page_read_v1']
+    passage, = [event for event in events if type(event) is NativeBodyReadObservedV1]
+    assert selection.sequence < page_read.sequence < passage.sequence
+    assert conclusion.sequence == passage.sequence + 1
+    assert set(conclusion.read_event_ids) == {page_read.event_id, passage.event_id}
+    without_page = [event for event in events[:passage.sequence] if event.event_id != page_read.event_id]
+    missing_page = execution.model_copy(update={'events': without_page})
+    assert terminal_passage_closure(case.turn.graph_context_receipt, missing_page, (passage,)) is None
+    scopes = [row for trace in traces for row in trace.get('app_storage', ())]
+    assert not any(row['operation'] == 'conclude_native_read_batch' for row in scopes)
+    (settlement,) = [row for row in scopes if row['operation'] == 'observe_native_body_reads']
+    assert settlement['metrics']['commit']['count'] == 1
+    citation_index, = [i for i, citation in enumerate(case.turn.completion.native_body_citations)
+                       if citation.read_event_id == passage.event_id]
+    opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}'
+                             f'/native-body-excerpts/{citation_index}')
+    assert opened.status_code == 200, opened.text
+    assert sha256(opened.json()['content'].encode()).hexdigest() == passage.excerpt.excerpt_sha256
 
 
 @pytest.mark.parametrize('same_commit', [False, True])

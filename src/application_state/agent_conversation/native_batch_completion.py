@@ -10,6 +10,9 @@ from .native_retrieval import NativeReadBatchConcludedV1
 from ..storage_observation import storage_phase
 
 
+_SOURCE_BODY_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-document:')
+
+
 def selected_read_closure(receipt, execution, selection_event_id, *, before_sequence=None,
                           exhausted_continuation=None):
     """Require the real controller's prospective finish plan."""
@@ -28,7 +31,7 @@ def selected_read_closure(receipt, execution, selection_event_id, *, before_sequ
 
 
 def terminal_passage_closure(receipt, execution, observations):
-    """Close with a fresh detached passage group only after the ballot's last handle settles."""
+    """Close with the final source body when all selected reads have settled."""
     from .native_corpus import NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, native_body_handle
     from .native_execution import NATIVE_EXECUTION_EVENT_LIMIT
     from .native_retrieval import prospective_selection_types
@@ -44,8 +47,11 @@ def terminal_passage_closure(receipt, execution, observations):
     last = observations[-1]
     grant = next((event for event in reversed(execution.events)
                   if event.event_id == last.authorization_event_id), None)
-    if (type(grant) is not NativeBodyReadAuthorizedV1 or grant.retrieval_kind != 'section'
-            or selection.selected_handles[-1] != native_body_handle(grant.catalog_sha256, grant.section_id)):
+    if type(grant) is not NativeBodyReadAuthorizedV1 or grant.retrieval_kind != 'section':
+        return None
+    final_body = next((handle for handle in reversed(selection.selected_handles)
+                       if handle.startswith(_SOURCE_BODY_PREFIXES)), None)
+    if final_body != native_body_handle(grant.catalog_sha256, grant.section_id):
         return None
     settled = execution.model_copy(update={'events': [*execution.events, *observations]})
     with storage_phase('native_batch_read_proof'):
@@ -94,8 +100,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
         # An optional hint only ranks a later source offer. The explicit plan
         # ends after its verified reads succeed, leaving no offer to rank.
         handles = tuple(handle for handle in handles if not handle.startswith(KEYWORD_PREFIX))
-    supported = ('native-object:', 'native-direct-source:', 'native-body:',
-                 'native-full-document:', 'saved-authored-page:')
+    supported = ('native-object:', 'saved-authored-page:', *_SOURCE_BODY_PREFIXES)
     if not handles or any(not h.startswith(supported) for h in handles):
         return None  # Discovery, expansion, Rules and unknown choices require review.
     reads = set()
