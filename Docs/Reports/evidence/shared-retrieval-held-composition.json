@@ -2196,5 +2196,73 @@
       "limits": "The 19 selected sections in this fixture are Worldbuilding. Historical Q06 captured 16 published recap and three Markdown sections after 35 passage votes. The in-memory Core adapter counts calls and verifies bytes, without measuring PostgreSQL term-search cost. The local writer transport stops before a saved answer; byte comparisons are against fixture sources. Exact saved citation reopening is independently covered by the ordinary mixed Build and direct recap tests. Independent fixture runs have different request hashes, so their wall times do not estimate a speedup. No paid provider calls, Gold, production access, or registered cohort inference.",
       "owned_app_cleaned_up": true
     }
+  },
+  "shared_direct_recap_term_nomination": {
+    "pr": "https://github.com/Drakosfire/DungeonMindBuddy/pull/6258",
+    "exact_head": "ba52f89b4e742afee09d717f9344c6718f0a781b",
+    "base": "d77eff4fd93a7e8072d8bddf3b4a71a43e054430",
+    "core_fixture_commit": "88c56794a85ab4fc0efb6b9861d9e3234aa37eb0",
+    "held_commit": "8a5c4f1d216c7735f42b9880c4dd8ed621410816",
+    "held_tree": "8006c28b9a79f439d65d5921998a0516ac8cd423",
+    "fixed_postgres_build_pair": {
+      "reproduction": "Use the ordinary two-recap Build fixture from test_ordinary_direct_recaps_share_passage_read_and_reopen_citations with the real PostgresNativeSourceEvidenceRepository. Publish the two recaps on the pinned Core schema in the owned disposable App fixture. Disable only _prefetch_direct_recap_matches for the baseline. Count SQL statements and time inside read_native_evidence_terms. Stop at verified writer-ready and compare the full Jev and writer request bytes plus ordered passage pins. Reopen both saved citations per arm in separate controls with the fixture writer.",
+      "fixture": "out/recap-term-group/test_recap_pair.py",
+      "fixture_sha256": "da1f0093b8bf6997e72efb44ec4cfd473ed0bce749e16238eccc299e15107716",
+      "baseline": {
+        "term_pins_per_call": [2, 2],
+        "term_reader_selects": 6,
+        "term_reader_transaction_set_statements": 2,
+        "term_reader_wall_ms": 4.584,
+        "post_to_writer_ready_ms": 986.767,
+        "receipt_sha256": "af46b54e9094e36efd9d04a2fce465cefe162350ec18547dd108f1b116abbdc2",
+        "reopen_receipt_sha256": "8c4bb303a7533a65ae95cf5c69e68058867c1f71f96877da8d48cbf3b74f5371"
+      },
+      "candidate": {
+        "term_pins_per_call": [4],
+        "term_reader_selects": 3,
+        "term_reader_transaction_set_statements": 1,
+        "term_reader_wall_ms": 2.599,
+        "post_to_writer_ready_ms": 774.18,
+        "receipt_sha256": "5739cf95f0a47f455da7d5e9a6bc2b2e9db9eba7ad1b87ceaf39d42c10c0e9a0",
+        "reopen_receipt_sha256": "9411a1890692edd991f4ffff603e6c347786b5fbce1ab3ce422d958ff2b6cffa"
+      },
+      "passage_pins_per_call_in_both_arms": [2],
+      "exact_saved_citation_reopens_per_arm": 2,
+      "matched_jev_request_sha256_in_order": [
+        "5b582131ff4b85f3925d18376cfba078a59469d48554786336dbe0c47de3e0a2",
+        "56e88d3eed18f9bbdde37b35824c77f4d721009340acf3d5f039dd65d72686e9",
+        "3141be31a5922b7aa220e367b1bde288b775228e40787628d587ed8d28315ff4"
+      ],
+      "matched_ordered_slice_sha256": [
+        "f9677ac4550070fc3b140615bf24abcca70e09a5eb8f3a3f44ed90635cf9974e",
+        "38377d429962e4e16c8544d32129ccd347b3c9775a92cb8ff2ecb7621d1eb90f"
+      ],
+      "matched_writer_packet_bytes": 6654,
+      "matched_writer_packet_sha256": "a2b40b474971e12f57777185848f8fb556cd6340f15faec0b14de91dffa880cf",
+      "limits": "The isolated SQL scopes establish the removed work. Baseline ran first. POST to writer-ready includes the term reader and all other pre-writer work. The single ordering leaves the elapsed effect unresolved beyond the scoped observation."
+    },
+    "held_q06_scale": {
+      "fixture": "out/recap-term-group/composed/test_q06_shape.py",
+      "fixture_sha256": "8ddf20bbb809f97937a43022c6b47515ff387b955ab7ce93d6becedd95b7f19c",
+      "receipt_sha256": "53ee0ced6d53257918fb013bcf65fe870c4b9f4b72778cee57c0fa5881784fc7",
+      "direct_term_requests_before": 29,
+      "direct_term_pins_per_call": [16, 16, 16, 10],
+      "lexical_term_requests": 1,
+      "recap_passage_open_sizes": [29],
+      "source_excerpts_in_durable_order": 48,
+      "writer_packet_bytes": 23322,
+      "writer_packet_sha256": "8c5189b12c519707c75a4a8bd580a70806bea81d2046bef32cee7523893a14ef",
+      "jev_requests": 3,
+      "turn_decodes_at_claim": 1,
+      "turn_decodes_after_claim": 0,
+      "full_turn_copies": 0,
+      "app_commit_tags": 44,
+      "app_select_tags": 448,
+      "post_to_writer_ready_ms": 1606.469,
+      "earlier_post_to_writer_ready_ms": 1219.999,
+      "limits": "Synthetic Core memory adapter and independent seeded app runs. Compare request counts and within-arm passage ordering. Retained Q06, serving latency and the final cohort still require their own checks."
+    },
+    "fallback_and_failures": "The first local pair failed to register the owned App fixture. After registration the pair and both reopen controls passed. The first scale assertion expected one 58-pin request and observed four requests because the physical direct-read owner limits each group to eight sources. The corrected scale and incomplete-term ordinary checks passed. The incomplete control records one grouped request followed by two individual requests and two exact citation reopens. The focused suite covers changed epoch, withdrawal after deferral, and preservation of the successful prefix on later-slot failure. All owned clones were removed.",
+    "review": "Independent review found missing multi-wave tie and session-locator regression coverage. The added focused test passed and the exact updated head was reviewed without further findings."
   }
 }

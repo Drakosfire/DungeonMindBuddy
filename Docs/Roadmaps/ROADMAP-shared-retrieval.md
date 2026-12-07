@@ -388,15 +388,17 @@ This writer-off check uses synthetic material and Core's in-memory adapter.
 The retained Q06 corpus and serving latency still need their registered checks.
 [Pins, counters, and reproduction](../Reports/evidence/shared-retrieval-held-composition.json)
 
-**Next Core boundary.** The Q06-scale check counted one 29-slot recap
-passage open and **29 separate term searches** to choose those passages.
-The pinned Core API can admit the fixture's 58 candidate pins within its
-count bound. Compare batching only recaps with identical effective terms
-under the same fresh scope. Preserve exact per-recap rank and tie order, all
-candidate and byte limits, current access, and ordered fallback on incomplete
-responses. Measure Core SQL and foreground time with the PostgreSQL adapter
-and require exact provisional choices, writer bytes, and citation reopening.
-[Current nomination owner](../../apps/live_control_server/integrations/dungeonmind/native_corpus_source.py) · [Pinned Core search](https://github.com/Drakosfire/DungeonMind/blob/88c56794a85ab4fc0efb6b9861d9e3234aa37eb0/src/dungeonmind/application/vnext/native_source_access.py#L562)
+**Batch term nomination inside the existing recap scope.** Draft #6258
+reduced two ordinary Build calls to the PostgreSQL term reader to one and
+**6 to 3 SELECTs** inside that reader. The three exact Jev requests, two
+ordered passages, and 6,654-byte writer packet matched. Both saved citations
+reopened in each arm. The held synthetic Q06-scale turn used **4 direct term
+searches instead of 29**. The existing eight-source bound yielded groups with
+16, 16, 16 and 10 candidate pins. App counts held and all 48 excerpts
+still matched source bytes in durable order. The scale pass took 1.606 s to
+writer-ready versus 1.220 s in the earlier independently seeded run. The
+fixed PostgreSQL pair proves scoped work removal. Serving elapsed time still
+needs a matched comparison. [#6258](https://github.com/Drakosfire/DungeonMindBuddy/pull/6258) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
 
 **Pinned registered reference.** Isolated ordinary Build on `80a5e9daf38`
 reached **15/15 packets, 72/72 evidence items, 3,526 exact reopens, and a
