@@ -749,5 +749,62 @@
       "app_clones_cleaned_up": true
     },
     "comparison_limits": "Fixed responses and writer transport off. The first unpinned comparison varied Play context and assertion order and is excluded from packet parity and the matched elapsed results. The pinned comparison stabilizes fixture identities and keeps the same fixture source in both arms. Serving latency and final production cohort remain open."
+  },
+  "shared_direct_source_read": {
+    "pr": "6247",
+    "head": "1bda24430d02fd2992abcd1320216d8131bc97ec",
+    "executable_head": "8910489934d17bebd3d3148792df2d080a97de21",
+    "stack_base": "95873e577453d49139f7294ff94630c8b4cf226b",
+    "held_runtime_parent": "ce803bba1bd6ef127b69535244aa422886c2af37",
+    "held_runtime_candidate": "d7e8d9f8f22380cc8df70a89f2ce47f05e1f0130",
+    "held_verification_commit": "987f452af4b3780aa5adaf2564876a38880cbf38",
+    "held_verification_tree": "d7beafc991c99f20eb9f62906565e68e608ec723",
+    "fixture_source_revision_both_arms": "ce803bba1bd6ef127b69535244aa422886c2af37",
+    "matched_packets": [
+      {
+        "kind": "jev",
+        "sha256": "dfaae286f88acaddf034e73c037cc52653daa253c9fd274384be4606f673bad0",
+        "utf8_bytes": 1165
+      },
+      {
+        "kind": "jev",
+        "sha256": "6935c27473746dde863965f4e84b1cacbdea8d910295978525528a2cfa9f224f",
+        "utf8_bytes": 6494
+      },
+      {
+        "kind": "writer",
+        "sha256": "079d5b6dad4ea8e09ea3ab45506add9844f8215793eec8b385a0fba426cae1e5",
+        "utf8_bytes": 5963
+      }
+    ],
+    "parent": {
+      "app_elapsed_ms": 21.545,
+      "trace_to_local_writer_authorization_ms": 604.251,
+      "counts": {
+        "turn_decode_validation": 3,
+        "sql_select": 48,
+        "commit": 3,
+        "sql_mutation": 6
+      },
+      "turn_deep_copies": 0
+    },
+    "candidate": {
+      "app_elapsed_ms": 15.999,
+      "trace_to_local_writer_authorization_ms": 582.889,
+      "counts": {
+        "turn_decode_validation": 0,
+        "sql_select": 43,
+        "commit": 3,
+        "sql_mutation": 6
+      },
+      "turn_deep_copies": 0
+    },
+    "focused_checks": {
+      "exact_head_passed": 9,
+      "held_runtime_passed": 8,
+      "held_final_partial_read_passed": 1,
+      "app_clones_cleaned_up": true
+    },
+    "comparison_limits": "Fixed synthetic replies and writer transport off. Separate ordinary controls re-open the exact citation. The two-source failure test verifies durable reopening of both grants and the first observation after a second-source Core failure and private suffix isolation. The production cohort and serving timings remain open."
   }
 }
