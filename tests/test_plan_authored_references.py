@@ -147,7 +147,7 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
     traces, issued_with_pages = [], []
     select = NativeBodyNavigation.select
 
-    def inspect_granted_passages(navigator, handles, *, admitted_passages=()):
+    def inspect_granted_passages(navigator, handles, *, admitted_passages=(), **options):
         if admitted_passages:
             turn = navigator.adapter.fence.turn
             stored = AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
@@ -160,7 +160,7 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
             altered = admitted_passages[0].model_copy(update={'event_id': uuid4()})
             with pytest.raises(ValueError, match='unresolved durable grant'):
                 select(navigator, handles, admitted_passages=(altered, *admitted_passages[1:]))
-        return select(navigator, handles, admitted_passages=admitted_passages)
+        return select(navigator, handles, admitted_passages=admitted_passages, **options)
 
     monkeypatch.setattr(NativeBodyNavigation, 'select', inspect_granted_passages)
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
@@ -190,11 +190,11 @@ def test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
     select = NativeBodyNavigation.select
     pending = []
 
-    def interrupt_before_source(navigator, handles, *, admitted_passages=()):
+    def interrupt_before_source(navigator, handles, *, admitted_passages=(), **options):
         if admitted_passages:
             pending.extend(admitted_passages)
             raise RuntimeError('Interrupted after combined page and source admission')
-        return select(navigator, handles)
+        return select(navigator, handles, **options)
 
     monkeypatch.setattr(NativeBodyNavigation, 'select', interrupt_before_source)
     failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,

@@ -5121,7 +5121,7 @@ def test_build_pages_and_selected_passage_settle_in_one_grant_commit(lane, tmp_p
             return None
         return read_body(conn, document_id, **pins)
 
-    def check_grant(navigator, handles, *, admitted_passages=()):
+    def check_grant(navigator, handles, *, admitted_passages=(), **options):
         if handles[0].startswith('native-body:'):
             assert admitted_passages, 'The passage reached Core without the combined App grant'
             current = navigator.adapter.fence.turn
@@ -5133,7 +5133,7 @@ def test_build_pages_and_selected_passage_settle_in_one_grant_commit(lane, tmp_p
             opened.extend(admitted_passages)
             if outcome == 'interrupted':
                 raise RuntimeError('Interrupted after combined page and passage admission')
-        return select(navigator, handles, admitted_passages=admitted_passages)
+        return select(navigator, handles, admitted_passages=admitted_passages, **options)
 
     def send(client, world, body, _decisions):
         body['build_authored_references'] = None
