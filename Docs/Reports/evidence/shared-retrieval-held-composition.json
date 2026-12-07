@@ -2264,5 +2264,86 @@
     },
     "fallback_and_failures": "The first local pair failed to register the owned App fixture. After registration the pair and both reopen controls passed. The first scale assertion expected one 58-pin request and observed four requests because the physical direct-read owner limits each group to eight sources. The corrected scale and incomplete-term ordinary checks passed. The incomplete control records one grouped request followed by two individual requests and two exact citation reopens. The focused suite covers changed epoch, withdrawal after deferral, and preservation of the successful prefix on later-slot failure. All owned clones were removed.",
     "review": "Independent review found missing multi-wave tie and session-locator regression coverage. The added focused test passed and the exact updated head was reviewed without further findings."
+  },
+  "anchored_plan_checkpoint": {
+    "pr": "https://github.com/Drakosfire/DungeonMindBuddy/pull/6259",
+    "exact_parent": "cbaf1ed1eb6dac0b8f430c941cc6a1ba631827c5",
+    "exact_head": "225448129e569584c21b1b7f411696d87ae8f661",
+    "held_commit": "fe8ab3db26f09c1f77af0a43285d3aaefc3410c3",
+    "held_tree": "eb384354d8b61f5db76480fe58deb34dd9ab63b1",
+    "fixed_writer_off_plan": {
+      "fixture": "out/anchored-plan-checkpoint/test_pair.py",
+      "fixture_sha256": "7931e864ee6d027f8d7e62fd911f08a8220f224fc7b9458daac20d40e3ce8aaf",
+      "reproduction": "Run ordinary saved-page-only Plan through _ordinary_native_case with fixed responses, stable World and saved-page IDs, sorted discovery and the existing writer-off ContextCapture. Compare all captured Jev request strings, the ordered saved-page identity and content digest, and exact writer request bytes on the two exact trees. Count App storage phases from execute_agent_turn entry until writer authorization returns successfully.",
+      "parent": {
+        "full_turn_decodes": 7,
+        "full_turn_copies": 0,
+        "commit_tags": 37,
+        "select_tags": 263,
+        "mutation_tags": 41,
+        "post_to_writer_ready_ms": 1209.294,
+        "receipt_sha256": "3a55de2d6665f3542a844a739a1fe80613ad72daca6b592430a01288ac3ad412"
+      },
+      "candidate": {
+        "full_turn_decodes": 1,
+        "full_turn_copies": 0,
+        "commit_tags": 37,
+        "select_tags": 276,
+        "mutation_tags": 42,
+        "post_to_writer_ready_ms": 878.291,
+        "receipt_sha256": "2d2a1c9681274ce7561d30b14f9f75377956b22864f240cd220a6adfd29755fd"
+      },
+      "matched_jev_request_sha256_in_order": [
+        "231c90e15aba51e6f259d4192f6d35d86119057dede67b629982c29f6033c70b",
+        "d92f2bb9d617a2bfc95c1be8b016989776d26ee85e3b91ec21d5f1581448b58a",
+        "e534bf3011ebb94615094e31cd2dd4ae930a559f49f984b97df9fa0a36448953"
+      ],
+      "matched_ordered_page_sha256": ["d8c796a302ceb0f773eb88fa59e8a0b9a6e0cf8b021ad3d9108ef10c7107975c"],
+      "matched_writer_packet_bytes": 4155,
+      "matched_writer_packet_sha256": "2ccf0b1cf9d08ff620c896b24816f7ef51526bfb747c568115a57ec30a8fc93c",
+      "limits": "Single parent-first pair. The operation counts isolate the removed decodes and the added SQL work. POST to ready includes other work and does not establish a production latency effect."
+    },
+    "held_plan_play_routes": {
+      "fixture": "out/held-plan-play-anchored-checkpoint/test_routes.py",
+      "fixture_sha256": "13c52f450adc79eb08e68452c105247ab1a1ff7ee3b13cd2cdc0b95e0f7c399c",
+      "instrumentation_sha256": "4ad7e526d7c1e815836a3d46f1326406a4ed5af6dbe94fd30d56c9e07d8fce02",
+      "measurement": "Start at ordinary execute_agent_turn. Plan reaches it through the HTTP POST route. Play supplies the ordinary request directly to the service. Freeze counts immediately after writer authorization and use fixed local transports for the reply and citation checks. Scope counts, commit and SQL tags are from the App trace. Stack-tagged readbacks from the Plan fixture's assert_source_grant and observe_selected_source verify grants before I/O and are counted separately from runtime decodes. The earlier Plan source diagnostic included 19 additional fixture readbacks and refusal calls; those probes were disabled for this measurement.",
+      "cases": {
+        "plan_source_second_hop": {
+          "runtime_turn_decodes_at_claim": 1, "runtime_turn_decodes_after_claim": 0, "fixture_turn_decodes": 2,
+          "full_turn_copies": 0, "jev_calls": 5, "writer_bytes": 5213, "app_scopes": 45,
+          "app_commit_tags": 60, "app_select_tags": 495, "app_mutation_tags": 81,
+          "service_entry_to_writer_ready_ms_diagnostic": 1027.230,
+          "evidence": "One Graph settlement, exact Graph support and two saved pages before the distinct second selected passage. The reply cites the second-hop passage, which reopens exactly. Both pages and the Graph support also reopened.",
+          "receipt_sha256": "4f7cfe66fae4e055b8814d56e0053a82ed2d5de861ef7fc87b23d082758ff655"
+        },
+        "plan_saved_page_anchor": {
+          "runtime_turn_decodes_at_claim": 1, "runtime_turn_decodes_after_claim": 0, "fixture_turn_decodes": 0,
+          "full_turn_copies": 0, "jev_calls": 3, "writer_bytes": 4155, "app_scopes": 26,
+          "app_commit_tags": 37, "app_select_tags": 276, "app_mutation_tags": 47,
+          "service_entry_to_writer_ready_ms_diagnostic": 776.387,
+          "evidence": "One saved page reopened exactly. No fresh source or Graph preparation.",
+          "receipt_sha256": "674afbf5c220f702f725b6b32f22cde45e24bb000dcd25036e99b1c0fab41e56"
+        },
+        "play_source_passage": {
+          "runtime_turn_decodes_at_claim": 1, "runtime_turn_decodes_after_claim": 0, "fixture_turn_decodes": 0,
+          "full_turn_copies": 0, "jev_calls": 3, "writer_bytes": 5806, "app_scopes": 31,
+          "app_commit_tags": 39, "app_select_tags": 341, "app_mutation_tags": 54,
+          "service_entry_to_writer_ready_ms_diagnostic": 690.629,
+          "evidence": "One preparation start and settlement, lexical discovery, and one bounded passage that reopened exactly from the saved reply.",
+          "receipt_sha256": "7f7c7159f71d327715b86be159901d0074e700adb51cf29ec7a081a28df75ab5"
+        },
+        "play_saved_scene_anchor": {
+          "runtime_turn_decodes_at_claim": 1, "runtime_turn_decodes_after_claim": 0, "fixture_turn_decodes": 0,
+          "full_turn_copies": 0, "jev_calls": 1, "writer_bytes": 5314, "app_scopes": 13,
+          "app_commit_tags": 17, "app_select_tags": 121, "app_mutation_tags": 24,
+          "service_entry_to_writer_ready_ms_diagnostic": 425.060,
+          "evidence": "Current saved scene, no fresh source preparation or Graph query.",
+          "receipt_sha256": "d09efd99615774125da9b65d539004937e4bf38cda201dd333a2f29604cc1571"
+        }
+      },
+      "limits": "Timing includes stack instrumentation. These synthetic ordinary routes have different inputs and establish boundary counts, evidence and behavior. A signed-in deployment check and the registered cohort remain open."
+    },
+    "verification": "Eight exact-head tests and six held tests passed, including replaced active conversation refusal and expiry after the acknowledged saved-page intent, with recovery using that intent and no fresh Graph call. Independent exact-head review found no actionable issues. All owned App clones were removed."
   }
 }

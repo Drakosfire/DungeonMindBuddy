@@ -400,6 +400,21 @@ writer-ready versus 1.220 s in the earlier independently seeded run. The
 fixed PostgreSQL pair proves scoped work removal. Serving elapsed time still
 needs a matched comparison. [#6258](https://github.com/Drakosfire/DungeonMindBuddy/pull/6258) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
 
+**Plan and Play through writer-ready.** The held saved-page Plan path was
+closing the checkpoint after intent, which added six full Turn decodes at
+the catalog and subsequent work decision. Draft #6259 reuses the existing
+Plan opening session. The matched writer-off pair measured **7 to 1 Turn
+decodes**, **263 to 276 SELECT tags**, **41 to 42 mutations**, and 37 commit
+tags and zero full copies in both arms. The three Jev requests, ordered page
+read and 4,155-byte writer packet matched. Saved-page recovery and active
+pointer replacement passed. On the combined tree, both source-required and
+anchored Plan and Play fixtures used one runtime decode at claim and zero
+full copies through writer-ready. Plan's second-hop passage and Play's
+selected passage reopened exactly in local replies. The Plan source fixture
+separately inspects two durable grants before I/O. Keep those test-only
+reads outside the runtime decode totals. Verify the same deployed routes
+with production provider timings after the hold. [#6259](https://github.com/Drakosfire/DungeonMindBuddy/pull/6259) · [Exact evidence](../Reports/evidence/shared-retrieval-held-composition.json)
+
 **Pinned registered reference.** Isolated ordinary Build on `80a5e9daf38`
 reached **15/15 packets, 72/72 evidence items, 3,526 exact reopens, and a
 5.101 s median dispatch to writer-ready**. Q02 was slowest at **9.839 s**.
