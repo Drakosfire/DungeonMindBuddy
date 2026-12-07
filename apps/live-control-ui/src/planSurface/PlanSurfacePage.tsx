@@ -2213,7 +2213,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setStartPlayError(null);
     try {
       if (direct && !guidance?.tracking) {
-        const inventory = await listWorldPlayRuns(worldId, undefined, selectedDocumentId);
+        const inventory = await listWorldPlayRuns(worldId);
         if (!isCurrent()) return;
         const run = latestAdventureRun(
           inventory.records.filter(candidate => candidate.world_id === worldId), selectedDocumentId,
