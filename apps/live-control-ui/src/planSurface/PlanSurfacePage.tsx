@@ -1,3 +1,4 @@
+import { adventureHref } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
 import { WorldContextRailToggle } from "../worldContext/WorldContextRailToggle";
@@ -74,7 +75,6 @@ import { EditablePlanCitationContext } from "../markdownReader/EditablePlanCitat
 import { SavedTextCitation } from "../markdownReader/SavedTextCitation";
 import { PlanMarkdownSource } from "./components/PlanMarkdownSource";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { AppChrome } from "../chrome/AppChrome";
 import { useAdventureSelection } from "../chrome/WorkspacePrimaryNavigation";
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
@@ -209,10 +209,6 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
   ||committed.kind!=='plan'||committed.campaign_id!==null||committed.status!=='active'||committed.has_divergent_working_copy
   ||committed.revision_n!==pin.revision||committed.work_revision_id!==pin.revisionId||committed.content_sha256!==pin.digest)
   throw new Error('The exact bound Plan version is unavailable. Your current Plan and draft were retained.');
-}
-
-export function PlanSurfacePage() {
-  return <AppChrome activeRoute="plan" workspaceLayout="bounded"><PlanWorkspace /></AppChrome>;
 }
 
 export function PlanWorkspace() {
@@ -2645,7 +2641,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             blocked={durableSaveState !== "saved" || startingPlay || pendingWriteRef.current !== null}
             onTrashed={() => {
               if (planTrashCacheBasis) clearTrashedPlanRecovery(worldId, planTrashCacheBasis);
-              window.location.assign(`/plan?world=${encodeURIComponent(worldId)}`);
+              window.location.assign(adventureHref("prep", new URLSearchParams({world:worldId})));
             }}
             />
           {status === "ready" && <PlanDocumentNavbarControls
@@ -2792,7 +2788,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               : !canStartPlayFromSavedPlan || Boolean(sessionStart)}
             onClick={offerPlayPreparation ? preparePlanForPlay : () => { void startPlayFromSavedPlan(); }} />}>
             {sessionStart?.documentId === documentId && sessionStart.worldId === worldId && <DeferredSessionStart verifiedWorldId={sessionStart.worldId} initialPlanId={sessionStart.documentId} initialPlanRevisionPin={sessionStart.pin} direct={sessionStart.direct} onStarted={runId=>{
-              const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',`/play?${params}`);window.dispatchEvent(new PopStateEvent('popstate'));
+              const params=new URLSearchParams({world:sessionStart.worldId,run:runId});window.history.pushState({},'',adventureHref("run", params));window.dispatchEvent(new PopStateEvent('popstate'));
             }}/>}
           </SurfaceContextPopover>
           {offerPlayPreparation && playPreparationNeedsEditor && (

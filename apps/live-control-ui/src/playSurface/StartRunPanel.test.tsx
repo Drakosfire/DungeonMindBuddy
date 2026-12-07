@@ -1227,7 +1227,7 @@ describe("StartRunPanel", () => {
     render(<StartRunPanel onStarted={vi.fn()} />);
     await user.click(await screen.findByTestId(`play-start-runbook-${DOC_B}`));
     const edit = screen.getByTestId("play-edit-runbook");
-    expect(edit).toHaveAttribute("href", `/plan?documentId=${DOC_B}`);
+    expect(edit).toHaveAttribute("href", `/adventure?documentId=${DOC_B}`);
     expect(edit.getAttribute("href")).not.toContain(DOC_A);
     expect(liveApi.putPlayRun).not.toHaveBeenCalled();
     expect(liveApi.putPlayRunReferenceManifest).not.toHaveBeenCalled();
@@ -1322,7 +1322,7 @@ describe("StartRunPanel", () => {
     const user = userEvent.setup();
     render(<StartRunPanel onStarted={vi.fn()} productCampaignId="longmont-c2" />);
     await user.click(await screen.findByTestId(`play-start-runbook-${DOC_A}`));
-    expect(screen.getByTestId("play-edit-runbook")).toHaveAttribute("href", `/plan?documentId=${DOC_A}`);
+    expect(screen.getByTestId("play-edit-runbook")).toHaveAttribute("href", `/adventure?documentId=${DOC_A}`);
     expect(screen.queryByTestId("play-edit-runbook-campaign-mismatch")).not.toBeInTheDocument();
   });
   it('reopens an unresolved session creation without automatically reposting and checks its exact receipt',async()=>{

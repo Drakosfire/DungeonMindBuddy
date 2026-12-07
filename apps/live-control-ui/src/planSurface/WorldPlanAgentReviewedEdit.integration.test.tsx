@@ -20,7 +20,7 @@ import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 import { setupPlanAuthoringIntegration } from "../test/planAuthoringIntegrationFixture";
 import { AskPluginSlotProvider } from "../agentInteraction/AskPluginSlot";
 import { activeThreadStorageKey, threadIndexStorageKey, threadStorageKey } from "../agentInteraction/agentInteractionStorage";
-import { PlanSurfacePage } from "./PlanSurfacePage";
+import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
 import { DEFAULT_MARKDOWN_EDITOR_EXTENSIONS } from "../tiptap/MarkdownEditorCore";

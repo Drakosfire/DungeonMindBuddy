@@ -29,7 +29,7 @@ export const APP_NAV_ITEMS: AppNavItem[] = [
   },
   {
     route: "plan",
-    href: "/plan",
+    href: "/adventure",
     label: "Adventure",
   },
   {

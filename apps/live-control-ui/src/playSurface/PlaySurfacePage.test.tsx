@@ -35,7 +35,7 @@ import {
 } from "../api/liveApi";
 import { LiveApiError } from "../api/liveApi";
 import type { WorldOwnedCommittedRevisionV2, WorldOwnedRunbookCommittedRevisionV2, WorldPlayRunRecordV2 } from "../api/types";
-import { PlaySurfacePage } from "./PlaySurfacePage";
+import { PlaySurfacePage } from "./PlaySurfacePage.testHost";
 import * as guestBuildSession from "../guestWorld/guestBuildSession";
 import { SurfaceContextHost, SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 
@@ -352,7 +352,7 @@ describe("Play selected-World admission", () => {
     window.history.replaceState({}, "", "/play?world=world-b&choose=1");
     render(<PlaySurfacePage/>);
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
-    expect(screen.getByRole("link",{name:"Open a Plan →"})).toHaveAttribute("href","/plan?world=world-b");
+    expect(screen.getByRole("link",{name:"Open a Plan →"})).toHaveAttribute("href","/adventure?world=world-b");
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
   });
   it("aborts the previous World's run inventory when navigation changes", async () => {

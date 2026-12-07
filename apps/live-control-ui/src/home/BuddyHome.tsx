@@ -58,8 +58,8 @@ export function BuddyHome() {
           <nav className="buddy-home__references" aria-label="Explore Sizzek’s Apprentice">
             <a href="/graph" onClick={interceptPrimaryNavigationClick}>Explore the graph</a>
             {guestBuild && <a href="/build" onClick={interceptPrimaryNavigationClick}>Read the sources</a>}
-            {guestPlan && <a href="/plan" onClick={interceptPrimaryNavigationClick}>View the Plan</a>}
-            {guestPlay && <a href="/play" onClick={interceptPrimaryNavigationClick}>Open in Play</a>}
+            {guestPlan && <a href="/adventure" onClick={interceptPrimaryNavigationClick}>Open Adventure Prep</a>}
+            {guestPlay && <a href="/adventure?mode=run" onClick={interceptPrimaryNavigationClick}>Open Adventure Run</a>}
           </nav>
           <p className="buddy-home__sample-caption">Explore without signing in. Your own adventure starts in a separate World.</p>
         </article> : <article className="buddy-home__preview" aria-labelledby="buddy-preview-title">

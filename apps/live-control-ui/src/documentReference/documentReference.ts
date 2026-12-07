@@ -19,7 +19,7 @@ export function parseDocumentReference(href: string, origin: string): ReferenceP
   const invalid: ReferenceParse = { kind: 'invalid', message: 'This document reference has unsupported or conflicting selectors.' };
   let url: URL;
   try { url = new URL(href, origin); } catch { return { kind: 'other' }; }
-  if (url.origin !== origin || !['/build', '/plan'].includes(url.pathname)) return { kind: 'other' };
+  if (url.origin !== origin || !['/build', '/plan', '/adventure'].includes(url.pathname)) return { kind: 'other' };
   // Only document references opt in; ordinary surface navigation keeps its owner.
   if (!url.searchParams.has('documentId')) return { kind: 'other' };
   const rawPath = href.startsWith('/') ? href.split(/[?#]/)[0] : /^https?:\/\/[^/]+(\/[^?#]*)?/.exec(href)?.[1];
@@ -43,7 +43,7 @@ export function parseDocumentReference(href: string, origin: string): ReferenceP
     || (registryRevision !== undefined && revisionN !== undefined)) return invalid;
   const digest = url.searchParams.get('content_sha256') ?? undefined;
   if (digest !== undefined && !SHA.test(digest)) return invalid;
-  const surface = url.pathname.slice(1) as DocumentReference['surface'];
+  const surface = url.pathname === '/build' ? 'build' : 'plan';
   const view = url.searchParams.get('view');
   if (view !== null && !(surface === 'plan' ? ['document', 'cards', 'markdown'] : ['read', 'edit']).includes(view)) return invalid;
   return { kind: 'document', target: { surface, worldId, documentId, registryRevision, revisionN, digest, heading: url.hash.slice(1) || undefined } };

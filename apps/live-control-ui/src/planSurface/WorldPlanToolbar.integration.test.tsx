@@ -9,7 +9,7 @@ import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
 import type { SurfaceInteractionPublication } from "../surfaceInteraction/types";
-import { PlanSurfacePage } from "./PlanSurfacePage";
+import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
 
 const worldId = "edit-host-world";
 let currentPublication: SurfaceInteractionPublication | null = null;

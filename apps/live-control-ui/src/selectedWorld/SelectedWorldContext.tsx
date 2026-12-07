@@ -3,7 +3,7 @@ import { createContext, useCallback, useContext, useEffect, useLayoutEffect, use
 
 import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
-import { normalizeAppPathname } from "../chrome/appNavigation";
+import { appRouteFromLocationSnapshot, normalizeAppPathname } from "../chrome/appNavigation";
 import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2 } from "../api/types";
 
 type WorkspaceDocumentRecordAny = WorkspaceDocumentRecord | WorldOwnedPlanRecordV2;
@@ -49,16 +49,16 @@ export function requestedWorldSelection(locationSnapshot: string): {
   explicit: boolean;
 } {
   const url = new URL(locationSnapshot, "http://localhost");
-  const pathname = normalizeAppPathname(url.pathname);
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
   const explicit = url.searchParams.has("world");
   const worldId = url.searchParams.get("world")?.trim() || null;
-  const documentId = ["/plan", "/build", "/ingest"].includes(pathname)
+  const documentId = ["plan", "build", "ingest"].includes(route)
     ? url.searchParams.get("documentId")?.trim() || null
     : null;
-  const runId = !explicit && pathname === "/play"
+  const runId = !explicit && route === "play"
     ? url.searchParams.get("run")?.trim() || null
     : null;
-  const extractionRunId = !explicit && !documentId && pathname === "/ingest"
+  const extractionRunId = !explicit && !documentId && route === "ingest"
     ? url.searchParams.get("extractionRunId")?.trim() || null
     : null;
   return { worldId, documentId, runId, extractionRunId, explicit };
@@ -104,7 +104,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const selectionKey = selectionIdentity(selection);
   const pathname = normalizeAppPathname(new URL(locationSnapshot, "http://localhost").pathname);
   const isHome = pathname === "/";
-  const hostedPlanDocument = hosted && pathname === "/plan" && selection.documentId !== null;
+  const hostedPlanDocument = hosted && appRouteFromLocationSnapshot(locationSnapshot) === "plan" && selection.documentId !== null;
   const [retryGeneration, setRetryGeneration] = useState(0);
   // Each selector transition owns fresh page admission, including A→B→A.
   const selectionScope = useMemo(() => ({ key: selectionKey }), [selectionKey, retryGeneration, isHome, hostedPlanDocument, enabled]);
@@ -270,10 +270,10 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
   const [retryGeneration, setRetryGeneration] = useState(0);
   const guestWorldRef = useRef<string | null>(null);
   const { explicit, worldId, documentId, runId } = requestedWorldSelection(locationSnapshot);
-  const pathname = normalizeAppPathname(new URL(locationSnapshot, "http://localhost").pathname);
+  const route = appRouteFromLocationSnapshot(locationSnapshot);
   // Draft IDs and view options do not change the World or saved-page authority.
-  const scope = useMemo(() => ({ explicit, worldId, documentId, runId, pathname }),
-    [explicit, worldId, documentId, runId, pathname, retryGeneration, enabled]);
+  const scope = useMemo(() => ({ explicit, worldId, documentId, runId, route }),
+    [explicit, worldId, documentId, runId, route, retryGeneration, enabled]);
   const [loaded, setLoaded] = useState<{ scope: typeof scope; selection: SelectedWorldState }>();
   const verifiedWorld = enabled ? reusableGuestBuildWorld() : null;
   const currentWorld: VerifiedManagedWorld | null = verifiedWorld && (!explicit || worldId === verifiedWorld.worldId)
@@ -298,7 +298,7 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
         if (scope.explicit && scope.worldId !== world.worldId) throw new Error("This document belongs to another World.");
         if (scope.documentId) {
           const document = await getWorkspaceDocumentAny(scope.documentId);
-          const expectedKind = scope.pathname === "/plan" ? "plan" : "worldbuilding_source";
+          const expectedKind = scope.route === "plan" ? "plan" : "worldbuilding_source";
           if (document.kind !== expectedKind || document.world_id !== world.worldId) {
             throw new Error("This document belongs to another World.");
           }
@@ -321,7 +321,7 @@ function useGuestWorldSelection(locationSnapshot: string, enabled: boolean) {
       // A sign-in transition can unmount this provider without leaving Build.
       // Do not carry a guest document selector into the signed-in World picker.
       const url = new URL(window.location.href);
-      if ((url.pathname === "/build" || url.pathname === "/plan" || url.pathname === "/play") && guestWorldRef.current &&
+      if ((url.pathname === "/build" || url.pathname === "/plan" || url.pathname === "/play" || url.pathname === "/adventure") && guestWorldRef.current &&
           (url.searchParams.get("world") === guestWorldRef.current || url.searchParams.get("campaign") === guestWorldRef.current)) {
         url.searchParams.delete("world");
         url.searchParams.delete("campaign");

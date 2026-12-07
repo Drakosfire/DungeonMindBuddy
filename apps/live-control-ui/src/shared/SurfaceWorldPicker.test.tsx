@@ -7,7 +7,7 @@ afterEach(()=>vi.resetAllMocks());
 it("offers actual World links without creating or selecting a session",async()=>{
  vi.mocked(listWorldContainers).mockResolvedValue({records:[{world_id:"elderwyld",name:"Elderwyld"}]} as never);
  render(<SurfaceWorldPicker surface="play"/>);
- expect(await screen.findByRole("link",{name:/Elderwyld/})).toHaveAttribute("href","/play?world=elderwyld&choose=1");
+ expect(await screen.findByRole("link",{name:/Elderwyld/})).toHaveAttribute("href","/adventure?world=elderwyld&choose=1&mode=run");
  expect(listWorldContainers).toHaveBeenCalledOnce();
 });
 it("offers a recoverable read error",async()=>{
@@ -21,14 +21,14 @@ it("offers native Plan links without carrying an old document selector",async()=
  window.history.replaceState({},"","/plan?documentId=b7e0d9da-37ad-444a-9a62-25f7c61bb32d");
  vi.mocked(listWorldContainers).mockResolvedValue({records:[{world_id:"world with spaces",name:"Elderwyld"}]} as never);
  render(<SurfaceWorldPicker surface="plan"/>);
- expect(await screen.findByRole("link",{name:/Elderwyld/})).toHaveAttribute("href","/plan?world=world%20with%20spaces");
+ expect(await screen.findByRole("link",{name:/Elderwyld/})).toHaveAttribute("href","/adventure?world=world+with+spaces");
  expect(screen.queryByText("Open sessions →")).toBeNull();
  expect(listWorldContainers).toHaveBeenCalledOnce();
 });
 
 it.each([
- ["plan", "/plan?world=elderwyld"],
- ["play", "/play?world=elderwyld&choose=1"],
+ ["plan", "/adventure?world=elderwyld"],
+ ["play", "/adventure?world=elderwyld&choose=1&mode=run"],
 ] as const)("selects a World in %s without replacing the document", async (surface, expected) => {
  window.history.replaceState({}, "", `/${surface}`);
  vi.mocked(listWorldContainers).mockResolvedValue({records:[{world_id:"elderwyld",name:"Elderwyld"}]} as never);

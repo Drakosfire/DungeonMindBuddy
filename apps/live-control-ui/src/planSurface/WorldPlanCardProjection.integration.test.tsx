@@ -9,7 +9,7 @@ import { SelectedWorldProvider } from "../selectedWorld/SelectedWorldContext";
 import { SurfaceContextProvider } from "../surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "../surfaceInteraction/peekHost";
 import { markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
-import { PlanSurfacePage } from "./PlanSurfacePage";
+import { PlanSurfacePage } from "./PlanSurfacePage.testHost";
 import {
   buildWorldPlanCardProjectionModel,
   WorldPlanCardProjection,

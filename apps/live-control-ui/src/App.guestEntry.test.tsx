@@ -535,7 +535,7 @@ describe("canonical local guest entry", () => {
     ]);
 
     await user.click(screen.getByRole("link", { name: "Adventure" }));
-    await waitFor(() => expect(window.location.pathname).toBe("/plan"));
+    await waitFor(() => expect(window.location.pathname).toBe("/adventure"));
     expect(screen.queryByRole("link", { name: "Sign in with DungeonMind" })).not.toBeInTheDocument();
     expect(fetchMock.mock.calls.filter(([path]) => String(path) === "/api/auth/session")).toHaveLength(1);
 
@@ -555,7 +555,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
 
     expect(await screen.findByRole("heading", { name: "Start with a connection" })).toBeInTheDocument();
-    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan");
+    expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure");
     expect(screen.getByRole("link", { name: "Sign in with DungeonMind" })).toHaveAttribute(
       "href", "/api/auth/login?return_to=%2Fgraph",
     );
@@ -632,7 +632,7 @@ describe("canonical local guest entry", () => {
     expect(screen.getByRole("heading", { name: "Sizzek’s Apprentice" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "The mill at dusk" })).not.toBeInTheDocument();
     expect(screen.queryByRole("link", { name: "Read the sources" })).not.toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open in Play" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Open Adventure Run" })).not.toBeInTheDocument();
   });
 
   it("links to the ordinary guest workspaces from the Sizzek example", async () => {
@@ -645,8 +645,8 @@ describe("canonical local guest entry", () => {
     render(<App />);
     expect(await screen.findByRole("link", { name: "Explore the graph" })).toHaveAttribute("href", "/graph");
     expect(screen.getByRole("link", { name: "Read the sources" })).toHaveAttribute("href", "/build");
-    expect(screen.getByRole("link", { name: "View the Plan" })).toHaveAttribute("href", "/plan");
-    expect(screen.getByRole("link", { name: "Open in Play" })).toHaveAttribute("href", "/play");
+    expect(screen.getByRole("link", { name: "Open Adventure Prep" })).toHaveAttribute("href", "/adventure");
+    expect(screen.getByRole("link", { name: "Open Adventure Run" })).toHaveAttribute("href", "/adventure?mode=run");
   });
 
   it.each(["/", "/#buddy-about", "/#buddy-home-main"])("keeps Home and its introductory anchors public at %s", async location => {
@@ -1143,7 +1143,7 @@ describe("canonical local guest entry", () => {
       expect(screen.getByLabelText(/^Account:/)).toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Add object" })).not.toBeInTheDocument();
       expect(screen.queryByRole("button", { name: "Connect" })).not.toBeInTheDocument();
-      expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/plan?world=world-a");
+      expect(screen.getByRole("link", { name: "Adventure" })).toHaveAttribute("href", "/adventure?world=world-a");
       expect(fetchMock.mock.calls.every(([path]) => [
         "/api/auth/session", "/api/live/world-containers/lookup?managed_world_id=world-a", "/api/live/native-graph-explorer/graph",
       ].includes(String(path)))).toBe(true);

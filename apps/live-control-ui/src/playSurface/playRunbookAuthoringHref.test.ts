@@ -10,7 +10,7 @@ const DOC_B = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
 
 describe("playRunbookAuthoringHref", () => {
   it("names the exact Runbook WorkObject UUID", () => {
-    expect(playRunbookAuthoringHref(DOC_A)).toBe(`/plan?documentId=${DOC_A}`);
+    expect(playRunbookAuthoringHref(DOC_A)).toBe(`/adventure?documentId=${DOC_A}`);
   });
 
   it("preserves unrelated query params and does not infer identity from them", () => {

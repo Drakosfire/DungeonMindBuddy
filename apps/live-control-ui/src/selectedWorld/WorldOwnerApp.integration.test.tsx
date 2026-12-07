@@ -51,9 +51,9 @@ afterEach(()=>{cleanup();vi.restoreAllMocks();localStorage.clear()});
 
 it('retains the actual App World controller and draft across Plan→Play→Plan and view/hash changes',async()=>{
  await start();const node=screen.getByTestId('world-controller');fireEvent.change(screen.getByRole('textbox',{name:'Unsent World draft'}),{target:{value:'Keep this unsent'}});
- navigate('/plan?world=A&documentId=doc-A&view=cards#second');expect(screen.getByTestId('world-controller')).toBe(node);
+ navigate('/adventure?world=A&documentId=doc-A&view=cards#second');expect(screen.getByTestId('world-controller')).toBe(node);
  const center=screen.getByTestId('app-chrome-center');
- navigate('/play?world=A');await screen.findByTestId('play-page');expect(screen.getByTestId('world-controller')).toBe(node);
+ navigate('/adventure?world=A&mode=run');await screen.findByTestId('play-page');expect(screen.getByTestId('world-controller')).toBe(node);
  expect(screen.getByTestId('app-chrome-center')).toBe(center);
  navigate('/plan?world=A&documentId=doc-A');expect(screen.getByRole('status')).toHaveTextContent('Verifying page selection');await screen.findByTestId('plan-page');
  expect(screen.getByTestId('app-chrome-center')).toBe(center);

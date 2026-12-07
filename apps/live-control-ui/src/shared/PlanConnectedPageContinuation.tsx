@@ -1,3 +1,4 @@
+import { appRouteFromLocationSnapshot, getAppLocationSnapshot } from "../chrome/appNavigation";
 import {useEffect,useId,useState} from 'react';
 import {listWorkspaceDocuments} from '../api/liveApi';
 import type {WorkspaceDocumentRecord} from '../api/types';
@@ -36,7 +37,7 @@ ${originalRequest}`;
   {error==='Build pages could not be loaded.'&&<button type="button" onClick={()=>setRetry(n=>n+1)}>Retry Build pages</button>}
   <button type="button" disabled={!chosen} onClick={()=>{
    const query=new URLSearchParams(window.location.search);
-   if(window.location.pathname!=='/plan'||query.get('world')!==worldId||query.get('documentId')!==ownerDocumentId){setError('The Plan destination changed. Reopen its completed page review.');return;}
+   if(appRouteFromLocationSnapshot(getAppLocationSnapshot())!=='plan'||query.get('world')!==worldId||query.get('documentId')!==ownerDocumentId){setError('The Plan destination changed. Reopen its completed page review.');return;}
    if(!chosen)return;
    const key=`build:${chosen.document_id}`,existing=composerDrafts[key]??'';
    if(composerDraftWarning){setError(composerDraftWarning);return;}
