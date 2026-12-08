@@ -5,6 +5,7 @@ from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
 from hashlib import sha256
+from itertools import batched, chain
 from threading import Lock
 import logging
 import os
@@ -27,6 +28,7 @@ from dungeonmind.application.vnext import (
 from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
 from dungeonmind.application.vnext.native_source_access import NativeParsedRevisionCache, NativeTextSourceMetadata
 from dungeonmind.contracts.vnext.native_source import (
+    MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS,
     MAX_NATIVE_TEXT_PASSAGE_BATCH_BYTES, MAX_NATIVE_TEXT_PASSAGE_BATCH_SPANS,
     MAX_NATIVE_TEXT_BYTES, MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_PASSAGE_WAVES, NativeTextSpanPin,
 )
@@ -1336,8 +1338,6 @@ def _direct_recap_refs(fresh, source):
 
 
 def _nominate_adjacent_recap_prefix(access, adjacent, source_key, refused, token_batches, budget):
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES
-
     candidates = {}
     for ref in adjacent:
         for tag in _recap_annotations(access, ref):
@@ -1401,13 +1401,7 @@ def _open_direct_recap_nominations(access, nominations, *, reserve_transfer, bud
     return results
 
 
-def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None,
-                           pending_section_handles=frozenset(), adjacent=()):
-    from itertools import batched
-    from dungeonmind.contracts.vnext.native_source import MAX_NATIVE_SPAN_SEARCH_CANDIDATES, MAX_NATIVE_SPAN_SEARCH_TERMS
-
-    revision = source.source_revision
-    source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+def _direct_recap_term_batches(fresh, source_key, query):
     _, session, _ = fresh.source_presentation.get(source_key, ('', 'unestablished', None))
     locator_terms = {'session', 'recap'}
     if isinstance(session, int):
@@ -1415,18 +1409,83 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
     tokens = tuple(sorted(query - locator_terms or query))
     if (not tokens or len(tokens) > MAX_NATIVE_SPAN_SEARCH_TERMS * MAX_NATIVE_TEXT_PASSAGE_WAVES
             or any(len(term) > 64 for term in tokens)):
+        return ()
+    return tuple(batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS))
+
+
+def _complete_recap_term_batch(access, term_batches, slots, *, trace):
+    if len(slots) < 2:
+        return {}
+    owner = {ref: slot for slot, refs in slots for ref in refs}
+    if len(owner) != sum(len(refs) for _, refs in slots):
+        return {}
+    refs = tuple(owner)
+    matches = {slot: [] for slot, _ in slots}
+    phase = getattr(trace, 'phase', None)
+    with phase('native_direct_recap_term_group') if phase is not None else nullcontext() as span:
+        requests = 0
+        complete = False
+        try:
+            for terms in term_batches:
+                requests += 1
+                search = search_admitted_native_spans(access, refs, terms, max_matches=len(refs))
+                if not search.complete:
+                    return {}
+                # Core's stable term rank preserves each recap's candidate order.
+                for match in search.matches:
+                    slot = owner.get(match.pin.evidence_ref_id)
+                    if slot is None:
+                        return {}
+                    matches[slot].append(match)
+            complete = True
+            return matches
+        except (PersistenceIntegrityError, ValueError):
+            return {}  # Revisit each slot through the existing scoped search.
+        finally:
+            if span is not None:
+                trace.complete_phase(span, status='ok' if complete else 'unavailable',
+                    attributes={'source_count': len(slots), 'count': requests})
+
+
+def _prefetch_direct_recap_matches(fresh, query, recaps, *, trace=None):
+    by_terms = {}
+    for index, key, _source, published, _adjacent in recaps:
+        term_batches = _direct_recap_term_batches(fresh, key, query)
+        if term_batches:
+            by_terms.setdefault(term_batches, []).append((index, published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]))
+    prefetched = {}
+    for term_batches, slots in by_terms.items():
+        wave, size = [], 0
+        for entry in slots:
+            width = len(entry[1])
+            if size + width > MAX_NATIVE_SPAN_SEARCH_CANDIDATES:
+                prefetched.update(_complete_recap_term_batch(fresh.access, term_batches, wave, trace=trace))
+                wave, size = [], 0
+            wave.append(entry)
+            size += width
+        prefetched.update(_complete_recap_term_batch(fresh.access, term_batches, wave, trace=trace))
+    return prefetched
+
+
+def _nominate_direct_recap(fresh, source, query, published, *, budget=None, captured_passages=None,
+                           pending_section_handles=frozenset(), adjacent=(), prefetched_matches=None):
+    revision = source.source_revision
+    source_key = source.source_artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+    term_batches = _direct_recap_term_batches(fresh, source_key, query)
+    if not term_batches:
         return None
-    candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+    if prefetched_matches is None:
+        candidates = published[:MAX_NATIVE_SPAN_SEARCH_CANDIDATES]
+        prefetched_matches = chain.from_iterable(search_admitted_native_spans(
+            fresh.access, candidates, token_batch, max_matches=len(candidates),
+        ).matches for token_batch in term_batches)
     pins = {}
     matched_terms = {}
-    for token_batch in batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS):
-        for match in search_admitted_native_spans(
-            fresh.access, candidates, token_batch, max_matches=len(candidates),
-        ).matches:
-            key = match.pin.evidence_ref_id
-            if pins.setdefault(key, match.pin) != match.pin:
-                raise ValueError('Direct recap nomination changed between term batches')
-            matched_terms.setdefault(key, set()).update(match.matched_terms)
+    for match in prefetched_matches:
+        key = match.pin.evidence_ref_id
+        if pins.setdefault(key, match.pin) != match.pin:
+            raise ValueError('Direct recap nomination changed between term batches')
+        matched_terms.setdefault(key, set()).update(match.matched_terms)
     eligible = dict.fromkeys(key for key in matched_terms if budget is None or budget.allows_pin(pins[key])
         or (budget.covers_pin(pins[key]) and _captured_direct_recap_passage(fresh, pins[key], captured_passages) is not None))
 
@@ -1467,7 +1526,7 @@ def _nominate_direct_recap(fresh, source, query, published, *, budget=None, capt
                     refused = {(pin.start_byte, pin.end_byte) for key, pin in pins.items() if key not in eligible}
                     if refused:
                         prefix = _nominate_adjacent_recap_prefix(fresh.access, adjacent, source_key,
-                            refused, batched(tokens, MAX_NATIVE_SPAN_SEARCH_TERMS), budget)
+                            refused, term_batches, budget)
                         if prefix is not None:
                             return _DirectRecapNomination(prefix, captured)
         elif captured is None:
@@ -1675,18 +1734,18 @@ class DirectNativeSourceBatch:
             # singles preserve the verified prefix if a subsequent read fails.
             return None
 
-    def read_published_group(self, keys, *, user_text) -> _DirectSourceGroup | None:
+    def read_published_group(self, keys, *, user_text, trace=None) -> _DirectSourceGroup | None:
         """Read replayable slots together and leave single-only slots for fresh reads."""
         if not 2 <= len(keys) <= self.published_group_limit:
             raise ValueError("Direct recap group exceeds its single-wave limit")
         try:
-            return self._read_published_group(keys, user_text)
-        except (PersistenceIntegrityError, PersistenceUnavailableError, ValueError):
+            return self._read_published_group(keys, user_text, trace=trace)
+        except (PersistenceIntegrityError, ValueError):
             # Replay in source order so earlier sources can settle even when
             # a later nomination or passage read fails.
             return None
 
-    def _read_published_group(self, keys, user_text) -> _DirectSourceGroup | None:
+    def _read_published_group(self, keys, user_text, *, trace) -> _DirectSourceGroup | None:
         from application_state.agent_conversation.corpus_source_search import terms
 
         query = set(terms(user_text))
@@ -1697,20 +1756,25 @@ class DirectNativeSourceBatch:
             fresh = _refresh_native_context(
                 self.prepared, authority=self.authority, principal=self.prepared.principal, scope=scope,
             )
-            selected = []
+            recaps = []
             for index, key in enumerate(keys):
                 source = self._eligible_source(fresh, key)
                 if source is None:
                     continue
                 if not is_registered_recap(source):
                     return None
-                selected_context = replace(fresh, _selected_metadata=source)
-                published, _, adjacent = _direct_recap_refs(selected_context, source)
+                published, _, adjacent = _direct_recap_refs(fresh, source)
                 if not published:
                     return None  # Preserve the single-source legacy nomination.
+                recaps.append((index, key, source, published, adjacent))
+            prefetched = _prefetch_direct_recap_matches(fresh, query, recaps, trace=trace)
+            selected = []
+            for index, _, source, published, adjacent in recaps:
+                selected_context = replace(fresh, _selected_metadata=source)
                 nomination = _nominate_direct_recap(selected_context, source, query, published,
                     budget=self.transfer_budget, captured_passages=self.captured_passages,
-                    pending_section_handles=self.pending_section_handles, adjacent=adjacent)
+                    pending_section_handles=self.pending_section_handles, adjacent=adjacent,
+                    prefetched_matches=prefetched.get(index))
                 if nomination is not None:
                     passage = nomination.reusable_passage()
                     if passage is None:

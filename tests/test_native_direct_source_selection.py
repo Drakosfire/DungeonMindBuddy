@@ -2036,17 +2036,20 @@ def test_persisted_native_corruption_is_rejected_before_source_io(application_st
 
 
 @pytest.mark.parametrize('outcome', [
-    'complete', 'unavailable', 'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer',
-    'middle-deferred', 'deferred-integrity-error', 'integrity-error', 'nomination-error', 'app-settlement-error',
+    'complete', 'incomplete-terms', 'changed-term-revision', 'term-transport-failure', 'unavailable',
+    'byte-limit-refusal', 'epoch-changed', 'wide-passage', 'revoked-after-defer', 'middle-deferred',
+    'deferred-transport-failure', 'deferred-integrity-error', 'integrity-error', 'nomination-error', 'app-settlement-error',
 ])
 def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
-    publication_lane, tmp_path, monkeypatch, outcome,
+    publication_lane, application_state_dsn, tmp_path, monkeypatch, outcome,
 ):
     """A single ballot acquires registered recap passages after their grants."""
+    from contextlib import contextmanager
     from dataclasses import replace
     from hashlib import sha256
     import dungeonmind.application.vnext as vnext
-    from dungeonmind.domain.errors import PersistenceIntegrityError
+    import psycopg
+    from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
     from application_state.agent_conversation.plan_jev_decision import current_selection
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from apps.live_control_server.services import native_source_display
@@ -2059,7 +2062,7 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
         f'---\ntitle: First recap\n---\n\nÉphanna repaired the bridge.{detail}\n\nUnrelated first detail.\n',
         f'---\ntitle: Second recap\n---\n\nThe guard repaired the bridge.{detail}\n\nUnrelated second detail.\n',
     )
-    deferred_middle = outcome in {'middle-deferred', 'deferred-integrity-error'}
+    deferred_middle = outcome in {'middle-deferred', 'deferred-integrity-error', 'deferred-transport-failure'}
     if deferred_middle:
         bodies += ('---\ntitle: Third recap\n---\n\nThe patrol repaired the bridge.\n\nUnrelated third detail.\n',)
     extra_sources = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
@@ -2116,6 +2119,58 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     monkeypatch.setattr(repo_type, 'open_native_source_view', open_view)
     view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
     install_recap_passage_reader(monkeypatch, view_type, requested)
+    term_searches = []
+    search_terms = core.search_admitted_native_spans
+    transport_generation = 0
+    interrupted_at = None
+
+    @contextmanager
+    def reuse_transport():
+        nonlocal transport_generation
+        transport_generation += 1
+        yield
+
+    if outcome in {'term-transport-failure', 'deferred-transport-failure'}:
+        monkeypatch.setattr(publication_lane.repo, 'reuse_native_source_read_connection', reuse_transport, raising=False)
+
+    if outcome == 'changed-term-revision':
+        read_terms = view_type.read_native_evidence_terms
+
+        def changed_term_revision(view, keys, **kwargs):
+            rows, complete = read_terms(view, keys, **kwargs)
+            if len({key[0] for key in keys}) > 1:
+                wrong = rows[0].span_proof.model_copy(update={'source_revision_id': 'srev:wrong'})
+                return (replace(rows[0], span_proof=wrong), *rows[1:]), complete
+            return rows, complete
+
+        monkeypatch.setattr(view_type, 'read_native_evidence_terms', changed_term_revision)
+
+    def terms_for_group(access, evidence_ids, terms, **kwargs):
+        nonlocal interrupted_at
+        owners = {artifact for artifact, receipt in published.items()
+                  if any(binding.evidence_ref_id in evidence_ids for binding in receipt.bindings)}
+        term_searches.append(len(owners))
+        if outcome == 'term-transport-failure':
+            if len(owners) > 1:
+                adapter = adapters[-1]
+                turn_id = adapter.turn.turn_id
+                turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=turn_id)
+                grants = {row.source_artifact_id for row in turn.graph_context_execution.events
+                          if type(row) is NativeDirectSourceAuthorizedV1}
+                assert grants == owners
+                with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+                    assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id = %s FOR UPDATE NOWAIT',
+                        (turn_id,)).fetchone() == (turn_id,)
+                interrupted_at = transport_generation
+                raise PersistenceUnavailableError('Stopped after the recap grants committed')
+            if interrupted_at is not None:
+                assert transport_generation > interrupted_at
+        result = search_terms(access, evidence_ids, terms, **kwargs)
+        if outcome == 'incomplete-terms' and len(owners) > 1:
+            return replace(result, matches=(), complete=False)
+        return result
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', terms_for_group)
     original_spans = core.open_admitted_native_evidence_spans
     nominations = []
     original_nominate = core._nominate_direct_recap
@@ -2138,7 +2193,7 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
             assert adapters[-1].recap_transfer_budget.reserve(artifact, revision, prior, body_size)
 
     def open_spans(access, evidence_ids, **kwargs):
-        nonlocal advance_epoch
+        nonlocal advance_epoch, interrupted_at
         if len(evidence_ids) == len(bodies):
             adapter = adapters[-1]
             turn = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=adapter.turn.turn_id)
@@ -2177,6 +2232,11 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
                 kwargs['reserve_transfer'] = defer_one
         elif passage_batches and evidence_ids[0] in passage_batches[0]:
             retries.append(evidence_ids[0])
+            if outcome == 'deferred-transport-failure':
+                if interrupted_at is None:
+                    interrupted_at = transport_generation
+                    raise PersistenceUnavailableError('Stopped on the outstanding recap passage')
+                assert transport_generation > interrupted_at
             if outcome in {'integrity-error', 'deferred-integrity-error'} and evidence_ids[0] == passage_batches[0][1]:
                 raise PersistenceIntegrityError('Fixture second source integrity error')
         opened = original_spans(access, evidence_ids, **kwargs)
@@ -2250,6 +2310,10 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     observed = [e for e in events if type(e) is NativeDirectSourceObservedV1
                 and e.authorization_event_id in {g.event_id for g in grants}]
     assert len(published) == len(grants) == len(bodies)
+    if outcome == 'complete':
+        assert term_searches == [2]
+    elif outcome in {'incomplete-terms', 'changed-term-revision', 'term-transport-failure'}:
+        assert term_searches == [2, 1, 1]
     if outcome == 'app-settlement-error':
         grant_connection, outcome_connection = append_connections
         assert grant_connection is outcome_connection and grant_connection.closed
@@ -2264,11 +2328,14 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
         assert first.authorization_event_id == grants[0].event_id and first.excerpt is not None
         assert case.turn.status == 'interrupted' and case.turn.completion is None
         return
-    assert len(passage_batches) == 1
+    if outcome == 'term-transport-failure':
+        assert not passage_batches
+    else:
+        assert len(passage_batches) == 1
     if outcome == 'revoked-after-defer':
         assert retries == [passage_batches[0][0]]
     elif deferred_middle:
-        assert retries == [passage_batches[0][1]]
+        assert retries == [passage_batches[0][1]] * (2 if outcome == 'deferred-transport-failure' else 1)
     else:
         assert retries == (list(passage_batches[0])
                            if outcome in {'epoch-changed', 'wide-passage', 'integrity-error'} else [])
@@ -2286,8 +2353,9 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     available = [e for e in observed if e.excerpt is not None]
     if outcome == 'wide-passage':
         assert all(2 * len(e.excerpt.text.encode()) >= e.catalog.body_bytes for e in available)
-    assert tuple(ref for ref, ok in zip(passage_batches[0], expected_availability, strict=True) if ok) == tuple(
-        e.catalog.span_pin.evidence_ref_id for e in available)
+    if passage_batches:
+        assert tuple(ref for ref, ok in zip(passage_batches[0], expected_availability, strict=True) if ok) == tuple(
+            e.catalog.span_pin.evidence_ref_id for e in available)
     assert case.turn.status == 'completed'
     citations = case.turn.completion.native_body_citations
     for observed_read in available:
@@ -2460,6 +2528,47 @@ def test_direct_recap_group_only_falls_back_for_unavailable_slots(monkeypatch, d
     else:
         assert result[0].pin is incumbent
         assert opened == [('replacement', 'unchanged'), ('incumbent',)]
+
+
+def test_grouped_recap_terms_preserve_individual_nomination_across_waves(monkeypatch):
+    fresh = SimpleNamespace(access=object(), source_presentation={})
+    recaps, matches = [], {}
+    for index, session in enumerate((10, 10, 11)):
+        key = (f'artifact-{index}', 'revision', 'a' * 64)
+        fresh.source_presentation[key] = ('campaign', session, None)
+        source = SimpleNamespace(
+            source_artifact=SimpleNamespace(source_artifact_id=key[0]),
+            source_revision=SimpleNamespace(source_revision_id=key[1], content_sha256=key[2]),
+        )
+        refs = (f'{index}-late', f'{index}-early')
+        for ref, term in zip(refs, ('zulu', 'alpha00'), strict=True):
+            pin = SimpleNamespace(evidence_ref_id=ref, start_byte=100, end_byte=200)
+            matches[ref] = SimpleNamespace(pin=pin, matched_terms=(term,))
+        recaps.append((index, key, source, refs, ()))
+
+    calls = []
+
+    def search(access, refs, terms, *, max_matches):
+        assert access is fresh.access and max_matches == len(refs)
+        calls.append((tuple(refs), terms))
+        return SimpleNamespace(complete=True, matches=tuple(
+            matches[ref] for ref in refs if matches[ref].matched_terms[0] in terms
+        ))
+
+    monkeypatch.setattr(core, 'search_admitted_native_spans', search)
+    query = {'session', 'recap', '10', '11', 'zulu'} | {f'alpha{i:02d}' for i in range(16)}
+    prefetched = core._prefetch_direct_recap_matches(fresh, query, recaps)
+    assert set(prefetched) == {0, 1}
+    assert [len(refs) for refs, _ in calls] == [4, 4]
+    assert calls[0][1][0] == '11' and calls[1][1][-1] == 'zulu'
+
+    calls.clear()
+    for index, _, source, refs, _ in recaps:
+        grouped = core._nominate_direct_recap(fresh, source, query, refs,
+                                              prefetched_matches=prefetched.get(index))
+        individual = core._nominate_direct_recap(fresh, source, query, refs)
+        assert grouped.pin == individual.pin == matches[refs[1]].pin
+    assert [terms[0] for _, terms in calls[::2]] == ['11', '11', '10', '10']
 
 
 @pytest.mark.parametrize('mode, expected', [

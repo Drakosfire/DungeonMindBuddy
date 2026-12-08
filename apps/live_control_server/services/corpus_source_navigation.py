@@ -1098,9 +1098,12 @@ class NativeBodyNavigation:
                                 if kind == 'published_recap' and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
-                                        group = batch.read_published_group(
-                                            tuple(source_key(row) for row in chunk), user_text=user_text,
-                                        )
+                                        try:
+                                            group = batch.read_published_group(
+                                                tuple(source_key(row) for row in chunk), user_text=user_text, trace=trace,
+                                            )
+                                        except PersistenceUnavailableError:
+                                            reopen_direct_transport()
                                 elif kind == 'worldbuilding' and len(chunk) > 1:
                                     issued = tuple(issued)
                                     phase = getattr(trace, 'phase', nullcontext)
@@ -1132,7 +1135,7 @@ class NativeBodyNavigation:
                                             try:
                                                 result = batch.read(**source)
                                             except PersistenceUnavailableError:
-                                                if kind != 'worldbuilding' or len(chunk) == 1:
+                                                if len(chunk) == 1 or kind not in {'worldbuilding', 'published_recap'}:
                                                     raise
                                                 # Resume this outstanding grant against fresh Core access.
                                                 # Nothing already verified needs to be opened again.
