@@ -13,6 +13,7 @@ from application_state.agent_conversation.jev_retrieval_contract import DIRECT_R
 from application_state.source.naming import registered_source_name
 from .native_source_display import source_display_name
 from dungeonmind.domain.canonical import canonical_json
+from dungeonmind.domain.errors import PersistenceUnavailableError
 
 
 class CorpusSourceNavigation:
@@ -961,7 +962,8 @@ class NativeBodyNavigation:
             reopen_published_recap_passages,
         )
         a = self.adapter
-        measure = getattr(getattr(a, "trace", None), "measure_host_work", nullcontext)
+        trace = getattr(a, "trace", None)
+        measure = getattr(trace, "measure_host_work", nullcontext)
         with measure("native_source_selection_validation"):
             context = getattr(a, "native_corpus_context", None)
             if not isinstance(context, NativeCorpusContext):
@@ -1077,34 +1079,65 @@ class NativeBodyNavigation:
                             grant = row[1]
                             return grant.source_artifact_id, grant.source_revision_id, grant.content_sha256
 
-                        for published, selected_group in groupby(
-                            direct_group, key=lambda row: batch.published_choice(source_key(row)),
+                        def reopen_direct_transport():
+                            nonlocal reuse_connection
+                            direct_scope.close()
+                            source_session.close()
+                            reuse_connection = getattr(context.repository, 'reuse_native_source_read_connection', None)
+                            if reuse_connection is not None:
+                                direct_scope.enter_context(reuse_connection())
+
+                        for kind, selected_group in groupby(
+                            direct_group, key=lambda row: batch.group_kind(source_key(row)),
                         ):
-                            for chunk in batched(selected_group, batch.published_group_limit):
+                            limit = (batch.worldbuilding_group_limit if kind == 'worldbuilding'
+                                     else batch.published_group_limit)
+                            for chunk in batched(selected_group, limit):
                                 issued = observed_native_source_reads(chunk)
                                 group = None
-                                if published and len(chunk) > 1:
+                                if kind == 'published_recap' and len(chunk) > 1:
                                     issued = tuple(issued)
                                     with measure('native_source_materialization'), measure('native_direct_recap_passage_group'):
                                         group = batch.read_published_group(
                                             tuple(source_key(row) for row in chunk), user_text=user_text,
                                         )
+                                elif kind == 'worldbuilding' and len(chunk) > 1:
+                                    issued = tuple(issued)
+                                    phase = getattr(trace, 'phase', nullcontext)
+                                    with measure('native_source_materialization'), phase('native_direct_worldbuilding_body_group') as span:
+                                        try:
+                                            group = batch.read_worldbuilding_group(tuple(source_key(row) for row in chunk))
+                                        except PersistenceUnavailableError:
+                                            reopen_direct_transport()
+                                        if span is not None:
+                                            trace.complete_phase(span, status='ok' if group is not None else 'unavailable',
+                                                attributes={'source_count': len(chunk),
+                                                    'result_count': len(chunk) - len(group.deferred_slots) if group is not None else 0})
                                 read_since_batch = False
                                 for slot, (_, grant, _) in enumerate(issued):
                                     if group is not None and slot not in group.deferred_slots and read_since_batch:
                                         # A fresh single can cross an authority change. Discard any
                                         # unconsumed batch results before using them at the new epoch.
-                                        with measure('native_direct_recap_group_freshness'):
-                                            if not batch.published_group_is_current(group.epoch):
+                                        with measure('native_direct_source_group_freshness'):
+                                            if not batch.group_is_current(group.epoch):
                                                 group = None
                                         read_since_batch = False
                                     if group is not None and slot not in group.deferred_slots:
                                         result = group.results[slot]
                                     else:
                                         with measure('native_source_materialization'):
-                                            result = batch.read(source_artifact_id=grant.source_artifact_id,
+                                            source = dict(source_artifact_id=grant.source_artifact_id,
                                                 source_revision_id=grant.source_revision_id, content_sha256=grant.content_sha256,
                                                 user_text=user_text)
+                                            try:
+                                                result = batch.read(**source)
+                                            except PersistenceUnavailableError:
+                                                if kind != 'worldbuilding' or len(chunk) == 1:
+                                                    raise
+                                                # Resume this outstanding grant against fresh Core access.
+                                                # Nothing already verified needs to be opened again.
+                                                reopen_direct_transport()
+                                                result = batch.read(**source)
                                         read_since_batch = True
                                     reads.append(dict(event_id=uuid4(), authorization_event_id=grant.event_id, result=result))
                 finally:
