@@ -5,7 +5,7 @@ while review is pending; it must not receive Buddy traffic and is not yet the
 authority. Do not switch the local service until the qualification,
 recovery-image and post-write rollback changes have merged, this procedure has
 been independently reviewed, and the selected source, tools and target have
-passed rehearsal. Recheck the source and refresh the candidate if it changed.
+passed rehearsal. Build the final candidate from a fresh quiesced backup.
 This procedure moves only Buddy APP-STATE. DungeonMind's dev and durable World
 PostgreSQL services are separate; do not stop, alter or use their volumes.
 
@@ -18,13 +18,15 @@ candidate, and its fingerprint did not change during those reads. This was an
 in-process route check, not a rendered workflow or post-switch verification.
 The candidate is stopped with its data in the labeled external volume; the
 PG16 source remains running. Its ownership receipt and private backups are in
-`out/pg19-local-final-preparation.FXqc0wiM`. Verify that receipt, resource IDs,
-and source fingerprint before reuse. If the source changed, refresh the
-candidate before switching; preparation is not a write fence.
+`out/pg19-local-final-preparation.FXqc0wiM`. This candidate was captured before
+the write fence and must not be activated. The authority fingerprint omits some
+mutable tables, so a matching fingerprint does not prove the source is unchanged.
+Create a fresh final candidate from the quiesced source; do not reuse this volume.
 
-The PG19 Compose definition requires the external volume
-`dungeonbuddy_app_state_pg19_data`. A missing volume causes startup to fail; an
-empty volume is not an upgraded authority. Never mount the previous PG16
+The PG19 Compose definition requires `DMB_APP_STATE_PG19_VOLUME` to name the
+verified external PG19 volume. An unset variable or missing volume causes
+startup to fail; an empty volume is not an upgraded authority. Do not persist
+this opt-in in `.env`. Never mount the previous PG16
 `dungeonbuddy_app_state_data` volume under PG19. Retain that volume and the
 verified backups until the rollback window closes.
 
@@ -46,9 +48,8 @@ verified backups until the rollback window closes.
 3. Choose protected, fresh backup paths on durable storage; record the expected
    database identity and backup digests outside the dump directory. Confirm the
    pinned PG19 image is available and loopback port 54332 is unused. Verify the
-   target volume and candidate container names are unused or match the
-   preparation receipt. If either exists without a matching receipt, stop and
-   establish ownership; do not reuse or remove an unknown resource.
+   final candidate volume and container names are unused. If either exists,
+   stop and establish ownership; do not reuse or remove an unknown resource.
    Capture and restore a source backup to an isolated target before the window.
 4. Rehearse the exact application-schema migration from the observed source
    revision to the selected current head on an isolated restored PG19 copy.
@@ -64,32 +65,26 @@ verified backups until the rollback window closes.
    it. Compare its fingerprint with the quiesced source after the backup; stop
    if the source changed. Preserve the dump and sidecars separately from both
    database volumes.
-2. For a new candidate, create a uniquely labeled external PG19 volume with the
-   required final name only after confirming it does not exist. For the
-   prepared candidate, verify the saved ownership receipt, source freshness,
-   candidate ID and volume label before reuse. Check the returned volume's label
-   against the attempt before mounting it; `docker volume create` can return
-   an existing volume. Start the PG19 candidate container on loopback
+2. Create a new, uniquely named and labeled external PG19 volume after
+   confirming it does not exist. Record its exact name and ownership receipt.
+   Check its label before mounting it; `docker volume create` can return an
+   existing volume. The pre-fence prepared volume is not the final target.
+   Start the PG19 candidate container on loopback
    54332 with that volume mounted at `/var/lib/postgresql`, the pinned image,
    and the source's database name, roles, encoding and locale. Use protected
    credentials; do not place passwords in shell history or repository files.
    Verify its container ID, volume, server major, authenticated connection and
    locale. Do not reuse the source port or volume.
-3. For a new candidate, restore the verified PG16 backup into the empty
-   candidate using the source-matched recovery tool and an independently
-   qualified client path. Require matching fingerprint and schema head. For the
-   prepared candidate, instead verify the recorded restore and migrated
-   fingerprint, and confirm the quiesced source still matches the saved source
-   fingerprint. If it does not, rebuild the candidate from a fresh backup.
+3. Restore the verified fresh PG16 backup into the empty candidate using the
+   source-matched recovery tool and an independently qualified client path.
+   Require matching fingerprint and schema head.
    Recreate and compare required roles, ownership, database ACL and object
    grants; the authority restore deliberately omits owner and privilege
    commands. Verify actual runtime authentication, expected allowed and denied
    actions, extensions and locale.
-4. For a new candidate, back it up before applying any application-schema
-   migration, then apply the separately rehearsed migration explicitly with the
-   selected Buddy code and candidate DSN. For the prepared candidate, verify
-   its recorded pre-migration backup and completed migration instead of
-   restoring or migrating it again. Check the expected migration head and
+4. Back up the candidate before applying any application-schema migration,
+   then apply the separately rehearsed migration explicitly with the selected
+   Buddy code and candidate DSN. Check the expected migration head and
    product reads and writes. Verify a PG19 recovery backup and its checksum
    and fingerprint by restoring it to a second empty disposable PG19 target;
    require fingerprint and product-state parity. Keep its data separate from
@@ -104,7 +99,9 @@ verified backups until the rollback window closes.
    checked, unused retention name before starting Compose; Compose cannot
    adopt an unrelated container with the same name. Do not remove that container
    or volume. Record its ID and original name for recovery.
-2. Confirm `docker compose -f compose.postgres.app-state.yml config` selects
+2. After verifying the final volume name against the recorded ownership receipt,
+   export `DMB_APP_STATE_PG19_VOLUME` with that exact name in the operator's
+   shell. Confirm `docker compose -f compose.postgres.app-state.yml config` selects
    the pinned PG19 image, external PG19 volume and loopback port 54331. Start
    it with `docker compose -f compose.postgres.app-state.yml up -d --wait`.
    If this fails, keep writers stopped and restore the old container name and

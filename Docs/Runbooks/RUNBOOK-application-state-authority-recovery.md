@@ -2,7 +2,7 @@
 
 **Status:** ACTIVE operator procedure (born 2026-09-07, post-tmpfs-loss rebrief)
 **Authority:** `HANDOFF-DOGFOOD-CONTINUITY-application-state-durable-authority-v1.md` (§0A rebrief)
-**Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state` on `127.0.0.1:54331`, external named volume `dungeonbuddy_app_state_pg19_data`
+**Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state` on `127.0.0.1:54331`, with an explicitly selected external PG19 volume
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Never mount the former PG16 volume under PG19.
 
@@ -28,8 +28,10 @@ and exact-operation recovery afterward. Do not print connection credentials.
 Buddy APP-STATE and DungeonMind World are separate authorities. Never point Buddy at a DungeonMind database; the tooling blocks World DSNs as targets.
 
 The APP-STATE Compose file uses the fixed container `dungeonbuddy-app-state`,
-loopback port `54331`, and external volume `dungeonbuddy_app_state_pg19_data`. A different
-Compose project name still refers to those same resources. For a restore
+loopback port `54331`, and the external volume named by the required
+`DMB_APP_STATE_PG19_VOLUME` variable. Set it only after verifying the exact
+authority volume; do not persist it in `.env`. A different Compose project
+name still refers to the same container and selected volume. For a restore
 rehearsal or isolated parallel dogfood, provision a
 [second clean target](#restore-into-a-second-clean-target-recovery-witness)
 with a separate DSN. Before any migration or restore, check the host, port,
@@ -41,7 +43,7 @@ and database name against the intended target.
 2. **Runtime reads exactly the configured DSN.** `DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL` is the only APP-STATE coordinate. There is no fallback database.
 3. **Schema-at-head is never READY.** `check` without `--expect-fingerprint` reports **OBSERVED**. READY requires fingerprint parity against a trusted expected fingerprint (`check --expect-fingerprint` or `verify` / `restore`).
 4. **Restore verifies dump bytes before replay.** The `.sha256` sidecar (or `--expect-sha256`) must match the dump; a missing or mismatched digest refuses restore. The `.fingerprint.json` sidecar (or `--expect-fingerprint`) is required — restore cannot claim READY without it.
-5. **The volume is the destroy line.** Compose does not remove the external volume on `down` or `down -v`. Explicitly removing `dungeonbuddy_app_state_pg19_data` destroys the authority; never remove it as part of ordinary stop/start. Retain the old PG16 volume separately through the verified rollback window.
+5. **The volume is the destroy line.** Compose does not remove the external volume on `down` or `down -v`. Explicitly removing the selected authority volume destroys it; never remove it as part of ordinary stop/start. Retain the old PG16 volume separately through the verified rollback window.
 6. **Local persistence is not remote backup.** External dumps via `backup` are the recovery artifact. Remote hosting/HA is Stage 8 and out of scope.
 7. **Backups and fingerprints are local artifacts.** Do not commit dump bytes. Fingerprints contain no secrets; DSNs are always redacted in output.
 8. **A named volume is not the durability proof.** Persistence is proven by creating recognizable product state through the product, surviving process and host lifecycle, deliberately destroying storage, and recovering the identical product object from an independently verified backup. Schema-at-head, pytest-green, and seed-after-kill are not that proof. Human witness: `Docs/Reports/REPORT-application-state-durability-drill.md` (Stage 2A, 2026-09-07).
@@ -52,7 +54,8 @@ and database name against the intended target.
 # 1. For a genuinely new, empty authority only, first confirm no volume or
 # existing authority uses this name, then create its external volume.
 # Existing PG16 installations must follow the transition runbook instead.
-docker volume create dungeonbuddy_app_state_pg19_data
+export DMB_APP_STATE_PG19_VOLUME=dungeonbuddy_app_state_pg19_data
+docker volume create "$DMB_APP_STATE_PG19_VOLUME"
 
 # 2. Start the durable substrate
 docker compose -f compose.postgres.app-state.yml up -d --wait
@@ -160,6 +163,8 @@ Restore refuses a target that already contains APP-STATE schemas — destructive
 
 ```bash
 # Record the live fingerprint before recreate, then require it after:
+# Set DMB_APP_STATE_PG19_VOLUME in this shell to the exact authority volume
+# from the release record after checking its identity; do not guess the name.
 uv run python scripts/application_state_authority.py fingerprint \
   --out out/application_state/pre-recreate.fingerprint.json
 docker compose -f compose.postgres.app-state.yml up -d --force-recreate

@@ -8,7 +8,7 @@
 #   127.0.0.1:54331  dungeonbuddy-app-state          THIS FILE — Buddy durable APP-STATE
 #
 # Durability contract:
-#   - Data lives in the external named volume `dungeonbuddy_app_state_pg19_data`, never tmpfs.
+#   - Data lives in the operator-selected external PG19 volume, never tmpfs.
 #   - Ordinary `docker compose -f compose.postgres.app-state.yml down` and
 #     container replacement do NOT delete the volume.
 #   - Compose does not create or remove this external volume. Removing it
@@ -55,4 +55,6 @@ services:
 volumes:
   dungeonbuddy_app_state_pg19_data:
     external: true
-    name: dungeonbuddy_app_state_pg19_data
+    # Explicit per-session opt-in prevents a routine Compose command from
+    # switching an existing PG16 authority to an unverified PG19 volume.
+    name: ${DMB_APP_STATE_PG19_VOLUME:?set the verified PG19 authority volume after completing the transition checks}
