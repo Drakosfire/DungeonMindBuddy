@@ -2650,14 +2650,10 @@ class AgentConversationService:
                     captured = read_selection_response_trace(conn, turn, f"{label}:{event.controller_attempt_id}")
                     verify_selection(turn, event, plan_jev_selection_proof, captured)
                     if isinstance(event, PlanJevRetrievalSelectionV1) and event.operation == "finish_retrieval":
-                        from .rules_authority_store import load_turn_rules_locked
-                        from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-                        rules = load_turn_rules_locked(conn, turn)
-                        if rules is not None:
-                            calls = {item.call_id for item in rules.execution.events if isinstance(item, RulesToolAuthorizedV1)}
-                            observed = {item.call_id for item in rules.execution.events if isinstance(item, RulesQueryObservedV1)}
-                            if calls != observed:
-                                raise ValueError("Plan retrieval cannot finish with an unresolved Rules read")
+                        from .rules_authority_store import native_batch_rules_settled_locked
+
+                        if not native_batch_rules_settled_locked(conn, turn):
+                            raise ValueError("Plan retrieval cannot finish with an unresolved Rules read")
                 except (ValueError, TypeError, KeyError, AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
             from .types import BuildWorldReadSelectionV1
@@ -2746,14 +2742,10 @@ class AgentConversationService:
             if native_source_materializer is not None:
                 event = self._materialize_execution_source(native_source_materializer, conn, turn)
                 if type(event) is NativeReadBatchConcludedV1:
-                    from .rules_authority_store import load_turn_rules_locked
-                    from .rules_authority_events import RulesToolAuthorizedV1, RulesQueryObservedV1
-                    rules = load_turn_rules_locked(conn, turn)
-                    if rules is not None:
-                        calls = {item.call_id for item in rules.execution.events if isinstance(item, RulesToolAuthorizedV1)}
-                        observed = {item.call_id for item in rules.execution.events if isinstance(item, RulesQueryObservedV1)}
-                        if calls != observed:
-                            raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
+                    from .rules_authority_store import native_batch_rules_settled_locked
+
+                    if not native_batch_rules_settled_locked(conn, turn):
+                        raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
                     from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
                         NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchAuthorizedV1)
@@ -2793,6 +2785,8 @@ class AgentConversationService:
                         raise ApplicationStateConflictError("Native source events were partially reused or changed")
                     return turn, False
                 if source_batch is not None:
+                    if native_source_materializer.conclude_if_terminal:
+                        source_batch = self._passage_outcomes_with_closure(conn, turn, source_batch)
                     event = source_batch[-1]
             produced = source_batch or (event,)
             if any(item.sequence != len(execution.events) + index + (1 if native_inclusion is not None else 0)
@@ -3175,17 +3169,18 @@ class AgentConversationService:
 
     def _append_native_read_operation(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, producer, authorize_current_access=None,
-            checkpoint_handoff=None, runtime_view=None, **arguments):
+            checkpoint_handoff=None, runtime_view=None, conclude_if_terminal=False, **arguments):
         if authorize_current_access is not None:
             return self._pending_native_read_operation(world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, producer=producer,
                 authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
-                runtime_view=runtime_view, **arguments)
+                runtime_view=runtime_view, conclude_if_terminal=conclude_if_terminal, **arguments)
         from .native_reads import _NativeReadOperation
         return self._append_graph_execution_event(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=None, duplicate_key="event_id",
-            native_source_materializer=_NativeReadOperation(producer, arguments))
+            native_source_materializer=_NativeReadOperation(producer, arguments,
+                conclude_if_terminal=conclude_if_terminal))
 
     def authorize_native_read(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, record_kind, record_ids):
@@ -3629,14 +3624,17 @@ class AgentConversationService:
 
     def observe_native_body_reads(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, reads, read=None, capture=None, authorize_current_access=None,
-            checkpoint_handoff=None, runtime_view=None):
+            checkpoint_handoff=None, runtime_view=None, conclude_if_terminal=False):
         from .native_reads import observe_body_reads_locked
         if authorize_current_access is not None and read is not None:
             raise ApplicationStateValidationError('Build body observations require detached source captures')
+        if type(conclude_if_terminal) is not bool or (conclude_if_terminal and (type(capture) is not tuple or read is not None)):
+            raise ApplicationStateValidationError('Terminal passage closure requires detached body outcomes')
         return self._append_native_read_operation(world_id, conversation_id, turn_id,
             expected_revision=expected_revision, expected_attempt=expected_attempt,
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
-            runtime_view=runtime_view, producer=observe_body_reads_locked, reads=reads, read=read, capture=capture)
+            runtime_view=runtime_view, conclude_if_terminal=conclude_if_terminal,
+            producer=observe_body_reads_locked, reads=reads, read=read, capture=capture)
 
     def authorize_native_source_section(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
@@ -4374,21 +4372,32 @@ class AgentConversationService:
         return updated, fresh
 
     @staticmethod
-    def _require_pending_native_rules_closed(conn, turn):
-        from .rules_authority_events import RulesQueryObservedV1, RulesToolAuthorizedV1
-        from .rules_authority_store import load_turn_rules_locked
+    def _passage_outcomes_with_closure(conn, turn, outcomes):
+        from .native_batch_completion import terminal_passage_closure
+        from .rules_authority_store import native_batch_rules_settled_locked
 
-        rules = load_turn_rules_locked(conn, turn)
-        if rules is None:
-            return
-        calls = {e.call_id for e in rules.execution.events if isinstance(e, RulesToolAuthorizedV1)}
-        observed = {e.call_id for e in rules.execution.events if isinstance(e, RulesQueryObservedV1)}
-        if calls != observed:
+        closure = terminal_passage_closure(turn.graph_context_receipt, turn.graph_context_execution, outcomes)
+        if closure is None:
+            return outcomes
+        try:
+            with storage_phase('native_batch_rules_gate'):
+                settled = native_batch_rules_settled_locked(conn, turn)
+        except ApplicationStateIntegrityError:
+            # Preserve verified outcomes so standalone closure can report the Rules refusal.
+            return outcomes
+        return (*outcomes, closure) if settled else outcomes
+
+    @staticmethod
+    def _require_pending_native_rules_closed(conn, turn):
+        from .rules_authority_store import native_batch_rules_settled_locked
+
+        if not native_batch_rules_settled_locked(conn, turn):
             raise ValueError('Pending retrieval cannot finish with an unresolved Rules read')
 
     def _pending_native_read_operation(self, world_id, conversation_id, turn_id, *,
                                        expected_revision, expected_attempt, producer,
-                                       authorize_current_access, checkpoint_handoff=None, runtime_view=None, **arguments):
+                                       authorize_current_access, checkpoint_handoff=None, runtime_view=None,
+                                       conclude_if_terminal=False, **arguments):
         """Guard a closed native producer with current pending App ownership.
 
         Core callbacks receive only their detached selected grants and retain
@@ -4419,7 +4428,7 @@ class AgentConversationService:
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending native IO requires its closed producer and current App owner')
-        operation = _NativeReadOperation(producer, arguments)
+        operation = _NativeReadOperation(producer, arguments, conclude_if_terminal=conclude_if_terminal)
         closing_batch = producer is conclude_selected_batch
         family = "batch" if closing_batch else operation.timing_family
         access_metric = f"native_{family}_access" if family else None
@@ -4495,6 +4504,8 @@ class AgentConversationService:
                 if not all(known) or any(old != new for old, new in zip(known, events)):
                     raise ApplicationStateConflictError('Pending native producer repeated a partial or changed batch')
                 return turn, False
+            if conclude_if_terminal:
+                events = self._passage_outcomes_with_closure(conn, turn, events)
             append_view = None
             if (owns_handoff and reuse_locked_owner
                     and type(turn.graph_context_execution) is SurfaceNativeExecutionV1

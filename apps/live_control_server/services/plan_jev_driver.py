@@ -442,7 +442,8 @@ class PlanJevDriver:
                     # still owns this metadata-only action and all mixed reads.
                     self.native_sources.expand_selected(handle, parent=dispatch.parent)
                 elif handle in source_batches:
-                    self._select_corpus_batch(source_batches[handle])
+                    self._select_corpus_batch(source_batches[handle], conclude_if_terminal=(
+                        getattr(admitted, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'))
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
@@ -451,11 +452,13 @@ class PlanJevDriver:
             return
         self._read_new_sources(operations)
 
-    def _select_corpus_batch(self, handles, *, before_graph=False):
+    def _select_corpus_batch(self, handles, *, before_graph=False, conclude_if_terminal=False):
         from application_state.errors import ApplicationStateValidationError
 
         try:
-            self.native_sources.select(handles)
+            terminal_passage = conclude_if_terminal and handles[-1].startswith('native-body:')
+            fields = {'conclude_if_terminal': True} if terminal_passage else {}
+            self.native_sources.select(handles, **fields)
         except (ValueError, ApplicationStateValidationError):
             self.native_sources.unavailable('source_navigation_unavailable')
             if before_graph:
@@ -956,7 +959,10 @@ class PlanJevDriver:
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                 before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                sources.select(batch)
+                terminal_passage = (getattr(selected, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'
+                                    and batch[-1].startswith('native-body:'))
+                fields = {'conclude_if_terminal': True} if terminal_passage else {}
+                sources.select(batch, **fields)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')

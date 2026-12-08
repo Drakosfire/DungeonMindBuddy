@@ -1283,7 +1283,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         field,value = {'revision':('graph_revision','rev:missing'), 'node':('node_id','ent:missing'),
             'reference_world':('managed_world_id','foreign-world')}[failure]
         selected = selected.model_copy(update={'references':(selected.references[0].model_copy(update={field:value}),)})
-    if authored_source or direct_source == 'covered-batch' or native_source_text is not None:
+    if authored_source or direct_source in {'covered-batch', 'lexical-then-page-and-passage'} or native_source_text is not None:
         from dungeonmind.application.vnext import publish_native_text_source_evidence, list_admitted_native_text_sources
         from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
         from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract, dungeonbuddy_dnd5e_custom_predicate_profile
@@ -1305,6 +1305,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 payload={'context_type': 'recap_passage', 'planned': False})]
             spans.append(_recap_source_spans(human_text, raw, sha256(raw).hexdigest())[0])
         classification = ('dungeonbuddy.source:session_recap' if published or not authored_source
+                          and direct_source != 'lexical-then-page-and-passage'
                           else 'dungeonbuddy.source:worldbuilding')
         admission=publish_native_text_source_evidence(repository=lane.repo,domain_contract=dungeonbuddy_world_domain_contract(),
             semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),request=NativeTextSourceAdmissionV1(
@@ -1481,6 +1482,15 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 selected = {i for i, c in enumerate(candidates)
                     if c['kind'] in {'Source lexical navigation; not evidence or semantic completeness',
                                      'Exact source section'}}
+            if direct_source == 'lexical-then-page-and-passage':
+                sections = {i for i, c in enumerate(candidates)
+                            if c['kind'] == 'Exact source section' and 'Episode' in c['label']}
+                selected = ({i for i, c in enumerate(candidates)
+                             if c['kind'] == 'Source lexical navigation; not evidence or semantic completeness'}
+                            if not sections else sections | {i for i, c in enumerate(candidates)
+                             if c['kind'] == 'Saved authored Worldbuilding page' and c['label'] in optional_contents})
+                if sections and failure == 'deferred_graph_citation':
+                    selected.update(objects)
             if direct_source in {'lexical-then-direct', 'lexical-then-direct-with-body'}:
                 from application_state.agent_conversation.jev_retrieval_contract import DIRECT_RECAP_PASSAGE_KIND
 
@@ -6268,6 +6278,163 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
     replay = case.client.get(replay_path, params={"assertion_id": citation.assertion_id})
     assert replay.status_code == 200, replay.text
     assert (span.model_dump(mode="json") | {"text": content}) in replay.json()["excerpts"]
+
+
+@pytest.mark.parametrize('boundary', ['complete', 'partial', 'restart', 'revoked', 'graph-pending'])
+def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane, tmp_path, monkeypatch, boundary):
+    from application_state.agent_conversation.native_batch_completion import terminal_passage_closure
+    from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+    from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
+    from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
+    from application_state.errors import ApplicationStateConflictError
+    from apps.live_control_server.services import agent_turn_trace, native_retrieval_runtime, native_source_navigation, plan_jev_driver
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+
+    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    traces = []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
+    reopened = []
+    refusals = []
+
+    if boundary in {'partial', 'restart'}:
+        from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+        class Restart(Exception):
+            pass
+
+        conclude = native_retrieval_runtime.conclude_final_batch
+        run = plan_jev_driver.PlanJevDriver.run
+
+        def stop_after_commit(adapter, selection_id):
+            events = adapter.fence.turn.graph_context_execution.events
+            if not reopened and type(events[-1]) is NativeReadBatchConcludedV1:
+                raise Restart
+            return conclude(adapter, selection_id)
+
+        select = NativeBodyNavigation.select
+
+        def stop_after_page(navigation, handles, **fields):
+            if not reopened and handles[0].startswith('native-body:'):
+                assert navigation.adapter.fence.turn.graph_context_execution.events[-1].kind == 'build_related_page_read_v1'
+                raise Restart
+            return select(navigation, handles, **fields)
+
+        async def run_and_resume(driver, **arguments):
+            try:
+                return await run(driver, **arguments)
+            except Restart:
+                adapter = driver.adapter
+                current, error = adapter.fence.stop()
+                assert error is None
+                durable = adapter.service.inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
+                assert durable.graph_context_execution == current.graph_context_execution
+                reopened.extend(durable.graph_context_execution.events)
+                adapter.fence = _ClaimFence(adapter.service, durable, trace=adapter.trace,
+                    pending_build_access=adapter.pending_build_access)
+                adapter.context_capture.fence = adapter.fence
+                with monkeypatch.context() as recovered:
+                    def unexpected(*args, **kwargs):
+                        pytest.fail('Committed closure reopened Core, wrote another closure or called Jev')
+
+                    if boundary == 'restart':
+                        recovered.setattr(native_source_navigation, 'navigator', unexpected)
+                    recovered.setattr(plan_jev_driver, 'PlanJevDispatch', unexpected)
+                    recovered.setattr(AgentConversationService, 'conclude_native_read_batch', unexpected)
+                    fresh = plan_jev_driver.PlanJevDriver(adapter, dialogue=driver.dialogue,
+                        rules=driver.rules, settled_build=True)
+                    return await run(fresh, **arguments)
+
+        if boundary == 'partial':
+            monkeypatch.setattr(NativeBodyNavigation, 'select', stop_after_page)
+        else:
+            monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', stop_after_commit)
+        monkeypatch.setattr(plan_jev_driver.PlanJevDriver, 'run', run_and_resume)
+
+    if boundary == 'revoked':
+        from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+
+        authorize = AgentConversationService.authorize_pending_build_writer
+
+        def revoke_after_closure(service, world_id, conversation_id, turn_id, **fields):
+            durable = service.inspect_turn(world_id=world_id, turn_id=turn_id)
+            closure, = [event for event in durable.graph_context_execution.events
+                        if type(event) is NativeReadBatchConcludedV1]
+            fields['authorize_current_access'] = PendingBuildWorldAccess(world_id, lambda _: False)
+            with pytest.raises(ApplicationStateConflictError, match='Current App access') as denied:
+                authorize(service, world_id, conversation_id, turn_id, **fields)
+            refusals.append(closure)
+            raise denied.value
+
+        monkeypatch.setattr(AgentConversationService, 'authorize_pending_build_writer', revoke_after_closure)
+
+    if boundary == 'graph-pending':
+        from apps.live_control_server.services import native_object_navigation
+
+        conclude = native_retrieval_runtime.conclude_final_batch
+
+        def stop_with_open_graph(adapter, selection_id):
+            result = conclude(adapter, selection_id)
+            if type(adapter.fence.turn.graph_context_execution.events[-1]) is NativeBodyReadObservedV1:
+                assert result is False
+                raise ValueError('Injected stop with an outstanding Graph grant')
+            return result
+
+        monkeypatch.setattr(native_object_navigation, 'observe_graph_read', lambda *_: False)
+        monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', stop_with_open_graph)
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    failure = 'deferred_graph_citation' if boundary == 'graph-pending' else None
+    case = _fresh_case(lane, tmp_path, monkeypatch, failure, False, False, False,
+        requested_work='discuss', read_optional_page=True, native_body='direct_support',
+        direct_source='lexical-then-page-and-passage', finish_after_reads=True,
+        capture_pending=True, cite_optional_page=True, dispatch=send,
+        message='Describe A and B. Quote the source-local episode.' if failure else None)
+    execution = case.turn.graph_context_execution
+    events = execution.events
+    if boundary == 'graph-pending':
+        from apps.live_control_server.services.native_object_navigation import object_read_state
+
+        assert case.response.status_code >= 400
+        assert case.turn.completion is None and not case.writer.calls
+        assert any(grant.event_id not in observed for grants, observed, _, _ in object_read_state(execution).values()
+                   for grant in grants)
+        assert type(events[-1]) is NativeBodyReadObservedV1
+        assert not any(type(event) is NativeReadBatchConcludedV1 for event in events)
+        return
+    conclusion, = [event for event in events if event.kind == 'native_read_batch_concluded_v1']
+    selection, = [event for event in events if event.event_id == conclusion.selection_event_id]
+    section, page = selection.selected_handles
+    assert section.startswith('native-body:') and page.startswith('saved-authored-page:')
+    page_read, = [event for event in events if event.kind == 'build_related_page_read_v1']
+    passage, = [event for event in events if type(event) is NativeBodyReadObservedV1]
+    assert selection.sequence < page_read.sequence < passage.sequence
+    assert conclusion.sequence == passage.sequence + 1
+    assert set(conclusion.read_event_ids) == {page_read.event_id, passage.event_id}
+    without_page = [event for event in events[:passage.sequence] if event.event_id != page_read.event_id]
+    missing_page = execution.model_copy(update={'events': without_page})
+    assert terminal_passage_closure(case.turn.graph_context_receipt, missing_page, (passage,)) is None
+    scopes = [row for trace in traces for row in trace.get('app_storage', ())]
+    assert not any(row['operation'] == 'conclude_native_read_batch' for row in scopes)
+    (settlement,) = [row for row in scopes if row['operation'] == 'observe_native_body_reads']
+    assert settlement['metrics']['commit']['count'] == 1
+    if boundary == 'revoked':
+        assert case.response.status_code >= 400, case.response.text
+        assert refusals == [conclusion]
+        assert case.turn.completion is None and not case.writer.calls
+        assert not any(type(event) is NativeBuildWriterAuthorizedV2 for event in events)
+        return
+    assert case.response.status_code == 200, case.response.text
+    if boundary in {'partial', 'restart'}:
+        assert reopened and events[:len(reopened)] == reopened
+    citation_index, = [i for i, citation in enumerate(case.turn.completion.native_body_citations)
+                       if citation.read_event_id == passage.event_id]
+    opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}'
+                             f'/native-body-excerpts/{citation_index}')
+    assert opened.status_code == 200, opened.text
+    assert sha256(opened.json()['content'].encode()).hexdigest() == passage.excerpt.excerpt_sha256
 
 
 def test_stafl_restarts_after_final_observation_and_reaches_writer(lane, tmp_path, monkeypatch):
