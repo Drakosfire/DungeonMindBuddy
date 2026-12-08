@@ -31,7 +31,9 @@ workflows, install `poppler-utils` on Debian or Ubuntu and verify that
   `dungeonmind_cutover_live`, or the configured World Graph database.
 - The same PostgreSQL **server** may host both databases.
 
-The example DSN below targets the shared durable APP-STATE instance. Compose
+The example DSN below targets the dedicated PG19 APP-STATE instance on 54332.
+The retained PG16 server on 54331 hosts other databases and is not the active
+Buddy APP-STATE authority after the transition. Compose
 project names do not isolate this database across checkouts. For parallel
 dogfood that needs isolated state, provision a separate disposable PostgreSQL
 target using the [recovery runbook](RUNBOOK-application-state-authority-recovery.md#restore-into-a-second-clean-target-recovery-witness).
@@ -42,7 +44,7 @@ Confirm the configured host, port, and database name before running bootstrap.
 1. Configure repo `.env` or `.env.development` with a safe Buddy DSN:
 
    ```bash
-   DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:54331/dungeonbuddy_application_state
+   DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=postgresql://USER:PASSWORD@127.0.0.1:54332/dungeonbuddy_application_state
    ```
 
 2. Run the explicit bootstrap:
