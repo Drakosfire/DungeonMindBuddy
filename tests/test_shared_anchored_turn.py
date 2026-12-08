@@ -65,7 +65,7 @@ def writer_ready_operations(monkeypatch):
     yield
     assert started is not None and ready is not None
     assert operations == {'decode': 1}
-    print(f'POST to writer-ready: {(ready - started) * 1000:.1f} ms, one Turn decode, zero copies')
+    print(f'Agent execution entry to writer-ready: {(ready - started) * 1000:.1f} ms, one Turn decode, zero copies')
 
 
 @pytest.mark.parametrize('editor_snapshot', [False, True], ids=['saved', 'editor-snapshot'])
