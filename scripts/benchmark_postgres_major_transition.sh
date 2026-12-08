@@ -438,7 +438,9 @@ start_ns="$(now_ns)"
 client pg_restore --exit-on-error --no-owner --no-privileges -h pg19 -U bench -d bench < "$result_dir/pgbench-16.dump"
 restore19_ms="$(ms_between "$start_ns" "$(now_ns)")"
 
-identity_query="SELECT (SELECT count(*) FROM pgbench_accounts)||':'||(SELECT sum(abalance) FROM pgbench_accounts)||':'||(SELECT sum(aid) FROM pgbench_accounts)||':'||(SELECT count(*) FROM pgbench_history)||':'||(SELECT coalesce(sum(delta),0) FROM pgbench_history)"
+# This is an aggregate identity check across all pgbench tables, not a
+# row-by-row fingerprint. APP-STATE has its own domain fingerprint checks.
+identity_query="SELECT concat_ws(':', (SELECT count(*) FROM pgbench_accounts), (SELECT coalesce(sum(aid),0) FROM pgbench_accounts), (SELECT coalesce(sum(bid),0) FROM pgbench_accounts), (SELECT coalesce(sum(abalance),0) FROM pgbench_accounts), (SELECT count(*) FROM pgbench_branches), (SELECT coalesce(sum(bid),0) FROM pgbench_branches), (SELECT coalesce(sum(bbalance),0) FROM pgbench_branches), (SELECT count(*) FROM pgbench_tellers), (SELECT coalesce(sum(tid),0) FROM pgbench_tellers), (SELECT coalesce(sum(bid),0) FROM pgbench_tellers), (SELECT coalesce(sum(tbalance),0) FROM pgbench_tellers), (SELECT count(*) FROM pgbench_history), (SELECT coalesce(sum(tid),0) FROM pgbench_history), (SELECT coalesce(sum(bid),0) FROM pgbench_history), (SELECT coalesce(sum(aid),0) FROM pgbench_history), (SELECT coalesce(sum(delta),0) FROM pgbench_history))"
 identity16="$(client psql -h pg16 -U bench -d bench -XAt -v ON_ERROR_STOP=1 -c "$identity_query")"
 identity19="$(client psql -h pg19 -U bench -d bench -XAt -v ON_ERROR_STOP=1 -c "$identity_query")"
 if [ "$identity16" != "$identity19" ]; then
