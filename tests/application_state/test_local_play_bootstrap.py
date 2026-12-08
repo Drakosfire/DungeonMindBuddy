@@ -427,9 +427,10 @@ def test_check_and_apply_ignore_and_preserve_stale_workspace_files(
 
 
 def test_check_and_apply_never_print_full_dsn(
-    provisionable_dsn: tuple[str, str, str], tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    empty_owned_dsn: tuple[str, str, str], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
-    dsn, _name, _admin = provisionable_dsn
+    dsn, _name, _admin = empty_owned_dsn
+    monkeypatch.setattr(bootstrap, "_create_logical_database", lambda *_: pytest.fail("unexpected database creation"))
     bootstrap.main(["check"], load_env=False)
     check_out = capsys.readouterr().out
     bootstrap.main(["apply"], load_env=False)
