@@ -155,6 +155,7 @@ class PlanJevHarness:
                             dialogue=list(dialogue))
                         writer = PlanJevWriter(adapter, proof, rules)
                         return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
+                    adapter.turn = adapter.fence.finish_shared_opening()
                     saved_page_only = (intent.scope_observation.requested_work != "clarify"
                                        and intent.scope_observation.source_use == "saved_page_only")
                     events = adapter.fence.turn.graph_context_execution.events

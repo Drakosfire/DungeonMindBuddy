@@ -140,7 +140,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
 
 @pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry", "work_checkpoint"])
 def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
-        lane, tmp_path, monkeypatch, entry_refusal):
+        lane, tmp_path, monkeypatch, entry_refusal, *, anchored_question=None):
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
@@ -156,7 +156,10 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         guard = repository.guard_retrieval_checkpoint
 
         def replace_opening_checkpoint(conn, turn, image):
-            preceding = turn.graph_context_execution.events[-1]
+            events = turn.graph_context_execution.events
+            if not events:
+                return guard(conn, turn, image)
+            preceding = events[-1]
             if entry_refusal == "work_checkpoint":
                 if type(preceding) is not t.BuildOpeningIntentSelectedV1:
                     return guard(conn, turn, image)
@@ -197,7 +200,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
 
     monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", unexpected_preparation)
     case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
-        message="Brainstorm with me from this page alone.", requested_work="discuss",
+        message=anchored_question or "Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
     if entry_refusal == "work_checkpoint":
         assert case.response.status_code >= 400, case.response.text
@@ -214,6 +217,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
             assert len(reached_entry) == 1
         return
     assert case.response.status_code == 200, case.response.text
+    assert 'A proposed conversation.' in case.writer.calls[0].content.decode()
     opening, = case.decisions.calls
     assert set(json.loads(opening.content)["questions"]) == {"requested_work", "source_need"}
     events = case.turn.graph_context_execution.events

@@ -1584,6 +1584,8 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, event_id: UUID,
         authorize_current_access: Callable[..., bool],
+        checkpoint_handoff: NativeCheckpointHandoff | None = None,
+        runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def reopen_pending_build_source(
@@ -1861,18 +1863,33 @@ class _ClaimFence:
             owned, _ = handoff.committed
             return owned is not runtime_view and owned == runtime_view
 
-    def begin_plan_opening(self):
-        from application_state.agent_conversation.native_plan_session import NativePlanSession, eligible_opening
+    def begin_plan_opening(self, *, checkpoint=None):
+        from application_state.agent_conversation.native_plan_session import (
+            NativePlanSession, eligible_fresh_opening, eligible_opening,
+        )
 
+        eligible = eligible_fresh_opening if checkpoint is not None else eligible_opening
         with self.renewer._lock:
             if (type(self.service) is AgentConversationService and self.renewer._error is None
-                    and self.renewer._session is None and eligible_opening(self.renewer._turn)):
+                    and self.renewer._session is None and eligible(self.renewer._turn)):
                 self.renewer._session = NativePlanSession(
                     self.renewer._turn, opening=True,
+                    opening_checkpoint=checkpoint,
                     measure=self.trace.measure_host_work if self.trace is not None else None,
                     authorize_transaction=self.service._authorize_transaction,
                     validate_transaction=self.service._validate_transaction,
                 )
+
+    def finish_shared_opening(self):
+        """Hand a source-required or effect-bearing opening back to its durable owner."""
+        with observed_claim_lock(self.renewer._lock):
+            session = self.renewer._session
+            if session is not None and session.opening:
+                try:
+                    self.renewer._turn = session.finish()
+                finally:
+                    self.renewer._session = None
+            return self.renewer._turn
 
     def plan_execution_checkpoint(self):
         from application_state.agent_conversation.native_plan_session import PlanExecutionCheckpoint
@@ -2003,6 +2020,7 @@ class _ClaimFence:
                             "authorize_native_body_search", "observe_native_body_search",
                             "authorize_pending_native_read", "observe_pending_native_read",
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
+                            "admit_pending_build_prior_body_evidence",
                             "authorize_pending_build_opening_with_prompt",
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                             "record_pending_build_opening_intent",
@@ -2625,9 +2643,11 @@ class _PolicyExecutionAdapter:
             list(receipt.assembled_input.dispatched_evidence_ref_ids),
         ))
         assert self.turn is not None
-        from application_state.agent_conversation.native_context import is_semantic_build_input
+        from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+        from application_state.agent_conversation.native_context import NativePlayWorldPendingV1, is_semantic_build_input
 
         capture = None
+        opening_checkpoint = None
         draft = self.request.build_draft_context
         capture_with_claim = (
             self._is_build_turn() and draft is not None and reviewed_admission is None
@@ -2645,6 +2665,12 @@ class _PolicyExecutionAdapter:
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
                     expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
                 )
+            elif (type(self.service) is AgentConversationService and (
+                    plan_request_dialogue is not None
+                    or type(self.native_source_authority) is NativePlayWorldPendingV1
+                    or (self.pending_build_source_observation is not None
+                        and type(self.pending_build_access) is PendingBuildWorldAccess))):
+                claim, opening_checkpoint = self.service.claim_shared_opening(self.turn, lease_seconds=120)
             else:
                 claim = self.service.claim_turn(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
@@ -2662,6 +2688,11 @@ class _PolicyExecutionAdapter:
         self.fence = _ClaimFence(self.service, claim.turn, trace=self.trace,
             **({'pending_build_access': self.pending_build_access}
                if self.pending_build_source_observation is not None else {}))
+        if opening_checkpoint is not None:
+            if self.fence._checkpoint_handoff is not None:
+                self.fence._checkpoint_handoff.committed = opening_checkpoint
+            else:
+                self.fence.begin_plan_opening(checkpoint=opening_checkpoint)
         # Build requires capture; existing Plan rollout remains explicitly opt-in.
         if (plan_request_dialogue is not None or plan_jev_request is not None or self._is_build_turn() or os.environ.get("DMB_CONTEXT_TRACE_CAPTURE") == "1"
                 or os.environ.get("DMB_AGENT_PROMPT_CAPTURE") == "1"):

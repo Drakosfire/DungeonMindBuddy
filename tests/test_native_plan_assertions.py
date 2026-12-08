@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=False):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -802,7 +802,7 @@ def _ordinary_native_case(
     request = type(request).model_validate(request.model_dump(mode='json',by_alias=True) | {
         **({'plan_requested_operation':plan_operation} if plan_operation is not None else {}),
         **({'authored_references':selected_references.model_dump(mode='json',by_alias=True)} if selected_references else {}),
-        'turn_id':str(uuid4()),'message':('What visit is proposed on the open page?' if anchored else 'Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
+        'turn_id':str(uuid4()),'message':(anchored if anchored else 'Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
         'primary_work':request.primary_work.model_dump(mode='json',by_alias=True) | {'object_id':work.object_id,'expected_revision':work.revision,'expected_revision_n':work.content_basis.revision_n,'expected_content_sha256':work.content_basis.content_sha256},
         'plan_context_policy':{'schema':'dmb_plan_context_policy_v2','policy':'auto_plan_world','graph_source':'reviewed_native_graph'},
         'graph_request':{'mode':'none'},**({'plan_authoring_capture':capture.model_dump(mode='json',by_alias=True),'plan_placement_catalog':catalog.model_dump(mode='json',by_alias=True)} if capture is not None else {})})
@@ -1687,7 +1687,7 @@ def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn,
         recover_after_intent):
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
-                          native_read_admission_probes, anchored=True,
+                          native_read_admission_probes, anchored='What visit is proposed on the open page?',
                           recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 

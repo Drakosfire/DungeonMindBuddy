@@ -643,6 +643,11 @@ class BuildJevHarness:
         try:
             proof = {}
             if pending:
+                from application_state.agent_conversation.build_intentional_response import is_anchored_discussion
+
+                if (is_anchored_discussion(work_driver.selection)
+                        and adapter.request.build_draft_context is None):
+                    proof = {'saved_page_markdown': adapter.work.build_source.markdown}
                 with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
                     rules.restore_pending()
             if terminal is None:

@@ -1506,12 +1506,20 @@ class AgentConversationService:
         from .rules_authority_store import open_execution_locked
         from .build_pending_app_coverage import pending_writer_access_pages
         from .native_execution import NativeBuildSourceSettledV1
+        from .build_intentional_response import is_anchored_discussion
+        from .native_corpus import prior_conversation_work
+        from .types import BuildPriorBodyEvidenceAdmittedV3
         if (not callable(authorize_current_access) or type(expected_turn_revision) is not int
                 or expected_turn_revision < 1 or type(scope.product_attempt) is not int or scope.product_attempt < 1):
             raise ApplicationStateValidationError('Pending Rules requires exact revision/attempt and current App access')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             scope.world_id, scope.conversation_id, scope.turn_id, expected_turn_revision, scope.product_attempt,
-            final_event_types=(NativeBuildSourceSettledV1,))
+            final_event_types=(NativeBuildSourceSettledV1, BuildPriorBodyEvidenceAdmittedV3))
+        if (guarded_prefix is not None
+                and type(guarded_prefix[0].graph_context_execution.events[-1]) is BuildPriorBodyEvidenceAdmittedV3
+                and not is_anchored_discussion(prior_conversation_work(
+                    guarded_prefix[0].graph_context_execution.events, allow_discussion=True))):
+            guarded_prefix = None
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, scope.world_id, scope.conversation_id, scope.turn_id,
                 expected_revision=expected_turn_revision, expected_attempt=scope.product_attempt,
@@ -1760,6 +1768,32 @@ class AgentConversationService:
             world_id, conversation_id, turn_id, expected_revision=expected_revision,
             lease_seconds=lease_seconds,
         )
+
+    def claim_shared_opening(self, accepted, *, lease_seconds):
+        """Keep the locked claim private and publish an independent admitted view."""
+        from .native_plan_session import eligible_fresh_opening
+
+        checkpoint = None
+
+        def retain(conn, claimed):
+            nonlocal checkpoint
+            if not eligible_fresh_opening(claimed):
+                return claimed
+            view = accepted.model_copy(update={key: getattr(claimed, key) for key in (
+                'revision', 'attempt', 'status', 'updated_at', 'claim_expires_at',
+            )})
+            if view != claimed:
+                raise ApplicationStateConflictError('Opening claim changed its accepted work')
+            repo._activate_plan_checkpoint(conn, claimed)
+            image = repo.capture_retrieval_checkpoint(conn, claimed)
+            if image is None:
+                raise ApplicationStateIntegrityError('Opening lost its committed checkpoint')
+            checkpoint = claimed, image
+            return view
+
+        claim = self._claim_turn(accepted.world_id, accepted.conversation_id, accepted.turn_id,
+            expected_revision=accepted.revision, lease_seconds=lease_seconds, after_claim=retain)
+        return claim, checkpoint
 
     def _claim_turn(
         self,
@@ -2869,7 +2903,9 @@ class AgentConversationService:
                         and uses_build_source_observation(execution)
                         and type(_runtime_view) is Turn and _runtime_view is not turn and _runtime_view == turn):
                     from .build_source_free import pending_work_requests_evidence
-                    retain_work_checkpoint = pending_work_requests_evidence(event, execution.policy, allow_missing_target=True)
+                    from .build_intentional_response import is_anchored_discussion
+                    retain_work_checkpoint = (is_anchored_discussion(event)
+                        or pending_work_requests_evidence(event, execution.policy, allow_missing_target=True))
                     if retain_work_checkpoint and work_checkpoint is None:
                         work_checkpoint = repo.capture_retrieval_checkpoint(conn, turn)
                 if work_checkpoint is not None:
@@ -3166,14 +3202,16 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
+            from .build_intentional_response import is_anchored_discussion
             from .types import BuildWriterEvidenceSelectionV2
             from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
             owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 events = owned[0].graph_context_execution.events
-                if events and type(events[-1]) in (BuildWriterEvidenceSelectionV2, NativeReadBatchConcludedV1,
-                                                   NativeRetrievalSelectedV1, NativeRetrievalSelectedV2):
+                if events and (is_anchored_discussion(events[-1]) or type(events[-1]) in (
+                        BuildWriterEvidenceSelectionV2, NativeReadBatchConcludedV1,
+                        NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)):
                     guarded_prefix = owned
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
@@ -3321,6 +3359,10 @@ class AgentConversationService:
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
         guarded_prefix = _pending_provider_checkpoint(owned, selection.controller_attempt_id,
             prior_outcomes=('sdk_entered', 'response_received')) if selection.mode == 'jev' else None
+        if (selection.mode == 'empty_catalog' and owned is not None
+                and owned[0].graph_context_execution.events
+                and type(owned[0].graph_context_execution.events[-1]) is t.BuildPriorBodyEvidenceAdmittedV3):
+            guarded_prefix = owned
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
@@ -3365,7 +3407,8 @@ class AgentConversationService:
         return updated, fresh, None
 
     def admit_pending_build_prior_body_evidence(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, event_id, authorize_current_access):
+            expected_revision, expected_attempt, event_id, authorize_current_access,
+            checkpoint_handoff=None, runtime_view=None):
         """Freeze existing App conversation under its current pointer and claim."""
         from . import types as t
         from .native_corpus import prior_conversation_work
@@ -3376,9 +3419,12 @@ class AgentConversationService:
                 or type(expected_attempt) is not int or expected_attempt < 1
                 or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending retained context requires its exact host and App access owner')
+        guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+            final_event_types=(t.BuildRequestedWorkResolutionV1,))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize retained conversation')
             if turn.claim_expires_at <= repo.database_clock(conn):
@@ -3403,8 +3449,12 @@ class AgentConversationService:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if authorize_current_access(conn, turn, None) is not True:
                 raise ApplicationStateConflictError('Current App access changed during retained capture')
-            return self._append_pending_checked(conn, turn, event, expected_revision,
-                authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_checkpoint_step(conn, turn, event, expected_revision,
+                authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def admit_build_prior_body_evidence(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id):
@@ -5091,10 +5141,16 @@ class AgentConversationService:
             event = ProviderAttemptAuthorizedEventV5.model_validate_json(provider_attempt_event.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        retained = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        if (retained is not None and (retained[0].graph_context_execution.events
+                or type(runtime_view) is not Turn or retained[0] != runtime_view
+                or retained[0] is runtime_view)):
+            retained = None
         committed = None
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=retained)
             initial = turn.graph_context_receipt.assembled_input
             if (event.envelope_sha256 != initial.assembled_input_sha256
                     or event.input_tokens != initial.provider_envelope_input_tokens
@@ -5119,6 +5175,7 @@ class AgentConversationService:
                     and runtime_view is not turn and runtime_view == turn
                     and _locked_pending_append_input(turn, authorize_current_access) is not None):
                 updated, fresh, committed = self._append_pending_retrieval_suffix(conn, turn, (event,),
+                    guarded_image=retained[1] if retained is not None else None,
                     retain_checkpoint=True, runtime_view=runtime_view)
             else:
                 updated, fresh = self._append_pending_checked(conn, turn, event, expected_revision,

@@ -239,8 +239,8 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
     if isinstance(receipt.work_context,BuildWorkContextV1):
         from .build_primary_context import _native_work_frame_from_validated_execution
         from .build_draft_context import context_record, validate_native_record
-        if not isinstance(work_proof,dict) or work_proof:
-            raise ValueError('Native Build work must use its captured records, not supplied bodies')
+        if not isinstance(work_proof, dict) or set(work_proof) - {'saved_page_markdown'}:
+            raise ValueError('Native Build work requires its exact captured or saved basis')
         if action.intent.build_draft_context_sha256 is not None:
             validate_native_record(context_record(execution).record,receipt,execution,world_id=world_id,
                 conversation_id=conversation_id,turn_id=turn_id,attempt=attempt,
@@ -250,6 +250,16 @@ def _model_work_frame_from_validated_prefix(receipt, execution, *, provenance, i
         from .build_intentional_response import validate_turn_arguments
         validate_turn_arguments(execution,user_text=action.intent.message,turn_id=turn_id,attempt=attempt)
         frame = _native_work_frame_from_validated_execution(execution, receipt.work_context.source_basis)
+        if 'saved_page_markdown' in work_proof:
+            from .build_intentional_response import is_anchored_discussion, selected_action
+
+            saved_markdown = work_proof['saved_page_markdown']
+            if (action.intent.build_draft_context_sha256 is not None
+                    or not is_anchored_discussion(selected_action(execution))
+                    or not isinstance(saved_markdown, str)
+                    or sha256(saved_markdown.encode()).hexdigest() != receipt.work_context.source_basis.content_sha256):
+                raise ValueError('Anchored Build text differs from its exact saved page')
+            frame['saved_page_markdown'] = saved_markdown
         from .retained_conversation import admission, authored_frame, validate_binding
         retained = admission(execution)
         if retained is not None:
