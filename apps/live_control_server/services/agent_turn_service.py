@@ -1540,6 +1540,7 @@ class AgentTurnExecutionPersistencePort(Protocol):
     def claim_build_with_draft(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, lease_seconds: int, draft: Any,
+        accepted_view: Turn | None = None, checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> tuple[Any, tuple[Any, Any] | None]: ...
 
     def settle_build_native_query(
@@ -2661,10 +2662,17 @@ class _PolicyExecutionAdapter:
             measure_storage("durable_turn_claim"),
         ):
             if capture_with_claim:
+                draft_handoff = (NativeCheckpointHandoff() if type(self.service) is AgentConversationService
+                    and self.pending_build_source_observation is not None
+                    and type(self.pending_build_access) is PendingBuildWorldAccess else None)
                 claim, capture = self.service.claim_build_with_draft(
                     self.turn.world_id, self.turn.conversation_id, self.turn.turn_id,
                     expected_revision=self.turn.revision, lease_seconds=120, draft=draft,
+                    **({'accepted_view': self.turn, 'checkpoint_handoff': draft_handoff}
+                       if draft_handoff is not None else {}),
                 )
+                if draft_handoff is not None:
+                    opening_checkpoint = draft_handoff.committed
             elif (type(self.service) is AgentConversationService and (
                     plan_request_dialogue is not None
                     or type(self.native_source_authority) is NativePlayWorldPendingV1

@@ -111,7 +111,9 @@ def semantic_frame(host, execution, *, include_variant=False, variant_edits=Fals
     if 'retained_authored_context' in host:
         work['retained_authored_context'] = deepcopy(host['retained_authored_context'])
     if 'saved_page_markdown' in host:
-        work['saved_page_markdown'] = authored_text(host['saved_page_markdown'])
+        from .model_markdown import project_retained_source_markdown
+
+        work['saved_page_markdown'] = project_retained_source_markdown(host['saved_page_markdown'])
     if 'working_draft_context' in host:
         draft = host['working_draft_context']
         work['current_draft'] = {'selection': aliases[draft['record_id']],

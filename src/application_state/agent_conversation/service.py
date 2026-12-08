@@ -1715,16 +1715,17 @@ class AgentConversationService:
         return receipt.turn
 
     def claim_build_with_draft(self, world_id, conversation_id, turn_id, *,
-                               expected_revision, lease_seconds, draft):
+                               expected_revision, lease_seconds, draft, accepted_view=None, checkpoint_handoff=None):
         """Commit the claimed attempt, its trace origin and exact working draft together."""
         from .build_draft_context import BuildDraftContextRecordV1, native_build_action
         from .native_context import is_semantic_build_input
         from .types import BuildDraftContextCapturedV1
 
         capture = None
+        checkpoint = None
 
         def start_capture(conn, claimed):
-            nonlocal capture
+            nonlocal capture, checkpoint
             execution = claimed.graph_context_execution
             if (execution is None or native_build_action(execution) is None
                     or not is_semantic_build_input(claimed.graph_context_receipt)
@@ -1753,12 +1754,16 @@ class AgentConversationService:
             if not fresh:
                 raise ApplicationStateConflictError("Working draft capture was already committed")
             capture = trace, record
+            if type(checkpoint_handoff) is NativeCheckpointHandoff:
+                updated, checkpoint = self._retain_shared_opening_claim(conn, accepted_view, updated)
             return updated
 
         claim = self._claim_turn(
             world_id, conversation_id, turn_id, expected_revision=expected_revision,
             lease_seconds=lease_seconds, after_claim=start_capture,
         )
+        if checkpoint is not None:
+            checkpoint_handoff.committed = checkpoint
         return claim, capture
 
     def claim_turn(self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
@@ -1771,29 +1776,35 @@ class AgentConversationService:
 
     def claim_shared_opening(self, accepted, *, lease_seconds):
         """Keep the locked claim private and publish an independent admitted view."""
-        from .native_plan_session import eligible_fresh_opening
-
         checkpoint = None
 
         def retain(conn, claimed):
             nonlocal checkpoint
-            if not eligible_fresh_opening(claimed):
-                return claimed
-            view = accepted.model_copy(update={key: getattr(claimed, key) for key in (
-                'revision', 'attempt', 'status', 'updated_at', 'claim_expires_at',
-            )})
-            if view != claimed:
-                raise ApplicationStateConflictError('Opening claim changed its accepted work')
-            repo._activate_plan_checkpoint(conn, claimed)
-            image = repo.capture_retrieval_checkpoint(conn, claimed)
-            if image is None:
-                raise ApplicationStateIntegrityError('Opening lost its committed checkpoint')
-            checkpoint = claimed, image
+            view, checkpoint = self._retain_shared_opening_claim(conn, accepted, claimed)
             return view
 
         claim = self._claim_turn(accepted.world_id, accepted.conversation_id, accepted.turn_id,
             expected_revision=accepted.revision, lease_seconds=lease_seconds, after_claim=retain)
         return claim, checkpoint
+
+    @staticmethod
+    def _retain_shared_opening_claim(conn, accepted, claimed):
+        from .native_plan_session import eligible_fresh_opening
+
+        if not eligible_fresh_opening(claimed):
+            return claimed, None
+        view = accepted.model_copy(update={
+            'attempt': claimed.attempt, 'status': claimed.status,
+            'claim_expires_at': claimed.claim_expires_at,
+        })
+        view = _detach_retrieval_suffix(claimed, view)
+        if view != claimed:
+            raise ApplicationStateConflictError('Opening claim changed its accepted work')
+        repo._activate_plan_checkpoint(conn, claimed)
+        image = repo.capture_retrieval_checkpoint(conn, claimed)
+        if image is None:
+            raise ApplicationStateIntegrityError('Opening lost its committed checkpoint')
+        return view, (claimed, image)
 
     def _claim_turn(
         self,
@@ -2916,6 +2927,9 @@ class AgentConversationService:
                             raise ApplicationStateIntegrityError('Work resolution has no committed checkpoint image')
                         committed = (updated, checkpoint)
                         updated = _detach_retrieval_suffix(updated, _runtime_view)
+                elif (_connection is not None and _claimed_draft_turn is turn
+                        and type(event) is BuildDraftContextCapturedV1):
+                    updated = repo.acknowledge_plan_opening_outcome(conn, turn, updated_execution)
                 elif (
                     type(self) is AgentConversationService and type(turn) is Turn
                     and turn.completion is None and type(event) is ProviderOutcomeEventV1
@@ -5123,7 +5137,7 @@ class AgentConversationService:
                                                     trace_id, prompt, authorized, authorize_current_access,
                                                     checkpoint_handoff=None, runtime_view=None):
         """Atomically admit exact initial Build bytes and their existing prompt trace."""
-        from .types import ProviderAttemptAuthorizedEventV5, validate_provider_envelope_accounting
+        from .types import BuildDraftContextCapturedV1, ProviderAttemptAuthorizedEventV5, validate_provider_envelope_accounting
         from .build_decision_context import validate_prepared
         from .context_trace import TracePromptReference, TraceProviderCall
         from .context_trace_store import append_opening_prompt_locked
@@ -5143,7 +5157,8 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         retained = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
-        if (retained is not None and (retained[0].graph_context_execution.events
+        if (retained is not None and (tuple(map(type, retained[0].graph_context_execution.events))
+                not in ((), (BuildDraftContextCapturedV1,))
                 or type(runtime_view) is not Turn or retained[0] != runtime_view
                 or retained[0] is runtime_view)):
             retained = None

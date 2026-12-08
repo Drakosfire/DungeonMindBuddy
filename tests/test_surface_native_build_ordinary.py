@@ -140,7 +140,7 @@ def test_pending_build_clarifies_without_source_acquisition(lane, tmp_path, monk
 
 @pytest.mark.parametrize("entry_refusal", [None, "checkpoint", "request", "access", "expiry", "work_checkpoint"])
 def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
-        lane, tmp_path, monkeypatch, entry_refusal, *, anchored_question=None):
+        lane, tmp_path, monkeypatch, entry_refusal, *, anchored_question=None, editor_snapshot=False):
     from application_state.agent_conversation import repository
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from apps.live_control_server.services import agent_turn_trace, plan_source_turn
@@ -157,7 +157,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
 
         def replace_opening_checkpoint(conn, turn, image):
             events = turn.graph_context_execution.events
-            if not events:
+            if not events or type(events[-1]) is t.BuildDraftContextCapturedV1:
                 return guard(conn, turn, image)
             preceding = events[-1]
             if entry_refusal == "work_checkpoint":
@@ -199,7 +199,7 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
         return client.post("/api/live/agent/turn", json=body)
 
     monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph", unexpected_preparation)
-    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", False, False, False,
+    case = _fresh_case(lane, tmp_path, monkeypatch, "anchored_discussion", editor_snapshot, False, False,
         message=anchored_question or "Brainstorm with me from this page alone.", requested_work="discuss",
         source_need="anchored", dispatch=send, capture_pending=True)
     if entry_refusal == "work_checkpoint":
@@ -217,7 +217,13 @@ def test_ordinary_anchored_discussion_uses_one_opening_without_preparation(
             assert len(reached_entry) == 1
         return
     assert case.response.status_code == 200, case.response.text
-    assert 'A proposed conversation.' in case.writer.calls[0].content.decode()
+    writer_wire = case.writer.calls[0].content.decode()
+    if editor_snapshot:
+        assert 'An unsaved orchid possibility.' in writer_wire
+    else:
+        assert 'A proposed conversation.' in writer_wire
+        assert 'Earlier source' in writer_wire and 'Image: Orchard map' in writer_wire
+        assert 'private-anchor-world' not in writer_wire and 'private-anchor-image' not in writer_wire
     opening, = case.decisions.calls
     assert set(json.loads(opening.content)["questions"]) == {"requested_work", "source_need"}
     events = case.turn.graph_context_execution.events
@@ -1133,7 +1139,11 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             + "Unrelated introduction.\n\n"
             + f"![Bath house map](dmb-media:{asset['asset_id']})\n\n")
     save_page(tmp_path, page.document_id, '# Working page\n\n'
-        + (image_markdown if reference_image in {"saved", "wrong_same_page", "saved_large"} else '') + 'A proposed conversation.\n')
+        + (image_markdown if reference_image in {"saved", "wrong_same_page", "saved_large"} else '')
+        + 'A proposed conversation.\n'
+        + ('\n[Earlier source](/api/live/agent/worlds/private-anchor-world/conversation/turns/'
+           'dce12f18-57c9-4a88-9a8d-b88bab785978/native-body-excerpts/0)\n\n'
+           '![Orchard map](dmb-media:private-anchor-image)\n' if failure == 'anchored_discussion' else ''))
     if image_move:
         from io import BytesIO
         from PIL import Image

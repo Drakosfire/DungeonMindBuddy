@@ -68,8 +68,10 @@ def writer_ready_operations(monkeypatch):
     print(f'POST to writer-ready: {(ready - started) * 1000:.1f} ms, one Turn decode, zero copies')
 
 
-def test_build_anchor_work_bound(lane, tmp_path, monkeypatch, writer_ready_operations):
-    ordinary_build(lane, tmp_path, monkeypatch, None, anchored_question=ANCHOR_QUESTION)
+@pytest.mark.parametrize('editor_snapshot', [False, True], ids=['saved', 'editor-snapshot'])
+def test_build_anchor_work_bound(lane, tmp_path, monkeypatch, writer_ready_operations, editor_snapshot):
+    ordinary_build(lane, tmp_path, monkeypatch, None, anchored_question=ANCHOR_QUESTION,
+                   editor_snapshot=editor_snapshot)
 
 
 def test_plan_anchor_work_bound(lane, tmp_path, monkeypatch, native_read_admission_probes,

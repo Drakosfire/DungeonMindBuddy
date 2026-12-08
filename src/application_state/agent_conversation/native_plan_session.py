@@ -125,17 +125,20 @@ def eligible_fresh_opening(turn):
     from .authored_graph_references import native_references
     from .native_context import NativeBuildRequestQueryV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
     from .native_execution import NativeBuildActionV1, NativePlayActionV1
+    from .types import BuildDraftContextCapturedV1
 
     execution = turn.graph_context_execution
     if (turn.status != 'running' or turn.attempt != 1
-            or type(execution) is not SurfaceNativeExecutionV1 or execution.events):
+            or type(execution) is not SurfaceNativeExecutionV1):
         return False
     action, query = execution.policy.action, turn.graph_context_receipt.native_query
     if not (
         type(action) in (NativePlanActionV2, NativePlanActionV3) and type(query) is NativePlanGraphQueryPendingV1
-        or type(action) is NativePlayActionV1 and type(query) is NativePlayWorldPendingV1
+            and not execution.events
+        or type(action) is NativePlayActionV1 and type(query) is NativePlayWorldPendingV1 and not execution.events
         or type(action) is NativeBuildActionV1 and type(query) is NativeBuildRequestQueryV1
             and execution.policy.build_request_opening is True
+            and tuple(map(type, execution.events)) in ((), (BuildDraftContextCapturedV1,))
     ):
         return False
     references = native_references(execution)

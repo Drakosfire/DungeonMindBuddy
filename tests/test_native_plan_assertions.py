@@ -1074,10 +1074,18 @@ def _ordinary_native_case(
 
                 adapter.claim_native_plan_request(dialogue=dialogue)
                 observation = self._interpret_opening_intent(adapter, dialogue, [])
-                adapter.stop()
+                if anchored:
+                    adapter.fence.renewer.stop_and_join()
+                else:
+                    adapter.stop()
                 interrupted = adapter.fence.turn
                 assert observation == interrupted.graph_context_execution.events[-1]
                 with psycopg.connect(recovery_dsn) as conn:
+                    if anchored:
+                        assert conn.execute(
+                            "SELECT event_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                            (interrupted.turn_id,),
+                        ).fetchone() == (4,)
                     conn.execute(
                         "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
                         "WHERE world_id=%s AND turn_id=%s", (interrupted.world_id, interrupted.turn_id),
