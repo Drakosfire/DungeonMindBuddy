@@ -8,6 +8,8 @@ Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). 
 
 Preserve MIND projections, exact passage and ranking implementations, the shared cap, typed decisions, citations, recovery facts, [observability](../Reports/REPORT-send-to-saved-reply-observability.md) and [benchmark evidence](../Reports/REPORT-retrieval-rebuilds.md). The [5.101 s isolated Build median](https://github.com/Drakosfire/DungeonMindBuddy/pull/6161#issuecomment-7453847740) is a reference for the final comparison. It establishes no production median.
 
+The [donor and evidence index](RETRIEVAL-donor-index.md) pins the superseded patches and the checks they earned. Use it to recover useful changes without reviving the old queue. The separate citation-correction design in #5269 remains open at the proposal boundary.
+
 ## Delivery order
 
 After resumption, start from fetched main. Deliver one reviewable outcome at a time. Coordinate entry points with the Plan/Play owner. Reuse existing fixtures and receipts. Each executable PR gets focused failure checks and independent review at its actual head. Keep release and live workflow requirements. Stop for a failed invariant or evidence that changes the next decision. Reserve full qualification for the integrated result.
