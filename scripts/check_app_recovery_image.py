@@ -11,6 +11,10 @@ import tempfile
 from pathlib import Path
 
 FILES = ("Dockerfile.app-recovery", "scripts/application_state_authority.py")
+POSTGRES_CLIENT_IMAGES = {
+    "16": "postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9",
+    "19": "postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e",
+}
 
 
 def run(*args: str) -> str:
@@ -22,6 +26,10 @@ def main() -> None:
     parser.add_argument("sha", help="full reviewed recovery-tool commit SHA")
     parser.add_argument("runtime_sha", help="full Buddy runtime commit SHA")
     parser.add_argument("runtime", help="local runtime image tagged with that SHA")
+    parser.add_argument(
+        "--postgres-major", choices=tuple(POSTGRES_CLIENT_IMAGES), default="16",
+        help="PostgreSQL client major to package (default: 16)",
+    )
     args = parser.parse_args()
     if not all(re.fullmatch(r"[0-9a-f]{40}", value) for value in (args.sha, args.runtime_sha)):
         parser.error("sha must be a full lowercase commit SHA")
@@ -41,10 +49,12 @@ def main() -> None:
     labels = image.get("Config", {}).get("Labels") or {}
     if labels.get("org.opencontainers.image.revision") != args.runtime_sha:
         parser.error("runtime image revision label does not match runtime SHA")
-    image_id = image.get("Id", "")
-    if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id):
+    runtime_image_id = image.get("Id", "")
+    if not re.fullmatch(r"sha256:[0-9a-f]{64}", runtime_image_id):
         parser.error("runtime image has no valid immutable image ID")
     tag = f"buddy-app-recovery:{args.sha}-{args.runtime_sha}"
+    if args.postgres_major != "16":
+        tag += f"-pg{args.postgres_major}"
     existing = run("docker", "--host", "unix:///var/run/docker.sock", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}")
     if tag in existing.splitlines():
         parser.error("recovery image tag already exists; choose an unused local image store")
@@ -56,13 +66,35 @@ def main() -> None:
             path.write_bytes(subprocess.run(
                 ["git", "show", f"{args.sha if name == FILES[0] else args.runtime_sha}:{name}"], check=True, stdout=subprocess.PIPE
             ).stdout)
+        image_id_file = root / "image-id"
         subprocess.run([
-            "docker", "--host", "unix:///var/run/docker.sock", "build", "--file", str(root / FILES[0]), "--build-arg", f"BUDDY_RUNTIME_IMAGE={image_id}",
+            "docker", "--host", "unix:///var/run/docker.sock", "build", "--file", str(root / FILES[0]), "--build-arg", f"BUDDY_RUNTIME_IMAGE={runtime_image_id}",
+            "--build-arg", f"POSTGRES_CLIENT_IMAGE={POSTGRES_CLIENT_IMAGES[args.postgres_major]}",
+            "--build-arg", f"POSTGRES_CLIENT_MAJOR={args.postgres_major}",
             "--label", f"org.opencontainers.image.revision={args.sha}",
             "--label", f"org.dungeonmind.runtime.revision={args.runtime_sha}",
-            "--tag", tag, str(root),
+            "--label", f"org.dungeonmind.postgres.client.major={args.postgres_major}",
+            "--iidfile", str(image_id_file), str(root),
         ], check=True, env={**os.environ, "DOCKER_BUILDKIT": "0"})
-    print(f"Built {tag} from runtime {image_id}")
+        built_image_id = image_id_file.read_text(encoding="utf-8").strip()
+        if not re.fullmatch(r"sha256:[0-9a-f]{64}", built_image_id):
+            parser.error("build did not return a valid immutable image ID")
+        for tool in ("pg_dump", "pg_restore"):
+            try:
+                output = run(
+                    "docker", "--host", "unix:///var/run/docker.sock", "run", "--rm", "--network", "none",
+                    "--entrypoint", tool, built_image_id, "--version",
+                ).strip()
+            except subprocess.CalledProcessError:
+                parser.error(f"built image cannot run PostgreSQL {args.postgres_major} {tool}")
+            expected = rf"^{tool} \(PostgreSQL\) {args.postgres_major}(?:\.|\s|$)"
+            if not re.match(expected, output):
+                parser.error(f"built image does not contain PostgreSQL {args.postgres_major} {tool}")
+        existing = run("docker", "--host", "unix:///var/run/docker.sock", "image", "ls", "--format", "{{.Repository}}:{{.Tag}}")
+        if tag in existing.splitlines():
+            parser.error("recovery image tag already exists; choose an unused local image store")
+        run("docker", "--host", "unix:///var/run/docker.sock", "image", "tag", built_image_id, tag)
+    print(f"Built {tag} from runtime {runtime_image_id}")
 
 
 if __name__ == "__main__":
