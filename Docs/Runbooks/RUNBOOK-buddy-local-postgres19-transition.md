@@ -13,6 +13,9 @@ On December 7, a private snapshot-bound source backup was restored into the
 separate PG19 candidate and migrated to `20261205_0227`. Its migrated
 fingerprint matched the previously rehearsed result. A PG19 backup of that
 candidate restored into a disposable PG19 witness with matching fingerprint.
+Buddy's local HTTP routes listed and opened an existing Plan from the
+candidate, and its fingerprint did not change during those reads. This was an
+in-process route check, not a rendered workflow or post-switch verification.
 The candidate is stopped with its data in the labeled external volume; the
 PG16 source remains running. Its ownership receipt and private backups are in
 `out/pg19-local-final-preparation.FXqc0wiM`. Verify that receipt, resource IDs,
