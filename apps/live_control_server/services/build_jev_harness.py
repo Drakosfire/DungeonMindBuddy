@@ -625,7 +625,6 @@ class BuildJevHarness:
             prepare_pending_native_source(adapter)
         trace = getattr(adapter, "trace", None)
         with trace.measure_host_work("build_retrieval_setup") if trace is not None else nullcontext():
-            from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
             from .plan_jev_rules_runtime import PlanRulesRuntime
             from .plan_jev_driver import PlanJevDriver
             from .plan_jev_writer import PlanJevWriter
@@ -680,9 +679,7 @@ class BuildJevHarness:
                     "section, or before/after direction the author already supplied. "
                     "Use this guidance only for details that still need clarification: " + question
                 )
-            completed = asyncio.run(writer.run(transport=self.writer_transport))
-            adapter.turn = completed.envelope if isinstance(completed,MixedCompletedTurnV1) else completed
-            return completed
+            return asyncio.run(writer.deliver(transport=self.writer_transport))
         finally:
             if retrieval is not None and not pending:
                 self.calls.extend(retrieval.calls)

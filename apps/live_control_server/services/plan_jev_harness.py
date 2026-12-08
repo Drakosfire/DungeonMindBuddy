@@ -7,7 +7,6 @@ import re
 from time import monotonic
 
 from application_state.agent_conversation.rules_authority_policy import rules_capability
-from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from .agent_runtime import AgentRuntimeDescriptor
 from .agent_turn_trace import host_work_observer
 from .plan_jev_dispatch import PlanJevDispatch, request_budget
@@ -147,8 +146,15 @@ class PlanJevHarness:
                 if prepare_graph is not None:
                     from .plan_graph_need_dispatch import PlanGraphNeedDispatch, settle_graph_need
                     from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedObservedV1
+                    from application_state.agent_conversation.native_plan_opening import anchored_discussion
                     from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
+                    if anchored_discussion(adapter.fence.turn.graph_context_execution) is not None:
+                        proof = dict(plan_markdown=adapter.work.plan_markdown,
+                            session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),
+                            dialogue=list(dialogue))
+                        writer = PlanJevWriter(adapter, proof, rules)
+                        return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
                     saved_page_only = (intent.scope_observation.requested_work != "clarify"
                                        and intent.scope_observation.source_use == "saved_page_only")
                     events = adapter.fence.turn.graph_context_execution.events
@@ -262,9 +268,7 @@ class PlanJevHarness:
                 completed_at = monotonic()
                 observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)
             writer = PlanJevWriter(adapter, proof, rules)
-            completed = asyncio.run(writer.run(transport=self.writer_transport, api_key=self.writer_api_key))
-            adapter.turn = completed.envelope if isinstance(completed, MixedCompletedTurnV1) else completed
-            return completed
+            return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
         except BaseException as exc:
             primary_error = True
             if writer is not None and writer.target_changed:

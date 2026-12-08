@@ -356,6 +356,10 @@ def _conversation_response_task(execution):
             "play_edit": "play_scene_edit_handoff",
         }.get(opening.requested_work, "answer")
     if type(action) in (NativePlanActionV1, NativePlanActionV2, NativePlanActionV3):
+        from application_state.agent_conversation.native_plan_opening import anchored_discussion
+
+        if anchored_discussion(execution) is not None:
+            return 'plan_contextual_discussion' if type(action) is NativePlanActionV3 else 'answer'
         choices = [e for e in execution.events if isinstance(e, t.PlanRequestedWorkSelectedV2)]
         accepted = NATIVE_PLAN_WORK_SELECTION_TYPES if type(action) in (NativePlanActionV2, NativePlanActionV3) else (t.PlanRequestedWorkSelectedV2,)
         if len(choices) != 1 or type(choices[0]) not in accepted:
@@ -865,6 +869,13 @@ class PlanJevWriter:
         if all(v is not None for v in counts.values()): usage['total_tokens']=sum(counts.values())
         self.call.update(status=status,response_model=observation.response_model,usage=usage,
             request_summary={'reasoning_effort': self.reasoning_effort})
+
+    async def deliver(self, *, transport=None, api_key=None):
+        from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
+
+        completed = await self.run(transport=transport, api_key=api_key)
+        self.adapter.turn = completed.envelope if isinstance(completed, MixedCompletedTurnV1) else completed
+        return completed
 
     async def run(self, *, transport=None, api_key=None):
         trace = getattr(self.adapter, "trace", None)

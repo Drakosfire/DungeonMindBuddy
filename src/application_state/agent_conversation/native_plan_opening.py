@@ -692,6 +692,39 @@ def require_retained_author_scope(execution, observation_event_id: UUID,
     return matches[0]
 
 
+def anchored_discussion(execution, *, before_sequence=None):
+    """Use a settled, source-free opening as the Plan discussion destination."""
+    from .authored_graph_references import native_references
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, NATIVE_WRITER_TYPES
+    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+    action = execution.policy.action
+    if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
+            or getattr(action.intent, 'plan_requested_operation', None) == 'write_current_page'):
+        return None
+    references = native_references(execution)
+    if references is not None and references.references:
+        return None
+    if before_sequence is None:
+        before_sequence = next((e.sequence for e in execution.events if type(e) in NATIVE_WRITER_TYPES), None)
+    prefix = execution.events[:before_sequence]
+    if tuple(map(type, prefix)) != (
+            NativePlanAuthorScopeAuthorizedV1, t.ProviderOutcomeEventV1,
+            t.ProviderOutcomeEventV1, NativePlanAuthorScopeObservedV1):
+        return None
+    authorization, entry, outcome, observation = prefix
+    scope = observation.scope_observation
+    if (authorization.intent_opening is True
+            and entry.outcome == 'sdk_entered'
+            and outcome.outcome == 'response_received'
+            and authorization.provider_attempt_id == entry.provider_attempt_id
+                == outcome.provider_attempt_id == observation.controller_attempt_id
+            and scope.requested_work == 'discuss'
+            and scope.source_use == 'conversation_only'):
+        return observation
+    return None
+
+
 def bind_opening_author_scope(execution, observation_event_id, observation):
     selected = require_retained_author_scope(execution, observation_event_id, observation)
     observations = [event.scope_observation for event in execution.events[:selected.sequence + 1]

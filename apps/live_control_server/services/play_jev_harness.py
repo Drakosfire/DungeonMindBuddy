@@ -6,7 +6,6 @@ import asyncio
 import logging
 
 from application_state.agent_conversation.rules_authority_policy import rules_capability
-from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from .agent_runtime import AgentRuntimeDescriptor
 from .plan_jev_harness import PlanJevHarness
 from .plan_jev_dispatch import request_budget
@@ -33,9 +32,7 @@ class PlayJevHarness(PlanJevHarness):
             driver=PlanJevDriver(adapter,dialogue=dialogue,rules=rules,retained_navigation=retained_navigation)
             proof=asyncio.run(driver.run(transport=self.decision_transport,api_key=self.decision_api_key))
             writer=PlanJevWriter(adapter,proof,rules)
-            completed=asyncio.run(writer.run(transport=self.writer_transport,api_key=self.writer_api_key))
-            adapter.turn=completed.envelope if isinstance(completed,MixedCompletedTurnV1) else completed
-            return completed
+            return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
         except BaseException:
             failed=True
             raise
