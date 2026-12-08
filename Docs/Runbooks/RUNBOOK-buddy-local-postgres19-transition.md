@@ -65,11 +65,13 @@ verified backups until the rollback window closes.
    change the source; leave the PG16 database available for the read-only
    backup. The local `buddy` role is a superuser, so connection limit zero
    alone does not exclude it. Establish exclusive administrator and DDL
-   control, hold the source table and sequence locks through the supervised
-   snapshot dump, then set `ALLOW_CONNECTIONS false` for the old APP-STATE
-   database while the holder remains valid. Confirm no APP-STATE sessions
-   remain before releasing the holder. Take a **fresh** source-matched backup
-   and checksum it; preserve the dump and sidecars separately from both
+   control, hold the source table and sequence locks through a **fresh**
+   source-matched supervised snapshot backup and checksum, then set
+   `ALLOW_CONNECTIONS false` for the old APP-STATE
+   database while the holder remains valid. Confirm no APP-STATE sessions other
+   than the identified holder and observer remain, then close them and verify
+   zero APP-STATE sessions while admission remains closed. Preserve the dump
+   and sidecars separately from both
    database volumes. Do not infer complete quiescence from a partial fingerprint.
 2. Create a new, uniquely named and labeled external PG19 volume after
    confirming it does not exist. Record its exact name and ownership receipt.
@@ -105,7 +107,8 @@ verified backups until the rollback window closes.
 2. After verifying the final volume name against the recorded ownership receipt,
    export `DMB_APP_STATE_PG19_VOLUME` with that exact name in the operator's
    shell. Verify that the existing PG16 container's Compose project, if any,
-   is not `dungeonbuddy-app-state-pg19`. Confirm
+   is not `dungeonbuddy-app-state-pg19`, and that no unrelated containers
+   already claim the PG19 project. Confirm
    `docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml config`
    selects the pinned PG19 image, external PG19 volume, container
    `dungeonbuddy-app-state-pg19`, service `app-state-postgres-pg19` and loopback
