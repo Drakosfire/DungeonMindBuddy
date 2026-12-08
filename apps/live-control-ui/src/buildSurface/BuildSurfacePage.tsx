@@ -111,7 +111,10 @@ export function BuildSurfacePage() {
         }
       }} onDrop={handlePdfDrop}>
       {pdfReviewId && reviewWorldId ? (
-        <BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} />
+        <>
+          <BuildSurfaceContext {...controller} />
+          <BuildPdfStatblockReview key={`${reviewWorldId}:${pdfReviewId}`} worldId={reviewWorldId} reviewId={pdfReviewId} toolbarHost={reviewToolbar} />
+        </>
       ) : statblock && statblock.worldId === worldId ? (
         <>
           <BuildSurfaceContext {...controller} />
