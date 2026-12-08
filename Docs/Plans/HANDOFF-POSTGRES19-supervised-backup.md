@@ -56,7 +56,11 @@ disable autovacuum on the shared production cluster to work around it.
 The opt-in `scripts/verify_pg19_autovacuum.sh` creates disposable PostgreSQL
 16 and 19 servers, enables maintenance after the holder acquires its locks,
 and checks that the guard refuses an observed autovacuum worker. Both versions
-passed on December 7. In a preliminary probe, a worker disappeared between an
+passed on December 7. On each version, a separate superuser session's ordinary
+`VACUUM` and `ANALYZE` of the locked synthetic application table also timed out
+on the holder's lock. This matches the documented conflict between `SHARE` and
+`SHARE UPDATE EXCLUSIVE` locks; it does not cover every system relation or
+possible maintenance activity. In a preliminary probe, a worker disappeared between an
 independent observation and the guard's next observation; heartbeat polling
 does not prove that no background worker ran between checks. This test does
 not qualify allowing maintenance workers or prove exclusive privileged access.

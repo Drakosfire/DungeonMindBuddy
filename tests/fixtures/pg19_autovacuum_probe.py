@@ -17,6 +17,16 @@ c.execute('ALTER DATABASE witness CONNECTION LIMIT 0')
 h=LockHolder(f'postgresql://postgres@{host}:5432/witness',SourceIdentity('witness',*row,'postgres'),'buddy_pg19_autovacuum_probe')
 try:
  h.acquire()
+ # A separate superuser session cannot run ordinary maintenance on the held
+ # application table, even though it bypasses the database connection limit.
+ with psycopg.connect(host=host,dbname='witness',user='postgres',autocommit=True) as maintenance:
+  maintenance.execute("SET lock_timeout = '250ms'")
+  for command in ('VACUUM public.witness', 'ANALYZE public.witness'):
+   try: maintenance.execute(command)
+   except psycopg.errors.LockNotAvailable: pass
+   else: raise RuntimeError(f'{command} unexpectedly acquired the fenced table')
+ h.check(allow_backup=False)
+ print(f'{host}: vacuum_and_analyze_blocked_by_holder=PASS',flush=True)
  c.execute("ALTER SYSTEM SET autovacuum = 'on'")
  c.execute('SELECT pg_reload_conf()')
  deadline=time.monotonic()+90
