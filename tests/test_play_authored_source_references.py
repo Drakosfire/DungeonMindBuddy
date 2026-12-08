@@ -942,7 +942,7 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
 
 @pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
-    application_state_dsn,monkeypatch,tmp_path,source_case,mode,request,
+    application_state_dsn,monkeypatch,tmp_path,source_case,mode,request, *, anchored_question=None,
 ):
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
     from apps.live_control_server.routes import agent
@@ -1021,7 +1021,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             authored_references=t.AuthoredReferencesV2(references=references))
     intent=sub.submitted_intent_v2
     if mode == 'work':
-        intent = intent.model_copy(update={'message': (
+        intent = intent.model_copy(update={'message': anchored_question or (
             'Using only the saved current scene, quote its exact heading and say whether the broken wizard '
             'towers have remained sealed. Answer in chat only. Do not search elsewhere, move scenes, or edit anything.'
         )})
@@ -1432,7 +1432,12 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         with pytest.raises(SourcePassageOpenError) as denied:
             open_native_body_excerpt(principal=SimpleNamespace(role="player"), **arguments)
         assert denied.value.status_code == 403
-    if mode in {"work", "clarify"}:
+    if mode == "work":
+        assert appended == [
+            'native_retrieval_authorized_v1', 'provider_outcome',
+            'provider_outcome', 'native_play_intent_selected_v1',
+        ] * 2  # The ordinary question and its follow-up use the same opening checkpoint.
+    if mode == "clarify":
         assert not appended
     if mode in {"selected", "mixed"}:
         events = stored.graph_context_execution.events

@@ -22,6 +22,8 @@ Route ordinary Build, Plan and Play through one claim, intent and continuation o
 
 **Stop at the first working vertical path.** With fixed responses, compare the same read-only request and equivalent saved context through each ordinary entry. Require one intent decision at most, zero placement, related catalog, fresh source or Graph work, one runtime Turn decode at claim and zero subsequent full decodes or copies. Verify a real edit still resolves placement and a stale claim cannot advance. Fix divergence here.
 
+**Local qualification.** The common claim opens a guarded checkpoint for ordinary Build, Plan and Play. Plan's acknowledged current-page intent supplies its writer destination directly. Requests for another page and edits retain their existing owners. The fixed question used one Jev call, one Turn decode at claim and zero copies on each surface, including Build with an editor snapshot. At runtime revision `0596a7ab2c1`, execution entry to writer-ready was 513 ms in saved Build, 361 ms in Build with a snapshot, 333 ms in Plan and 391 ms in Play. Treat these as individual local observations. The signed-in serving comparison remains the release check.
+
 ### 2. Close the evidence loop
 
 Connect shared preparation, direct and Graph acquisition, compatible grants and outcomes, and the writer packet. Reuse [bulk lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6250) and [batched nomination](https://github.com/Drakosfire/DungeonMindBuddy/pull/6258) where applicable. Delete redundant adapters, proof passes and progress writes alongside adoption.

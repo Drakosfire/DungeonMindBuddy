@@ -166,6 +166,7 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
     from . import types as t
     from .native_context import PlanWorkContextV1
     from .native_execution import NATIVE_PLAN_ACTION_TYPES, NATIVE_PLAN_WORK_SELECTION_TYPES
+    from .native_plan_opening import anchored_discussion
 
     work,action=receipt.work_context,execution.policy.action
     if (type(work) is not PlanWorkContextV1 or type(action) not in NATIVE_PLAN_ACTION_TYPES
@@ -173,6 +174,12 @@ def _project_validated_native_plan_work(receipt, execution, provenance, submissi
             or not isinstance(proof,dict) or set(proof) != {'plan_markdown','session_evidence','dialogue'}):
         raise ValueError('Native Plan work requires its actual work, submission and exact body proof')
     choices=[e for e in execution.events if type(e) in (t.PlanRequestedWorkSelectedV2, *NATIVE_PLAN_WORK_SELECTION_TYPES)]
+    if not choices and anchored_discussion(execution) is not None:
+        return {
+            **project_work_records(work.plan_basis, provenance, submission_idempotency_key,
+                markdown=proof['plan_markdown'], sessions=proof['session_evidence'], dialogue=proof['dialogue']),
+            'requested_work': 'discuss',
+        }
     if len(choices) != 1:
         raise ValueError('Native Plan writer requires its unique semantic destination')
     original,catalog=action.authoring_capture,action.placement_catalog

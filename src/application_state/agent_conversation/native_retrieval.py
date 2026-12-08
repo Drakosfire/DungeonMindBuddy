@@ -718,7 +718,11 @@ def validate_decision_phases(execution):
                     retrieval_started = True
                 auth, outcome, selected = event, None, None
             else:
-                if semantic_policy and (
+                from .native_plan_opening import anchored_discussion
+
+                anchored = native_plan and intent is None and anchored_discussion(
+                    execution, before_sequence=event.sequence) is not None
+                if semantic_policy and not anchored and (
                     intent is None
                     or intent.requested_work == "write_current_page"
                     and intent.target_capture_sha256 is None
@@ -742,7 +746,7 @@ def validate_decision_phases(execution):
                     or pending_sources
                     or retrieval_started
                     and not retrieval_finished
-                    or not native_build and not retrieval_finished and not question_only
+                    or not native_build and not retrieval_finished and not question_only and not anchored
                 ):
                     raise ValueError(
                         "Native writer requires an explicit completed retrieval finish and settled reads"

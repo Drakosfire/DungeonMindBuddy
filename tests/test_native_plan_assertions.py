@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -802,7 +802,7 @@ def _ordinary_native_case(
     request = type(request).model_validate(request.model_dump(mode='json',by_alias=True) | {
         **({'plan_requested_operation':plan_operation} if plan_operation is not None else {}),
         **({'authored_references':selected_references.model_dump(mode='json',by_alias=True)} if selected_references else {}),
-        'turn_id':str(uuid4()),'message':('Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
+        'turn_id':str(uuid4()),'message':(anchored if anchored else 'Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
         'primary_work':request.primary_work.model_dump(mode='json',by_alias=True) | {'object_id':work.object_id,'expected_revision':work.revision,'expected_revision_n':work.content_basis.revision_n,'expected_content_sha256':work.content_basis.content_sha256},
         'plan_context_policy':{'schema':'dmb_plan_context_policy_v2','policy':'auto_plan_world','graph_source':'reviewed_native_graph'},
         'graph_request':{'mode':'none'},**({'plan_authoring_capture':capture.model_dump(mode='json',by_alias=True),'plan_placement_catalog':catalog.model_dump(mode='json',by_alias=True)} if capture is not None else {})})
@@ -820,6 +820,16 @@ def _ordinary_native_case(
     # Ordinary native selection must not read classic via the deeper Plan resolver.
     monkeypatch.setattr('apps.live_control_server.integrations.dungeonmind.world_graph_reads.direct_services_from_config',
         lambda *_:pytest.fail('Classic Plan resolver used for explicit native question'))
+    if anchored:
+        from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+        from apps.live_control_server.services import build_related_pages, plan_graph_need_dispatch
+
+        def unexpected_preparation(*args, **kwargs):
+            pytest.fail('Anchored Plan discussion attempted fresh preparation')
+
+        monkeypatch.setattr(build_related_pages, 'discover', unexpected_preparation)
+        monkeypatch.setattr(native_corpus_source, 'capture_native_sources', unexpected_preparation)
+        monkeypatch.setattr(plan_graph_need_dispatch.PlanGraphNeedDispatch, 'run', unexpected_preparation)
     if unavailable:
         monkeypatch.setattr(native_reads,'open_admitted_native_text',lambda *_:SimpleNamespace(status='unavailable'))
     seen_name_requests=[]
@@ -841,7 +851,7 @@ def _ordinary_native_case(
                 answers = {"requested_work": {"type": "choice", "choice": choice, "confidence": 1,
                     "probabilities": {key: float(key == choice) for key in criteria}}}
                 if "source_use" in body["questions"]:
-                    source_use = "saved_page_only" if saved_page_only else "source_needed"
+                    source_use = "conversation_only" if anchored else "saved_page_only" if saved_page_only else "source_needed"
                     answers["source_use"] = {"type": "choice", "choice": source_use, "confidence": 1,
                         "probabilities": {key: float(key == source_use)
                                           for key in body["questions"]["source_use"]["criteria"]}}
@@ -849,6 +859,8 @@ def _ordinary_native_case(
                     "model": body["model"], "usage": {"input_tokens": 37, "output_tokens": 9},
                     "answers": answers,
                 })
+            if anchored:
+                pytest.fail('Anchored Plan discussion dispatched a second decision')
             if set(body["questions"]) == {"graph_need"}:
                 assert not saved_page_only
                 assert len(decision_requests) == 2
@@ -908,6 +920,17 @@ def _ordinary_native_case(
     class Writer(WriterWire):
         async def handle_async_request(self, req):
             body = json.loads(req.content)
+            if anchored:
+                from re import search, MULTILINE
+
+                excerpt = search(r'^\[([^\]]+)\] A proposed visit\.$', body['input'][-1]['content'], MULTILINE)
+                assert excerpt is not None
+                self.text = json.dumps({
+                    'schema': NATIVE_ANSWER_POLICY,
+                    'answer_segments': [{'kind': 'authored_excerpt', 'selection_id': excerpt[1]}],
+                    'limitations': [], 'requested_detail_gaps': [],
+                })
+                return await super().handle_async_request(req)
             messages = [item['content'] for item in body['input'] if item['content'] != 'Return JSON.']
             prose = messages[-1] if messages[-1].startswith('# Plan evidence\n\n') else None
             if prose is None:
@@ -1051,10 +1074,18 @@ def _ordinary_native_case(
 
                 adapter.claim_native_plan_request(dialogue=dialogue)
                 observation = self._interpret_opening_intent(adapter, dialogue, [])
-                adapter.stop()
+                if anchored:
+                    adapter.fence.renewer.stop_and_join()
+                else:
+                    adapter.stop()
                 interrupted = adapter.fence.turn
                 assert observation == interrupted.graph_context_execution.events[-1]
                 with psycopg.connect(recovery_dsn) as conn:
+                    if anchored:
+                        assert conn.execute(
+                            "SELECT event_count FROM agent.plan_execution_checkpoint WHERE turn_id=%s",
+                            (interrupted.turn_id,),
+                        ).fetchone() == (4,)
                     conn.execute(
                         "UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' "
                         "WHERE world_id=%s AND turn_id=%s", (interrupted.world_id, interrupted.turn_id),
@@ -1181,6 +1212,30 @@ def _ordinary_native_case(
             assert wire.adapter.turn.attempt == interrupted.attempt + 1
             assert wire.adapter.turn.graph_context_execution.events[:len(interrupted.graph_context_execution.events)] == interrupted.graph_context_execution.events
             assert sum(json.loads(req.content)['state'].get('surface') == 'plan' for req in decision_requests) == 1
+    if anchored:
+        assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
+        assert len(decision_requests) == len(wire.calls) == 1
+        turn = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        assert turn.status == 'completed'
+        segment, = turn.completion.answer_segments
+        assert segment.text.strip() == 'A proposed visit.'
+        from application_state.agent_conversation.native_plan_opening import anchored_discussion
+        execution = turn.graph_context_execution
+        intent = anchored_discussion(execution)
+        assert intent is not None
+        assert not any(isinstance(event, t.PlanRequestedWorkSelectedV1) for event in execution.events)
+        authorization, entry, outcome, _ = execution.events[:4]
+        wrong_scope = intent.scope_observation.model_copy(update={'source_use': 'saved_page_only'})
+        for prefix in (
+            [authorization, entry, outcome, intent.model_copy(update={'scope_observation': wrong_scope})],
+            [authorization, entry, outcome.model_copy(update={'outcome': 'outcome_unknown'}), intent],
+        ):
+            assert anchored_discussion(execution.model_copy(update={'events': prefix})) is None
+        replay = client.post('/api/live/agent/turn', json=wire_request)
+        assert replay.status_code == 200, replay.text
+        assert replay.json()['plan_context']['completion'] == response.json()['plan_context']['completion']
+        assert len(decision_requests) == len(wire.calls) == 1
+        return
     if synthetic_guest:
         assert guarded
     if connected_mutation:
@@ -1633,6 +1688,15 @@ def _ordinary_native_case(
 def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_source(
         lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes):
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
+
+
+@pytest.mark.parametrize('recover_after_intent', [False, True], ids=['fresh', 'recover'])
+def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
+        lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn,
+        recover_after_intent):
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+                          native_read_admission_probes, anchored='What visit is proposed on the open page?',
+                          recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])

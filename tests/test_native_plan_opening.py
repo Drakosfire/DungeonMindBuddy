@@ -261,9 +261,12 @@ def test_fresh_plan_intent_offers_only_actionable_source_scopes():
     from application_state.agent_conversation.native_plan_opening import NativePlanIntentInputV1, decode_author_scope_decision
 
     older = NativePlanIntentInputV1(question="Which context should we use?", source_use_version="v2")
-    current = NativePlanIntentInputV1(question=older.question, source_use_version="v3")
+    current = NativePlanIntentInputV1(question=older.question, source_use_version="v4")
     assert older.prepare().questions[-1].options == ("conversation_only", "source_needed", "uncertain", "saved_page_only")
     assert current.prepare().questions[-1].options == ("conversation_only", "source_needed", "saved_page_only")
+    scopes = current.prepare().questions[-1].option_descriptions
+    assert "including questions about its saved page" in scopes["conversation_only"]
+    assert "different saved authored page" in scopes["saved_page_only"]
     for work, scope in (("discuss", "source_needed"), ("discuss", "saved_page_only"), ("clarify", "conversation_only")):
         answer = result(answers={"requested_work": ChoiceDecisionAnswer(selected=work),
                                  "source_use": ChoiceDecisionAnswer(selected=scope)})

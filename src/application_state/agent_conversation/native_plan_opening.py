@@ -94,6 +94,17 @@ _PLAN_SOURCE_USE_V3 = {
     "saved_page_only": "Read a saved authored page. No recap, World Graph facts, or Rules are requested.",
 }
 
+_PLAN_SOURCE_USE_V4 = _PLAN_SOURCE_USE_V3 | {
+    "conversation_only": (
+        "Use the supplied conversation and current open Plan, including questions about its saved page, "
+        "or draft original material without lookup. Respect an explicit request to avoid search. "
+        "If the intended context needs an author decision, select clarify for the requested work."
+    ),
+    "saved_page_only": (
+        "Read a different saved authored page outside the current Plan and supplied context. "
+        "No recap, World Graph facts, or Rules are requested."
+    ),
+}
 
 class NativePlanIntentInputV1(Strict):
     """Visible context for the intent question before placement or source work."""
@@ -104,7 +115,7 @@ class NativePlanIntentInputV1(Strict):
     dialogue: tuple[RetrievalDialogue, ...] = ()
     requested_operation: Literal["discuss", "write_current_page"] | None = None
 
-    source_use_version: Literal["v1", "v2", "v3"] | None = Field(default=None, exclude_if=lambda value: value is None)
+    source_use_version: Literal["v1", "v2", "v3", "v4"] | None = Field(default=None, exclude_if=lambda value: value is None)
 
     def prepare(self):
         from .surface_action_catalog import prepare_opening_intent
@@ -122,7 +133,9 @@ class NativePlanIntentInputV1(Strict):
         if self.source_use_version is None:
             return request
         from generationengine.types import ChoiceDecisionQuestion
-        if self.source_use_version == "v3":
+        if self.source_use_version == "v4":
+            descriptions = _PLAN_SOURCE_USE_V4
+        elif self.source_use_version == "v3":
             descriptions = _PLAN_SOURCE_USE_V3
         else:
             descriptions = {
@@ -651,7 +664,7 @@ def decode_author_scope_decision(request: NativePlanAuthorScopeInputV1, result):
         if choice not in opening_action_menu("plan", plan_operation=intent_input.requested_operation):
             raise ValueError("Plan did not offer this requested work")
         source_use = answers.get("source_use")
-        if intent_input.source_use_version == "v3" and source_use not in _PLAN_SOURCE_USE_V3:
+        if intent_input.source_use_version in {"v3", "v4"} and source_use not in _PLAN_SOURCE_USE_V3:
             raise ValueError("Plan did not offer this source scope")
         return NativePlanAuthorScopeObservationV1(
             requested_work=choice, source_use=source_use,
@@ -690,6 +703,39 @@ def require_retained_author_scope(execution, observation_event_id: UUID,
             or matches[0].scope_observation != observation):
         raise ValueError('Opening scope differs from its exact retained author observation')
     return matches[0]
+
+
+def anchored_discussion(execution, *, before_sequence=None):
+    """Use a settled, source-free opening as the Plan discussion destination."""
+    from .authored_graph_references import native_references
+    from .native_execution import NativePlanActionV2, NativePlanActionV3, NATIVE_WRITER_TYPES
+    from .native_retrieval import NativePlanAuthorScopeAuthorizedV1
+
+    action = execution.policy.action
+    if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
+            or getattr(action.intent, 'plan_requested_operation', None) == 'write_current_page'):
+        return None
+    references = native_references(execution)
+    if references is not None and references.references:
+        return None
+    if before_sequence is None:
+        before_sequence = next((e.sequence for e in execution.events if type(e) in NATIVE_WRITER_TYPES), None)
+    prefix = execution.events[:before_sequence]
+    if tuple(map(type, prefix)) != (
+            NativePlanAuthorScopeAuthorizedV1, t.ProviderOutcomeEventV1,
+            t.ProviderOutcomeEventV1, NativePlanAuthorScopeObservedV1):
+        return None
+    authorization, entry, outcome, observation = prefix
+    scope = observation.scope_observation
+    if (authorization.intent_opening is True
+            and entry.outcome == 'sdk_entered'
+            and outcome.outcome == 'response_received'
+            and authorization.provider_attempt_id == entry.provider_attempt_id
+                == outcome.provider_attempt_id == observation.controller_attempt_id
+            and scope.requested_work == 'discuss'
+            and scope.source_use == 'conversation_only'):
+        return observation
+    return None
 
 
 def bind_opening_author_scope(execution, observation_event_id, observation):
