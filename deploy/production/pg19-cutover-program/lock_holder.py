@@ -88,7 +88,12 @@ class LockHolder:
         allowed = [row for row in rows if allow_backup and row[1] == self.expected.admin_role
                    and row[2] == self.backup_application and row[3] == 'client backend']
         if len(rows) != len(allowed) or len(allowed) > 1:
-            raise FenceError('unexpected source session or background backend')
+            kinds = sorted({row[3] if row[3] in ('client backend', 'autovacuum worker',
+                                                 'logical replication worker', 'walsender')
+                            else 'other' for row in rows})
+            raise FenceError(f'unexpected source session or background backend: '
+                             f'count={len(rows)} allowed={len(allowed)} kinds={kinds}')
+        return len(allowed)
 
     def acquire(self):
         if self.holder is not None or self.observer is not None:
@@ -130,7 +135,7 @@ class LockHolder:
         if self.holder.execute('SELECT pg_backend_pid()').fetchone()[0] != self.holder_pid:
             raise FenceError('holder identity changed')
         self._identity()
-        self._quiescent(allow_backup=allow_backup)
+        backup_sessions = self._quiescent(allow_backup=allow_backup)
         if self._relations(self.observer) != self.catalog:
             raise FenceError('source relation catalog changed')
         oids = [row[0] for row in self.catalog]
@@ -143,6 +148,7 @@ class LockHolder:
             mode = 'ShareRowExclusiveLock' if kind == 'S' else 'ShareLock'
             if (oid, mode) not in held:
                 raise FenceError('required source relation lock is missing')
+        return backup_sessions
 
     def close(self):
         try:
