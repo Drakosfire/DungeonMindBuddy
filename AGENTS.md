@@ -71,7 +71,9 @@ Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run f
 
 Create a dedicated conversation for chat tests and hosted dogfood. Prefix its visible title with `[TEST]` and include the workstream or fixture name. Keep a list of the exact conversation IDs created by the run. Use a disposable World when it can exercise the required behavior.
 
-Save the evidence needed for review or replay, then permanently delete the test conversations you created for the run. You have standing approval to delete those exact conversation IDs. Use Buddy’s authenticated deletion API or normal conversation controls. Verify each ID is gone before marking the work complete. If a tool requires its own confirmation, identify it as a tool requirement.
+Save the evidence needed for review or replay, then permanently delete the test conversations you created for the run. You have standing approval to delete those exact conversation IDs. Prefer Buddy’s authenticated deletion API when available. Otherwise use the conversation controls. Verify each ID is gone before marking the work complete.
+
+If the tool requires its own confirmation, stage the exact batch and ask once. Carry the pending request across turns and report only changes to the action required from the user. When confirmation arrives, finish deletion and verification yourself.
 
 If testing Trash, restore, or permanent deletion, complete the required checks before cleanup. If a failed run needs its chat for debugging, keep its test label and record the reason and cleanup trigger. Leave user conversations and shared fixtures outside the run alone.
 
