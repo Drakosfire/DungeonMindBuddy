@@ -544,6 +544,54 @@ def test_direct_batch_refreshes_admission_after_source_epoch_changes(lane, monke
     assert epochs == [first.authority.acquisition_epoch, second.authority.acquisition_epoch]
 
 
+@pytest.mark.parametrize('outcome', ['match', 'authority-changed', 'revoked', 'wrong-revision'])
+def test_worldbuilding_batch_matches_singles_or_refuses_changed_source(lane, monkeypatch, outcome):
+    from dataclasses import replace
+
+    admit(lane)
+    admit(lane, 'second', body='# Second\n\nIndependent evidence.\n')
+    context = prepared(lane)
+    choices = tuple(reversed(tuple(context.direct_source_index)))
+    a, b = choices
+    view_type = type(context.access.source_view)
+    physical_single = view_type.get_native_text_source
+    waves = []
+
+    def physical_wave(view, keys):
+        waves.append(tuple((artifact, revision) for artifact, revision, _ in keys))
+        records = tuple(physical_single(view, source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+                        for artifact, revision, span in keys)
+        if outcome == 'wrong-revision':
+            return (*records[:1], replace(records[1], source_revision=records[0].source_revision))
+        if outcome == 'authority-changed':
+            admit(lane, 'later', body='# Later\n\nNew authority epoch.\n')
+        if outcome == 'revoked':
+            lane.repo.withdraw_native_source(space_id=context.access.space_id,
+                source_artifact_id=b[0], source_revision_id=b[1])
+        return records
+
+    monkeypatch.setattr(view_type, 'get_native_text_sources', physical_wave, raising=False)
+    with ExitStack() as scope:
+        batch = core.DirectNativeSourceBatch(context, context.authority, scope)
+        def read_exact(key):
+            return batch.read(source_artifact_id=key[0], source_revision_id=key[1], content_sha256=key[2])
+
+        expected = tuple(read_exact(key) for key in choices)
+        opened = batch.read_worldbuilding_group(choices)
+        assert waves == [tuple(key[:2] for key in choices)]
+        if outcome == 'match':
+            assert opened.results == expected and not opened.deferred_slots
+        elif outcome == 'revoked':
+            assert opened is None and read_exact(b) is None
+            assert read_exact(a)[1].text == expected[0][1].text
+        elif outcome == 'wrong-revision':
+            assert opened.results == (expected[0], None) and opened.deferred_slots == {1}
+            assert read_exact(b) == expected[1]
+        else:
+            assert opened is None
+            assert all(read_exact(key)[1].text == prior[1].text for key, prior in zip(choices, expected, strict=True))
+
+
 @pytest.mark.parametrize('changed', [dict(source_artifact_id='foreign'),
     dict(source_revision_id='foreign'), dict(content_sha256='0'*64)])
 def test_unadmitted_or_changed_source_refuses_before_body_read(lane, monkeypatch, changed):
@@ -1708,6 +1756,165 @@ def test_direct_grant_batch_cannot_cross_selected_search(application_state_dsn):
     with pytest.raises(ApplicationStateValidationError, match='not consecutive'):
         commit_grants(case)
     assert grant_snapshot(case) == before
+
+
+@pytest.mark.parametrize('mode', ['serial', 'bulk', 'after-grant', 'missing-slot', 'resume-slot', 'interrupted-slot'])
+def test_ordinary_worldbuilding_acquisition_batch(publication_lane, application_state_dsn, tmp_path, monkeypatch, mode):
+    from contextlib import contextmanager
+    from hashlib import sha256
+    from time import perf_counter
+
+    import dungeonmind.application.vnext as vnext
+    from dungeonmind.domain.errors import PersistenceUnavailableError
+    from evals.buddy_benchmark import workflow
+    from apps.live_control_server.services import agent_turn_trace
+    from tests.test_surface_native_build_ordinary import _fresh_case
+
+    bodies = tuple(f'# Article {i}\n\nIndependent details about the bridge {i}.\n' for i in range(3))
+    additions = tuple((sha256(body.encode()).hexdigest(), body) for body in bodies[1:])
+    source_ids = {'human-selected-source', *(digest for digest, _ in additions)}
+    publish = vnext.publish_native_text_source_evidence
+    view_type = type(publication_lane.repo.open_native_source_view(publication_lane.world.world_id))
+    open_single = view_type.get_native_text_source
+    open_batch = getattr(core.DirectNativeSourceBatch, 'read_worldbuilding_group', None)
+    open_article = core.DirectNativeSourceBatch.read
+    adapters, singles, waves, receipts = [], [], [], []
+    unavailable_at = None
+    transport_generation = 0
+    active = False
+    started = ended = None
+
+    def publish_articles(**kwargs):
+        request = kwargs['request']
+        if request.admission_id in source_ids:
+            kwargs['request'] = request.model_copy(update={'source_classification': 'dungeonbuddy.source:worldbuilding'})
+        return publish(**kwargs)
+
+    def during_direct_read(read):
+        def wrapped(*args, **kwargs):
+            nonlocal active, started, ended
+            started = perf_counter() if started is None else started
+            active = True
+            try:
+                return read(*args, **kwargs)
+            finally:
+                active = False
+                ended = perf_counter()
+        return wrapped
+
+    def assert_grants():
+        import psycopg
+
+        adapter = adapters[-1]
+        turn_id = adapter.fence.turn.turn_id
+        replay = adapter.service.inspect_turn(world_id=adapter.world_id, turn_id=turn_id)
+        grants = [row for row in replay.graph_context_execution.events if type(row) is NativeDirectSourceAuthorizedV1]
+        assert len(grants) == 4
+        assert not any(type(row) is NativeDirectSourceObservedV1 for row in replay.graph_context_execution.events)
+        with psycopg.connect(application_state_dsn, autocommit=True) as conn:
+            assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id = %s FOR UPDATE NOWAIT',
+                (turn_id,)).fetchone() == (turn_id,)
+
+    @contextmanager
+    def reuse_transport():
+        nonlocal transport_generation
+        transport_generation += 1
+        yield
+
+    def single(view, *, source_artifact_id, source_revision_id, span_id):
+        nonlocal unavailable_at
+        if active:
+            singles.append((source_artifact_id, source_revision_id))
+            if mode == 'interrupted-slot':
+                raise RuntimeError('Stopped after the verified batch prefix')
+            if mode == 'resume-slot' and len(singles) == 1:
+                unavailable_at = transport_generation
+                raise PersistenceUnavailableError('Interrupted while opening the outstanding article')
+            if unavailable_at is not None:
+                assert transport_generation > unavailable_at
+        return open_single(view, source_artifact_id=source_artifact_id,
+                           source_revision_id=source_revision_id, span_id=span_id)
+
+    def wave(view, keys):
+        nonlocal unavailable_at
+        if active:
+            if mode not in {'serial', 'bulk'}:
+                assert_grants()
+            waves.append(tuple((artifact, revision) for artifact, revision, _ in keys))
+            if mode == 'after-grant':
+                unavailable_at = transport_generation
+                raise PersistenceUnavailableError('Bulk open interrupted after the grants committed')
+        records = tuple(open_single(view, source_artifact_id=artifact, source_revision_id=revision, span_id=span)
+                        for artifact, revision, span in keys)
+        if active and mode in {'missing-slot', 'resume-slot', 'interrupted-slot'}:
+            return records[0], None, *records[2:]
+        return records
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        if mode == 'interrupted-slot':
+            return client.post('/api/live/agent/turn', json=body)
+        template = {key: body[key] for key in ('schema', 'surface', 'owner_scope', 'primary_work',
+            'client_work_state', 'graph_request', 'graph_selection', 'build_authored_references')}
+        return workflow.capture_case(client, world, template,
+            {'id': 'direct-articles', 'question': body['message']}, tmp_path / 'article-context',
+            context_only=True, writer_transport=True, build_thread_id=body['client_thread_id'])
+
+    monkeypatch.setattr(vnext, 'publish_native_text_source_evidence', publish_articles)
+    if mode in {'after-grant', 'resume-slot'}:
+        monkeypatch.setattr(publication_lane.repo, 'reuse_native_source_read_connection', reuse_transport, raising=False)
+    monkeypatch.setattr(view_type, 'get_native_text_source', single)
+    monkeypatch.setattr(view_type, 'get_native_text_sources', None if mode == 'serial' else wave, raising=False)
+    monkeypatch.setattr(core.DirectNativeSourceBatch, 'read', during_direct_read(open_article))
+    if open_batch is not None:
+        monkeypatch.setattr(core.DirectNativeSourceBatch, 'read_worldbuilding_group', during_direct_read(open_batch))
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda trace: receipts.append(agent_turn_trace.retained_trace_payload(trace)))
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, False, False, False,
+        native_body='direct_support', direct_source='full-document', native_source_text=bodies[0],
+        native_corpus_sources=additions, before_provider=lambda adapter, _: adapters.append(adapter),
+        capture_pending=True, real_world_binding=True, dispatch=send)
+    events = case.turn.graph_context_execution.events
+    grants = [row for row in events if type(row) is NativeDirectSourceAuthorizedV1]
+    outcomes = [row for row in events if type(row) is NativeDirectSourceObservedV1]
+    order = [(row.source_artifact_id, row.source_revision_id) for row in grants]
+    assert len(order) == 4
+    assert waves == ([] if mode == 'serial' else [tuple(order)])
+    assert singles == {'serial': order, 'bulk': [], 'after-grant': order,
+        'missing-slot': order[1:2], 'resume-slot': order[1:2] * 2, 'interrupted-slot': order[1:2]}[mode]
+    assert [row.authorization_event_id for row in outcomes] == [row.event_id for row in grants[:len(outcomes)]]
+    assert len(outcomes) == (1 if mode == 'interrupted-slot' else 4)
+    assert not case.writer.calls
+    context = adapters[0].native_corpus_context
+    reopened = []
+    for outcome in outcomes:
+        catalog, excerpt = outcome.catalog, outcome.excerpt
+        assert core.read_native_corpus_member(authority=catalog.authority, member=catalog.source,
+            principal=context.principal, prepared=context) == excerpt.text
+        assert excerpt.excerpt_sha256 == sha256(excerpt.text.encode()).hexdigest()
+        reopened.append(excerpt.text)
+    if mode != 'interrupted-slot':
+        assert set(bodies).issubset(reopened)
+    trace, = [item for item in receipts if item.get('jev_transport')]
+    app = [row for row in trace['app_storage'] if row['operation'] in {
+        'authorize_native_direct_sources', 'observe_native_direct_sources'}]
+    assert len(app) == 2 and sum(row['metrics']['commit']['count'] for row in app) == 2
+    batches = [span for span in trace['spans'] if span['name'] == 'native_direct_worldbuilding_body_group'
+               and span['status'] == 'ok']
+    if mode == 'bulk':
+        batch, = batches
+        assert batch['attributes']['source_count'] == batch['attributes']['result_count'] == 4
+    if mode in {'serial', 'bulk'}:
+        print('ARTICLE_COMPARISON', json.dumps({
+            'arm': mode, 'core_waves': len(waves), 'core_singles': len(singles),
+            'jev_calls': len(trace['jev_transport']), 'app_commits': 2,
+            'core_ms': round((ended - started) * 1000, 2),
+            'acquisition_ms': round(app[-1]['end_offset_ms'] - app[0]['start_offset_ms'], 2),
+            'evidence': [dict(pin=pin, proof=row.catalog.source.model_dump(mode='json', include={
+                'evidence_ref_id', 'access_span_id', 'access_start_byte', 'access_end_byte', 'access_slice_sha256'}),
+                excerpt=row.excerpt.model_dump(mode='json', exclude={'text'}))
+                for pin, row in zip(order, outcomes, strict=True)],
+        }))
 
 
 @pytest.mark.parametrize('mixed', [False, True])
