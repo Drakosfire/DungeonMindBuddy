@@ -8,6 +8,8 @@ been independently reviewed, and the selected source, tools and target have
 passed rehearsal. Build the final candidate from a fresh quiesced backup.
 This procedure moves only Buddy APP-STATE. DungeonMind's dev and durable World
 PostgreSQL services are separate; do not stop, alter or use their volumes.
+The local PG16 server on port 54331 also contains other databases. Keep that
+server running; close admission only to the old Buddy APP-STATE database.
 
 On December 7, a private snapshot-bound source backup was restored into the
 separate PG19 candidate and migrated to `20261205_0227`. Its migrated
@@ -69,8 +71,8 @@ verified backups until the rollback window closes.
    confirming it does not exist. Record its exact name and ownership receipt.
    Check its label before mounting it; `docker volume create` can return an
    existing volume. The pre-fence prepared volume is not the final target.
-   Start the PG19 candidate container on loopback
-   54332 with that volume mounted at `/var/lib/postgresql`, the pinned image,
+   Start the PG19 candidate on an isolated private network with that volume
+   mounted at `/var/lib/postgresql`, the pinned image,
    and the source's database name, roles, encoding and locale. Use protected
    credentials; do not place passwords in shell history or repository files.
    Verify its container ID, volume, server major, authenticated connection and
@@ -93,27 +95,29 @@ verified backups until the rollback window closes.
 ## Switch and verify
 
 1. Keep writers stopped. Verify the candidate's final fingerprint and target
-   volume identity. Stop the temporary candidate so its volume is detached.
-   Preserve the original PG16 container and volume. If the old container is
-   not owned by the current Compose project, stop it and rename it to a
-   checked, unused retention name before starting Compose; Compose cannot
-   adopt an unrelated container with the same name. Do not remove that container
-   or volume. Record its ID and original name for recovery.
+   volume identity. Stop the temporary candidate cleanly so its volume is
+   detached. Keep the original PG16 server running on port 54331 for its other
+   databases, with admission closed only to the old APP-STATE database.
 2. After verifying the final volume name against the recorded ownership receipt,
    export `DMB_APP_STATE_PG19_VOLUME` with that exact name in the operator's
-   shell. Confirm `docker compose -f compose.postgres.app-state.yml config` selects
-   the pinned PG19 image, external PG19 volume and loopback port 54331. Start
-   it with `docker compose -f compose.postgres.app-state.yml up -d --wait`.
-   If this fails, keep writers stopped and restore the old container name and
-   connection only after verifying the intended PG16 identity and port.
+   shell. Confirm `docker compose -f compose.postgres.app-state.yml config`
+   selects the pinned PG19 image, external PG19 volume, container
+   `dungeonbuddy-app-state-pg19` and loopback port 54332. Durably record that
+   PG19 may accept writes before starting it with
+   `docker compose -f compose.postgres.app-state.yml up -d --wait`. Preserve
+   the original PG16 server and its other databases.
 3. Verify the running image digest, PG19 server version, mounted volume,
-   authenticated Buddy connection and expected fingerprint. Run the actual
+   authenticated Buddy connection and expected fingerprint. Update Buddy's
+   actual local APP-STATE DSN to port 54332 while preserving its credentials,
+   database name and other settings; validate the exact file and use an atomic
+   private update. Run the actual
    local Buddy workflow, including a persisted change and reopen, and confirm
    the current PG19 backup can be restored to a separate target. Record the
    outcome and actual paths without exposing credentials or private content.
 
-Before any PG19 writes, rollback can return to the verified preserved PG16
-authority with its compatible application revision. Once PG19 accepts writes,
+Before any PG19 writes, rollback can restore the prior DSN and reopen the
+verified PG16 APP-STATE database with its compatible application revision.
+Never stop the shared PG16 server. Once PG19 accepts writes,
 that PG16 authority is stale: use the independently reviewed post-write recovery
 procedure and prove parity, or retain PG19 and apply the approved forward
 repair. Never point Buddy at a stale PG16 copy as a shortcut.

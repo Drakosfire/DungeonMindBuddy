@@ -2,9 +2,9 @@
 
 **Status:** ACTIVE operator procedure (born 2026-09-07, post-tmpfs-loss rebrief)
 **Authority:** `HANDOFF-DOGFOOD-CONTINUITY-application-state-durable-authority-v1.md` (§0A rebrief)
-**Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state` on `127.0.0.1:54331`, with an explicitly selected external PG19 volume
+**Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state-pg19` on `127.0.0.1:54332`, with an explicitly selected external PG19 volume
 
-**Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Never mount the former PG16 volume under PG19.
+**Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
 ### Native Graph operation journal permissions
 
@@ -23,12 +23,13 @@ and exact-operation recovery afterward. Do not print connection credentials.
 | --- | --- | --- | --- |
 | 54329 | `dungeonmind-postgres-dev` | DungeonMind dev | **tmpfs — never durable** |
 | 54330 | `dungeonmind-postgres-authority` | DungeonMind durable World authority | named volume |
-| 54331 | `dungeonbuddy-app-state` | **Buddy APP-STATE authority (this runbook)** | named volume |
+| 54331 | `dungeonbuddy-app-state` | retained shared PG16 databases | named volume |
+| 54332 | `dungeonbuddy-app-state-pg19` | **Buddy APP-STATE authority (this runbook)** | named volume |
 
 Buddy APP-STATE and DungeonMind World are separate authorities. Never point Buddy at a DungeonMind database; the tooling blocks World DSNs as targets.
 
-The APP-STATE Compose file uses the fixed container `dungeonbuddy-app-state`,
-loopback port `54331`, and the external volume named by the required
+The APP-STATE Compose file uses the fixed container `dungeonbuddy-app-state-pg19`,
+loopback port `54332`, and the external volume named by the required
 `DMB_APP_STATE_PG19_VOLUME` variable. Set it only after verifying the exact
 authority volume; do not persist it in `.env`. A different Compose project
 name still refers to the same container and selected volume. For a restore
@@ -62,7 +63,7 @@ docker compose -f compose.postgres.app-state.yml up -d --wait
 
 # 3. Point this shell at the durable authority (local dev default credentials)
 export DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=\
-postgresql://buddy:buddy-local-dev@127.0.0.1:54331/dungeonbuddy_application_state
+postgresql://buddy:buddy-local-dev@127.0.0.1:54332/dungeonbuddy_application_state
 
 # 4. Birth the schema explicitly (no migrate-on-start)
 uv run python scripts/bootstrap_local_play.py apply
@@ -141,19 +142,19 @@ Produces the custom-format dump plus `.sha256` and `.fingerprint.json` sidecars.
 
 ```bash
 # 1. Create a clean target database on the durable server
-PGPASSWORD=buddy-local-dev psql -h 127.0.0.1 -p 54331 -U buddy -d postgres \
+PGPASSWORD=buddy-local-dev psql -h 127.0.0.1 -p 54332 -U buddy -d postgres \
   -c 'CREATE DATABASE dungeonbuddy_application_state_witness'
 
 # 2. Restore: SHA-256 sidecar is verified before replay; fingerprint sidecar is the READY bar
 uv run python scripts/application_state_authority.py restore \
-  --target-dsn postgresql://buddy:buddy-local-dev@127.0.0.1:54331/dungeonbuddy_application_state_witness \
+  --target-dsn postgresql://buddy:buddy-local-dev@127.0.0.1:54332/dungeonbuddy_application_state_witness \
   --backup out/application_state/<dump>.dump \
   --expect-fingerprint out/application_state/<dump>.dump.fingerprint.json
 # READY exit 0 only when dump digest matches and restored fingerprint matches expected;
 # NOT_READY exit 2 with per-domain mismatches; missing/mismatched SHA-256 refuses restore
 
 # 3. Drop the witness only after the proof is recorded
-PGPASSWORD=buddy-local-dev psql -h 127.0.0.1 -p 54331 -U buddy -d postgres \
+PGPASSWORD=buddy-local-dev psql -h 127.0.0.1 -p 54332 -U buddy -d postgres \
   -c 'DROP DATABASE dungeonbuddy_application_state_witness'
 ```
 
