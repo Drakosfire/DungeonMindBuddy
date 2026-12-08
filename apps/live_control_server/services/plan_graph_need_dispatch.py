@@ -124,6 +124,7 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
     Once a start is durable, an uncertain result is never silently repeated.
     """
     from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+    from .plan_source_turn import publish_prepared_source_and_graph
     if observed.choice == 'uncertain':
         adapter.turn = _require_fresh_execution_append(adapter.fence.commit(
             '_complete_plan_graph_need_clarification', event_id=uuid4()))
@@ -151,10 +152,7 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
                 source, authority = prepare_graph(source_only=True)
             adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
                 action='close', event_id=uuid4(), source_authority=authority))
-        if authority is not None:
-            adapter.native_corpus_context = source
-            adapter.native_source_authority = authority
-        adapter.native_query_context = adapter.native_query = None
+        publish_prepared_source_and_graph(adapter, context=None, query=None, source=source, authority=authority)
         return
     if observed.choice != 'require_graph' or not callable(prepare_graph):
         raise ValueError('Graph acquisition requires the exact authorized decision and owner')
@@ -207,7 +205,4 @@ def settle_graph_need(adapter, observed, *, prepare_graph, prepare_corpus=False)
     adapter.turn = _require_fresh_execution_append(adapter.fence.commit('_transition_plan_graph_need',
         action='settle', event_id=uuid4(), query=query, source_authority=authority))
     observe_native_discovery(query, context=context)
-    if authority is not None:
-        adapter.native_corpus_context = source
-        adapter.native_source_authority = authority
-    adapter.native_query_context, adapter.native_query = context, query
+    publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)

@@ -392,7 +392,13 @@ def _pending_provider_checkpoint(owned, provider_attempt_id, *, context_phase='w
     if start < 0:
         return None
     authorization = events[start]
-    if (type(authorization) is ProviderAttemptAuthorizedEventV5
+    if context_phase == 'navigate':
+        from .build_pending_app_coverage import BuildAppCoverageAuthorizedV1
+        from .native_execution import BuildAppPageSelectionAuthorizedV1
+        authorization_types = (BuildAppPageSelectionAuthorizedV1, BuildAppCoverageAuthorizedV1)
+    else:
+        authorization_types = (ProviderAttemptAuthorizedEventV5,)
+    if (type(authorization) in authorization_types
             and authorization.context_phase == context_phase
             and authorization.provider_attempt_id == provider_attempt_id
             and all(type(event) is ProviderOutcomeEventV1 and event.provider_attempt_id == provider_attempt_id
@@ -2898,7 +2904,7 @@ class AgentConversationService:
                 from .native_play_source_settlement import NativePlaySourceStartedV1
 
                 starts_source_checkpoint = (
-                    type(event) is NativePlaySourceStartedV1
+                    (type(event) is NativePlaySourceStartedV1 and type(self) is AgentConversationService)
                     or type(native_source_materializer) is _NativeReadOperation
                     and native_source_materializer.producer in (
                         authorize_read, authorize_body_search_locked, authorize_initial_source_search_locked,
@@ -3837,6 +3843,8 @@ class AgentConversationService:
         perform their own current-access checks.
         """
         from . import types as t
+        from .build_pending_app_coverage import BuildAppCoverageDecidedV1
+        from .build_related_pages import RelatedPagesSelection
         from .native_execution import NativeBuildSourceSettledV1, SurfaceNativeExecutionV1
         from .build_source_free import (BuildAppPageCatalogObservedV1, build_observations,
             pending_source_work, validate_pending_source_settlement)
@@ -3848,7 +3856,9 @@ class AgentConversationService:
                 or not callable(materialize_source) or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending source requires its host materialization and current-access owners')
         guarded_prefix = (checkpoint_handoff.take(world_id, conversation_id, turn_id,
-            expected_revision, expected_attempt, final_event_types=(BuildAppPageCatalogObservedV1,))
+            expected_revision, expected_attempt,
+            final_event_types=(t.BuildRequestedWorkResolutionV1, BuildAppPageCatalogObservedV1,
+                               RelatedPagesSelection, BuildAppCoverageDecidedV1))
             if type(checkpoint_handoff) is NativeCheckpointHandoff else None)
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
@@ -4258,10 +4268,11 @@ class AgentConversationService:
 
     def authorize_pending_app_coverage(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, authorization, prepared_request_json,
-            initial_request_json, authorize_current_access):
+            initial_request_json, authorize_current_access, checkpoint_handoff=None, runtime_view=None):
         """Admit only the exact saved-read assessment, never source/writer authority."""
         from .build_pending_app_coverage import (BuildAppCoverageAuthorizedV1,
             pending_app_coverage_reads, validate_coverage_request)
+        from .build_related_pages import RelatedPageRead
         world_id = _world_id(world_id)
         if (type(authorization) is not BuildAppCoverageAuthorizedV1
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4273,10 +4284,14 @@ class AgentConversationService:
             authorization = BuildAppCoverageAuthorizedV1.model_validate_json(authorization.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+            final_event_types=(RelatedPageRead,))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                replay_event_id=authorization.event_id, replay_event_type=BuildAppCoverageAuthorizedV1)
+                replay_event_id=authorization.event_id, replay_event_type=BuildAppCoverageAuthorizedV1,
+                guarded_prefix=guarded_prefix)
             self._validate_pending_initial_prompt(conn, turn, initial_request_json)
             try:
                 pages = tuple(row.page for row in pending_app_coverage_reads(
@@ -4298,11 +4313,16 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('App coverage authorization identity was already used')
-            return self._append_pending_checked(conn, turn, authorization, expected_revision,
-                authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_checkpoint_step(conn, turn, authorization,
+                expected_revision, authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def record_pending_app_coverage(self, world_id, conversation_id, turn_id, *,
-            expected_revision, expected_attempt, decision, producer_proof, authorize_current_access):
+            expected_revision, expected_attempt, decision, producer_proof, authorize_current_access,
+            checkpoint_handoff=None, runtime_view=None):
         """Bind a verdict to protected actual SDK output and current exact App reads."""
         from .build_pending_app_coverage import (BuildAppCoverageDecidedV1,
             pending_app_coverage_reads, validate_coverage_result)
@@ -4316,9 +4336,13 @@ class AgentConversationService:
             decision = BuildAppCoverageDecidedV1.model_validate_json(decision.model_dump_json())
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        owned = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        guarded_prefix = _pending_provider_checkpoint(owned, decision.controller_attempt_id,
+            context_phase='navigate', prior_outcomes=('sdk_entered', 'response_received'))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             self._validate_pending_initial_prompt(conn, turn, producer_proof.get('initial_request_json'))
             try:
                 pages = tuple(row.page for row in pending_app_coverage_reads(
@@ -4341,8 +4365,13 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('App coverage verdict claim expired during proof')
             if prior:
                 return turn, False
-            return self._append_pending_checked(conn, turn, decision, expected_revision,
-                authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_checkpoint_step(conn, turn, decision, expected_revision,
+                authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff if decision.verdict == 'native_sources_required' else None,
+                runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     @staticmethod
     def _require_pending_native_rules_closed(conn, turn):
@@ -4638,7 +4667,7 @@ class AgentConversationService:
     def authorize_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
                                              expected_revision, expected_attempt, authorization,
                                              prepared_request_json, initial_request_json,
-                                             authorize_current_access):
+                                             authorize_current_access, checkpoint_handoff=None, runtime_view=None):
         """One-shot durable dispatch admission; True alone permits dispatch.
 
         The current-access callback is the host's App-only owner and performs no
@@ -4647,7 +4676,7 @@ class AgentConversationService:
         """
         from .native_execution import BuildAppPageSelectionAuthorizedV1
         from .build_source_free import (BuildAppPageCatalogObservedV1,
-            validate_pending_app_page_selection_request, effective_pending_app_catalog)
+            validate_pending_app_page_selection_request)
         world_id = _world_id(world_id)
         if (type(authorization) is not BuildAppPageSelectionAuthorizedV1
                 or type(expected_revision) is not int or expected_revision < 1
@@ -4659,10 +4688,14 @@ class AgentConversationService:
             authorization = BuildAppPageSelectionAuthorizedV1.model_validate_json(authorization.model_dump_json(by_alias=True))
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt,
+            final_event_types=(BuildAppPageCatalogObservedV1,))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
-                replay_event_id=authorization.event_id, replay_event_type=BuildAppPageSelectionAuthorizedV1)
+                replay_event_id=authorization.event_id, replay_event_type=BuildAppPageSelectionAuthorizedV1,
+                guarded_prefix=guarded_prefix)
             self._validate_pending_initial_prompt(conn, turn, initial_request_json)
             try:
                 validate_pending_app_page_selection_request(turn.graph_context_receipt,
@@ -4683,22 +4716,12 @@ class AgentConversationService:
                 if len(prior) == 1 and prior[0] == authorization:
                     return turn, False
                 raise ApplicationStateConflictError('Pending page dispatch identity was reused with changed authorization')
-            try:
-                execution = type(turn.graph_context_execution).model_validate_json(json.dumps(
-                    turn.graph_context_execution.model_dump(mode='json', by_alias=True) | {
-                        'events': [event.model_dump(mode='json', by_alias=True)
-                                   for event in [*turn.graph_context_execution.events, authorization]]}))
-                effective_pending_app_catalog(turn.graph_context_receipt, execution)
-            except (ValueError, TypeError, KeyError, AttributeError) as exc:
-                raise ApplicationStateValidationError(str(exc)) from exc
-            if turn.claim_expires_at <= repo.database_clock(conn):
-                raise ApplicationStateConflictError('Pending page-selection claim expired during validation')
-            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
-                expected_revision=expected_revision, execution=execution,
-                locked_turn=_locked_pending_append_input(turn, authorize_current_access))
-            if updated is None:
-                raise ApplicationStateConflictError('Pending page-selection claim changed before append')
-            return updated, True
+            updated, fresh, committed = self._append_pending_checkpoint_step(conn, turn, authorization,
+                expected_revision, authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def enter_pending_app_page_sdk(self, world_id, conversation_id, turn_id, *,
                                     expected_revision, expected_attempt, outcome,
@@ -4725,7 +4748,8 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         owned = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
-        guarded_prefix = (_pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='select')
+        guarded_prefix = (_pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='navigate')
+                          or _pending_provider_checkpoint(owned, outcome.provider_attempt_id, context_phase='select')
                           or _pending_provider_checkpoint(owned, outcome.provider_attempt_id))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
@@ -4905,6 +4929,8 @@ class AgentConversationService:
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
         guarded_prefix = (
             _pending_provider_checkpoint(owned, outcome.provider_attempt_id,
+                context_phase='navigate', prior_outcomes=('sdk_entered',))
+            or _pending_provider_checkpoint(owned, outcome.provider_attempt_id,
                 context_phase='select', prior_outcomes=('sdk_entered',))
             or _pending_provider_checkpoint(owned, outcome.provider_attempt_id, prior_outcomes=('sdk_entered',))
         )
@@ -4960,7 +4986,8 @@ class AgentConversationService:
 
     def record_pending_app_page_selection(self, world_id, conversation_id, turn_id, *,
                                           expected_revision, expected_attempt, selection,
-                                          producer_proof, authorize_current_access):
+                                          producer_proof, authorize_current_access,
+                                          checkpoint_handoff=None, runtime_view=None):
         """Admit SDK page choices against the actual stored trace, never caller materials."""
         from .build_related_pages import RelatedPagesSelection
         from .build_source_free import BuildAppPageCatalogObservedV1, validate_pending_app_page_selection_result
@@ -4974,9 +5001,13 @@ class AgentConversationService:
             selection = RelatedPagesSelection.model_validate_json(selection.model_dump_json())
         except (ValueError, TypeError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
+        owned = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
+            world_id, conversation_id, turn_id, expected_revision, expected_attempt)
+        guarded_prefix = _pending_provider_checkpoint(owned, selection.controller_attempt_id,
+            context_phase='navigate', prior_outcomes=('sdk_entered', 'response_received'))
         with unit_of_work(_ready_dsn()) as conn:
             turn = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
             self._validate_pending_initial_prompt(conn, turn, producer_proof.get('initial_request_json'))
             row = conn.execute('SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s',
                                (turn.turn_id, turn.attempt)).fetchone()
@@ -5002,8 +5033,12 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending page choice claim expired during validation')
             if prior:
                 return turn, False
-            return self._append_pending_checked(conn, turn, selection, expected_revision,
-                authorize_current_access=authorize_current_access)
+            updated, fresh, committed = self._append_pending_checkpoint_step(conn, turn, selection, expected_revision,
+                authorize_current_access=authorize_current_access, guarded_prefix=guarded_prefix,
+                checkpoint_handoff=checkpoint_handoff, runtime_view=runtime_view)
+        if committed is not None:
+            checkpoint_handoff.committed = committed
+        return updated, fresh
 
     def read_pending_app_pages(self, world_id, conversation_id, turn_id, *,
                                expected_revision, expected_attempt, requests,

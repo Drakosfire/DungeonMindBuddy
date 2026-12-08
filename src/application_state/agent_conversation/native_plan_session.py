@@ -38,6 +38,11 @@ class PlanSessionCommand(str, Enum):
     SELECTION = 'record_plan_jev_retrieval_selection'
     OPENING_SELECTION = 'record_plan_requested_work_selection'
     SCOPE_OBSERVATION = 'record_plan_author_scope_observation'
+    GRAPH_NEED_AUTHORIZATION = '_authorize_plan_graph_need'
+    GRAPH_NEED_RESULT = '_record_plan_graph_need_result'
+    GRAPH_PREPARATION = '_transition_plan_graph_need'
+    PLAN_PAGE_CATALOG = 'record_plan_page_catalog'
+    PLAY_PREPARATION = 'record_play_source_preparation'
     BATCH_CONCLUSION = 'conclude_native_read_batch'
     RECORD_GRANT = 'authorize_native_read'
     RECORD_OBSERVATION = 'observe_native_read'
@@ -66,9 +71,12 @@ _OPENING_COMMANDS = frozenset({
     PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME,
     PlanSessionCommand.REQUEST_SEARCH_GRANT, PlanSessionCommand.BODY_SEARCH_OBSERVATION,
     PlanSessionCommand.SCOPE_OBSERVATION, PlanSessionCommand.OPENING_SELECTION,
+    PlanSessionCommand.GRAPH_NEED_AUTHORIZATION, PlanSessionCommand.GRAPH_NEED_RESULT,
+    PlanSessionCommand.GRAPH_PREPARATION, PlanSessionCommand.PLAN_PAGE_CATALOG,
 })
 _PLAY_OPENING_COMMANDS = frozenset({
     PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME, PlanSessionCommand.SELECTION,
+    PlanSessionCommand.PLAY_PREPARATION,
 })
 
 BUILD_BALLOT_COMMANDS = frozenset({

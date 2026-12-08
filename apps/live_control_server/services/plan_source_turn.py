@@ -47,32 +47,44 @@ def prepare_source_and_graph(managed_world_id, principal, *, revision_id=None,
                              resolve_query=None, phase=nullcontext, allow_selective=False,
                              source_phase="plan_native_source_authority", query_phase="plan_native_statement_query"):
     """Prepare one admitted source scope and its optional Graph query."""
-    if (allow_selective and resolve_query is not None
-            and os.environ.get("DMB_SELECTIVE_PREPARATION") == "1"):
-        selected = prepare_selective_query(
-            managed_world_id, principal, resolve_query, revision_id=revision_id,
-            resolve_identity=resolve_identity, phase=phase,
-            source_phase=source_phase, query_phase=query_phase,
-        )
-        if selected is not None:
-            source, authority, context, query = selected
-            return context, query, source, authority
-        # The selective helper already fell back on the chosen revision on
-        # activation miss. None means no head, with no later head substituted.
-        return None, t.NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
-            reason="native_graph_head_unavailable"), None, t.NativeCorpusUnavailableV1(
-            managed_world_id=managed_world_id, failure_code="native_source_head_unavailable")
+    with phase("shared_source_graph_preparation"):
+        if (allow_selective and resolve_query is not None
+                and os.environ.get("DMB_SELECTIVE_PREPARATION") == "1"):
+            selected = prepare_selective_query(
+                managed_world_id, principal, resolve_query, revision_id=revision_id,
+                resolve_identity=resolve_identity, phase=phase,
+                source_phase=source_phase, query_phase=query_phase,
+            )
+            if selected is not None:
+                source, authority, context, query = selected
+                return context, query, source, authority
+            # The selective helper already tried the chosen revision on an
+            # activation miss. No head means no later head may substitute.
+            return None, t.NativePlanQueryUnavailableV1(managed_world_id=managed_world_id,
+                reason="native_graph_head_unavailable"), None, t.NativeCorpusUnavailableV1(
+                managed_world_id=managed_world_id, failure_code="native_source_head_unavailable")
 
-    with phase(source_phase):
-        source, authority = (prepare_source or prepare)(managed_world_id, principal,
-            revision_id=revision_id, resolve_identity=resolve_identity)
-    context, query = None, None
-    if resolve_query is not None:
-        if source is not None and source.authority != authority:
-            raise ValueError("Prepared source differs from its authority")
-        with phase(query_phase):
-            context, query = resolve_query(source)
-    return context, query, source, authority
+        with phase(source_phase):
+            source, authority = (prepare_source or prepare)(managed_world_id, principal,
+                revision_id=revision_id, resolve_identity=resolve_identity)
+        context, query = None, None
+        if resolve_query is not None:
+            if source is not None and source.authority != authority:
+                raise ValueError("Prepared source differs from its authority")
+            with phase(query_phase):
+                context, query = resolve_query(source)
+        return context, query, source, authority
+
+
+def publish_prepared_source_and_graph(adapter, *, context, query, source, authority):
+    """Pass the exact settled preparation to the existing retrieval loop."""
+    if context is not None and context.query != query:
+        raise ValueError('Prepared Graph context differs from its settled query')
+    if source is not None and source.authority != authority:
+        raise ValueError('Prepared source context differs from its settled authority')
+    adapter.native_query_context, adapter.native_query = context, query
+    if authority is not None:
+        adapter.native_corpus_context, adapter.native_source_authority = source, authority
 
 
 @lru_cache(maxsize=1)

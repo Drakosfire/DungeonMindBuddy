@@ -155,7 +155,6 @@ class PlanJevHarness:
                             dialogue=list(dialogue))
                         writer = PlanJevWriter(adapter, proof, rules)
                         return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
-                    adapter.turn = adapter.fence.finish_shared_opening()
                     saved_page_only = (intent.scope_observation.requested_work != "clarify"
                                        and intent.scope_observation.source_use == "saved_page_only")
                     events = adapter.fence.turn.graph_context_execution.events
@@ -182,6 +181,8 @@ class PlanJevHarness:
                     else:
                         from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
 
+                        if observed.choice == 'uncertain':
+                            adapter.turn = adapter.fence.finish_shared_opening()
                         prepare_corpus = (type(adapter.native_source_authority) is NativePlanSourcePendingV1
                                           and intent.scope_observation.source_use == "source_needed")
                         clarification = settle_graph_need(adapter, observed, prepare_graph=prepare_graph,
@@ -211,6 +212,7 @@ class PlanJevHarness:
                             )
                             adapter.turn = _require_fresh_execution_append(
                                 adapter.fence.append("record_plan_page_catalog", "event", event))
+                    adapter.turn = adapter.fence.finish_shared_opening()
                 from application_state.agent_conversation.native_execution import NativePlanActionV3
                 action = adapter.fence.turn.graph_context_execution.policy.action
                 if type(action) is NativePlanActionV3:
