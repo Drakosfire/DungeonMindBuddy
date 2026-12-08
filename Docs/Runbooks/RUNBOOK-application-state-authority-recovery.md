@@ -2,7 +2,9 @@
 
 **Status:** ACTIVE operator procedure (born 2026-09-07, post-tmpfs-loss rebrief)
 **Authority:** `HANDOFF-DOGFOOD-CONTINUITY-application-state-durable-authority-v1.md` (§0A rebrief)
-**Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state` on `127.0.0.1:54331`, named volume `dungeonbuddy_app_state_data`
+**Substrate:** `compose.postgres.app-state.yml` — `dungeonbuddy-app-state` on `127.0.0.1:54331`, external named volume `dungeonbuddy_app_state_pg19_data`
+
+**Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Never mount the former PG16 volume under PG19.
 
 ### Native Graph operation journal permissions
 
@@ -26,7 +28,7 @@ and exact-operation recovery afterward. Do not print connection credentials.
 Buddy APP-STATE and DungeonMind World are separate authorities. Never point Buddy at a DungeonMind database; the tooling blocks World DSNs as targets.
 
 The APP-STATE Compose file uses the fixed container `dungeonbuddy-app-state`,
-loopback port `54331`, and volume `dungeonbuddy_app_state_data`. A different
+loopback port `54331`, and external volume `dungeonbuddy_app_state_pg19_data`. A different
 Compose project name still refers to those same resources. For a restore
 rehearsal or isolated parallel dogfood, provision a
 [second clean target](#restore-into-a-second-clean-target-recovery-witness)
@@ -39,7 +41,7 @@ and database name against the intended target.
 2. **Runtime reads exactly the configured DSN.** `DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL` is the only APP-STATE coordinate. There is no fallback database.
 3. **Schema-at-head is never READY.** `check` without `--expect-fingerprint` reports **OBSERVED**. READY requires fingerprint parity against a trusted expected fingerprint (`check --expect-fingerprint` or `verify` / `restore`).
 4. **Restore verifies dump bytes before replay.** The `.sha256` sidecar (or `--expect-sha256`) must match the dump; a missing or mismatched digest refuses restore. The `.fingerprint.json` sidecar (or `--expect-fingerprint`) is required — restore cannot claim READY without it.
-5. **The volume is the destroy line.** `docker compose -f compose.postgres.app-state.yml down` and container replacement keep data. `down -v` or `docker volume rm dungeonbuddy_app_state_data` destroys the authority — never run these as part of ordinary stop/start.
+5. **The volume is the destroy line.** Compose does not remove the external volume on `down` or `down -v`. Explicitly removing `dungeonbuddy_app_state_pg19_data` destroys the authority; never remove it as part of ordinary stop/start. Retain the old PG16 volume separately through the verified rollback window.
 6. **Local persistence is not remote backup.** External dumps via `backup` are the recovery artifact. Remote hosting/HA is Stage 8 and out of scope.
 7. **Backups and fingerprints are local artifacts.** Do not commit dump bytes. Fingerprints contain no secrets; DSNs are always redacted in output.
 8. **A named volume is not the durability proof.** Persistence is proven by creating recognizable product state through the product, surviving process and host lifecycle, deliberately destroying storage, and recovering the identical product object from an independently verified backup. Schema-at-head, pytest-green, and seed-after-kill are not that proof. Human witness: `Docs/Reports/REPORT-application-state-durability-drill.md` (Stage 2A, 2026-09-07).
@@ -47,17 +49,22 @@ and database name against the intended target.
 ## Bring up the durable authority (first birth)
 
 ```bash
-# 1. Start the durable substrate
+# 1. For a genuinely new, empty authority only, first confirm no volume or
+# existing authority uses this name, then create its external volume.
+# Existing PG16 installations must follow the transition runbook instead.
+docker volume create dungeonbuddy_app_state_pg19_data
+
+# 2. Start the durable substrate
 docker compose -f compose.postgres.app-state.yml up -d --wait
 
-# 2. Point this shell at the durable authority (local dev default credentials)
+# 3. Point this shell at the durable authority (local dev default credentials)
 export DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=\
 postgresql://buddy:buddy-local-dev@127.0.0.1:54331/dungeonbuddy_application_state
 
-# 3. Birth the schema explicitly (no migrate-on-start)
+# 4. Birth the schema explicitly (no migrate-on-start)
 uv run python scripts/bootstrap_local_play.py apply
 
-# 4. Observe: reachable, at head, fingerprint computed — not READY
+# 5. Observe: reachable, at head, fingerprint computed — not READY
 uv run python scripts/application_state_authority.py check
 # OBSERVED. Capture the fingerprint JSON if you will need a later READY check:
 uv run python scripts/application_state_authority.py fingerprint --out out/application_state/birth.fingerprint.json
@@ -67,8 +74,8 @@ The startup command waits for PostgreSQL to accept TCP connections. Before migra
 
 ## PostgreSQL client prerequisites
 
-The local Compose service pins PostgreSQL 16. Use PostgreSQL 16 client tools on
-the host that runs the recovery CLI, with PostgreSQL 16 on both the backup
+The local Compose service pins PostgreSQL 19. Use PostgreSQL 19 client tools on
+the host that runs the recovery CLI, with PostgreSQL 19 on both the backup
 source and the restore target. Verify the clients before starting a recovery.
 
 ```bash
@@ -76,7 +83,7 @@ pg_dump --version
 pg_restore --version
 ```
 
-Both commands should report major version 16. Install the PostgreSQL 16 client
+Both commands should report major version 19. Install the PostgreSQL 19 client
 tools and adjust PATH if either command is missing or resolves to another major.
 The CLI checks that the required executable exists. This procedure covers
 same-major recovery. Qualify cross-major restores independently before using
@@ -177,7 +184,7 @@ Set `DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL` in `.env` to the durable coord
 | `restore` refuses SHA-256 mismatch / missing sidecar | dump bytes are unverified or tampered | recapture; never restore an unverified dump |
 | `restore` refuses non-empty target | target already holds APP-STATE | use a second clean target; destructive restore is out of scope |
 | `backup` reports source changed | writes during dump | recapture; never claim a stale dump |
-| volume deleted (`down -v`) | authority destroyed | restore the newest external backup into a re-born empty database, then `check --expect-fingerprint` |
+| external volume explicitly deleted | authority destroyed | restore the newest external backup into a re-born empty database, then `check --expect-fingerprint` |
 
 ## History
 
