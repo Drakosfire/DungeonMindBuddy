@@ -25,8 +25,8 @@ import json
 import os
 import statistics
 import sys
+import tempfile
 import time
-from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -649,25 +649,26 @@ def _run_single_npc_chained_iteration(
         if pre_state_manifest is not None
         else _resolve_pre_state_manifest_dict(stage_b_gold)
     )
-    corpus_dir = build_pre_state_corpus(manifest=manifest)
-    tool_trace, final_text, stage_b_cost, per_slug_skip, per_slug_diagnostics = (
-        run_stage_b_npc_events_driven_chain(
-            corpus_dir=corpus_dir,
-            client=client,
-            model_id=model_id,
-            stage_b_scenario=stage_b_gold,
-            stage_a_events=stage_a_events,
-            allow_corpus_writes=allow_corpus_writes,
-            quiet=quiet,
+    with tempfile.TemporaryDirectory(prefix="buddy-events-corpus-") as scratch:
+        corpus_dir = build_pre_state_corpus(manifest=manifest, tmp_dir=Path(scratch))
+        tool_trace, final_text, stage_b_cost, per_slug_skip, per_slug_diagnostics = (
+            run_stage_b_npc_events_driven_chain(
+                corpus_dir=corpus_dir,
+                client=client,
+                model_id=model_id,
+                stage_b_scenario=stage_b_gold,
+                stage_a_events=stage_a_events,
+                allow_corpus_writes=allow_corpus_writes,
+                quiet=quiet,
+            )
         )
-    )
 
-    violations, telemetry = collect_timeline_pass_violations(
-        corpus_dir=corpus_dir,
-        tool_trace=tool_trace,
-        final_text=final_text,
-        grading=stage_b_grading,
-    )
+        violations, telemetry = collect_timeline_pass_violations(
+            corpus_dir=corpus_dir,
+            tool_trace=tool_trace,
+            final_text=final_text,
+            grading=stage_b_grading,
+        )
     verdict = tp_per_gate_verdict(violations)
     gates_passed = not violations
 
@@ -676,7 +677,6 @@ def _run_single_npc_chained_iteration(
         "stage_a_cost_usd": stage_a_cost,
         "stage_a_event_count": len(stage_a_events),
         "stage_b_cost_usd": stage_b_cost,
-        "corpus_dir": corpus_dir,
         "tool_trace": tool_trace,
         "final_text": final_text,
         "per_slug_skip": per_slug_skip,
