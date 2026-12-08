@@ -356,8 +356,20 @@ official App database runtime. Capture `BUDDY_APP_FENCE_PROGRAM_INSTALLED`
 and verify the reported program hash matches the manifest. The installer
 preserves already installed v1 programs.
 
+Before preparing a packet, the operator checks that the selected backup
+image's actual `pg_dump` and `pg_restore` major versions match the pinned
+source server major. Use the PG19-client recovery image for a PG19 source.
+The installed program is addressed by its operator source hash and its policy
+is immutable at that hash. A change to the host PostgreSQL policy needs a
+separately reviewed operator/bootstrap and root-owned policy; install it under
+its new reviewed source hash while retaining the prior program and packets.
+Requalify the backup and isolated restore on the new server before dispatch.
+
 Run **Publish Buddy App backup utility** from main with the healthy
-predecessor revision, registry digest, and image ID. Use the resulting
+predecessor revision, registry digest, image ID, and the actual source server's
+PostgreSQL major. The publisher defaults to 16 for existing installations; select
+19 explicitly for a PG19 source. It checks both selected client binaries before
+publishing and uses a distinct PG19 tag. Use the resulting
 `BUDDY_APP_BACKUP` receipt to add `backup_registry_digest` and `backup_id`
 to the v2 manifest. Put the same tool ID in `release.json` as `backup_tool`,
 and include the exact `source_schema` and `target_schema`. Other fixed

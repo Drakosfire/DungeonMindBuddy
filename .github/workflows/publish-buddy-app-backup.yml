@@ -16,6 +16,14 @@ on:
         description: Exact serving predecessor image ID
         required: true
         type: string
+      postgres_major:
+        description: PostgreSQL client major matching the serving App database
+        required: true
+        type: choice
+        default: '16'
+        options:
+          - '16'
+          - '19'
 
 permissions:
   contents: read
@@ -35,6 +43,7 @@ jobs:
           PREDECESSOR: ${{ inputs.predecessor_revision }}
           BASE_DIGEST: ${{ inputs.predecessor_registry_digest }}
           BASE_IMAGE_ID: ${{ inputs.predecessor_image_id }}
+          POSTGRES_MAJOR: ${{ inputs.postgres_major }}
           REGISTRY_TOKEN: ${{ github.token }}
         shell: bash
         run: |
@@ -46,6 +55,11 @@ jobs:
           repository="ghcr.io/${GITHUB_REPOSITORY,,}"
           base="$repository@$BASE_DIGEST"
           image="$repository:$PREDECESSOR-app-backup"
+          case "$POSTGRES_MAJOR" in
+            16) client_image='postgres:16@sha256:63e83b5a3dc36a917dccb76fe1bd2ac51f1ec9c1deb47ff20d4f04233bf6eae9' ;;
+            19) client_image='postgres@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e'; image="$image-pg19" ;;
+            *) echo 'Unsupported PostgreSQL client major' >&2; exit 1 ;;
+          esac
           export DOCKER_CONFIG
           DOCKER_CONFIG=$(mktemp -d)
           trap 'rm -rf -- "$DOCKER_CONFIG"' EXIT
@@ -54,10 +68,19 @@ jobs:
           docker pull --platform linux/amd64 "$base"
           test "$(docker image inspect --format '{{.Id}} {{index .Config.Labels "org.opencontainers.image.revision"}}' "$base")" = "$BASE_IMAGE_ID $PREDECESSOR"
           docker build --platform linux/amd64 -f Dockerfile.app-recovery --build-arg "BUDDY_RUNTIME_IMAGE=$base" \
+            --build-arg "POSTGRES_CLIENT_IMAGE=$client_image" --build-arg "POSTGRES_CLIENT_MAJOR=$POSTGRES_MAJOR" \
             --label "org.opencontainers.image.revision=$PREDECESSOR" \
             --label "org.dungeonmindbuddy.image-purpose=app-fence-backup" \
+            --label "org.dungeonmind.postgres.client.major=$POSTGRES_MAJOR" \
             --label "org.dungeonmindbuddy.backup-parent-id=$BASE_IMAGE_ID" --tag "$image" .
           docker run --rm --network none "$image" --help >/dev/null
+          for tool in pg_dump pg_restore; do
+            version=$(docker run --rm --network none --entrypoint "$tool" "$image" --version)
+            if ! [[ "$version" =~ ^${tool}\ \(PostgreSQL\)\ ${POSTGRES_MAJOR}(\.[0-9]+)*([[:space:]].*)?$ ]]; then
+              echo "Backup image $tool does not match PostgreSQL $POSTGRES_MAJOR" >&2
+              exit 1
+            fi
+          done
           backup_id=$(docker image inspect --format '{{.Id}}' "$image")
           docker image push "$image" | tee "$DOCKER_CONFIG/push.log"
           digest=$(awk '$2 == "digest:" {print $3}' "$DOCKER_CONFIG/push.log")

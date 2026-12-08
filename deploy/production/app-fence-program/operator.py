@@ -156,6 +156,31 @@ with psycopg.connect(os.environ['DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL'],
     return version
 
 
+def verify_backup_clients(server_version):
+    """Require the backup image's selected clients to match the source major."""
+    assert re.fullmatch(r"[0-9]{6}", server_version), "Invalid PostgreSQL server version"
+    expected_major = int(server_version) // 10000
+    code = """import json, subprocess
+print(json.dumps({name: subprocess.run([name, '--version'], check=True,
+    capture_output=True, text=True, timeout=10).stdout.strip()
+    for name in ('pg_dump', 'pg_restore')}))
+"""
+    versions = json.loads(child(CFG["backup_tool"], {}, code=code, network="none"))
+    assert type(versions) is dict and set(versions) == {"pg_dump", "pg_restore"}, (
+        "Backup client version report is incomplete"
+    )
+    for name, version in versions.items():
+        assert type(version) is str, "Invalid backup client version"
+        match = re.fullmatch(
+            re.escape(name) + r" \(PostgreSQL\) ([0-9]+)(?:\.[0-9]+)*(?:[ \t][^\r\n]*)?",
+            version,
+        )
+        assert match and int(match.group(1)) == expected_major, (
+            "Backup client major does not match the source PostgreSQL server"
+        )
+    return versions
+
+
 def prepare():
     assert re.fullmatch(r"sha256:[0-9a-f]{64}", CFG["backup_tool"])
     assert inspect(CFG["backup_tool"])["Id"] == CFG["backup_tool"]
@@ -200,6 +225,7 @@ def prepare():
         "prepared": {},
     }
     plan["postgres_version"] = verify_production_postgres(old, plan["network"])
+    plan["backup_client_versions"] = verify_backup_clients(plan["postgres_version"])
     for kind in ["candidate", "recovery"]:
         image = CFG[kind + "_image"]
         m = meta(image, CFG[kind + "_source"])
