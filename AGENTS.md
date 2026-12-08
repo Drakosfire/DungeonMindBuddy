@@ -12,31 +12,28 @@ The assignment authorizes routine cutover. Follow the [deployment runbook](Docs/
 
 Backward compatibility is opt-in. Allow breaking changes to internal APIs, schemas and stored formats. Skip compatibility shims, old-reader support, dual-format rollout and older-image rollback verification unless the user explicitly requires compatibility. Preserve saved user data and use forward recovery when an older image cannot read the current state.
 
-## Optimize for delivery
+## Deliver the requested outcome
 
-Default to implementation once the problem and intended behavior are clear. Recover and adapt proven work from existing implementations, research, benchmarks and decisions before starting a new investigation.
-
-- Organize each PR around one coherent behavioral or architectural outcome. Keep the mechanical changes that deliver it together.
-- Delete unnecessary operations, state, abstractions and validation before optimizing their execution.
-- Add temporary migration machinery only when correctness requires it. Preserve required behavior and invariants. Existing implementation details alone do not establish requirements.
-
-## Proportionate verification
-
-Use the least expensive verification that establishes correctness. Preserve required independent review, repository checks, data integrity, live workflow verification and explicit acceptance criteria.
-
-- Use focused tests, fixed inputs, operation counts and applicable existing evidence for mechanical changes and redundant-work removal.
-- Reserve comprehensive benchmarks, production measurements and comparative experiments for architectural milestones, unresolved performance questions and final acceptance.
-- Reuse applicable evidence for unchanged behavior. Add instrumentation only when the result could materially change an engineering decision.
-
-## Avoid process overhead
-
-Use existing documentation and tooling when they suffice. Avoid redundant reports, handoffs, trackers, verification frameworks and dependency structures. Record consequential decisions, their rationale and regression checks in the owning documentation.
-
-Resolve integration dependencies promptly. Avoid accumulating stacks of independently qualified changes. During a release hold, continue implementation and local integration within the authorized scope. Avoid artificial PR fragmentation and repeated release rehearsals.
-
-## Bias toward completion
-
-Before additional analysis, experimentation, instrumentation or optional verification, identify the specific unresolved question and how its answer could materially change the implementation. If it would make no material difference, proceed with the work. When a proven solution exists, default to implementing it.
+- Identify the user-visible finish line and check the existing implementation,
+  runbook, and applicable evidence. Use the proven path once the intended
+  behavior is clear. Remove unnecessary operations, state, and abstractions
+  before optimizing their execution.
+- Before adding a delivery prerequisite, name the failure it prevents, the gap
+  in the existing workflow, and the evidence that clears it. Keep required
+  backup, recovery, and correctness checks in the delivery path. Defer adjacent
+  improvements. Add temporary migration tooling only when correctness requires it.
+- Resolve dependencies promptly and land qualified work as its gates clear.
+  During a release hold, continue authorized implementation and local
+  integration. Reuse existing tooling and documentation. Record consequential
+  decisions, rationale, and regression checks in the owning documentation.
+- Use the least expensive evidence that proves the change. Reuse applicable
+  evidence for unchanged behavior. Use focused checks for mechanical edits and
+  reserve broader benchmarks for architectural milestones, unresolved performance
+  questions, and final acceptance. Preserve required review, repository checks,
+  data integrity, and live verification.
+- Before another experiment, rehearsal, or round of instrumentation, identify
+  what decision its result could change. If the next delivery step is already
+  clear, take it.
 
 ## Review and verification
 
