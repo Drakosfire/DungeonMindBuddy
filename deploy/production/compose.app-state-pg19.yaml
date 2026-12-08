@@ -1,0 +1,53 @@
+# Separately provisioned Buddy APP-STATE server. Do not start this service as
+# a substitute for the reviewed side-by-side migration and cutover runbook.
+# It does not alter or replace the PostgreSQL server used by WorldGraph.
+services:
+  buddy-app-postgres:
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
+    container_name: dmb-buddy-app-pg19
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: dmb_cluster_admin
+      POSTGRES_DB: postgres
+      POSTGRES_PASSWORD_FILE: /run/secrets/buddy_pg19_admin_password
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+    command:
+      - postgres
+      - -c
+      - shared_buffers=128MB
+      - -c
+      - max_connections=100
+      - -c
+      - work_mem=4MB
+      - -c
+      - effective_cache_size=4GB
+      - -c
+      - maintenance_work_mem=64MB
+      - -c
+      - max_locks_per_transaction=128
+    secrets:
+      - buddy_pg19_admin_password
+    volumes:
+      - buddy_pg19_data:/var/lib/postgresql
+    networks:
+      - buddy_database
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U dmb_cluster_admin -d postgres"]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+secrets:
+  buddy_pg19_admin_password:
+    file: ${BUDDY_APP_STATE_PG19_ADMIN_SECRET:?set the protected admin secret file}
+
+volumes:
+  buddy_pg19_data:
+    external: true
+    name: ${BUDDY_APP_STATE_PG19_VOLUME:?set the separate pre-provisioned PG19 volume}
+
+networks:
+  buddy_database:
+    external: true
+    name: ${BUDDY_APP_STATE_PG19_NETWORK:?set the approved Buddy database network}
