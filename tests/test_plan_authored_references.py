@@ -96,6 +96,101 @@ def test_ordinary_plan_reads_saved_worldbuilding_and_reopens_exact_capture(
         recovery_dsn=application_state_dsn if recover_after_intent else None)
 
 
+def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
+        lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn):
+    from uuid import uuid4
+    import psycopg
+
+    from application_state.agent_conversation import AgentConversationService
+    from application_state.agent_conversation.build_related_pages import RelatedPageRead
+    from application_state.content import pages
+    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
+    from apps.live_control_server.services import agent_turn_trace, build_related_pages
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    traces, issued_with_pages = [], []
+    select = NativeBodyNavigation.select
+    acquire = build_related_pages.acquire_plan_pages_with_passages
+
+    def check_admission(adapter, pointers, selection, following_handles):
+        pointers = tuple(pointers)
+        current = adapter.fence.turn
+        requests = tuple((page.document_id, uuid4(), uuid4()) for page in pointers)
+        service = AgentConversationService()
+        args = (current.world_id, current.conversation_id, current.turn_id)
+        fields = dict(expected_revision=current.revision, expected_attempt=current.attempt,
+            selection_event_id=selection.event_id, requests=requests, following_passage_handles=following_handles)
+        with monkeypatch.context() as rejected:
+            rejected.setattr(pages, 'read_selected_page_body_in_transaction',
+                lambda *_args, **_kwargs: pytest.fail('Rejected mixed ballot reached Content storage'))
+            with pytest.raises(ApplicationStateConflictError, match='active claimed Turn'):
+                service.read_plan_saved_pages_with_passages(*args, **(fields | {'expected_revision': current.revision - 1}))
+            with pytest.raises(ApplicationStateValidationError, match='immediately follow'):
+                service.read_plan_saved_pages_with_passages(*args, **(fields | {'requests': requests[::-1]}))
+        return acquire(adapter, pointers, selection, following_handles)
+
+    def inspect_granted_passages(navigator, handles, *, admitted_passages=()):
+        if admitted_passages:
+            turn = navigator.adapter.fence.turn
+            stored = AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+            assert stored.revision == turn.revision
+            events = stored.graph_context_execution.events
+            assert tuple(events[-len(admitted_passages):]) == admitted_passages
+            final_page = events[-len(admitted_passages) - 1]
+            assert type(final_page) is RelatedPageRead
+            with psycopg.connect(application_state_dsn) as conn:
+                assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE NOWAIT',
+                    (stored.turn_id,)).fetchone() == (stored.turn_id,)
+            issued_with_pages.extend(admitted_passages)
+            altered = admitted_passages[0].model_copy(update={'event_id': uuid4()})
+            with pytest.raises(ValueError, match='unresolved durable grant'):
+                select(navigator, handles, admitted_passages=(altered, *admitted_passages[1:]))
+        return select(navigator, handles, admitted_passages=admitted_passages)
+
+    monkeypatch.setattr(NativeBodyNavigation, 'select', inspect_granted_passages)
+    monkeypatch.setattr(build_related_pages, 'acquire_plan_pages_with_passages', check_admission)
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
+        lambda row: traces.append(agent_turn_trace.retained_trace_payload(row)))
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
+        native_read_admission_probes, related_page=True, two_saved_pages=True)
+    scope, = [row for trace in traces for row in trace.get('app_storage', ()) if row['operation'] == 'read_plan_saved_pages_with_passages']
+    assert scope['metrics']['commit']['count'] == 1
+    grants = [row for trace in traces for row in trace.get('app_storage', ())
+              if row['operation'] == 'authorize_native_body_reads']
+    assert not grants
+    assert len(issued_with_pages) == 1
+
+
+def test_plan_page_failure_does_not_grant_following_passages(lane, tmp_path, monkeypatch, native_read_admission_probes):
+    _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, 'second_page_unavailable', False,
+        native_read_admission_probes, related_page=True, two_saved_pages=True)
+
+
+def test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
+        lane, tmp_path, monkeypatch, native_read_admission_probes):
+    from application_state.agent_conversation.build_related_pages import RelatedPageRead
+    from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    select = NativeBodyNavigation.select
+    pending = []
+
+    def interrupt_before_source(navigator, handles, *, admitted_passages=()):
+        if admitted_passages:
+            pending.extend(admitted_passages)
+            raise RuntimeError('Interrupted after combined page and source admission')
+        return select(navigator, handles)
+
+    monkeypatch.setattr(NativeBodyNavigation, 'select', interrupt_before_source)
+    failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,
+        'page_passage_interrupted', False, native_read_admission_probes, related_page=True, two_saved_pages=True)
+    grant, = pending
+    events = failed.graph_context_execution.events
+    assert all(type(event) is RelatedPageRead for event in events[grant.sequence - 2:grant.sequence])
+    assert events[grant.sequence] == grant
+    assert not any(type(event) is NativeBodyReadObservedV1 for event in events)
+
+
 def test_ordinary_plan_finds_different_saved_source_after_discussion(
         lane, tmp_path, monkeypatch, native_read_admission_probes):
     import json

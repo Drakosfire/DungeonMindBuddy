@@ -1665,8 +1665,15 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, requests: tuple[tuple[UUID, UUID, UUID], ...],
         materialize_page: Callable[..., Any], authorize_current_access: Callable[..., bool],
+        following_passage_handles: tuple[str, ...] = (),
         checkpoint_handoff: NativeCheckpointHandoff | None = None,
         runtime_view: Turn | None = None,
+    ) -> tuple[Turn, bool, Exception | None]: ...
+
+    def read_plan_saved_pages_with_passages(
+        self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
+        expected_revision: int, expected_attempt: int, selection_event_id: UUID,
+        requests: tuple[tuple[UUID, UUID, UUID], ...], following_passage_handles: tuple[str, ...],
     ) -> tuple[Turn, bool, Exception | None]: ...
 
     def authorize_pending_build_opening_with_prompt(
@@ -1996,8 +2003,12 @@ class _ClaimFence:
                         self.renewer._claim = claim
                         return events
                     else:
-                        updated, fresh = self.renewer._session.execute(PlanSessionCommand(method_name),
+                        result = self.renewer._session.execute(PlanSessionCommand(method_name),
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
+                        if method_name == PlanSessionCommand.RELATED_PAGES_WITH_PASSAGES:
+                            self.renewer._turn = result[0]
+                            return result
+                        updated, fresh = result
                         if (method_name == "record_plan_requested_work_selection"
                                 and self.renewer._session.opening):
                             # The append is already durable. Materialize its exact
@@ -2045,7 +2056,7 @@ class _ClaimFence:
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
                 if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
-                                   "read_pending_app_pages"}:
+                                   "read_pending_app_pages", "read_plan_saved_pages_with_passages"}:
                     updated, fresh, _ = result
                 else:
                     updated, fresh = result

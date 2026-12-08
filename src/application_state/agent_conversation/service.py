@@ -3763,6 +3763,114 @@ class AgentConversationService:
             expected_revision=expected_revision,expected_attempt=expected_attempt,event=event,
             duplicate_key="event_id",related_page_proof=producer_proof,related_page_materializer=materializer)
 
+    def read_plan_saved_pages_with_passages(self, world_id, conversation_id, turn_id, *,
+                              expected_revision, expected_attempt, selection_event_id, requests,
+                              following_passage_handles):
+        """Settle the exact ordered Prep pages and grant their following passages in App."""
+        from application_state.content.pages import read_selected_page_body_in_transaction
+        from .build_related_pages import (
+            PageReference, RelatedPageRead, effective_catalog, plan_handle, plan_read_enabled, records,
+        )
+        from .native_execution import SurfaceNativeExecutionV1
+        from .native_reads import authorize_following_passages, saved_page_passage_handles
+        from .native_retrieval import NativeRetrievalSelectedV1, _current_selection_from_execution
+        from .retry import require_leaf
+
+        world_id = _world_id(world_id)
+        if (type(expected_revision) is not int or expected_revision < 1
+                or type(expected_attempt) is not int or expected_attempt < 1
+                or type(selection_event_id) is not UUID or type(requests) is not tuple or not requests
+                or any(type(row) is not tuple or len(row) != 3 or any(type(value) is not UUID for value in row)
+                       for row in requests)
+                or type(following_passage_handles) is not tuple or not following_passage_handles
+                or any(type(handle) is not str or not handle.startswith('native-body:')
+                       for handle in following_passage_handles)
+                or any(len(set(column)) != len(requests) for column in zip(*requests))):
+            raise ApplicationStateValidationError("Plan saved pages require exact selection and read identities")
+
+        with _execution_append_transaction(lambda _name: nullcontext(),
+                validate_transaction=self._validate_transaction) as conn:
+            if self._authorize_transaction is not None:
+                self._authorize_transaction(conn, read_only=False)
+            pointer = repo.lock_world_state(conn, world_id)
+            conversation = repo.lock_conversation(conn, world_id, conversation_id)
+            turn = _ordinary_mutation_turn(self._lock_execution_append_turn(conn, world_id, turn_id), conversation_id)
+            if (pointer is None or pointer.active_conversation_id != conversation_id
+                    or conversation is None or conversation.status != "active"
+                    or turn is None or turn.conversation_id != conversation_id
+                    or turn.status != "running" or turn.revision != expected_revision
+                    or turn.attempt != expected_attempt or turn.claim_expires_at is None
+                    or turn.claim_expires_at <= repo.database_clock(conn)):
+                raise ApplicationStateConflictError("Plan saved pages lost their active claimed Turn")
+            require_leaf(conn, turn)
+
+            execution = turn.graph_context_execution
+            if type(execution) is not SurfaceNativeExecutionV1 or not plan_read_enabled(execution):
+                raise ApplicationStateValidationError("Turn does not admit Plan saved-page reads")
+            try:
+                selection = _current_selection_from_execution(execution)
+            except ValueError as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            if (not isinstance(selection, NativeRetrievalSelectedV1)
+                    or selection.event_id != selection_event_id or selection.operation != "select_candidates"):
+                raise ApplicationStateValidationError("Plan saved pages require their current native selection")
+            offered = {page.document_id: page for page in (effective_catalog(execution) or ())}
+            pages = [offered.get(document_id) for document_id, _, _ in requests]
+            if any(page is None or page.world_id != world_id for page in pages):
+                raise ApplicationStateValidationError("Plan saved pages require their exact World catalog pointers")
+            handles = tuple(plan_handle(page) for page in pages)
+            if (tuple(selection.selected_handles) != (*handles, *following_passage_handles)
+                    or saved_page_passage_handles(selection.selected_handles) != following_passage_handles):
+                raise ApplicationStateValidationError('Passage grants must immediately follow their saved pages in the same selection')
+
+            prior_reads = records(execution)
+            read_documents = {read.page.document_id for read in prior_reads}
+            read_ids = {read.read_id for read in prior_reads}
+            event_ids = {event.event_id for event in execution.events}
+            if any(document_id in read_documents or event_id in event_ids or read_id in read_ids
+                   for document_id, event_id, read_id in requests):
+                raise ApplicationStateConflictError("Plan saved page or read identity was already used")
+
+            reads = []
+            failure = None
+            for page, (_, event_id, read_id) in zip(pages, requests, strict=True):
+                try:
+                    actual = read_selected_page_body_in_transaction(
+                        conn, page.document_id, world_id=world_id, object_revision=page.registry_revision,
+                        title=page.title, visibility=page.visibility,
+                    )
+                    if actual is None:
+                        raise ApplicationStateConflictError("Selected saved page is no longer available at its exact revision")
+                    markdown, digest = actual
+                    reads.append(RelatedPageRead(
+                        event_id=event_id, read_id=read_id, sequence=len(execution.events) + len(reads),
+                        selection_event_id=selection_event_id, markdown=markdown,
+                        page=PageReference(**page.model_dump(), content_sha256=digest),
+                    ))
+                except (ApplicationStateConflictError, ApplicationStateIntegrityError) as exc:
+                    failure = exc
+                    break
+            if not reads:
+                return turn, False, failure
+            try:
+                grants = ()
+                if failure is None:
+                    from .build_pending_native import read_source_authority
+                    from .native_corpus import NativeCorpusAuthorityV1
+
+                    if not isinstance(read_source_authority(turn.graph_context_receipt, execution), NativeCorpusAuthorityV1):
+                        raise ValueError('Following passages require their frozen source authority')
+                    grants = authorize_following_passages(execution, selection, following_passage_handles, reads)
+                bound = self._bind_execution_append(turn.graph_context_receipt,
+                    execution.model_copy(update={"events": [*execution.events, *reads, *grants]}))
+            except ValueError as exc:
+                raise ApplicationStateValidationError(str(exc)) from exc
+            updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
+                expected_revision=expected_revision, execution=bound, locked_turn=turn)
+            if updated is None:
+                raise ApplicationStateConflictError("Plan saved pages lost their claim before settlement")
+            return updated, True, failure
+
     def record_build_authored_reference(self, world_id, conversation_id, turn_id, *,
         expected_revision, expected_attempt, event, object_result_proof=None, prepared_request_json=None):
         from .types import BuildAuthoredReferencesCapturedV1, BuildAuthoredReferenceAuthorizedV1, BuildAuthoredReferenceReadV1, BuildAuthoredProviderInclusionV1
@@ -5053,7 +5161,7 @@ class AgentConversationService:
 
     def read_pending_app_pages(self, world_id, conversation_id, turn_id, *,
                                expected_revision, expected_attempt, requests,
-                               materialize_page, authorize_current_access,
+                               materialize_page, authorize_current_access, following_passage_handles=(),
                                checkpoint_handoff=None, runtime_view=None):
         """Open one admitted ballot's exact pages outside App row locks.
 
@@ -5061,9 +5169,11 @@ class AgentConversationService:
         the claim owner. Replay uses the original read identities and pointers.
         """
         from . import types as t
-        from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead
+        from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead, plan_handle
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
             shared_build_page_selection)
+        from .native_reads import authorize_following_passages, saved_page_passage_handles
+        from .native_retrieval import NativeRetrievalSelectedV2
         world_id = _world_id(world_id)
         if (type(requests) is not tuple or not requests
                 or any(type(row) is not tuple or len(row) != 3 or any(type(value) is not UUID for value in row)
@@ -5071,6 +5181,7 @@ class AgentConversationService:
                 or any(len(set(column)) != len(requests) for column in zip(*requests))
                 or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
+                or type(following_passage_handles) is not tuple
                 or not callable(materialize_page) or not callable(authorize_current_access)):
             raise ApplicationStateValidationError('Pending page read requires its exact host selection and read/access owners')
         guarded_prefix = _take_pending_checkpoint(checkpoint_handoff, authorize_current_access,
@@ -5097,6 +5208,14 @@ class AgentConversationService:
                                for document_id, _, _ in requests)):
                     raise ApplicationStateValidationError('Pending page read lacks its actual admitted page choice')
                 pages = tuple((offered[document_id], selections[0]) for document_id, _, _ in requests)
+            if following_passage_handles:
+                ballot = pages[0][1]
+                if (_locked_pending_append_input(before, authorize_current_access) is None
+                        or type(ballot) is not NativeRetrievalSelectedV2
+                        or tuple(plan_handle(pointer) for pointer, _ in pages) != tuple(
+                            handle for handle in ballot.selected_handles if handle.startswith('saved-authored-page:'))
+                        or saved_page_passage_handles(ballot.selected_handles) != following_passage_handles):
+                    raise ApplicationStateValidationError('Saved pages and following passages require one exact Build ballot')
             if authorize_current_access(conn, before, tuple(pointer for pointer, _ in pages)) is not True:
                 raise ApplicationStateConflictError('Current App access does not authorize the selected saved page')
             if before.claim_expires_at <= repo.database_clock(conn):
@@ -5116,7 +5235,15 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending saved-page event identity is already in use')
                 pending.append((pointer, selection.event_id, event_id, read_id))
             if not pending:
+                if following_passage_handles:
+                    try:
+                        authorize_following_passages(before.graph_context_execution, ballot, following_passage_handles,
+                            [by_document[document_id] for document_id, _, _ in requests], replay=True)
+                    except ValueError as exc:
+                        raise ApplicationStateValidationError(str(exc)) from exc
                 return runtime_view if detached else before, False, None
+            if following_passage_handles and len(pending) != len(requests):
+                raise ApplicationStateConflictError('Previously settled pages cannot issue another mixed passage grant')
             sequence = len(events)
             if guarded_prefix is None and _locked_pending_append_input(before, authorize_current_access) is not None:
                 checkpoint = repo.capture_retrieval_checkpoint(conn, before)
@@ -5160,18 +5287,30 @@ class AgentConversationService:
                     raise ApplicationStateConflictError('Pending request or execution changed during saved-page materialization')
             if authorize_current_access(conn, current, tuple(read.page for read in reads)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during saved-page materialization')
+            suffix = tuple(reads)
+            if failure is None and following_passage_handles:
+                from .build_pending_native import read_source_authority
+                from .native_corpus import NativeCorpusAuthorityV1
+
+                try:
+                    execution = current.graph_context_execution
+                    if not isinstance(read_source_authority(current.graph_context_receipt, execution), NativeCorpusAuthorityV1):
+                        raise ValueError('Following passages require their frozen source authority')
+                    suffix += authorize_following_passages(execution, ballot, following_passage_handles, reads)
+                except ValueError as exc:
+                    raise ApplicationStateValidationError(str(exc)) from exc
             if guarded_prefix is not None:
                 checkpoint = guarded_prefix[1]
                 if detached and type(checkpoint_handoff) is NativeCheckpointHandoff:
                     if runtime_view != current:
                         raise ApplicationStateConflictError('Pending saved-page runtime view changed during materialization')
-                    updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                    updated, fresh, committed = self._append_pending_retrieval_suffix(conn, current, suffix,
                         guarded_image=checkpoint, retain_checkpoint=True, runtime_view=runtime_view)
                 else:
-                    updated, fresh = self._append_pending_retrieval_suffix(conn, current, tuple(reads),
+                    updated, fresh = self._append_pending_retrieval_suffix(conn, current, suffix,
                         guarded_image=checkpoint)
             else:
-                updated, fresh = self._append_pending_checked(conn, current, reads[0], expected_revision, *reads[1:],
+                updated, fresh = self._append_pending_checked(conn, current, suffix[0], expected_revision, *suffix[1:],
                     authorize_current_access=authorize_current_access)
         if committed is not None:
             checkpoint_handoff.committed = committed

@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -724,6 +724,23 @@ def _ordinary_native_case(
     monkeypatch.setattr('apps.live_control_server.services.agent_graph_policy.resolve_agent_graph_openai_inference',
         lambda **_: ('openai-api','gpt-6-luna','https://api.openai.com/v1'))
     related_page = related_page or connected_review
+    source_quote = 'B fled through the south gate before dawn.'
+    if two_saved_pages:
+        body = f'# South gate\n\n{source_quote}\n\n# East stair\n\nThe lantern was out.\n'
+        raw = body.encode()
+        publish_native_text_source_evidence(
+            repository=lane.repo, domain_contract=dungeonbuddy_world_domain_contract(),
+            semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
+            request=NativeTextSourceAdmissionV1(
+                space_id=world, admission_id='plan-mixed-saved-page-source',
+                expected_parent_revision_id=lane.repo.get_head(world).head_revision_id,
+                created_at=NOW, body_text=body, expected_body_sha256=sha256(raw).hexdigest(),
+                source_classification='dungeonbuddy.source:worldbuilding', authority='primary',
+                visibility={'kind': 'labels_any', 'labels': ['dungeonbuddy.visibility:gm']},
+                spans=[dict(client_ref='mixed-source', evidence_role='context', start_byte=0,
+                            end_byte=len(raw), expected_slice_sha256=sha256(raw).hexdigest())],
+            ),
+        )
     related_title = 'Saved Edge page'
     related_body = ('# Edge\n\nA fort town stands at the edge of the swamp. 🌿\n' if connected_review else '# Edge\n\nThe old bath house stands by the east gate. 🌿\n')
     related_quote = 'The old bath house stands by the east gate. 🌿'
@@ -731,7 +748,8 @@ def _ordinary_native_case(
     saved_pages = {}
     if related_page:
         from application_state.content import pages
-        records = (different_saved_source['related_pages'] if different_saved_source else
+        records = ([{'title': 'Saved Alpha page', 'body': '# Alpha\n\nAlpha evidence.\n'},
+                    {'title': 'Saved Beta page', 'body': '# Beta\n\nBeta evidence.\n'}] if two_saved_pages else different_saved_source['related_pages'] if different_saved_source else
             [{'title': related_title, 'body': related_body}])
         for record in records:
             saved = pages.create_page(world_id=world,title=record['title'],
@@ -739,6 +757,8 @@ def _ordinary_native_case(
             saved,_ = pages.commit_page(str(saved.page.work_object_id),record['body'],world_id=world,
                 expected_revision=saved.page.object_revision,expected_working_copy_revision=None)
             saved_pages[record['title']] = saved
+        if two_saved_pages:
+            related_title, related_body = records[0]['title'], records[0]['body']
         if different_saved_source:
             first, second, _ = records
             related_title, related_body = first['title'], first['body']
@@ -802,7 +822,7 @@ def _ordinary_native_case(
     request = type(request).model_validate(request.model_dump(mode='json',by_alias=True) | {
         **({'plan_requested_operation':plan_operation} if plan_operation is not None else {}),
         **({'authored_references':selected_references.model_dump(mode='json',by_alias=True)} if selected_references else {}),
-        'turn_id':str(uuid4()),'message':(anchored if anchored else 'Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
+        'turn_id':str(uuid4()),'message':('What did B do when he fled through the south gate?' if two_saved_pages else anchored if anchored else 'Create a page for The Old Bath House. We will develop it later.' if connected_review else 'Describe the source-local episode.' if authored_source=='source_only' else 'Write a Plan note about what B did.' if authoring else different_saved_source['request'] if different_saved_source else 'What does the saved Edge page say about the bath house?' if saved_page_only else 'What did B do?'),'owner_scope':{'kind':'world','world_id':world},
         'primary_work':request.primary_work.model_dump(mode='json',by_alias=True) | {'object_id':work.object_id,'expected_revision':work.revision,'expected_revision_n':work.content_basis.revision_n,'expected_content_sha256':work.content_basis.content_sha256},
         'plan_context_policy':{'schema':'dmb_plan_context_policy_v2','policy':'auto_plan_world','graph_source':'reviewed_native_graph'},
         'graph_request':{'mode':'none'},**({'plan_authoring_capture':capture.model_dump(mode='json',by_alias=True),'plan_placement_catalog':catalog.model_dump(mode='json',by_alias=True)} if capture is not None else {})})
@@ -882,7 +902,17 @@ def _ordinary_native_case(
                 assert 'Multiple recorded names' in encoded and extra_name in encoded
                 assert lane.ids['B'] not in req.content.decode()
                 seen_name_requests.append(sha256(req.content).hexdigest())
-            native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and c['label']==related_title}
+            native={i for i,c in enumerate(candidates) if c['kind'].startswith('Native Graph object') or mixed and c['kind']=='public_rules_lookup' or related_page and c['kind'].startswith('Saved authored Worldbuilding page') and (c['label'] in saved_pages if two_saved_pages else c['label']==related_title)}
+            if two_saved_pages:
+                has_pages = any(c['label'] in saved_pages for c in candidates)
+                source_indexes = {i for i, c in enumerate(candidates)
+                                  if c['kind'] == 'Exact source section' and 'South gate' in c['label']}
+                if has_pages and any(c['kind'].startswith('Native Graph object') for c in candidates):
+                    native = {i for i, c in enumerate(candidates) if c['kind'].startswith('Native Graph object')}
+                elif has_pages:
+                    native = {i for i, c in enumerate(candidates) if c['label'] in saved_pages}
+                    assert len(source_indexes) == 1
+                    native.update(source_indexes)
             if selected_references is not None and 'requested_work' in body['questions']:
                 rows=body['state']['author_selected_references']
                 assert len(rows)==len(selected_references.references)
@@ -987,12 +1017,26 @@ def _ordinary_native_case(
                     assert 'DISPLAY ONLY Plan source' not in excerpt[0]
                     segments.append(dict(kind='native_body_claim', text='The source describes a source-local episode.',
                         excerpt_handles=[excerpt[1]]))
+                if two_saved_pages:
+                    excerpt = re.search(r'^\[(body\d+)\] [^\n]+$', prose, re.MULTILINE)
+                    assert excerpt is not None and source_quote in prose
+                    segments.append(dict(kind='native_body_claim', text=source_quote, excerpt_handles=[excerpt[1]]))
                 if related_page:
-                    assert f'## Saved reference · [page0] {related_title}\n{related_body}' in prose
-                    assert str(saved.page.work_object_id) not in prose
-                    if not connected_review:
-                        segments.append(dict(kind='related_page_claim',text=related_answer,
-                            read_id='page0',supporting_quotes=[related_quote]))
+                    if two_saved_pages:
+                        offers = re.findall(r'## Saved reference · \[(page\d+)\] ([^\n]+)\n', prose)
+                        assert len(offers) == 2
+                        bodies = {record['title']: record['body'] for record in records}
+                        for alias, title in offers:
+                            assert f'## Saved reference · [{alias}] {title}\n{bodies[title]}' in prose
+                            quote = bodies[title].split('\n\n', 1)[1].strip()
+                            segments.append(dict(kind='related_page_claim', text=quote,
+                                read_id=alias, supporting_quotes=[quote]))
+                    else:
+                        assert f'## Saved reference · [page0] {related_title}\n{related_body}' in prose
+                        assert str(saved.page.work_object_id) not in prose
+                        if not connected_review:
+                            segments.append(dict(kind='related_page_claim',text=related_answer,
+                                read_id='page0',supporting_quotes=[related_quote]))
             else:
                 rows=frame['native_assertions']['assertions'] if frame['native_assertions'] else []
                 if authored:
@@ -1029,15 +1073,30 @@ def _ordinary_native_case(
                     assert 'DISPLAY ONLY Plan source' not in json.dumps(frame)  # Display selection is not evidence.
                     segments.append({'kind':'native_body_claim','text':'The source describes a source-local episode.',
                         'excerpt_handles':[exposed[0]['excerpt_handle']]})
+                if two_saved_pages:
+                    [excerpt] = frame['native_body_evidence']['excerpts']
+                    assert source_quote in excerpt['text']
+                    segments.append(dict(kind='native_body_claim', text=source_quote,
+                        excerpt_handles=[excerpt['excerpt_handle']]))
                 if related_page:
                     from application_state.agent_conversation.native_plan_work_view import is_semantic_frame
                     work_frame=next(item for item in frames if is_semantic_frame(item))
-                    assert work_frame['related_authored_pages']['pages']==[
-                        dict(read_id='page0',title=related_title,markdown=related_body)]
-                    assert str(saved.page.work_object_id) not in json.dumps(work_frame)
-                    if not connected_review:
-                        segments.append(dict(kind='related_page_claim',text=related_answer,
-                            read_id='page0',supporting_quotes=[related_quote]))
+                    offered_pages = work_frame['related_authored_pages']['pages']
+                    if two_saved_pages:
+                        assert len(offered_pages) == 2
+                        assert {page['title']: page['markdown'] for page in offered_pages} == {
+                            record['title']: record['body'] for record in records}
+                        for page in offered_pages:
+                            quote = page['markdown'].split('\n\n', 1)[1].strip()
+                            segments.append(dict(kind='related_page_claim', text=quote,
+                                read_id=page['read_id'], supporting_quotes=[quote]))
+                    else:
+                        assert offered_pages == [
+                            dict(read_id='page0',title=related_title,markdown=related_body)]
+                        assert str(saved.page.work_object_id) not in json.dumps(work_frame)
+                        if not connected_review:
+                            segments.append(dict(kind='related_page_claim',text=related_answer,
+                                read_id='page0',supporting_quotes=[related_quote]))
             candidate={'schema':NATIVE_ANSWER_POLICY,'answer_segments':segments,
                 'limitations':limitations,'requested_detail_gaps':[]}
             if connected_review:
@@ -1176,6 +1235,21 @@ def _ordinary_native_case(
         monkeypatch.setattr(build_related_pages, 'discover', observe_discovery)
         monkeypatch.setattr(native_corpus_source, 'capture_native_sources',
             lambda **_kwargs: pytest.fail('Saved-page scope attempted a corpus search'))
+    if two_saved_pages:
+        from application_state.content import pages
+
+        read_body = pages.read_selected_page_body_in_transaction
+        page_reads = []
+
+        def observe_materialization(conn, document_id, **kwargs):
+            page_reads.append(kwargs['title'])
+            if failure == 'second_page_unavailable' and len(page_reads) == 2:
+                pages.update_page(str(document_id), world_id=kwargs['world_id'],
+                    expected_revision=kwargs['object_revision'], title=f"{kwargs['title']} (edited)")
+            return read_body(conn, document_id, **kwargs)
+
+        monkeypatch.setattr(pages, 'read_selected_page_body_in_transaction', observe_materialization)
+    if different_saved_source:
         prior_question = different_saved_source['history'][0]['content']
         first_response = client.post('/api/live/agent/turn', json=wire_request | {
             'turn_id': str(uuid4()), 'message': prior_question,
@@ -1261,6 +1335,39 @@ def _ordinary_native_case(
         assert response.json()['detail']['code']=='plan_execution_contract_retired'
         assert not wire.calls and not opened_with_grant
         assert AgentConversationService().get_active_conversation(world) is None
+        return
+    if failure == 'page_passage_interrupted':
+        assert response.status_code == 503, response.text
+        failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        assert failed.status == 'interrupted' and failed.completion is None
+        assert not wire.calls
+        call_count = len(decision_requests)
+        replay = client.post('/api/live/agent/turn', json=wire_request)
+        assert replay.status_code == 409, replay.text
+        assert len(decision_requests) == call_count and not wire.calls
+        assert AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id) == failed
+        return failed
+    if failure == 'second_page_unavailable':
+        from application_state.agent_conversation.build_related_pages import RelatedPageRead
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+        assert response.status_code != 200, response.text
+        assert len(page_reads) == 2 and not wire.calls
+        failed = AgentConversationService().inspect_turn(world_id=world, turn_id=wire.adapter.turn.turn_id)
+        reads = [e for e in failed.graph_context_execution.events if isinstance(e, RelatedPageRead)]
+        assert len(reads) == 1 and reads[0].page.document_id == saved_pages[page_reads[0]].page.work_object_id
+        selection = next(e for e in failed.graph_context_execution.events
+            if isinstance(e, NativeRetrievalSelectedV1) and e.event_id == reads[0].selection_event_id)
+        assert [handle for handle in selection.selected_handles if handle.startswith('saved-authored-page:')] == [
+            f'saved-authored-page:{saved_pages[title].page.work_object_id}' for title in page_reads]
+        assert reads[0].markdown == next(record['body'] for record in records if record['title'] == page_reads[0])
+        from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1
+        assert not any(type(e) in (NativeWriterAuthorizedV1, NativeBodyReadAuthorizedV1)
+                       for e in failed.graph_context_execution.events)
+        replay = client.post('/api/live/agent/turn', json=wire_request)
+        assert replay.status_code == 409, replay.text
+        reopened = AgentConversationService().inspect_turn(world_id=world, turn_id=failed.turn_id)
+        assert reopened.graph_context_execution.events == failed.graph_context_execution.events
+        assert len(page_reads) == 2 and not wire.calls
         return
     if failure is not None:
         assert response.status_code==503,response.text
@@ -1463,6 +1570,53 @@ def _ordinary_native_case(
             old_reader.setattr(cli,'_alembic_head',lambda:'20261108_0139')
             with pytest.raises(ApplicationStateMigrationError):cli.assert_at_head(dsn=_ready_dsn())
         reads=[e for e in turn.graph_context_execution.events if isinstance(e,RelatedPageRead)]
+        if two_saved_pages:
+            from application_state.agent_conversation.build_related_pages import plan_handle
+            from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV1
+            assert len(reads) == 2 and page_reads == [read.page.title for read in reads]
+            selection = next(e for e in turn.graph_context_execution.events
+                if isinstance(e, NativeRetrievalSelectedV1) and e.event_id == reads[0].selection_event_id)
+            assert reads[1].selection_event_id == selection.event_id
+            assert [handle for handle in selection.selected_handles if handle.startswith('saved-authored-page:')] == [
+                plan_handle(read.page) for read in reads]
+            for read in reads:
+                expected = next(record['body'] for record in records if record['title'] == read.page.title)
+                quote = expected.split('\n\n', 1)[1].strip()
+                assert read.markdown == expected
+                index, = [i for i, claim in enumerate(turn.completion.answer_segments)
+                          if claim.kind == 'related_page_claim' and claim.read_id == read.read_id]
+                opened = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/related-pages/{read.read_id}',
+                    params={'segment_index': index})
+                assert opened.status_code == 200, opened.text
+                assert opened.json()['excerpts'] == [quote]
+                assert opened.json()['passages'][0]['content_sha256'] == sha256(quote.encode()).hexdigest()
+            from application_state.agent_conversation.native_corpus import (
+                NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, native_body_handle,
+            )
+            events = turn.graph_context_execution.events
+            selections = [e for e in events if isinstance(e, NativeRetrievalSelectedV1)
+                          and e.operation == 'select_candidates']
+            assert len(selections) == 2 and selections[-1] == selection
+            graph, = [e for e in events if isinstance(e, t.NativePlanAssertionReadAuthorizedV1)]
+            graph_read, = [e for e in events if isinstance(e, t.NativePlanAssertionReadObservedV1)]
+            source, = [e for e in events if type(e) is NativeBodyReadAuthorizedV1]
+            source_read, = [e for e in events if type(e) is NativeBodyReadObservedV1]
+            assert graph.provider_attempt_id != selection.controller_attempt_id
+            assert source.retrieval_kind == 'section' and source_read.authorization_event_id == source.event_id
+            source_handle = native_body_handle(source.catalog_sha256, source.section_id)
+            assert source.provider_attempt_id == selection.controller_attempt_id
+            assert source_handle in selection.selected_handles
+            citation, = turn.completion.native_body_citations
+            assert citation.read_event_id == source_read.event_id
+            assert graph.sequence < graph_read.sequence < reads[0].sequence < reads[1].sequence < source.sequence < source_read.sequence
+            opened_source = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-body-excerpts/0')
+            assert opened_source.status_code == 200, opened_source.text
+            assert opened_source.json()['content'] == source_read.excerpt.text and source_quote in source_read.excerpt.text
+            assert sha256(opened_source.json()['content'].encode()).hexdigest() == citation.excerpt_sha256
+            opened_graph = client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/native-assertion-sources/0')
+            assert opened_graph.status_code == 200, opened_graph.text
+            assert opened_graph.json()['content'] == BODY.splitlines(keepends=True)[0]
+            return
         assert len(reads)==1 and reads[0].markdown==related_body
         assert reads[0].page.document_id==saved.page.work_object_id
         opened=client.get(f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/related-pages/{reads[0].read_id}')

@@ -60,6 +60,7 @@ class PlanSessionCommand(str, Enum):
     AUTHORED_OBSERVATION = 'observe_native_authored_reference'
     AUTHORED_SOURCE = 'observe_native_authored_source'
     RELATED_PAGE = 'record_build_related_pages'
+    RELATED_PAGES_WITH_PASSAGES = 'read_plan_saved_pages_with_passages'
     BUILD_BALLOT = 'authorize_pending_native_retrieval'
     BUILD_ENTRY = 'enter_pending_app_page_sdk'
     BUILD_OUTCOME = 'record_pending_app_controller_outcome'
@@ -527,9 +528,14 @@ class NativePlanSession:
                 # This dispatch is closed over APP methods, not an arbitrary
                 # caller-supplied method name or a new admission implementation.
                 method = getattr(AgentConversationService, command.value)
-                updated, fresh = method(self._admission, turn.world_id,
+                result = method(self._admission, turn.world_id,
                     turn.conversation_id, turn.turn_id, expected_revision=expected_revision,
                     expected_attempt=expected_attempt, **owned)
+                combined_page_read = command is PlanSessionCommand.RELATED_PAGES_WITH_PASSAGES
+                if combined_page_read:
+                    updated, fresh, page_failure = result
+                else:
+                    updated, fresh = result
                 if type(fresh) is not bool:
                     raise ApplicationStateIntegrityError('Session admission returned an invalid disposition')
                 if self.build_ballot:
@@ -558,6 +564,8 @@ class NativePlanSession:
                 if self._opening_view is not None:
                     if fresh:
                         self._opening_view = _detach_retrieval_suffix(updated, self._opening_view)
+                    if combined_page_read:
+                        return self._opening_view, fresh, page_failure
                     return self._opening_view, fresh
                 if export_ids is not None:
                     committed = self._committed
@@ -579,6 +587,8 @@ class NativePlanSession:
                     return PlanSessionClaim(committed.world_id, committed.conversation_id,
                         committed.turn_id, committed.revision, committed.attempt,
                         lambda: deepcopy(committed)), fresh
+                if combined_page_read:
+                    return deepcopy(self._committed), fresh, page_failure
                 return deepcopy(self._committed), fresh
             except ApplicationStateValidationError:
                 if not self.opening:

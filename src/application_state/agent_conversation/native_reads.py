@@ -898,7 +898,17 @@ def following_passage_grants(events, last_observation):
     return tuple(grants)
 
 
-def _authorize_following_passages(execution, selection, following_handles, outcomes, replay):
+def saved_page_passage_handles(selected):
+    """Find the single passage group eligible to share a saved-page append."""
+    pages = tuple(handle for handle in selected if handle.startswith('saved-authored-page:'))
+    passages = tuple(handle for handle in selected if handle not in pages)
+    if not pages or not passages or any(not handle.startswith('native-body:') for handle in passages):
+        return ()
+    start = selected.index(passages[0])
+    return passages if tuple(selected[start:start + len(passages)]) == passages else ()
+
+
+def authorize_following_passages(execution, selection, following_handles, outcomes, *, replay=False):
     from functools import partial
     from .native_execution import NativePlanActionV2, NativePlanActionV3
 
@@ -1007,7 +1017,7 @@ def observe_direct_sources_locked(turn, *, reads, authorize_following_search=Fal
             raise ValueError('Passage grants must immediately follow the direct group in the same selection')
         if replay and following_lexical_grant_id(outcomes[-1].event_id) in events:
             raise ValueError('Combined direct observation replay requires its lexical grant')
-        return (*outcomes, *_authorize_following_passages(execution, selection, following_passage_handles, outcomes, replay))
+        return (*outcomes, *authorize_following_passages(execution, selection, following_passage_handles, outcomes, replay=replay))
 
     search = _authorize_body_search(turn, receipt, execution, authority, following_lexical_grant_id(event_ids[-1]))
     next_sequence = first_sequence + len(outcomes)

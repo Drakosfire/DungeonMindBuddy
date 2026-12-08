@@ -419,10 +419,28 @@ class PlanJevDriver:
                     self._graph_read("search", query=query)
             source_batches = {batch[0]: batch for batch in selected_corpus_batches(
                 selected.selected_handles, native_handles)}
+            from application_state.agent_conversation.native_reads import saved_page_passage_handles
+
+            following = saved_page_passage_handles(selected.selected_handles)
+            page_handles = tuple(handle for handle in selected.selected_handles if handle in self.related_saved_pages)
+            combined_pages = (page_handles if following and type(self.native_sources) is NativeBodyNavigation
+                and tuple(selected.selected_handles) == (*page_handles, *following)
+                and source_batches.get(following[0]) == following
+                and not self.attempted_related_pages.intersection(page_handles) else ())
+            carried_passages = ()
             for handle in selected.selected_handles:
                 if handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
+                    if handle in combined_pages:
+                        if handle == combined_pages[0]:
+                            from .build_related_pages import acquire_plan_pages_with_passages
+
+                            carried_passages = acquire_plan_pages_with_passages(self.adapter,
+                                (self.related_saved_pages[page] for page in combined_pages),
+                                dispatch.selection_event, following)
+                            self.attempted_related_pages.update(combined_pages)
+                        continue
                     if handle in self.attempted_related_pages:
                         raise ValueError('Related saved page cannot be reacquired')
                     self.attempted_related_pages.add(handle)
@@ -442,8 +460,9 @@ class PlanJevDriver:
                     # still owns this metadata-only action and all mixed reads.
                     self.native_sources.expand_selected(handle, parent=dispatch.parent)
                 elif handle in source_batches:
+                    fields = {'admitted_passages': carried_passages} if carried_passages and handle == following[0] else {}
                     self._select_corpus_batch(source_batches[handle], conclude_if_terminal=(
-                        getattr(admitted, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'))
+                        getattr(admitted, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'), **fields)
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
@@ -452,12 +471,14 @@ class PlanJevDriver:
             return
         self._read_new_sources(operations)
 
-    def _select_corpus_batch(self, handles, *, before_graph=False, conclude_if_terminal=False):
+    def _select_corpus_batch(self, handles, *, before_graph=False, conclude_if_terminal=False, admitted_passages=()):
         from application_state.errors import ApplicationStateValidationError
 
         try:
             terminal_passage = conclude_if_terminal and handles[-1].startswith('native-body:')
             fields = {'conclude_if_terminal': True} if terminal_passage else {}
+            if admitted_passages:
+                fields['admitted_passages'] = admitted_passages
             self.native_sources.select(handles, **fields)
         except (ValueError, ApplicationStateValidationError):
             self.native_sources.unavailable('source_navigation_unavailable')
@@ -946,14 +967,21 @@ class PlanJevDriver:
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
             from .build_pending_app_pages import acquire_selected_app_pages
+            from application_state.agent_conversation.native_reads import saved_page_passage_handles
 
-            unread_pages = tuple(handle for handle in selected.selected_handles
-                                 if handle in pages and handle not in read_pages)
-            acquire_selected_app_pages(adapter, (pages[handle].document_id for handle in unread_pages))
+            eligible_reads = native_offers - settled - metadata
+            selected_pages = tuple(handle for handle in selected.selected_handles if handle in pages)
+            unread_pages = tuple(handle for handle in selected_pages if handle not in read_pages)
+            following = (saved_page_passage_handles(selected.selected_handles)
+                         if unread_pages and unread_pages == selected_pages else ())
+            if not set(following) <= eligible_reads:
+                following = ()
+            fields = {'following_passage_handles': following} if following else {}
+            carried_passages = acquire_selected_app_pages(adapter,
+                (pages[handle].document_id for handle in unread_pages), **fields)
             read_pages.update(unread_pages)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
-            eligible_reads = native_offers - settled - metadata
             before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, sources.select)
                             if previous is not None else None)
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
@@ -962,6 +990,8 @@ class PlanJevDriver:
                 terminal_passage = (getattr(selected, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'
                                     and batch[-1].startswith('native-body:'))
                 fields = {'conclude_if_terminal': True} if terminal_passage else {}
+                if carried_passages and batch == following:
+                    fields['admitted_passages'] = carried_passages
                 sources.select(batch, **fields)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:

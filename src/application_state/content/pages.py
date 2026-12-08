@@ -584,6 +584,42 @@ def committed_page(document_id: str, *, world_id: str) -> CommittedPageSnapshot:
         return _committed_snapshot(conn, _state(conn, document_id, world_id))
 
 
+def read_selected_page_body_in_transaction(
+    conn,
+    document_id: UUID,
+    *,
+    world_id: str,
+    object_revision: int,
+    title: str,
+    visibility: Literal["internal", "player_safe"],
+) -> tuple[str, str] | None:
+    """Read an exact saved-page body inside its admitted App transaction."""
+    row = conn.execute(
+        """
+        SELECT revision.markdown, revision.content_sha256
+        FROM content.work_object AS page
+        JOIN content.page_metadata AS metadata USING (work_object_id)
+        JOIN content.work_revision AS revision
+          ON revision.work_revision_id = page.current_revision_id
+         AND revision.work_object_id = page.work_object_id
+         AND revision.world_id = page.world_id
+        WHERE page.work_object_id = %s AND page.world_id = %s
+          AND page.kind = 'worldbuilding_source' AND page.status = 'active'
+          AND page.object_revision = %s AND page.title = %s
+          AND metadata.visibility_state = %s
+          AND metadata.document_class <> ''
+          AND metadata.authority_state IN ('draft', 'reviewed', 'canonical')
+        """,
+        (document_id, world_id, object_revision, title, visibility),
+    ).fetchone()
+    if row is None:
+        return None
+    markdown, content_sha256 = row
+    if sha256_utf8(markdown) != content_sha256:
+        raise ApplicationStateIntegrityError("committed revision content SHA does not match its Markdown")
+    return markdown, content_sha256
+
+
 def workspace_page_snapshot(
     document_id: str, *, committed: bool = False
 ) -> PageSnapshot | CommittedPageSnapshot | None:
