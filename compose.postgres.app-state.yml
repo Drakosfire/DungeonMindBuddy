@@ -8,13 +8,14 @@
 #   127.0.0.1:54331  dungeonbuddy-app-state          THIS FILE — Buddy durable APP-STATE
 #
 # Durability contract:
-#   - Data lives in the named volume `dungeonbuddy_app_state_data`, never tmpfs.
+#   - Data lives in the operator-selected external PG19 volume, never tmpfs.
 #   - Ordinary `docker compose -f compose.postgres.app-state.yml down` and
 #     container replacement do NOT delete the volume.
-#   - `docker compose -f compose.postgres.app-state.yml down -v` (or
-#     `docker volume rm dungeonbuddy_app_state_data`) is the ONLY ordinary
-#     destroy path. It is an explicit destructive operator action and is not
-#     part of any normal start/stop instruction.
+#   - Compose does not create or remove this external volume. Removing it
+#     explicitly destroys the authority and is never an ordinary stop action.
+#   - An upgrade from PG16 requires the documented side-by-side transfer first.
+#     The previous `dungeonbuddy_app_state_data` volume remains PG16 storage;
+#     do not mount it under PostgreSQL 19.
 #   - Local persistence is not remote backup, HA, or PITR. External
 #     backup/restore is owned by `scripts/application_state_authority.py`
 #     and `Docs/Runbooks/RUNBOOK-application-state-authority-recovery.md`.
@@ -23,11 +24,11 @@
 # `uv run python scripts/bootstrap_local_play.py apply` (or the Alembic CLI),
 # never container bootstrap.
 #
-# Image is pinned by digest. Tag is documentation only: PostgreSQL 16.
+# Image is pinned by digest. PostgreSQL 19 stores PGDATA below /var/lib/postgresql.
 
 services:
   app-state-postgres:
-    image: postgres:16@sha256:f1c3376c26f2609ab9f29f71f824103fe2fcd8ee0346485cb6122a4f93df6f94
+    image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     container_name: dungeonbuddy-app-state
     environment:
       POSTGRES_DB: dungeonbuddy_application_state
@@ -39,7 +40,7 @@ services:
     ports:
       - "127.0.0.1:54331:5432"
     volumes:
-      - dungeonbuddy_app_state_data:/var/lib/postgresql/data
+      - dungeonbuddy_app_state_pg19_data:/var/lib/postgresql
     healthcheck:
       test:
         [
@@ -52,5 +53,8 @@ services:
       start_period: 10s
 
 volumes:
-  dungeonbuddy_app_state_data:
-    name: dungeonbuddy_app_state_data
+  dungeonbuddy_app_state_pg19_data:
+    external: true
+    # Explicit per-session opt-in prevents a routine Compose command from
+    # switching an existing PG16 authority to an unverified PG19 volume.
+    name: ${DMB_APP_STATE_PG19_VOLUME:?set the verified PG19 authority volume after completing the transition checks}
