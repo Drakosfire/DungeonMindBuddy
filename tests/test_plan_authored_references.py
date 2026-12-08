@@ -253,8 +253,9 @@ def test_ordinary_plan_finds_different_saved_source_after_discussion(
         [writer_app] = [row for row in trace["app_storage"] if row["operation"] == "authorize_native_writer"]
         assert work["writer_packet_composition"]["end_offset_ms"] <= work["writer_sdk_preparation"]["start_offset_ms"]
         assert work["writer_sdk_preparation"]["end_offset_ms"] <= work["writer_wire_validation"]["start_offset_ms"]
-        assert work["writer_pre_app_authorization"]["end_offset_ms"] <= writer_app["start_offset_ms"]
-        assert writer_app["end_offset_ms"] <= trace["writer_timing"]["ready_offset_ms"]
+        # Compare with the precision of the adjacent retained writer spans.
+        assert work["writer_pre_app_authorization"]["end_offset_ms"] <= round(writer_app["start_offset_ms"], 1)
+        assert round(writer_app["end_offset_ms"], 1) <= trace["writer_timing"]["ready_offset_ms"]
         assert_writer_post_app_authorization_trace(trace)
         assert_writer_completion_trace(trace)
 
