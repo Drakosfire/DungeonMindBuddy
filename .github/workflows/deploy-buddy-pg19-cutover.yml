@@ -1,0 +1,66 @@
+name: Deploy Buddy APP-STATE PG19 cutover
+run-name: Buddy APP-STATE PG19 cutover ${{ inputs.manifest_sha256 }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      manifest_sha256:
+        description: SHA-256 of the reviewed, root-installed cutover manifest
+        type: string
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: buddy-production-deploy
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main'
+    environment: buddy-production
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Run the separately installed, qualified cutover
+        env:
+          MANIFEST: ${{ inputs.manifest_sha256 }}
+          DEPLOY_HOST: ${{ vars.BUDDY_DEPLOY_HOST }}
+          DEPLOY_KEY: ${{ secrets.BUDDY_DEPLOY_KEY }}
+          KNOWN_HOSTS: ${{ vars.BUDDY_DEPLOY_KNOWN_HOSTS }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$MANIFEST" =~ ^[0-9a-f]{64}$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          : "${DEPLOY_KEY:?Set the Buddy production deploy key}"
+          : "${KNOWN_HOSTS:?Set the pinned Buddy production SSH host key}"
+          fingerprint="deploy/production/pg19-cutover-releases/$MANIFEST.sha256"
+          [[ ! -L "$fingerprint" && -f "$fingerprint" ]]
+          python3 - "$fingerprint" "$MANIFEST" <<'PYTHON'
+          from pathlib import Path
+          import sys
+          path = Path(sys.argv[1])
+          if (any(part.is_symlink() for part in [path, *path.parents] if str(part) != '.')
+                  or path.stat().st_size != 65
+                  or path.read_bytes() != (sys.argv[2] + '\n').encode()):
+              raise SystemExit('Reviewed cutover fingerprint differs')
+          PYTHON
+          umask 077
+          ssh_dir=$(mktemp -d)
+          trap 'rm -r -- "$ssh_dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$ssh_dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$ssh_dir/known_hosts"
+          unset DEPLOY_KEY
+          ssh -T -F /dev/null -i "$ssh_dir/key" \
+            -o BatchMode=yes -o IdentitiesOnly=yes \
+            -o StrictHostKeyChecking=yes -o GlobalKnownHostsFile=/dev/null \
+            -o UserKnownHostsFile="$ssh_dir/known_hosts" \
+            -o ConnectTimeout=15 -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+            "buddy-deploy@$DEPLOY_HOST" "pg19-cutover $MANIFEST" </dev/null | tee "$ssh_dir/result"
+          grep -Fxq "BUDDY_PG19_CUTOVER_COMPLETE $MANIFEST" "$ssh_dir/result"

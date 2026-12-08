@@ -377,6 +377,39 @@ and after migration. App data, paths, commands, and recovery code stay with
 their existing host owners. Changes to the installed recovery behavior or
 PostgreSQL policy require a separately reviewed bootstrap.
 
+## PG19 database-cutover transport (draft)
+
+This transport accepts a single reviewed manifest digest through the existing
+production Actions environment and deployment lock. It does **not** provide the
+database operator, install any host code, or qualify a cutover. Do not dispatch
+it until a separately reviewed operator and its complete write-fence, backup,
+transfer, recovery and live-verification procedure have passed rehearsal.
+
+The established production operator must install the reviewed
+`deploy-buddy-pg19-cutover` helper before installing the updated dispatcher,
+and separately place the reviewed `operator.py`, `manifest.json` and
+`qualification.json` in the fixed root-owned cutover directory. Installation
+must use the shared lock, trusted root-owned paths and exact reviewed hashes;
+the existing five-helper installer does not install this new helper. Keep the
+previous dispatcher, old App-fence programs and packets available for recovery.
+The manifest contains only the schema, operator/qualification hashes, exact
+source, target and serving container IDs, and their source/target/serving and
+backup image IDs. The qualification must accept the same pins and name the
+independent evidence digest. No credentials, paths or commands belong in it.
+
+Commit `deploy/production/pg19-cutover-releases/<manifest-sha256>.sha256` to
+main containing that exact digest and a newline, after review. The protected
+workflow sends only `pg19-cutover <manifest-sha256>`; the host refuses untrusted
+files, changed hashes, unaccepted qualification, duplicate keys and missing or
+wrong lock. The operator receives the verified manifest on sealed standard
+input, the inherited lock and a minimal environment. It must independently
+check the live identities, fence and recovery state, and print
+`BUDDY_PG19_CUTOVER_COMPLETE <manifest-sha256>` only after its approved switch
+and checks complete. That receipt does not replace the required signed-in
+production workflow and backup/restore verification. If interrupted or
+uncertain, follow the reviewed operator's recovery procedure; do not retry
+blindly or point Buddy at a stale PG16 authority.
+
 ## Forward-only activation on the current App schema
 
 Use **Deploy Buddy (image only)** with `forward_only=true` when the new

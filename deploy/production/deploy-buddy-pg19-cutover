@@ -1,0 +1,178 @@
+#!/usr/bin/python3 -I
+"""Run one root-installed, digest-pinned PG19 operator under Buddy's lock.
+
+This transport does not contain a database-cutover operator. A separately
+reviewed operator and manifest must be installed by the production operator.
+"""
+
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import sys
+
+ROOT = Path('/etc/buddy-deploy/pg19-cutover')
+LOCK = Path('/run/lock/buddy-production-deploy.lock')
+PYTHON = '/usr/bin/python3'
+HEX = re.compile(r'[0-9a-f]{64}\Z')
+DIGEST = re.compile(r'sha256:[0-9a-f]{64}\Z')
+FIELDS = {
+    'schema', 'operator_sha256', 'qualification_sha256',
+    'source_container_id', 'target_container_id', 'serving_container_id',
+    'source_image_id', 'target_image_id', 'serving_image_id', 'backup_image_id',
+}
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def trusted_directory(path, uid):
+    info = path.lstat()
+    require(stat.S_ISDIR(info.st_mode) and info.st_uid == uid and not info.st_mode & 0o022,
+            'untrusted cutover directory')
+
+
+def open_trusted(path, uid, limit):
+    before = path.lstat()
+    require(stat.S_ISREG(before.st_mode) and before.st_uid == uid and not before.st_mode & 0o022
+            and before.st_nlink == 1 and before.st_size <= limit, 'untrusted cutover file')
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    try:
+        after = os.fstat(fd)
+        require((before.st_dev, before.st_ino) == (after.st_dev, after.st_ino)
+                and stat.S_ISREG(after.st_mode) and after.st_uid == uid
+                and not after.st_mode & 0o022 and after.st_nlink == 1 and after.st_size <= limit,
+                'cutover file changed while opening')
+        return fd
+    except BaseException:
+        os.close(fd)
+        raise
+
+
+def read_limited(fd, limit):
+    data = bytearray()
+    while len(data) <= limit:
+        part = os.read(fd, min(65536, limit + 1 - len(data)))
+        if not part:
+            break
+        data.extend(part)
+    require(len(data) <= limit, 'cutover file exceeds size limit')
+    return bytes(data)
+
+
+def parse_manifest(data):
+    def pairs(rows):
+        result = {}
+        for key, value in rows:
+            require(key not in result, 'duplicate manifest key')
+            result[key] = value
+        return result
+
+    manifest = json.loads(data, object_pairs_hook=pairs)
+    require(type(manifest) is dict and set(manifest) == FIELDS
+            and manifest['schema'] == 'buddy_pg19_cutover_v1', 'invalid cutover manifest')
+    for key in ('operator_sha256', 'qualification_sha256', 'source_container_id',
+                'target_container_id', 'serving_container_id'):
+        require(type(manifest[key]) is str and HEX.fullmatch(manifest[key]), 'invalid manifest pin')
+    for key in ('source_image_id', 'target_image_id', 'serving_image_id', 'backup_image_id'):
+        require(type(manifest[key]) is str and DIGEST.fullmatch(manifest[key]), 'invalid image pin')
+    require(len({manifest['source_container_id'], manifest['target_container_id'],
+                 manifest['serving_container_id']}) == 3, 'container identities must differ')
+    return manifest
+
+
+def verify_qualification(data, manifest):
+    def pairs(rows):
+        result = {}
+        for key, value in rows:
+            require(key not in result, 'duplicate qualification key')
+            result[key] = value
+        return result
+
+    require(hashlib.sha256(data).hexdigest() == manifest['qualification_sha256'],
+            'qualification digest differs')
+    qualification = json.loads(data, object_pairs_hook=pairs)
+    pins = FIELDS - {'schema', 'qualification_sha256'}
+    require(type(qualification) is dict and set(qualification) == pins | {'status', 'evidence_sha256'}
+            and qualification['status'] == 'accepted'
+            and type(qualification['evidence_sha256']) is str
+            and HEX.fullmatch(qualification['evidence_sha256'])
+            and all(qualification[key] == manifest[key] for key in pins),
+            'qualification does not accept the exact cutover pins')
+
+
+def load_packet(root, expected, *, uid=0):
+    require(root.is_absolute() and root.resolve() == root, 'unexpected cutover directory')
+    require(HEX.fullmatch(expected), 'invalid manifest digest')
+    for directory in (root.parent.parent, root.parent, root):
+        trusted_directory(directory, uid)
+    manifest_fd = open_trusted(root / 'manifest.json', uid, 16384)
+    try:
+        data = read_limited(manifest_fd, 16384)
+    finally:
+        os.close(manifest_fd)
+    require(hashlib.sha256(data).hexdigest() == expected, 'manifest digest differs')
+    manifest = parse_manifest(data)
+    qualification_fd = open_trusted(root / 'qualification.json', uid, 16384)
+    try:
+        qualification = read_limited(qualification_fd, 16384)
+    finally:
+        os.close(qualification_fd)
+    verify_qualification(qualification, manifest)
+    operator_fd = open_trusted(root / 'operator.py', uid, 4 * 1024 * 1024)
+    try:
+        operator = read_limited(operator_fd, 4 * 1024 * 1024)
+        require(operator and hashlib.sha256(operator).hexdigest() == manifest['operator_sha256'],
+                'operator digest differs')
+        os.lseek(operator_fd, 0, os.SEEK_SET)
+        return data, operator_fd
+    except BaseException:
+        os.close(operator_fd)
+        raise
+
+
+def require_lock(path, *, uid=0):
+    named = path.lstat()
+    opened = os.fstat(9)
+    require(stat.S_ISREG(named.st_mode) and stat.S_ISREG(opened.st_mode)
+            and named.st_uid == uid and opened.st_uid == uid
+            and not named.st_mode & 0o022 and not opened.st_mode & 0o022
+            and (named.st_dev, named.st_ino) == (opened.st_dev, opened.st_ino),
+            'missing or untrusted inherited deployment lock')
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+
+def main():
+    require(os.geteuid() == 0 and len(sys.argv) == 2, 'root and one manifest digest required')
+    require_lock(LOCK)
+    data, operator_fd = load_packet(ROOT, sys.argv[1])
+    manifest_fd = os.memfd_create('buddy-pg19-manifest', os.MFD_ALLOW_SEALING | os.MFD_CLOEXEC)
+    view = memoryview(data)
+    while view:
+        view = view[os.write(manifest_fd, view):]
+    os.lseek(manifest_fd, 0, os.SEEK_SET)
+    fcntl.fcntl(manifest_fd, fcntl.F_ADD_SEALS,
+                fcntl.F_SEAL_WRITE | fcntl.F_SEAL_GROW | fcntl.F_SEAL_SHRINK | fcntl.F_SEAL_SEAL)
+    if manifest_fd == 0:
+        os.set_inheritable(0, True)
+    else:
+        os.dup2(manifest_fd, 0, inheritable=True)
+        os.close(manifest_fd)
+    os.set_inheritable(operator_fd, True)
+    os.set_inheritable(9, True)
+    os.execve(PYTHON, [PYTHON, '-I', '-B', f'/proc/self/fd/{operator_fd}'],
+              {'PATH': '/usr/sbin:/usr/bin:/sbin:/bin', 'HOME': '/root',
+               'BUDDY_DEPLOY_LOCK_HELD': '1'})
+
+
+if __name__ == '__main__':
+    try:
+        main()
+    except (OSError, ValueError, json.JSONDecodeError) as error:
+        print(f'Buddy PG19 cutover refused: {error}', file=sys.stderr)
+        raise SystemExit(1)

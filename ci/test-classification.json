@@ -786,6 +786,7 @@
     "qualification": [
       "tests/test_retrieval_neighborhood_sample.py",
       "tests/scripts/test_check_app_recovery_image.py",
+      "tests/test_pg19_cutover_transport.py",
       "tests/test_known_character_context.py",
       "tests/test_recap_name_review.py",
       "tests/test_retire_buddy_release.py",
