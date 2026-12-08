@@ -34,6 +34,13 @@ Backward compatibility is opt-in. Allow breaking changes to internal APIs, schem
 - Before another experiment, rehearsal, or round of instrumentation, identify
   what decision its result could change. If the next delivery step is already
   clear, take it.
+- Keep each open PR, including drafts, tied to an owner and either a concrete
+  next action or a blocker with a clear release condition. If work is deferred,
+  capture the remaining outcome and unique evidence in the owning issue or
+  backlog, then close the PR.
+- After merging, check related PRs. Close superseded work in the same pass,
+  link the replacement, and pin any unique evidence needed for review, replay,
+  or recovery.
 
 ## Review and verification
 
