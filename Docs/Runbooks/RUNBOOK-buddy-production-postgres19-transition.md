@@ -3,7 +3,7 @@
 **Status: DRAFT. Do not execute a production cutover from this document.**
 The production-specific Actions transport, write fence, root-owned release
 policy bootstrap, complete operator rehearsal, independent approvals and
-ongoing-backup path still need qualification. This draft records the required
+post-cutover recovery path still need qualification. This draft records the required
 boundary; it is not a replacement for the
 [production deployment runbook](RUNBOOK-buddy-production-deployment.md).
 
@@ -40,10 +40,11 @@ after new PG19 writes without a data-preserving recovery.
    capacity for both clusters, archives, restore witnesses and rollback. Confirm
    the protected release record names the operator, maintenance window,
    expected identities, transport, fence, recovery owner and rollback window.
-5. Establish and test an ongoing PG19 backup and isolated restore path. The
-   temporary cutover archive alone is not a backup schedule. Account for the
-   owning retention policy and deletion reconciliation before any eventual
-   cleanup of temporary production-data copies.
+5. Prepare a PG19 backup and isolated restore witness for after the switch.
+   The operator selected a private directory on the cloud server for the
+   temporary cutover archive; a new recurring backup schedule is not a
+   prerequisite for this cutover. Existing archives remain subject to their
+   owning retention and deletion process.
 
 ## Provision the side-by-side service
 
@@ -85,7 +86,8 @@ continues serving until the separately qualified write fence is established.
    Check the archive digest and source fingerprint after the dump. Keep the
    archive and sidecars private and durable, and capture the applicable role,
    ownership and permissions manifest consistently with the backup. Retain the
-   pre-cutover PG16 authority and backup through the rollback window.
+   pre-cutover PG16 authority and temporary backup until the checks described
+   under Recovery and cleanup have passed.
 3. Provision the captured application roles and a new, empty APP-STATE
    database on PG19 with the correct owner, database ACL, encoding and locale.
    Use protected credential material and verify real runtime and migrator
@@ -106,7 +108,7 @@ continues serving until the separately qualified write fence is established.
    selected serving image and schema compatibility, PG19 version and volume,
    health and signed-in World/Plan/Play workflow. Take a PG19 backup and restore
    it to a separate empty target; require fingerprint and product-state parity.
-   Record the exact active backup schedule and next restore witness.
+   Record the backup, restore witness and recovery procedure.
 
 ## Recovery and cleanup
 
@@ -116,6 +118,8 @@ After PG19 writes, first quiesce the new authority and use the reviewed
 post-write recovery procedure to a new PG16 target, with fingerprint, role,
 privilege and workflow parity. If that reverse path cannot be proved, retain
 PG19 and use the approved forward repair. A stale PG16 copy must not receive
-traffic. Preserve both authorities, backups, release-fence policies and evidence
-until the operator closes the rollback window and verifies the ongoing backup
-and retention process.
+traffic. Preserve the prior authority, release-fence policies and recovery
+evidence as needed for the verified recovery path. The operator may remove the
+temporary cutover archive after the cutover is proven, including the signed-in
+workflow and post-cutover backup/restore witness. This authorization does not
+cover unrelated existing archives, which follow their owning retention process.
