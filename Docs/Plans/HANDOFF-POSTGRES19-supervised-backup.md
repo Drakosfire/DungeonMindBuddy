@@ -53,6 +53,14 @@ The isolated resources were removed and production was not changed. Handling
 that worker without weakening the source fence remains unqualified; do not
 disable autovacuum on the shared production cluster to work around it.
 
+The opt-in `scripts/verify_pg19_autovacuum.sh` creates disposable PostgreSQL
+16 and 19 servers, enables maintenance after the holder acquires its locks,
+and checks that the guard refuses an observed autovacuum worker. Both versions
+passed on December 7. In a preliminary probe, a worker disappeared between an
+independent observation and the guard's next observation; heartbeat polling
+does not prove that no background worker ran between checks. This test does
+not qualify allowing maintenance workers or prove exclusive privileged access.
+
 An additional production-sized rehearsal used the deployed PG16 image and a
 PG19 target, with autovacuum disabled only in its disposable containers. The
 starting fingerprint matched the source-bound archive; the supervised backup
