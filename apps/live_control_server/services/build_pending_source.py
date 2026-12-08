@@ -90,7 +90,7 @@ class PendingBuildSourcePreparation:
 
     def prepare(self, adapter):
         """Publish host contexts only after the transactional access owner returns."""
-        from .plan_source_turn import prepare_source_and_graph
+        from .plan_source_turn import prepare_source_and_graph, publish_prepared_source_and_graph
         from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
 
         if not uses_build_source_observation(adapter._broker_execution()):
@@ -99,6 +99,7 @@ class PendingBuildSourcePreparation:
         observed, _ = build_observations(receipt)
         if observed.managed_world_id != self.world_id:
             raise ValueError('Pending source preparation belongs to another World')
+        trace = getattr(adapter, "trace", None)
         stored = observed_build_source(receipt, adapter._broker_execution())
         prepared = []
         if stored is None:
@@ -126,6 +127,8 @@ class PendingBuildSourcePreparation:
                     self.world_id, self.principal, revision_id=revision,
                     resolve_identity=lambda world_id: self._captured_identity(turn, world_id),
                     prepare_source=self.prepare_source, resolve_query=resolve_graph,
+                    phase=getattr(trace, 'phase', nullcontext),
+                    source_phase='build_native_source_authority', query_phase='build_native_statement_query',
                     allow_selective=self.allow_selective,
                 )
                 if context is None:
@@ -155,15 +158,18 @@ class PendingBuildSourcePreparation:
             if fresh is not False:
                 raise ValueError('Pending reopening cannot create new source authority')
             adapter.turn = turn
-        trace = getattr(adapter, "trace", None)
         with trace.measure_host_work("pending_build_source_handoff") if trace is not None else nullcontext():
             if len(prepared) != 1:
                 raise ValueError('Pending source requires its one checked preparation result')
             context, authority, query_context, query = prepared[0]
             if observed_build_source(adapter._broker_receipt(), adapter._broker_execution()) != (authority, query):
                 raise ValueError('Pending host contexts differ from the admitted authority and query')
-            adapter.native_corpus_context, adapter.native_source_authority = context, authority
-            adapter.native_query_context, adapter.native_query = query_context, query
+            if stored is None:
+                publish_prepared_source_and_graph(adapter, context=query_context, query=query,
+                    source=context, authority=authority)
+            else:
+                adapter.native_corpus_context, adapter.native_source_authority = context, authority
+                adapter.native_query_context, adapter.native_query = query_context, query
         if stored is None:
             with trace.measure_host_work("pending_build_discovery_publication") if trace is not None else nullcontext():
                 observe_native_discovery(query, context=query_context)

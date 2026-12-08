@@ -12,6 +12,7 @@ from application_state.agent_conversation import AgentConversationService, types
 from apps.live_control_server.services import agent_turn_service as owner
 from apps.live_control_server.services.plan_jev_dispatch import PlanJevDispatch, request_budget
 from apps.live_control_server.services.plan_source_turn import prepare
+from tests.source_graph_preparation_checks import shared_preparation_work
 from tests.test_agent_turn_service import _pinned_plan_request, _pinned_plan_work
 from tests.test_native_corpus_source_access import lane, admit, GM, BODY  # noqa: F401
 
@@ -1315,3 +1316,12 @@ def test_ordinary_http_retained_uncertain_graph_need_delivers_replayable_clarifi
         assert [row['assistant_text'] for row in history['turns']] == [GRAPH_NEED_CLARIFICATION_QUESTION, 'Lantern Quay.']
         assert any(GRAPH_NEED_CLARIFICATION_QUESTION in json.dumps(call) for call in choices.calls)
     assert len(calls) == 2
+
+
+@pytest.mark.parametrize('source_adapter', [
+    {'unique_world': True, 'graph_required': True, 'sources': [('first', HTTP_BODY)]},
+], indirect=True)
+def test_prep_source_preparation_work_bound(source_adapter, lane, tmp_path, monkeypatch,
+                                            application_state_dsn, shared_preparation_work):
+    test_ordinary_http_plan_source_answer_uses_published_graph_authority(source_adapter, lane, monkeypatch, tmp_path, True, True, application_state_dsn)
+    shared_preparation_work('_transition_plan_graph_need')

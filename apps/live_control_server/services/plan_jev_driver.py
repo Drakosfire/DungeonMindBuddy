@@ -275,6 +275,7 @@ class PlanJevDriver:
             NativePlaySourceSettledV1, NativePlaySourceStartedV1,
         )
         from .agent_turn_service import _require_fresh_execution_append
+        from .plan_source_turn import publish_prepared_source_and_graph
 
         adapter = self.adapter
         fence = adapter.fence
@@ -304,8 +305,7 @@ class PlanJevDriver:
         adapter.turn = _require_fresh_execution_append(
             fence.append("record_play_source_preparation", "event", settlement))
         observe_native_discovery(query, context=context)
-        adapter.native_query_context, adapter.native_query = context, query
-        adapter.native_corpus_context, adapter.native_source_authority = source, authority
+        publish_prepared_source_and_graph(adapter, context=context, query=query, source=source, authority=authority)
 
     def _apply_admitted(self, dispatch, selected):
         measure = getattr(getattr(self.adapter, "trace", None), "measure_retrieval_interval", nullcontext)
@@ -327,7 +327,8 @@ class PlanJevDriver:
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
         if type(admitted) is NativePlayIntentSelectedV1 and selected.operation != 'finish_retrieval':
-            self.adapter.turn = self.adapter.fence.finish_shared_opening()
+            if selected.operation != 'discover_more' or self.adapter.request.authored_references:
+                self.adapter.turn = self.adapter.fence.finish_shared_opening()
         if (type(admitted) is NativePlayIntentSelectedV1 and not admitted.defers_source_reads
                 and self.adapter.request.authored_references):
             from .native_authored_references import acquire
@@ -342,6 +343,7 @@ class PlanJevDriver:
 
             if type(dispatch.parent) is NativePlayIntentDecisionInputV1:
                 self._prepare_play_source(admitted)
+                self.adapter.turn = self.adapter.fence.finish_shared_opening()
                 return
             if self.discovered: raise ValueError("Plan discovery cannot repeat the same query")
             self.discovered = True
