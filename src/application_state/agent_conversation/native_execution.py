@@ -728,7 +728,7 @@ BuildPendingPrefixEventV1 = Annotated[
     | NativeBuildSourceSettledV1 | BuildAppPageCatalogObservedV1 | t.BuildPriorBodyEvidenceAdmittedV3
     | NativeRetrievalAuthorizedV1 | NativeRetrievalSelectedV1 | NativeRetrievalSelectedV2 | NativeReadBatchConcludedV1
     | t.NativeDirectSourceAuthorizedV1 | t.NativeDirectSourceObservedV1
-    | t.NativeBodySearchAuthorizedV1 | t.NativeBodySearchObservedV1
+    | t.NativeBodySearchAuthorizedV1 | t.NativeInitialSourceSearchAuthorizedV1 | t.NativeBodySearchObservedV1
     | t.NativeBodyReadAuthorizedV1 | t.NativeBodyReadObservedV1
     | t.NativePlanStatementReadAuthorizedV1 | t.NativePlanStatementReadObservedV1
     | t.NativePlanAssertionReadAuthorizedV1 | t.NativePlanAssertionReadObservedV1
@@ -743,7 +743,7 @@ _PENDING_READ_SUFFIX = TypeAdapter(list[BuildPendingPrefixEventV1])
 _SHARED_READ_SUFFIX = TypeAdapter(list[SurfaceNativeEvent])
 _SOURCE_ONLY_READ_EVENTS = (
     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-    t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+    t.NativeBodySearchAuthorizedV1, t.NativeInitialSourceSearchAuthorizedV1, t.NativeBodySearchObservedV1,
     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
 )
 
@@ -948,7 +948,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             settled = True
         elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                 t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-                t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                t.NativeBodySearchAuthorizedV1, t.NativeInitialSourceSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                 t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                 t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                 t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,
@@ -993,7 +993,7 @@ class SurfaceNativeExecutionV1(Strict):
                     NativeBuildSourceSettledV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
                     NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
                     t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
-                    t.NativeBodySearchAuthorizedV1, t.NativeBodySearchObservedV1,
+                    t.NativeBodySearchAuthorizedV1, t.NativeInitialSourceSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                     t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                     t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
                     t.NativePlanAssertionReadAuthorizedV1, t.NativePlanAssertionReadObservedV1,

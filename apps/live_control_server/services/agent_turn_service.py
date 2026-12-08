@@ -2034,6 +2034,7 @@ class _ClaimFence:
                             "authorize_native_direct_sources", "observe_native_direct_sources",
                             "authorize_native_body_reads", "observe_native_body_reads",
                             "authorize_native_body_search", "observe_native_body_search",
+                            "authorize_initial_native_source_search",
                             "authorize_pending_native_read", "observe_pending_native_read",
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
                             "admit_pending_build_prior_body_evidence",

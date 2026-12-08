@@ -5140,12 +5140,16 @@ def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
     assert not any(isinstance(event, t.RelatedPageRead) for event in case.turn.graph_context_execution.events)
 
 
-@pytest.mark.parametrize('outcome', ['complete', 'second-page-unavailable', 'interrupted', 'revoked'])
+@pytest.mark.parametrize('outcome', ['complete', 'second-page-unavailable', 'interrupted', 'revoked', 'initial-interrupted'])
 def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state_dsn, tmp_path, monkeypatch, outcome):
     import psycopg
 
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
-    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1
+    from application_state.agent_conversation.native_corpus import (
+        NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1, NativeBodySearchObservedV1,
+        NativeInitialSourceSearchAuthorizedV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source
     from apps.live_control_server.services import agent_turn_trace, build_related_pages
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
@@ -5157,6 +5161,21 @@ def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state
     select = NativeBodyNavigation.select
     open_body = native_corpus_source.read_native_corpus_member
     access = PendingBuildWorldAccess.__call__
+    capture_search = NativeBodyNavigation._capture_search
+    initial_reads = []
+
+    def check_initial_grant(navigation, grant, world_id, context):
+        current = navigation.adapter.fence.turn
+        durable = navigation.adapter.service.inspect_turn(world_id=world_id, turn_id=current.turn_id)
+        assert type(grant) is NativeInitialSourceSearchAuthorizedV1
+        assert durable.graph_context_execution.events[-1] == grant
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE NOWAIT',
+                (current.turn_id,)).fetchone() == (current.turn_id,)
+        initial_reads.append(grant.event_id)
+        if outcome == 'initial-interrupted':
+            raise RuntimeError('Injected stop after the initial discovery grant')
+        return capture_search(navigation, grant, world_id, context)
 
     def read_page(pointer):
         pages.append(pointer.document_id)
@@ -5199,6 +5218,7 @@ def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state
 
     monkeypatch.setattr(build_related_pages, 'materialize', read_page)
     monkeypatch.setattr(PendingBuildWorldAccess, '__call__', check_access)
+    monkeypatch.setattr(NativeBodyNavigation, '_capture_search', check_initial_grant)
     monkeypatch.setattr(NativeBodyNavigation, 'select', check_grants)
     monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', check_lock_before_core)
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
@@ -5212,9 +5232,35 @@ def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state
     observations = [event for event in events if type(event) is NativeBodyReadObservedV1]
     scopes = [row for trace in traces for row in trace.get('app_storage', ())]
     assert all(row['operation'] != 'authorize_native_body_reads' for row in scopes)
+    initial, = [event for event in events if type(event) is NativeInitialSourceSearchAuthorizedV1]
+    assert initial_reads == [initial.event_id]
+    if outcome == 'initial-interrupted':
+        assert case.response.status_code == 503 and not case.writer.calls and not reads and not grants
+        assert not any(type(event) in (NativeBodySearchObservedV1, NativeRetrievalAuthorizedV1) for event in events)
+        before = len(case.decisions.calls)
+        assert case.client.post('/api/live/agent/turn', json=case.request).status_code == 409
+        assert len(case.decisions.calls) == before and initial_reads == [initial.event_id]
+        return
+    discovery, = [event for event in events if type(event) is NativeBodySearchObservedV1]
+    ballot, = [event for event in events if type(event) is NativeRetrievalAuthorizedV1]
+    assert discovery.authorization_event_id == initial.event_id
+    assert initial.sequence < discovery.sequence < ballot.sequence
     if outcome == 'complete':
         assert case.response.status_code == 200 and opened == issued == [case.turn.turn_id]
         assert len(reads) == 2 and len(grants) == len(observations) == 1
+        from hashlib import sha256
+
+        passage, = observations
+        citation_index, = [index for index, citation in enumerate(case.turn.completion.native_body_citations)
+                           if citation.read_event_id == passage.event_id]
+        prefix = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}'
+        citation = case.client.get(f'{prefix}/native-body-excerpts/{citation_index}')
+        assert citation.status_code == 200, citation.text
+        assert sha256(citation.json()['content'].encode()).hexdigest() == passage.excerpt.excerpt_sha256
+        for page in reads:
+            citation = case.client.get(f'{prefix}/related-pages/{page.read_id}')
+            assert citation.status_code == 200, citation.text
+            assert citation.json()['markdown'] == page.markdown
         return
     assert case.response.status_code == 503 and not case.writer.calls and not opened and not observations
     if outcome == 'interrupted':
