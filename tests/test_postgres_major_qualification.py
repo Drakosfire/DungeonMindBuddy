@@ -135,7 +135,7 @@ class RestoreAdaptationTests(unittest.TestCase):
             self.assertIn("failed app runs: 1", report)
             self.assertIn("APP-STATE service matrix complete (3 repeats at 1/8/32 clients): no", report)
             self.assertIn("Synthetic fixture restore parity complete: no", report)
-            self.assertIn("aggregate identities across its four tables", report)
+            self.assertIn("inspect the originating harness for the tables it covered", report)
             self.assertIn("Conversation lifecycle matrix complete (3 repeats at 1/8/32 clients): no", report)
             self.assertIn("Shared-World contention matrix complete (3 repeats per engine): no", report)
 

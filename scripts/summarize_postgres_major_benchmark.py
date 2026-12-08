@@ -348,7 +348,7 @@ def _summarize(directory: Path) -> str:
             f"| {row.get('event', 'NA')} | {row.get('dump_ms', 'NA')} | {row.get('restore_ms', 'NA')} | {row.get('dump_bytes', 'NA')} | `{row.get('dump_sha256', 'NA')}` |"
         )
 
-    lines.extend(["", "## Synthetic fixture restore parity", "", "The pgbench result compares aggregate identities across its four tables; it is not a row-by-row fingerprint. APP-STATE uses a separate synthetic Plan fingerprint.", "", "| Dataset | Source | Target | Result | Fingerprint |", "|---|---:|---:|---|---|"])
+    lines.extend(["", "## Synthetic fixture restore parity", "", "The pgbench result is an aggregate identity check, not a row-by-row fingerprint; inspect the originating harness for the tables it covered. APP-STATE uses a separate synthetic Plan fingerprint.", "", "| Dataset | Source | Target | Result | Fingerprint |", "|---|---:|---:|---|---|"])
     for row in parities:
         lines.append(
             f"| {row.get('dataset', 'NA')} | PG{row.get('source_major', 'NA')} | PG{row.get('target_major', 'NA')} | {row.get('result', 'NA')} | `{row.get('fingerprint', 'NA')}` |"
