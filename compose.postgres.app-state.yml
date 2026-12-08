@@ -10,7 +10,7 @@
 #
 # Durability contract:
 #   - Data lives in the operator-selected external PG19 volume, never tmpfs.
-#   - Ordinary `docker compose -f compose.postgres.app-state.yml down` and
+#   - `docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml down` and
 #     container replacement do NOT delete the volume.
 #   - Compose does not create or remove this external volume. Removing it
 #     explicitly destroys the authority and is never an ordinary stop action.
@@ -27,8 +27,9 @@
 #
 # Image is pinned by digest. PostgreSQL 19 stores PGDATA below /var/lib/postgresql.
 
-# A dedicated project prevents orphan cleanup in this stack from removing a
-# Compose-managed legacy PG16 service in the old project.
+# The default project is distinct from the legacy PG16 project. Ambient
+# COMPOSE_PROJECT_NAME can override this default; always use the explicit -p
+# shown above after checking the old server's project identity.
 name: dungeonbuddy-app-state-pg19
 
 services:

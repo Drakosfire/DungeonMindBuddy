@@ -32,7 +32,9 @@ The APP-STATE Compose file uses the fixed container `dungeonbuddy-app-state-pg19
 loopback port `54332`, and the external volume named by the required
 `DMB_APP_STATE_PG19_VOLUME` variable. Set it only after verifying the exact
 authority volume; do not persist it in `.env`. A different Compose project
-name still refers to the same container and selected volume. For a restore
+name still refers to the same container and selected volume, and can cause
+orphan cleanup in another project. Use the explicit `-p` in the commands;
+ambient `COMPOSE_PROJECT_NAME` can override the file's default. For a restore
 rehearsal or isolated parallel dogfood, provision a
 [second clean target](#restore-into-a-second-clean-target-recovery-witness)
 with a separate DSN. Before any migration or restore, check the host, port,
