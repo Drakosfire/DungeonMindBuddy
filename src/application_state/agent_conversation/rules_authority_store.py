@@ -135,6 +135,17 @@ def load_turn_rules_locked(conn, turn):
     return record
 
 
+def native_batch_rules_settled_locked(conn, turn):
+    """Prove that the current Turn has no outstanding Rules read."""
+    record = load_turn_rules_locked(conn, turn)
+    if record is None:
+        return True
+    events = record.execution.events
+    calls = {event.call_id for event in events if isinstance(event, RulesToolAuthorizedV1)}
+    observed = {event.call_id for event in events if isinstance(event, RulesQueryObservedV1)}
+    return calls == observed
+
+
 def close_unused_locked(conn, turn):
     record = load_turn_rules_locked(conn, turn)
     if record is None or record.execution.state == "unused":

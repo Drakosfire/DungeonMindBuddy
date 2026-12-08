@@ -268,9 +268,15 @@ def test_initial_source_discovery_commits_before_first_retrieval_without_body_ex
         assert 'Unselected private context.' not in str(prepared.state)
 
 
-@pytest.mark.parametrize('interrupted', [False, True])
+@pytest.mark.parametrize(('interrupted', 'rules_state'), [
+    pytest.param(None, None, id='complete'),
+    pytest.param('after-grant', None, id='after-grant'),
+    pytest.param('during-read', None, id='during-read'),
+    pytest.param(None, 'settled', id='settled-rules'),
+    pytest.param(None, 'unresolved', id='unresolved-rules'),
+])
 def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_closure(
-        application_state_dsn, lane, monkeypatch, record_property, interrupted, request):
+        application_state_dsn, lane, monkeypatch, record_property, interrupted, rules_state, request):
     from tests.test_surface_native_writer import body_case, BODY
     from tests.test_native_corpus_source_access import GM
     from apps.live_control_server.integrations.dungeonmind import native_corpus_source as core
@@ -285,18 +291,34 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
     captures = []
     active = []
     original = core.read_native_corpus_member
-    def read_once(**kwargs):
+    def check_grant():
+        import psycopg
+
         adapter = active[0]
         durable = AgentConversationService().inspect_turn(world_id=adapter.world_id,
             turn_id=adapter.fence.turn.turn_id)
         grants = [e for e in durable.graph_context_execution.events if type(e) is NativeBodyReadAuthorizedV1]
         assert len(grants) == 2 and grants[1].sequence == grants[0].sequence + 1
         assert not any(type(e) is NativeBodyReadObservedV1 for e in durable.graph_context_execution.events)
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE NOWAIT',
+                (durable.turn_id,)).fetchone() == (durable.turn_id,)
+
+    def read_once(**kwargs):
+        check_grant()
         captures.append(kwargs['member'])
-        if interrupted:
+        if interrupted == 'during-read':
             raise RuntimeError('synthetic unknown physical group capture')
         return original(**kwargs)
     monkeypatch.setattr(core, 'read_native_corpus_member', read_once)
+    if interrupted == 'after-grant':
+        from apps.live_control_server.services import native_retrieval_activity
+
+        def stop_before_first_open(_group):
+            check_grant()
+            raise RuntimeError('synthetic unknown physical group capture before Core entry')
+
+        monkeypatch.setattr(native_retrieval_activity, 'observed_native_source_reads', stop_before_first_open)
     def make_fence(service, turn):
         fence = _ClaimFence(service, turn)
         request.addfinalizer(fence.stop)
@@ -308,9 +330,32 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
             return tuple(c for c in driver.offered() if c.handle.startswith('native-body:'))
     def acquire(case):
         from time import perf_counter
-        with host(case, source_context=source, expected_claim_error=RuntimeError if interrupted else None) as adapter:
+        # Core capture runs outside the claim owner. The unresolved grant prevents a second read.
+        with host(case, source_context=source,
+                  expected_claim_error=ApplicationStateValidationError if rules_state == 'unresolved' else None) as adapter:
             active[:] = [adapter]
             assert adapter.fence.renewer._session is not None
+            if rules_state:
+                from tests.application_state.test_surface_native_writers import open_rules
+
+                def stage_rules():
+                    record = open_rules(case)
+                    if rules_state == 'unresolved':
+                        from psycopg.types.json import Jsonb
+                        from application_state.agent_conversation.rules_authority_store import load_turn_rules_locked
+                        from tests.application_state.test_rules_authority_store import authorization
+
+                        # Seed a pending Rules read independently of the passage-only ballot.
+                        payload = record.execution.model_dump(mode='json', by_alias=True)
+                        payload['events'] = [authorization(case.scope).model_dump(mode='json', by_alias=True)]
+                        payload['budget_use'].update(calls=1, distinct_questions=1)
+                        with case.service._transaction(application_state_dsn) as conn:
+                            assert conn.execute('UPDATE agent.turn_rules_execution SET payload=%s, revision=revision+1 '
+                                'WHERE turn_id=%s AND product_attempt=%s AND revision=%s',
+                                (Jsonb(payload), case.turn.turn_id, case.turn.attempt, record.revision)).rowcount == 1
+                            case.rules = load_turn_rules_locked(conn, case.turn)
+
+                adapter.fence.rules_checkpoint(stage_rules, lambda: case.rules)
             before_revision = adapter.fence.turn.revision
             started = perf_counter()
             driver = PlanJevDriver(adapter)
@@ -329,25 +374,33 @@ def test_actual_sdk_selects_multiple_extents_with_one_core_capture_and_complete_
                 with pytest.raises((ValueError, ApplicationStateError)):
                     driver.native_sources.select(handles)
                 return
+            if rules_state == 'unresolved':
+                with pytest.raises(ApplicationStateValidationError, match='unresolved Rules read'):
+                    driver.apply(dispatch)
+                return
             driver.apply(dispatch)
             elapsed_ms = (perf_counter() - started) * 1000
-            assert adapter.fence.turn.revision - before_revision == 3 and driver.finished
+            assert adapter.fence.turn.revision - before_revision == 2 and driver.finished
             record_property('ordinary_selection_complete_owner_elapsed_ms', elapsed_ms)
             record_property('source_grant_observation_commits', 2)
-            record_property('closure_commits', 1)
+            record_property('closure_commits', 0)
             record_property('physical_core_captures', len(captures))
     case = sdk_case(application_state_dsn, context_record=(context, record), native='current',
         readonly_session=True, post_read_plan='finish_if_selected_reads_succeed',
         acquisitions=((offered, acquire),), include_final_decision=False,
         question='What do the source and the other scene say about the check?', fence_factory=make_fence)
-    assert len(captures) == 1 and len(case.sent) == 2
+    assert len(captures) == (0 if interrupted == 'after-grant' else 1) and len(case.sent) == 2
     turn = case.turn
     conclusions = [e for e in turn.graph_context_execution.events if e.kind == 'native_read_batch_concluded_v1']
     closure = selected_read_closure(turn.graph_context_receipt, turn.graph_context_execution,
         current_selection(turn).event_id, before_sequence=conclusions[0].sequence if conclusions else None)
     if interrupted:
-        assert closure is None
+        assert closure is None and not conclusions
         assert not any(type(e) is NativeBodyReadObservedV1 for e in turn.graph_context_execution.events)
+        assert case.service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn
+        return
+    if rules_state == 'unresolved':
+        assert not conclusions and closure is not None and len(closure) == 2
         assert case.service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id) == turn
         return
     assert closure is not None and len(closure) == 2
