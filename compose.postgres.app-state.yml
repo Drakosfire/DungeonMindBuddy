@@ -5,11 +5,12 @@
 #
 #   127.0.0.1:54329  dungeonmind-postgres-dev        DungeonMind dev, tmpfs, NOT durable
 #   127.0.0.1:54330  dungeonmind-postgres-authority  DungeonMind durable World authority
-#   127.0.0.1:54331  dungeonbuddy-app-state          THIS FILE — Buddy durable APP-STATE
+#   127.0.0.1:54331  dungeonbuddy-app-state          retained shared PG16 server
+#   127.0.0.1:54332  dungeonbuddy-app-state-pg19     THIS FILE — Buddy APP-STATE
 #
 # Durability contract:
 #   - Data lives in the operator-selected external PG19 volume, never tmpfs.
-#   - Ordinary `docker compose -f compose.postgres.app-state.yml down` and
+#   - `docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml down` and
 #     container replacement do NOT delete the volume.
 #   - Compose does not create or remove this external volume. Removing it
 #     explicitly destroys the authority and is never an ordinary stop action.
@@ -26,10 +27,17 @@
 #
 # Image is pinned by digest. PostgreSQL 19 stores PGDATA below /var/lib/postgresql.
 
+# The default project is distinct from the legacy PG16 project. Ambient
+# COMPOSE_PROJECT_NAME can override this default; always use the explicit -p
+# shown above after checking the old server's project identity.
+name: dungeonbuddy-app-state-pg19
+
 services:
-  app-state-postgres:
+  # Keep a distinct Compose service identity as well as a distinct container
+  # name, so `up` does not recreate a Compose-managed shared PG16 service.
+  app-state-postgres-pg19:
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
-    container_name: dungeonbuddy-app-state
+    container_name: dungeonbuddy-app-state-pg19
     environment:
       POSTGRES_DB: dungeonbuddy_application_state
       POSTGRES_USER: buddy
@@ -38,7 +46,7 @@ services:
       # non-local posture. Never commit a secret-bearing DSN.
       POSTGRES_PASSWORD: ${DUNGEONBUDDY_APP_STATE_POSTGRES_PASSWORD:-buddy-local-dev}
     ports:
-      - "127.0.0.1:54331:5432"
+      - "127.0.0.1:54332:5432"
     volumes:
       - dungeonbuddy_app_state_pg19_data:/var/lib/postgresql
     healthcheck:
