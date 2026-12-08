@@ -290,3 +290,21 @@ def acquire_plan_page(adapter, pointer, selection):
     adapter.turn = _require_fresh_execution_append(adapter.fence.append('record_build_related_pages',
         'event', read, materializer=lambda: materialize(pointer)))
     return read
+
+
+def acquire_plan_pages_with_passages(adapter, pointers, selection, following_passage_handles):
+    """Return only the passage grants from the acknowledged Prep batch."""
+    from application_state.agent_conversation.native_reads import following_passage_grants
+    from .agent_turn_service import _require_fresh_execution_append
+
+    requests = tuple((page.document_id, uuid4(), uuid4()) for page in pointers)
+    updated, fresh, failure = adapter.fence.commit('read_plan_saved_pages_with_passages',
+        selection_event_id=selection.event_id, requests=requests, following_passage_handles=following_passage_handles)
+    if failure is not None:
+        if fresh:
+            adapter.turn = updated
+        raise failure
+    adapter.turn = _require_fresh_execution_append((updated, fresh))
+    events = updated.graph_context_execution.events
+    last = next(event for event in reversed(events) if event.event_id == requests[-1][1])
+    return following_passage_grants(events, last)

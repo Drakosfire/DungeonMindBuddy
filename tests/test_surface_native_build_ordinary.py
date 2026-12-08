@@ -5140,6 +5140,93 @@ def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
     assert not any(isinstance(event, t.RelatedPageRead) for event in case.turn.graph_context_execution.events)
 
 
+@pytest.mark.parametrize('outcome', ['complete', 'second-page-unavailable', 'interrupted', 'revoked'])
+def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state_dsn, tmp_path, monkeypatch, outcome):
+    import psycopg
+
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from application_state.agent_conversation.native_corpus import NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1
+    from apps.live_control_server.integrations.dungeonmind import native_corpus_source
+    from apps.live_control_server.services import agent_turn_trace, build_related_pages
+    from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+
+    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    traces, pages, issued, opened = [], [], [], []
+    monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
+    materialize = build_related_pages.materialize
+    select = NativeBodyNavigation.select
+    open_body = native_corpus_source.read_native_corpus_member
+    access = PendingBuildWorldAccess.__call__
+
+    def read_page(pointer):
+        pages.append(pointer.document_id)
+        if outcome == 'second-page-unavailable' and len(pages) == 2:
+            raise ValueError('Second selected page revision unavailable')
+        return materialize(pointer)
+
+    def check_access(owner, conn, turn, selected_pages):
+        if outcome == 'revoked' and len(pages) == 2 and selected_pages:
+            return False
+        return access(owner, conn, turn, selected_pages)
+
+    def check_grants(navigation, handles, *, admitted_passages=(), **fields):
+        if handles[0].startswith('native-body:'):
+            assert admitted_passages
+            current = navigation.adapter.fence.turn
+            durable = navigation.adapter.service.inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
+            events = durable.graph_context_execution.events
+            start = len(events) - len(admitted_passages)
+            assert tuple(events[start:]) == admitted_passages
+            assert [event.page.document_id for event in events[start-2:start]] == pages
+            issued.append(durable.turn_id)
+            if outcome == 'interrupted':
+                raise RuntimeError('Injected stop after the combined commit')
+        if admitted_passages:
+            fields['admitted_passages'] = admitted_passages
+        return select(navigation, handles, **fields)
+
+    def check_lock_before_core(**fields):
+        turn_id, = issued
+        with psycopg.connect(application_state_dsn) as conn:
+            assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE NOWAIT',
+                (turn_id,)).fetchone() == (turn_id,)
+        opened.append(turn_id)
+        return open_body(**fields)
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    monkeypatch.setattr(build_related_pages, 'materialize', read_page)
+    monkeypatch.setattr(PendingBuildWorldAccess, '__call__', check_access)
+    monkeypatch.setattr(NativeBodyNavigation, 'select', check_grants)
+    monkeypatch.setattr(native_corpus_source, 'read_native_corpus_member', check_lock_before_core)
+    case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False,
+        requested_work='discuss', read_optional_page=True, native_body='direct_support',
+        direct_source='lexical-then-page-and-passage', finish_after_reads=True,
+        capture_pending=True, cite_optional_page=True, dispatch=send,
+        extra_optional_pages=(('Optional inventory', 'Two plates.'),))
+    events = case.turn.graph_context_execution.events
+    reads = [event for event in events if type(event) is t.RelatedPageRead]
+    grants = [event for event in events if type(event) is NativeBodyReadAuthorizedV1]
+    observations = [event for event in events if type(event) is NativeBodyReadObservedV1]
+    scopes = [row for trace in traces for row in trace.get('app_storage', ())]
+    assert all(row['operation'] != 'authorize_native_body_reads' for row in scopes)
+    if outcome == 'complete':
+        assert case.response.status_code == 200 and opened == issued == [case.turn.turn_id]
+        assert len(reads) == 2 and len(grants) == len(observations) == 1
+        return
+    assert case.response.status_code == 503 and not case.writer.calls and not opened and not observations
+    if outcome == 'interrupted':
+        assert len(reads) == 2 and len(grants) == 1 and issued == [case.turn.turn_id]
+        before = len(case.decisions.calls)
+        retry = case.client.post('/api/live/agent/turn', json=case.request)
+        assert retry.status_code == 409 and len(case.decisions.calls) == before
+        assert issued == [case.turn.turn_id] and len(pages) == 2
+    else:
+        assert len(reads) == int(outcome == 'second-page-unavailable') and not grants and not issued
+
+
 def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import plan_source_turn
 
@@ -6345,6 +6432,15 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
                     return await run(fresh, **arguments)
 
         if boundary == 'partial':
+            # Exercise recovery from a page-only committed prefix, where the
+            # passage grant has not yet been issued.
+            read_pages = AgentConversationService.read_pending_app_pages
+
+            def settle_pages_only(service, *args, **fields):
+                fields.pop('following_passage_handles', None)
+                return read_pages(service, *args, **fields)
+
+            monkeypatch.setattr(AgentConversationService, 'read_pending_app_pages', settle_pages_only)
             monkeypatch.setattr(NativeBodyNavigation, 'select', stop_after_page)
         else:
             monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', stop_after_commit)
