@@ -1,9 +1,9 @@
 # Buddy production APP-STATE: PostgreSQL 16 to 19
 
 **Status: DRAFT. Do not execute a production cutover from this document.**
-The production-specific Actions transport, write fence, root-owned release
-policy bootstrap, complete operator rehearsal, independent approvals and
-post-cutover recovery path still need qualification. This draft records the required
+The production write-quiescence procedure, complete transfer rehearsal,
+independent approvals and post-cutover recovery path still need qualification.
+This draft records the required
 boundary; it is not a replacement for the
 [production deployment runbook](RUNBOOK-buddy-production-deployment.md).
 
@@ -19,21 +19,19 @@ after new PG19 writes without a data-preserving recovery.
    local-upgrade slices. Verify local migration and durable recovery with the
    actual local authority. Record exact reviewed release, recovery image and
    database image IDs, checks, owners and rollback window.
-2. Use the existing production Actions workflow, protected environment and
-   shared deployment lock. A new reviewed, sealed and qualified Actions/host
-   procedure is required for this database cutover; the existing image-only
-   deployment command does not itself establish a database write fence or
-   switch. It must not accept arbitrary remote code, paths or credentials.
-   Do not improvise a direct SSH switch around that boundary.
+2. Use the host-run database-change procedure in the production deployment
+   runbook, and coordinate with the existing shared deployment lock. Prepare
+   and rehearse the exact commands for stopping writers, checking admission,
+   taking the final backup, restoring the target and switching the protected
+   APP-STATE configuration. The image-only Actions command does not perform
+   these database operations. A new Actions transport is not a prerequisite
+   if the reviewed host-run procedure and required host access are available.
 3. The reusable App-fence policy pins the source PostgreSQL image, version and
-   container. Prepare and independently review a PG19-compatible root-owned
-   bootstrap and policy, preserving the old program and sealed packets. The
-   existing installer refuses a different policy under an existing operator
-   source hash. The established production operator installs and verifies the
-   reviewed bootstrap under the shared lock; requalify its PG19 backup and
-   isolated restore path. Do not bypass a stale PG16 policy or overwrite its
-   fixed program in place. Coordinate the policy transition with database
-   cutover and rollback before scheduling the window.
+   container. Preserve its existing program and sealed packets; a PG16 policy
+   cannot be treated as PG19-qualified. Qualify the PG19 backup and restore
+   path used for this cutover. Before any later use of the reusable App-fence
+   operator against PG19, its established owner must install and qualify a
+   compatible policy; do not overwrite or bypass the fixed PG16 policy.
 4. Inventory the current serving image and source, APP-STATE and WorldGraph
    endpoints, source server, APP schema, locale/encoding, extensions, roles,
    credentials, grants, database ACLs, active sessions and all writers. Verify
@@ -75,7 +73,7 @@ continues serving until the separately qualified write fence is established.
 
 ## Fenced transfer and acceptance
 
-1. Under the approved Actions operation and shared lock, drain Buddy and fence
+1. Under the reviewed host procedure and shared lock, drain Buddy and fence
    every APP-STATE writer and privileged schema change for the full transfer.
    Account for runtime, migrator and administrator access and supervise the
    fence; do not assume stopping one container excludes all writers. Preserve
@@ -102,7 +100,7 @@ continues serving until the separately qualified write fence is established.
    differences. Check relevant settings, run `ANALYZE`, and validate the
    restricted runtime role's allowed and denied operations. Confirm the source
    is still quiescent and WorldGraph remains on its original server.
-5. Through the reviewed Actions operation, change only Buddy's protected
+5. Through the reviewed host procedure, change only Buddy's protected
    APP-STATE connection to the verified PG19 authority, preserving its
    WorldGraph connection and all other release configuration. Verify the
    selected serving image and schema compatibility, PG19 version and volume,
