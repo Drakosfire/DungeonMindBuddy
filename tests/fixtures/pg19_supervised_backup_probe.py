@@ -32,6 +32,29 @@ for host in sys.argv[1:]:
                     try: SupervisedBackup(bad_dsn,identity,'buddy_pg19_backup_test_1234')
                     except BackupFailure: pass
                     else: raise RuntimeError('ambiguous source DSN accepted')
+                # Sequence locking must not invoke arbitrary DDL event-trigger code.
+                with connect('app_state',autocommit=True) as event_setup:
+                    event_setup.execute("CREATE FUNCTION public.event_probe() RETURNS event_trigger LANGUAGE plpgsql AS $$ BEGIN NULL; END $$")
+                    event_setup.execute("CREATE EVENT TRIGGER pg19_event_probe ON ddl_command_end EXECUTE FUNCTION public.event_probe()")
+                try:
+                    try: SupervisedBackup(dsn,identity,'buddy_pg19_event_test_1234',start_timeout=30).start()
+                    except BackupFailure as error:
+                        if 'event triggers' not in str(error): raise
+                    else: raise RuntimeError('enabled event trigger accepted')
+                finally:
+                    with connect('app_state',autocommit=True) as event_setup:
+                        event_setup.execute('DROP EVENT TRIGGER pg19_event_probe')
+                        event_setup.execute('DROP FUNCTION public.event_probe()')
+                with connect('app_state',autocommit=True) as blob_setup:
+                    blob_oid=blob_setup.execute('SELECT lo_create(0)').fetchone()[0]
+                try:
+                    try: SupervisedBackup(dsn,identity,'buddy_pg19_blob_test_1234',start_timeout=30).start()
+                    except BackupFailure as error:
+                        if 'large objects' not in str(error): raise
+                    else: raise RuntimeError('large objects accepted')
+                finally:
+                    with connect('app_state',autocommit=True) as blob_setup:
+                        blob_setup.execute('SELECT lo_unlink(%s)',(blob_oid,))
                 session=SupervisedBackup(dsn,identity,'buddy_pg19_backup_test_1234',start_timeout=120,heartbeat_timeout=5,heartbeat_interval=.1)
                 os.environ['PGOPTIONS']='-c default_transaction_read_only=on'
                 try:
@@ -44,7 +67,9 @@ for host in sys.argv[1:]:
                             else: raise RuntimeError('unsupported helper accepted')
                     sha=session.backup(out/'authority.dump',timeout=120);session.check()
                     assert (out/'authority.dump.sha256').read_text().split()[0]==sha
-                    assert all((out/x).stat().st_mode & 0o777 == 0o600 for x in ('authority.dump','authority.dump.sha256','authority.dump.fingerprint.json'))
+                    marker=json.loads((out/'authority.dump.accepted.json').read_text())
+                    assert marker=={'schema':'buddy_pg19_supervised_backup_v1','archive':'authority.dump','sha256':sha}
+                    assert all((out/x).stat().st_mode & 0o777 == 0o600 for x in ('authority.dump','authority.dump.sha256','authority.dump.fingerprint.json','authority.dump.accepted.json'))
                     del os.environ['PGOPTIONS']
                     result=restore_authority(target_dsn=target,source_dsn=dsn,backup_path=out/'authority.dump',timeout_seconds=120)
                     assert result.ready; session.check()
@@ -129,6 +154,58 @@ for host in sys.argv[1:]:
                     if any((out/name).exists() for name in ('fake-success.dump','fake-success.dump.sha256','fake-success.dump.fingerprint.json')): raise RuntimeError('fake backup was published')
                 finally:
                     os.environ['PATH']=old_path;failing.close()
+                # A crash after the archive link must not leave an acceptance marker.
+                crash_code='''import json,os,signal,sys
+from lock_holder import SourceIdentity
+import supervised_backup as module
+i=SourceIdentity(**json.loads(sys.argv[2]))
+s=module.SupervisedBackup(sys.argv[1],i,'buddy_pg19_publish_crash_1234',start_timeout=120,heartbeat_timeout=3,heartbeat_interval=.05).start()
+original=module.os.link
+def crash_after_archive(source,destination,**kwargs):
+    original(source,destination,**kwargs)
+    if str(destination)==sys.argv[3]: os.kill(os.getpid(),signal.SIGKILL)
+module.os.link=crash_after_archive
+s.backup(sys.argv[3],timeout=120)
+'''
+                from dataclasses import asdict
+                crash=subprocess.run([sys.executable,'-c',crash_code,dsn,json.dumps(asdict(identity)),str(out/'publish-crash.dump')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,timeout=150)
+                if crash.returncode != -signal.SIGKILL: raise RuntimeError('publication crash was not injected: '+crash.stderr)
+                if not (out/'publish-crash.dump').exists() or (out/'publish-crash.dump.accepted.json').exists(): raise RuntimeError('publication crash acceptance boundary failed')
+                deadline=time.monotonic()+8
+                while time.monotonic()<deadline:
+                    if not control.execute("SELECT count(*) FROM pg_stat_activity WHERE datname='app_state' AND application_name IN ('buddy_pg19_holder','buddy_pg19_observer')").fetchone()[0]: break
+                    time.sleep(.05)
+                else: raise RuntimeError('holder survived publication crash')
+                # Kill the supervisor while its holder is still starting, before readiness.
+                startup_code='''import json,sys
+from lock_holder import SourceIdentity
+from supervised_backup import SupervisedBackup
+i=SourceIdentity(**json.loads(sys.argv[2]))
+print('starting',flush=True)
+SupervisedBackup(sys.argv[1],i,'buddy_pg19_startloss_1234',start_timeout=120).start()
+print('ready',flush=True)
+'''
+                startup=subprocess.Popen([sys.executable,'-c',startup_code,dsn,json.dumps(asdict(identity))],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
+                try:
+                    if not select.select([startup.stdout],[],[],30)[0] or startup.stdout.readline().strip()!='starting': raise RuntimeError('startup supervisor not started')
+                    deadline=time.monotonic()+30
+                    while time.monotonic()<deadline:
+                        if startup.poll() is not None: raise RuntimeError('startup supervisor exited early')
+                        children=Path(f'/proc/{startup.pid}/task/{startup.pid}/children').read_text().split()
+                        if children and control.execute("SELECT count(*) FROM pg_stat_activity WHERE datname='app_state' AND application_name='buddy_pg19_holder'").fetchone()[0]: break
+                        time.sleep(.005)
+                    else: raise RuntimeError('starting holder not observed')
+                    os.kill(int(children[0]),signal.SIGSTOP)
+                    if select.select([startup.stdout],[],[],0)[0]: raise RuntimeError('holder reached readiness before startup failure injection')
+                    os.kill(startup.pid,signal.SIGKILL);startup.wait(timeout=5)
+                    deadline=time.monotonic()+8
+                    while time.monotonic()<deadline:
+                        if not control.execute("SELECT count(*) FROM pg_stat_activity WHERE datname='app_state' AND application_name IN ('buddy_pg19_holder','buddy_pg19_observer')").fetchone()[0]: break
+                        time.sleep(.05)
+                    else: raise RuntimeError('holder survived supervisor death during startup')
+                finally:
+                    if startup.poll() is None: startup.kill();startup.wait(timeout=5)
+                    startup.stdout.close();startup.stderr.close()
                 # Kill the supervisor itself while pg_dump is connected; its child must die.
                 parent_code='''import json,sys
 from lock_holder import SourceIdentity
@@ -138,7 +215,6 @@ s=SupervisedBackup(sys.argv[1],i,'buddy_pg19_parentloss_1234',start_timeout=120,
 print('ready',flush=True)
 s.backup(sys.argv[3],timeout=120)
 '''
-                from dataclasses import asdict
                 parent=subprocess.Popen([sys.executable,'-c',parent_code,dsn,json.dumps(asdict(identity)),str(out/'parentloss.dump')],stdout=subprocess.PIPE,stderr=subprocess.PIPE,text=True,start_new_session=True)
                 try:
                     if not select.select([parent.stdout],[],[],120)[0] or parent.stdout.readline().strip()!='ready': raise RuntimeError('parent-loss supervisor not ready')

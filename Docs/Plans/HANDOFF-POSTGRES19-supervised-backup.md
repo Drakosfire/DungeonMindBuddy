@@ -14,11 +14,16 @@ same transaction. During a single, non-parallel `pg_dump`, the parent requires
 nonce-bound lock/observer checks and observes the named backup connection on
 the fenced source. A lost, stalled or mismatched holder cancels and reaps the
 dump; incomplete output is not published. On Linux, the dump child also uses a
-parent-death signal so it is killed if its supervisor dies. It rejects ambiguous multi-host DSNs,
+parent-death signal so it is killed if its supervisor dies. The holder worker
+also binds itself to supervisor death before acquiring locks or computing its
+initial fingerprint. It rejects ambiguous multi-host DSNs,
 DSN options not yet qualified, unsuitable client versions and existing output
 paths. Passwords do not appear in argv; bounded client diagnostics are
 redacted. Successful dump, checksum and fingerprint files are private and are
-published only after final holder checks.
+published only after final holder checks. A private `.accepted.json` marker is
+published last after the archive entries are synced and the final holder check
+passes; consumers must reject archives without a matching marker. A crash may
+leave unaccepted destination files, which must be treated as incomplete.
 
 An abrupt supervisor or host death can leave an unpublished private staging
 directory; the full operator must inspect and clean only its own leftovers.
@@ -31,6 +36,8 @@ relation and session checks described in #6284, not every catalog or ACL
 category, and cannot alone exclude privileged DDL between observations. Source
 admission is not automatically reopened on failure. Package and pin all
 worker and holder source bytes together with the root-owned operator.
+Enabled event triggers and large objects are refused, because sequence locking
+can invoke DDL triggers and large objects are outside the table-lock coverage.
 
 The opt-in `scripts/verify_pg19_supervised_backup.sh` creates uniquely labeled
 isolated PG16 and PG19 databases with synthetic Buddy schemas and data. In the

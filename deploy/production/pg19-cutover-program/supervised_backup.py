@@ -127,7 +127,7 @@ class SupervisedBackup:
             raise BackupFailure('lock holder already started')
         script = Path(__file__).with_name('holder_worker.py')
         env = {key: value for key, value in os.environ.items() if not key.startswith('PG')}
-        self.worker = subprocess.Popen([sys.executable, str(script)], stdin=subprocess.PIPE,
+        self.worker = subprocess.Popen([sys.executable, str(script), str(os.getpid())], stdin=subprocess.PIPE,
                                        stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        env=env, bufsize=0, start_new_session=True)
         try:
@@ -225,7 +225,8 @@ class SupervisedBackup:
         output = directory / output.name
         destinations = (directory / (output.name + '.sha256'),
                         directory / (output.name + '.fingerprint.json'), output)
-        if any(os.path.lexists(path) for path in destinations):
+        marker = directory / (output.name + '.accepted.json')
+        if any(os.path.lexists(path) for path in (*destinations, marker)):
             raise BackupFailure('backup destination already exists')
         version = subprocess.run(['pg_dump', '--version'], check=True, capture_output=True,
                                  text=True, timeout=self.heartbeat_timeout).stdout.strip()
@@ -277,7 +278,27 @@ class SupervisedBackup:
                 for destination in destinations:
                     os.link(scratch / destination.name, destination, follow_symlinks=False)
                     published.append(destination)
+                dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
                 self.check()
+                marker_staged = scratch / marker.name
+                with marker_staged.open('x', encoding='utf-8') as stream:
+                    os.chmod(marker_staged, 0o600)
+                    json.dump({'schema': 'buddy_pg19_supervised_backup_v1',
+                               'archive': output.name, 'sha256': sha}, stream, sort_keys=True)
+                    stream.write('\n')
+                    stream.flush()
+                    os.fsync(stream.fileno())
+                os.link(marker_staged, marker, follow_symlinks=False)
+                published.append(marker)
+                dir_fd = os.open(directory, os.O_RDONLY | os.O_DIRECTORY)
+                try:
+                    os.fsync(dir_fd)
+                finally:
+                    os.close(dir_fd)
                 return sha
         except BaseException:
             for path in reversed(published):

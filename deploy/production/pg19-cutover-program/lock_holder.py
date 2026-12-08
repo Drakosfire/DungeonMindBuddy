@@ -78,8 +78,14 @@ class LockHolder:
             SELECT count(*) FROM pg_replication_slots
             WHERE database=current_database() AND slot_type='logical'
         ''').fetchone()[0]
-        if pending or subscriptions or logical_slots:
-            raise FenceError('prepared transactions or logical replication require inspection')
+        event_triggers = self.observer.execute(
+            "SELECT count(*) FROM pg_event_trigger WHERE evtenabled <> 'D'"
+        ).fetchone()[0]
+        large_objects = self.observer.execute(
+            'SELECT count(*) FROM pg_largeobject_metadata'
+        ).fetchone()[0]
+        if pending or subscriptions or logical_slots or event_triggers or large_objects:
+            raise FenceError('prepared transactions, logical replication, enabled event triggers or large objects require inspection')
         rows = self.observer.execute('''
             SELECT pid, usename, application_name, backend_type FROM pg_stat_activity
             WHERE datid=(SELECT oid FROM pg_database WHERE datname=current_database())

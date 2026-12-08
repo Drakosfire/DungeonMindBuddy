@@ -5,7 +5,10 @@ worker is not a standalone production cutover or an admission controller.
 """
 
 import json
+import ctypes
+import os
 import re
+import signal
 import sys
 import traceback
 
@@ -18,6 +21,14 @@ def send(value):
 
 
 def main():
+    if len(sys.argv) != 2 or not sys.argv[1].isdigit():
+        raise SystemExit('invalid holder supervisor identity')
+    parent = int(sys.argv[1])
+    libc = ctypes.CDLL(None, use_errno=True)
+    if libc.prctl(1, signal.SIGKILL, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), 'could not bind holder to its parent')
+    if os.getppid() != parent:
+        raise SystemExit('holder supervisor is no longer the parent')
     guard = None
     stage = 'configuration'
     try:
