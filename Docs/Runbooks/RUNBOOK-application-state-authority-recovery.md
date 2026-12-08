@@ -59,7 +59,7 @@ export DMB_APP_STATE_PG19_VOLUME=dungeonbuddy_app_state_pg19_data
 docker volume create "$DMB_APP_STATE_PG19_VOLUME"
 
 # 2. Start the durable substrate
-docker compose -f compose.postgres.app-state.yml up -d --wait
+docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml up -d --wait
 
 # 3. Point this shell at the durable authority (local dev default credentials)
 export DUNGEONBUDDY_APPLICATION_STATE_DATABASE_URL=\
@@ -168,7 +168,7 @@ Restore refuses a target that already contains APP-STATE schemas — destructive
 # from the release record after checking its identity; do not guess the name.
 uv run python scripts/application_state_authority.py fingerprint \
   --out out/application_state/pre-recreate.fingerprint.json
-docker compose -f compose.postgres.app-state.yml up -d --force-recreate
+docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml up -d --force-recreate
 uv run python scripts/application_state_authority.py check \
   --expect-fingerprint out/application_state/pre-recreate.fingerprint.json
 # READY only if the live fingerprint still matches; OBSERVED check is not enough

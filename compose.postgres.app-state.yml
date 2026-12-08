@@ -27,6 +27,10 @@
 #
 # Image is pinned by digest. PostgreSQL 19 stores PGDATA below /var/lib/postgresql.
 
+# A dedicated project prevents orphan cleanup in this stack from removing a
+# Compose-managed legacy PG16 service in the old project.
+name: dungeonbuddy-app-state-pg19
+
 services:
   # Keep a distinct Compose service identity as well as a distinct container
   # name, so `up` does not recreate a Compose-managed shared PG16 service.

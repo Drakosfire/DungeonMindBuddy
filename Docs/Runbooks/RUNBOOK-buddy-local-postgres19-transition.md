@@ -63,10 +63,14 @@ verified backups until the rollback window closes.
 
 1. Stop Buddy and all APP-STATE writers. Confirm no remaining writers can
    change the source; leave the PG16 database available for the read-only
-   backup. Take a **fresh** source-matched snapshot-bound backup and checksum
-   it. Compare its fingerprint with the quiesced source after the backup; stop
-   if the source changed. Preserve the dump and sidecars separately from both
-   database volumes.
+   backup. The local `buddy` role is a superuser, so connection limit zero
+   alone does not exclude it. Establish exclusive administrator and DDL
+   control, hold the source table and sequence locks through the supervised
+   snapshot dump, then set `ALLOW_CONNECTIONS false` for the old APP-STATE
+   database while the holder remains valid. Confirm no APP-STATE sessions
+   remain before releasing the holder. Take a **fresh** source-matched backup
+   and checksum it; preserve the dump and sidecars separately from both
+   database volumes. Do not infer complete quiescence from a partial fingerprint.
 2. Create a new, uniquely named and labeled external PG19 volume after
    confirming it does not exist. Record its exact name and ownership receipt.
    Check its label before mounting it; `docker volume create` can return an
@@ -100,13 +104,16 @@ verified backups until the rollback window closes.
    databases, with admission closed only to the old APP-STATE database.
 2. After verifying the final volume name against the recorded ownership receipt,
    export `DMB_APP_STATE_PG19_VOLUME` with that exact name in the operator's
-   shell. Confirm `docker compose -f compose.postgres.app-state.yml config`
+   shell. Verify that the existing PG16 container's Compose project, if any,
+   is not `dungeonbuddy-app-state-pg19`. Confirm
+   `docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml config`
    selects the pinned PG19 image, external PG19 volume, container
    `dungeonbuddy-app-state-pg19`, service `app-state-postgres-pg19` and loopback
    port 54332. Do not use Compose `--remove-orphans`, which could remove the
-   retained PG16 service. Durably record that
+   retained PG16 service. Do not run `down` or orphan cleanup against the old
+   PG16 Compose project. Durably record that
    PG19 may accept writes before starting it with
-   `docker compose -f compose.postgres.app-state.yml up -d --wait`. Preserve
+   `docker compose -p dungeonbuddy-app-state-pg19 -f compose.postgres.app-state.yml up -d --wait`. Preserve
    the original PG16 server and its other databases.
 3. Verify the running image digest, PG19 server version, mounted volume,
    authenticated Buddy connection and expected fingerprint. Update Buddy's
