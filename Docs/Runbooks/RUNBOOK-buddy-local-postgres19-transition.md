@@ -102,7 +102,9 @@ verified backups until the rollback window closes.
    export `DMB_APP_STATE_PG19_VOLUME` with that exact name in the operator's
    shell. Confirm `docker compose -f compose.postgres.app-state.yml config`
    selects the pinned PG19 image, external PG19 volume, container
-   `dungeonbuddy-app-state-pg19` and loopback port 54332. Durably record that
+   `dungeonbuddy-app-state-pg19`, service `app-state-postgres-pg19` and loopback
+   port 54332. Do not use Compose `--remove-orphans`, which could remove the
+   retained PG16 service. Durably record that
    PG19 may accept writes before starting it with
    `docker compose -f compose.postgres.app-state.yml up -d --wait`. Preserve
    the original PG16 server and its other databases.

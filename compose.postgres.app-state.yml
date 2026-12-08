@@ -28,7 +28,9 @@
 # Image is pinned by digest. PostgreSQL 19 stores PGDATA below /var/lib/postgresql.
 
 services:
-  app-state-postgres:
+  # Keep a distinct Compose service identity as well as a distinct container
+  # name, so `up` does not recreate a Compose-managed shared PG16 service.
+  app-state-postgres-pg19:
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
     container_name: dungeonbuddy-app-state-pg19
     environment:
