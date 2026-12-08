@@ -56,6 +56,14 @@ server settings and image identity against the source and rehearsal. The
 PG19 `max_locks_per_transaction` value is deliberately 128; revalidate it
 against the observed PG16 value and representative lock needs.
 
+Use the separate Compose project `buddy-app-state-pg19` for every operation,
+including `config`, `up`, and `down`: explicitly pass
+`docker compose -p buddy-app-state-pg19 -f deploy/production/compose.app-state-pg19.yaml`.
+Do not combine this file with the Buddy application project or use
+`--remove-orphans` on either project during this transition. Before changing
+either service, inspect the existing containers' Compose project labels and
+confirm that the PG19 service and Buddy application are in distinct projects.
+
 Before starting it, independently inspect the selected volume, container and
 network names. Refuse an existing resource unless its ownership and intended
 contents have been established; `docker volume create` can return an existing

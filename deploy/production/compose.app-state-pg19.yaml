@@ -1,6 +1,7 @@
 # Separately provisioned Buddy APP-STATE server. Do not start this service as
 # a substitute for the reviewed side-by-side migration and cutover runbook.
 # It does not alter or replace the PostgreSQL server used by WorldGraph.
+name: buddy-app-state-pg19
 services:
   buddy-app-postgres:
     image: postgres:19@sha256:4ea94de574c17f0372722806c949757050fbb1cd7648410fe45d6bba275cc00e
