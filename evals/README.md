@@ -102,6 +102,8 @@ discussion. Keep the downstream selection and writer request exact, count openin
 Jev exchanges, and verify that the anchored control skips preparation.
 [Build opening checks](../tests/test_surface_native_build_ordinary.py)
 
+For Build discussions with saved-page offers, record the bounded source discovery grant and observation before the first retrieval ballot. Confirm there is one discovery, the saved-page and passage pair can use the same acquisition commit, and an anchored control has no discovery. Keep the pinned writer-off packet and exact reopening checks. [Shared retrieval roadmap](../Docs/Roadmaps/ROADMAP-shared-retrieval.md#following-work--batch-acquisition-and-close-the-writer-packet)
+
 For final-batch changes, compare the same successful reads with optional keyword votes in the admitted selection. Preserve ordered source results, exact writer request and citation reopens. Count the eliminated finish decision separately from acquisition. Retain a review or partial-read control. [Batch-closure decision](../Docs/Design/DECISION-action-and-retrieval.md#locked-selected-source-batch-closure)
 
 Use ordinary Jev as the control. The measured opening-batch cohort delivered

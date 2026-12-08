@@ -552,11 +552,35 @@ def initial_source_discovery_enabled(execution):
             and event.requested_work in {"discuss", "clarify"} for event in execution.events))
 
 
+def build_initial_source_settlement(execution):
+    """The shared Build ballot can discover passages alongside saved-page offers."""
+    from .build_source_free import shared_build_page_catalog
+    from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+
+    if uses_build_source_observation(execution) and shared_build_page_catalog(execution.events):
+        return next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1
+                     and isinstance(event.source_authority, NativeCorpusAuthorityV1)), None)
+    return None
+
+
 def validate_initial_source_search(execution, grant):
-    from .native_execution import NativePlanActionV2, NativePlanActionV3, NativePlanRequestedWorkSelectedV3
+    from .native_execution import (NativePlanActionV2, NativePlanActionV3, NativePlanRequestedWorkSelectedV3,
+                                   uses_build_source_observation)
     from .native_retrieval import NativeRetrievalAuthorizedV1
     action = execution.policy.action
     prefix = execution.events[:grant.sequence]
+    if uses_build_source_observation(execution):
+        admitted = execution.model_copy(update={'events': prefix})
+        settlement = build_initial_source_settlement(admitted)
+        if (settlement is None or grant.work_selection_event_id != settlement.work_event_id
+                or grant.authority != settlement.source_authority
+                or grant.context_receipt_sha256 != execution.context_receipt_sha256
+                or grant.execution_policy_sha256 != execution.execution_policy_sha256
+                or grant.query_sha256 != sha256(lexical_query_text(admitted, action.intent.message).encode()).hexdigest()
+                or any(isinstance(event, (NativeRetrievalAuthorizedV1, NativeBodySearchAuthorizedV1,
+                    NativeInitialSourceSearchAuthorizedV1, NativePlanRequestSearchAuthorizedV1)) for event in prefix)):
+            raise ValueError('Initial Build discovery requires its settled shared ballot scope before retrieval')
+        return
     work = next((event for event in prefix if event.event_id == grant.work_selection_event_id), None)
     if (type(action) not in (NativePlanActionV2, NativePlanActionV3)
             or type(work) is not NativePlanRequestedWorkSelectedV3

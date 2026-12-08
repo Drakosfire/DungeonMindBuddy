@@ -621,6 +621,7 @@ class NativeBodyNavigation:
             NativeCorpusAuthorityV1, NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled,
             NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
             plan_intent_excludes_source_discovery, plan_opening_excludes_corpus_discovery,
+            build_initial_source_settlement,
         )
         a = self.adapter
         turn = a.fence.turn
@@ -628,7 +629,14 @@ class NativeBodyNavigation:
                 or plan_opening_excludes_corpus_discovery(turn.graph_context_execution.events)):
             return
         request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
-        if not (request_owned or initial_source_discovery_enabled(turn.graph_context_execution)):
+        execution = turn.graph_context_execution
+        build_owned = build_initial_source_settlement(execution) is not None
+        if build_owned:
+            from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+            if any(type(event) is NativeRetrievalAuthorizedV1 for event in execution.events):
+                return
+        if not (request_owned or build_owned or initial_source_discovery_enabled(execution)):
             return
         authority = _navigation_view(turn, fence=self.adapter.fence).authority
         if not isinstance(authority, NativeCorpusAuthorityV1):

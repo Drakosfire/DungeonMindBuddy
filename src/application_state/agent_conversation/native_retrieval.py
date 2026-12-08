@@ -633,7 +633,7 @@ def validate_decision_phases(execution):
             validate_initial_source_search(execution, event)
             if (initial_search is not None or retrieval_started or writer is not None
                     or pending_author_nodes or pending_author_sources
-                    or intent is None or event.work_selection_event_id != intent.event_id):
+                    or (not pending_source and (intent is None or event.work_selection_event_id != intent.event_id))):
                 raise ValueError("Initial source discovery requires settled readonly work before retrieval")
             initial_search = event
             pending_sources.add((t.NativeInitialSourceSearchAuthorizedV1, event.event_id))

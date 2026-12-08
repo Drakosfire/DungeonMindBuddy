@@ -300,23 +300,34 @@ def _authorize_body_search(turn, receipt, execution, authority, event_id):
         authority=authority, query_sha256=query)
 
 
-def authorize_initial_source_search_locked(turn, *, event_id):
+def authorize_initial_source_search_locked(turn, *, event_id, _admitted_pending_owner=None):
     from .native_execution import NativePlanRequestedWorkSelectedV3
-    receipt, execution = _owner(turn, require_source=True)
-    work = next((event for event in execution.events
-        if type(event) is NativePlanRequestedWorkSelectedV3), None)
-    if work is None:
-        raise ValueError("Initial source discovery requires its readonly work selection")
+    from .native_corpus import build_initial_source_settlement
+
+    receipt, execution, authority = _source_read_owner(turn, _admitted_pending_owner)
+    if _admitted_pending_owner is not None:
+        settlement = build_initial_source_settlement(execution)
+        if settlement is None:
+            raise ValueError('Initial Build discovery requires settled source and saved-page offers')
+        work_id = settlement.work_event_id
+        query = lexical_query_text(execution, turn.user_text)
+    else:
+        work = next((event for event in execution.events
+            if type(event) is NativePlanRequestedWorkSelectedV3), None)
+        if work is None:
+            raise ValueError('Initial source discovery requires its readonly work selection')
+        work_id = work.event_id
+        query = turn.user_text
     prior = _prior_event(execution, event_id, NativeInitialSourceSearchAuthorizedV1,
-        work_selection_event_id=work.event_id)
+        work_selection_event_id=work_id)
     if prior is not None:
         return prior
     if plan_opening_excludes_corpus_discovery(execution.events):
         raise ValueError("The admitted Plan opening does not permit corpus discovery")
     grant = NativeInitialSourceSearchAuthorizedV1(event_id=event_id, sequence=len(execution.events),
-        work_selection_event_id=work.event_id, context_receipt_sha256=receipt.context_receipt_sha256,
-        execution_policy_sha256=execution.execution_policy_sha256, authority=effective_plan_source_authority(receipt, execution.events),
-        query_sha256=sha256(turn.user_text.encode()).hexdigest())
+        work_selection_event_id=work_id, context_receipt_sha256=receipt.context_receipt_sha256,
+        execution_policy_sha256=execution.execution_policy_sha256, authority=authority,
+        query_sha256=sha256(query.encode()).hexdigest())
     validate_initial_source_search(execution, grant)
     return grant
 

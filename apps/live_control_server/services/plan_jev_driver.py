@@ -938,6 +938,11 @@ class PlanJevDriver:
                 return None
         if self.native_sources is None:
             self.native_sources = navigator(adapter, view=view)
+            if selected is None:
+                self.native_sources.discover_initial()
+                if adapter.fence.turn is not turn:
+                    view = _navigation_view(adapter.fence.turn, fence=adapter.fence)
+                    turn, execution, scope_sha256 = view.turn, view.admitted_execution, view.scope_sha256
         sources = self.native_sources
         pages = {plan_handle(page): page for page in shared_build_page_catalog(execution.events) or ()}
         read_pages = {plan_handle(read.page) for read in execution.events if type(read) is RelatedPageRead}
