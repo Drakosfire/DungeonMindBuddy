@@ -5069,10 +5069,12 @@ def test_explicit_reference_other_source_lookup_keeps_native_corpus(lane, tmp_pa
 @pytest.mark.parametrize("vote", ["source_lookup", "other_source_lookup"])
 def test_read_only_reference_lore_review_keeps_source_lookup(lane, tmp_path, monkeypatch, vote):
     from time import monotonic_ns
+
     from evals.buddy_benchmark.context_capture import ContextCapture
 
+    sink = ContextCapture(tmp_path / "lore-packet", surface_id="build", writer_transport=True)
+
     def capture(client, _world, body, _decisions):
-        sink = ContextCapture(tmp_path / "lore-packet", surface_id="build", writer_transport=True)
         with sink.install():
             sink.request_started_monotonic_ns = monotonic_ns()
             return client.post("/api/live/agent/turn", json=body)
@@ -5083,7 +5085,7 @@ def test_read_only_reference_lore_review_keeps_source_lookup(lane, tmp_path, mon
         requested_work="review_lore_page", source_need=vote, read_optional_page=True,
         capture_pending=True, finish_after_reads=True, dispatch=capture,
     )
-    assert (tmp_path / "lore-packet" / "context-request.json").is_file()
+    sink.finalize(case.turn)
     assert case.turn.status == "interrupted" and not case.writer.calls
     assert case.request.get("build_write_capability") is None
     selection, = (event for event in case.turn.graph_context_execution.events
