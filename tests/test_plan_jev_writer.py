@@ -17,6 +17,44 @@ from tests.test_plan_jev_driver import Decisions, fixture_reads
 from tests.test_rules_lookup_broker import args
 
 
+def interrupt_unstarted_writer(monkeypatch, dsn, send):
+    import psycopg
+
+    class WorkerLost(BaseException):
+        pass
+
+    authorize, record = PlanJevWriter.authorize, PlanJevWriter.record
+    retained = []
+
+    def stop_after_authorization(writer, prepared):
+        assert authorize(writer, prepared)
+        retained.append(writer.adapter.fence.turn)
+        raise WorkerLost()
+
+    def stop_before_acknowledgement(writer, event):
+        if event.outcome == 'known_not_sent':
+            raise WorkerLost()
+        return record(writer, event)
+
+    def stop_before_failure_handler(*_args, **_kwargs):
+        # A lost process cannot run the HTTP error handler and close capture.
+        assert len(retained) == 1
+        raise WorkerLost()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(PlanJevWriter, 'authorize', stop_after_authorization)
+        patch.setattr(PlanJevWriter, 'record', stop_before_acknowledgement)
+        patch.setattr(owner, '_interrupt_policy_delivery', stop_before_failure_handler)
+        with pytest.RaisesGroup(WorkerLost, allow_unwrapped=True):
+            send()
+    turn, = retained
+    assert turn.status == 'running'
+    with psycopg.connect(dsn) as conn:
+        conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 second' WHERE turn_id=%s",
+                     (turn.turn_id,))
+    return turn
+
+
 class WriterWire(httpx.AsyncBaseTransport):
     def __init__(self, adapter, text, *, status='completed', extra_output=(), phase=None):
         self.adapter, self.text, self.status, self.extra_output = adapter, text, status, extra_output

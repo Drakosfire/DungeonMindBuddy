@@ -6202,11 +6202,11 @@ def test_pending_rules_runtime_restores_completed_calls_without_lookup_or_resend
     runtime.adapter, runtime.selected, runtime.call_ids = SimpleNamespace(fence=fence), False, ()
     runtime._initialize = lambda: native
     if settled:
-        runtime.restore_pending()
+        runtime.restore_committed_lookup()
         assert runtime.selected and runtime.call_ids == ('stored-call',)
         with pytest.raises(ValueError, match='cannot repeat'): runtime.lookup_selected('never-used')
     else:
-        with pytest.raises(ValueError, match='cannot resend'): runtime.restore_pending()
+        with pytest.raises(ValueError, match='cannot resend'): runtime.restore_committed_lookup()
         assert not runtime.selected and runtime.call_ids == ()
     assert bindings == ['bind']
 

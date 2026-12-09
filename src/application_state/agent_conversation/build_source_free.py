@@ -746,10 +746,6 @@ def pending_native_terminal(execution):
     return dict(status='ready', reason='native_retrieval_finished')
 
 
-def can_forward_pending_passages(execution):
-    return pending_passage_forwarding(execution) is not None
-
-
 def pending_passage_forwarding(execution) -> Literal['as_acquired', 'passages_only'] | None:
     """Choose the shared writer's body projection for a settled Build discussion."""
     from . import types as t
@@ -870,19 +866,23 @@ def pending_turn_owner(turn):
 def validate_pending_writer_authorization(execution, event):
     from .build_pending_app_coverage import pending_app_writer_terminal
     from . import types as t
-    from .native_execution import NativeBuildWriterAuthorizedV2, native_read_event_ids
+    from .native_execution import NativeBuildWriterAuthorizedV2, NativeWriterEstimatedBudgetV1, native_read_event_ids
     prefix = execution.events[:event.sequence]
+    sealed = execution.model_copy(update={'events': prefix})
     selected = [row for row in prefix if type(row) is t.BuildWriterEvidenceSelectionV2]
+    budget = execution.policy.writer_context_budget
     direct = (not selected
-              and can_forward_pending_passages(execution.model_copy(update={'events': prefix}))
+              and not any(type(row) is t.ProviderAttemptAuthorizedEventV5 and row.context_phase == 'writer_selection'
+                          for row in prefix)
+              and type(budget) is NativeWriterEstimatedBudgetV1
               and event.input_accounting_kind == 'estimated_token_count'
-              and event.input_estimator == execution.policy.writer_context_budget.estimator
-              and pending_passage_packet_fits(execution.policy.writer_context_budget, event.input_tokens))
+              and event.input_estimator == budget.estimator
+              and pending_passage_packet_fits(budget, event.input_tokens))
     if (type(event) is not NativeBuildWriterAuthorizedV2 or (len(selected) != 1 and not direct)
             or not (any(type(row) is t.BuildPriorBodyEvidenceAdmittedV3 for row in prefix)
-                or pending_source_free_terminal(execution.model_copy(update={'events': prefix}))
-                or pending_app_writer_terminal(execution.model_copy(update={'events': prefix}))
-                or pending_native_terminal(execution.model_copy(update={'events': prefix})))
+                or pending_source_free_terminal(sealed)
+                or pending_app_writer_terminal(sealed)
+                or pending_native_terminal(sealed))
             or (event.provider, event.model, event.api_mode) != execution.policy.provider_roles.writer.identity()
             or event.native_read_event_ids != native_read_event_ids(prefix)
             or any(type(row) is NativeBuildWriterAuthorizedV2 for row in prefix)

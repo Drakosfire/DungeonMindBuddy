@@ -29,6 +29,11 @@ class PlayJevHarness(PlanJevHarness):
         driver=writer=None
         failed=False
         try:
+            from application_state.agent_conversation.native_writer import recoverable_writer_handoff
+
+            if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
+                writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
+                return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
             driver=PlanJevDriver(adapter,dialogue=dialogue,rules=rules,retained_navigation=retained_navigation)
             proof=asyncio.run(driver.run(transport=self.decision_transport,api_key=self.decision_api_key))
             writer=PlanJevWriter(adapter,proof,rules)

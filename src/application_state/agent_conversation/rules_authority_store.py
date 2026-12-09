@@ -206,7 +206,7 @@ def open_execution_locked(
         if current is not None:
             actual = current.execution.scope
             if scope.model_copy(update={'execution_id': actual.execution_id}) != actual:
-                raise ApplicationStateConflictError('Pending Rules recovery differs from its frozen scope')
+                raise ApplicationStateConflictError('Rules recovery differs from its frozen scope')
     else:
         current = _locked_record(conn, scope)
     if current is not None:

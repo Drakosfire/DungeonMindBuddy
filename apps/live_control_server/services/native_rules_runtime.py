@@ -117,7 +117,7 @@ class NativeRulesRuntime:
         self.last_reply = None
         self._seen_api_request_ids: set[str] = set()
 
-    def _bind(self):
+    def _bind(self, *, resume=False):
         a = self.adapter
         if a.fence is None:
             raise ValueError("Native Rules requires the actual current Turn claim")
@@ -171,7 +171,9 @@ class NativeRulesRuntime:
                         authorize_current_access=a.pending_build_access,
                         checkpoint_handoff=getattr(a.fence, '_checkpoint_handoff', None))
             else:
-                self.record = a.service.begin_rules_execution(scope, expected_turn_revision=turn.revision)
+                self.record = a.service.begin_rules_execution(
+                    scope, expected_turn_revision=turn.revision, adopt_existing_execution_id=resume,
+                )
         elif (self.record.execution.scope.turn_id != turn.turn_id
                 or self.record.execution.scope.product_attempt != turn.attempt):
             raise ValueError("Native Rules execution crossed a product attempt")

@@ -1499,11 +1499,13 @@ class AgentConversationService:
                 raise ApplicationStateNotFoundError("turn not found in verified World")
             return turn
 
-    def begin_rules_execution(self, scope: RulesScopeV1, *, expected_turn_revision: int) -> RulesLedgerRecordV1:
+    def begin_rules_execution(self, scope: RulesScopeV1, *, expected_turn_revision: int,
+                              adopt_existing_execution_id: bool = False) -> RulesLedgerRecordV1:
         """Internal parent port; caller already admitted current operator/World."""
         from .rules_authority_store import open_execution_locked
         with self._transaction(_ready_dsn()) as conn:
-            record = open_execution_locked(conn, scope, expected_turn_revision=expected_turn_revision)
+            record = open_execution_locked(conn, scope, expected_turn_revision=expected_turn_revision,
+                adopt_existing_execution_id=adopt_existing_execution_id)
         return record
 
     def begin_pending_rules_execution(self, scope: RulesScopeV1, *, expected_turn_revision: int,
@@ -1855,20 +1857,22 @@ class AgentConversationService:
                     "turn claim fence changed before it could be acquired"
                 )
             from .native_plan_graph_producer import safe_reclaimable_graph_need_prefix
+            from .native_writer import recoverable_writer_handoff
             from .writer_evidence_selection import safe_reclaimable_anchored_references
 
-            resume_anchored = safe_reclaimable_anchored_references(turn)
-            if resume_anchored:
+            resume_handoff = recoverable_writer_handoff(turn)
+            resume_attempt = resume_handoff or safe_reclaimable_anchored_references(turn)
+            if resume_attempt:
                 trace = conn.execute(
                     "SELECT payload->>'capture_status', payload->>'closed_at' "
                     "FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s FOR UPDATE",
                     (turn.turn_id, turn.attempt),
                 ).fetchone()
-                resume_anchored = trace == ('recording', None)
+                resume_attempt = trace == ('recording', None)
             if (turn.graph_context_execution is not None and any(
                 isinstance(event, ProviderAttemptAuthorizedEventV1)
                 for event in turn.graph_context_execution.events
-            ) and not (resume_anchored or safe_reclaimable_graph_need_prefix(turn))):
+            ) and not (resume_attempt or safe_reclaimable_graph_need_prefix(turn))):
                 if turn.status == "running" and (
                     turn.claim_expires_at is None or turn.claim_expires_at <= now
                 ):
@@ -1952,7 +1956,11 @@ class AgentConversationService:
                     if rules is not None
                     else []
                 )
-                if dispatches:
+                unstarted_writer = (resume_attempt and resume_handoff and len(dispatches) == 1
+                    and dispatches[0].provider_attempt_id == getattr(turn.graph_context_execution.events[-1],
+                                                                    'provider_attempt_id', None)
+                    and not any(isinstance(event, RulesProviderOutcomeV1) for event in rules.execution.events))
+                if dispatches and not unstarted_writer:
                     if turn.status != "running":
                         raise ApplicationStateConflictError(
                             "Rules execution with a prior provider authorization cannot be reclaimed"
@@ -1982,7 +1990,7 @@ class AgentConversationService:
                         )
                     interrupted_after_dispatch = True
                     interrupted_domain = "Rules"
-                elif rules is not None and rules.execution.state == "active" and not resume_anchored:
+                elif rules is not None and rules.execution.state == "active" and not resume_attempt:
                     # A new product attempt must never inherit old source cache or
                     # pending output authority, even when nothing was dispatched.
                     fail_execution_locked(conn, turn)
@@ -1991,7 +1999,7 @@ class AgentConversationService:
                     raise ApplicationStateConflictError(
                         "turn is not eligible for a runtime claim"
                     )
-                if not resume_anchored and turn.status == "running" and (
+                if not resume_attempt and turn.status == "running" and (
                     turn.claim_expires_at is None or turn.claim_expires_at <= now
                 ):
                     close_context_trace_locked(
@@ -2009,7 +2017,7 @@ class AgentConversationService:
                     expected_revision=expected_revision,
                     lease_seconds=lease_seconds,
                     locked_turn=turn,
-                    **({'resume_attempt': True} if resume_anchored else {}),
+                    **({'resume_attempt': True} if resume_attempt else {}),
                 )
                 if claimed is None:
                     raise ApplicationStateConflictError(
@@ -3220,7 +3228,8 @@ class AgentConversationService:
 
     def authorize_pending_build_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
-            prepared_request_json, work_proof, authorize_current_access, checkpoint_handoff=None):
+            prepared_request_json, work_proof, authorize_current_access, checkpoint_handoff=None,
+            resume_unstarted=False):
         """Atomically admit pending writer input and its existing Rules proof."""
         from .native_execution import NativeBuildWriterAuthorizedV2
         from .rules_authority_store import admit_native_writer_input_locked
@@ -3239,14 +3248,14 @@ class AgentConversationService:
         guarded_prefix = None
         if type(checkpoint_handoff) is NativeCheckpointHandoff:
             from .build_intentional_response import is_anchored_discussion
-            from .types import BuildWriterEvidenceSelectionV2
+            from .types import BuildPriorBodyEvidenceAdmittedV3, BuildWriterEvidenceSelectionV2
             from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
             owned = checkpoint_handoff.take(world_id, conversation_id, turn_id, expected_revision, expected_attempt)
             if owned is not None and _locked_pending_append_input(owned[0], authorize_current_access) is not None:
                 events = owned[0].graph_context_execution.events
                 if events and (is_anchored_discussion(events[-1]) or type(events[-1]) in (
-                        BuildWriterEvidenceSelectionV2, NativeReadBatchConcludedV1,
+                        BuildWriterEvidenceSelectionV2, BuildPriorBodyEvidenceAdmittedV3, NativeReadBatchConcludedV1,
                         NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)):
                     guarded_prefix = owned
         with unit_of_work(_ready_dsn()) as conn:
@@ -3259,22 +3268,28 @@ class AgentConversationService:
             if captured is None or captured[0] != 'recording':
                 raise ApplicationStateValidationError('Pending writer requires its active protected capture')
             execution = turn.graph_context_execution
-            if authorization.sequence != len(execution.events):
+            if resume_unstarted:
+                if not execution.events or execution.events[-1] != authorization:
+                    raise ApplicationStateConflictError('Pending writer has already entered dispatch or changed')
+            elif authorization.sequence != len(execution.events):
                 raise ApplicationStateConflictError('Pending writer authorization has a stale sequence')
             locked_turn = _locked_pending_append_input(turn, authorize_current_access)
             try:
-                prospective = execution.model_copy(update={'events': [*execution.events, authorization]})
+                prospective = (execution if resume_unstarted else
+                    execution.model_copy(update={'events': [*execution.events, authorization]}))
                 prospective, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
                     work_proof=work_proof, admitted_prefix=execution if locked_turn is not None else None)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
-            if fresh is not True:
+            if fresh != (not resume_unstarted):
                 raise ApplicationStateConflictError('Pending writer requires a fresh one-shot Rules admission')
             if authorize_current_access(conn, turn, pending_writer_access_pages(turn)) is not True:
                 raise ApplicationStateConflictError('Current App access changed during pending writer admission')
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
+            if resume_unstarted:
+                return turn, False
             with storage_phase("native_writer_turn_persist"):
                 if guarded_prefix is not None:
                     updated, _ = repo.append_retrieval_checkpoint_with_image(

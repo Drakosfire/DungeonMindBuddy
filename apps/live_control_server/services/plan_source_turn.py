@@ -515,6 +515,17 @@ def _contains_text(value, text):
     return False
 
 
+def native_writer_work_proof(adapter, dialogue):
+    """Reconstruct the live work input without opening another retrieval round."""
+    surface = adapter.fence.turn.graph_context_execution.policy.action.surface_id
+    if surface == 'build':
+        return {}  # Build's work is carried by its captured App records.
+    if surface == 'play':
+        return play_work_proof(adapter.request, adapter.work, dialogue)
+    return dict(plan_markdown=adapter.work.plan_markdown,
+        session_evidence=(adapter.work.session_evidence or {}).get('sessions', []), dialogue=dialogue)
+
+
 def play_work_proof(request,work,dialogue):
     from .native_play_graph_owner import prepare_play_sources
     frame,_=prepare_play_sources(request,work,native=True)

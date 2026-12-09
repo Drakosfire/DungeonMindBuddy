@@ -942,7 +942,7 @@ def test_exact_selected_play_source_admits_no_aggregate_token_ceiling(source_cas
 
 @pytest.mark.parametrize("mode",["work","selected","automatic","memory","rules","graph","object","mixed","unknown","writer_failure","source_failure","preparation_failure","receipt_failure","forged_work","forged_choice","clarify","handoff","scene_edit"])
 def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
-    application_state_dsn,monkeypatch,tmp_path,source_case,mode,request, *, anchored_question=None,
+    application_state_dsn,monkeypatch,tmp_path,source_case,mode,request, *, anchored_question=None, recover_writer=False,
 ):
     from apps.live_control_server.models.agent_turn import AgentTurnRequest
     from apps.live_control_server.routes import agent
@@ -1145,7 +1145,8 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
 
     kwargs=dict(root=tmp_path,pointer_store=HermesSessionPointerStore(tmp_path/'pointers'),
         owner_resolver=lambda _:{'kind':'world','id':world,'name':'Synthetic Play World'},
-        work_resolver=agent._work_resolver,conversation_service=service,native_principal=SimpleNamespace(role='gm'),
+        work_resolver=agent._work_resolver,historical_work_resolver=agent._historical_work_resolver,
+        conversation_service=service,native_principal=SimpleNamespace(role='gm'),
         native_graph_query_resolver=resolve_graph_query,
         graph_resolver=lambda *_args:pytest.fail('No classic Graph fallback'),
         plan_graph_resolver=lambda *_args:pytest.fail('No legacy Play Graph bootstrap'))
@@ -1229,7 +1230,17 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         return image
 
     monkeypatch.setattr(repository, "_append_plan_session_events", record_append)
+    if recover_writer:
+        from tests.test_plan_jev_writer import interrupt_unstarted_writer
+
+        interrupted = interrupt_unstarted_writer(monkeypatch, application_state_dsn,
+            lambda: execute_agent_turn(request, **kwargs))
+        assert len(decisions.calls) == 2 and not wire.calls
     response=execute_agent_turn(request,**kwargs)
+    if recover_writer:
+        assert wire.adapter.turn.attempt == interrupted.attempt
+        prefix = interrupted.graph_context_execution.events
+        assert wire.adapter.turn.graph_context_execution.events[:len(prefix)] == prefix
     if mode == 'graph':
         [logged] = [log for log in logs if log.get('jev_transport')]
         assert_app_base_reply_acceptance(logged)
@@ -1270,7 +1281,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     if mode == 'work':
         [logged] = [log for log in logs if log.get('jev_transport')]
         assert not any(row['operation'].startswith('native_graph_read_') for row in logged['retrieval_work'])
-    if mode in {'work', 'automatic', 'rules'}:
+    if mode in {'work', 'automatic', 'rules'} and not recover_writer:
         [logged] = [log for log in logs if log.get('jev_transport')]
         [client_setup] = [row['attributes'] for row in logged['spans']
                           if row['name'] == 'jev_client_setup' and row['status'] == 'ok']
@@ -1278,7 +1289,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         assert_controller_sdk_trace(logged['retrieval_work'])
         assert_writer_completion_trace(logged)
         assert_retrieval_driver_entry_trace(logged['retrieval_work'], next_operation='writer_packet_composition')
-    if mode in {'work', 'automatic'}:
+    if mode in {'work', 'automatic'} and not recover_writer:
         admission, = [row for row in logged['retrieval_work']
                       if row['operation'] == 'turn_admission_receipt_preparation']
         acceptance, = [row for row in logged['app_storage'] if row['operation'] == 'durable_turn_accept']
@@ -1467,6 +1478,15 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             Path(destination).write_text(json.dumps(dict(response={key:response.model_dump(mode='json',by_alias=True)[key] for key in ('play_context','graph')},
                 request=request.model_dump(mode='json',by_alias=True),
                 provenance=stored.provenance.model_dump(mode='json',by_alias=True)),ensure_ascii=False,indent=2)+'\n')
+
+
+def test_ordinary_run_recovers_authorized_writer_without_reacquiring_sources(
+    application_state_dsn, monkeypatch, tmp_path, source_case, request,
+):
+    test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answer(
+        application_state_dsn, monkeypatch, tmp_path, source_case, 'automatic', request,
+        recover_writer=True,
+    )
 
 
 @pytest.mark.parametrize("mode", ["graph", "work"])

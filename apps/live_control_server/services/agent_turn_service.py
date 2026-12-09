@@ -2253,15 +2253,16 @@ class _PolicyExecutionAdapter:
             raise ValueError('Pending Build host inputs require their actual source observation')
         if native_source_authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
+            from application_state.agent_conversation.native_writer import recoverable_writer_handoff
             from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
 
             if native_source_authority.managed_world_id != world_id:
                 raise ValueError("Plan source authority differs from the resolved World")
-            retained_anchored = (existing_turn is not None and native_corpus_context is None
-                and safe_reclaimable_anchored_references(existing_turn)
+            retained_handoff = (existing_turn is not None and native_corpus_context is None
+                and (recoverable_writer_handoff(existing_turn) or safe_reclaimable_anchored_references(existing_turn))
                 and existing_turn.graph_context_receipt.source_authority == native_source_authority)
             if isinstance(native_source_authority, NativeCorpusAuthorityV1) and (
-                    not retained_anchored and (native_corpus_context is None
+                    not retained_handoff and (native_corpus_context is None
                     or native_corpus_context.authority != native_source_authority)):
                 raise ValueError("Plan source execution requires its trusted source context")
         elif bootstrap is None and pending_build_source_observation is None:
@@ -2500,8 +2501,9 @@ class _PolicyExecutionAdapter:
         return self.fence.turn
 
     def _claim_initial(self, view, *, plan_jev_request=None, reviewed_admission=None, plan_request_dialogue=None,
-                       resume_anchored_references=False):
+                       resume_anchored_references=False, resume_writer_handoff=False):
         from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
+        resume_capture = resume_anchored_references or resume_writer_handoff
         if self.fence is not None:
             receipt = self.fence.turn.graph_context_receipt
             if receipt is None:
@@ -2629,14 +2631,15 @@ class _PolicyExecutionAdapter:
                     not uses_build_source_observation(self.turn.graph_context_execution)
                     or build_observations(receipt) != (self.pending_build_source_observation,
                                                        self.pending_build_conversation_observation)))
-                or (self.pending_build_source_observation is None and self.native_source_authority is None and (
+                or (not resume_writer_handoff and self.pending_build_source_observation is None
+                    and self.native_source_authority is None and (
                     receipt.graph_authority.graph_revision != self.bootstrap.world_scope.revision_id
                     or receipt.graph_authority.binding_version != self.bootstrap.binding_version))
                 or (self.native_source_authority is not None and (
                     not isinstance(receipt, (_app_state_graph_execution_types().PlanSourceContextReceiptV1,
                     _app_state_graph_execution_types().SurfaceNativeContextReceiptV1))
                     or receipt.source_authority != self.native_source_authority))
-                or (not resume_anchored_references and (not request_matches if plan_request_dialogue is not None else
+                or (not resume_capture and (not request_matches if plan_request_dialogue is not None else
                     receipt.assembled_input.assembled_input_sha256
                     != (_canonical_sha256({"schema":"dmb_reviewed_action_admission_v1", "intent":reviewed_admission.model_dump(mode="json", by_alias=True)}) if reviewed_admission is not None else view["payloadSha256"])))
             ):
@@ -2653,13 +2656,16 @@ class _PolicyExecutionAdapter:
                     provider_dispatched=False,
                 )
             from application_state.agent_conversation.native_plan_graph_producer import safe_reclaimable_graph_need_prefix
+            from application_state.agent_conversation.native_writer import recoverable_writer_handoff
             from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
             if resume_anchored_references and not safe_reclaimable_anchored_references(self.turn):
                 raise ValueError("Anchored Build can recover only its committed evidence before writing")
+            if resume_writer_handoff and not recoverable_writer_handoff(self.turn):
+                raise ValueError('Writer handoff requires settled evidence and a provably unstarted writer')
             if any(
                 _is_provider_authorization(event)
                 for event in execution.events
-            ) and not (resume_anchored_references or safe_reclaimable_graph_need_prefix(self.turn)):
+            ) and not (resume_capture or safe_reclaimable_graph_need_prefix(self.turn)):
                 raise AgentTurnServiceError(
                     "The stored provider attempt cannot be automatically repeated.",
                     code="turn_already_authorized", status_code=409,
@@ -2730,9 +2736,9 @@ class _PolicyExecutionAdapter:
             else:
                 self.fence.begin_plan_opening(checkpoint=opening_checkpoint)
         # Build requires capture; existing Plan rollout remains explicitly opt-in.
-        if (plan_request_dialogue is not None or plan_jev_request is not None or self._is_build_turn() or os.environ.get("DMB_CONTEXT_TRACE_CAPTURE") == "1"
+        if (resume_capture or plan_request_dialogue is not None or plan_jev_request is not None or self._is_build_turn() or os.environ.get("DMB_CONTEXT_TRACE_CAPTURE") == "1"
                 or os.environ.get("DMB_AGENT_PROMPT_CAPTURE") == "1"):
-            if resume_anchored_references:
+            if resume_capture:
                 retained, = [item for item in self.service.list_context_trace_attempts(
                     world_id=claim.turn.world_id, turn_id=claim.turn.turn_id)
                     if item.attempt == claim.turn.attempt and item.closed_at is None]
@@ -2752,7 +2758,7 @@ class _PolicyExecutionAdapter:
             self.admission_span_id = None
         from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
         if type(self.fence.turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
-            if not resume_anchored_references:
+            if not resume_capture:
                 from .native_authored_references import capture_input
                 capture_input(self)
         elif isinstance(self.fence.turn.graph_context_execution, _app_state_graph_execution_types().PlayWorldGraphExecutionV1):
@@ -7763,10 +7769,19 @@ def execute_agent_turn(
         and (durable_turn is None or isinstance(durable_turn.graph_context_receipt,
             (graph_types.PlanSourceContextReceiptV1, graph_types.SurfaceNativeContextReceiptV1))))
     native_corpus_context = native_source_authority = None
+    from application_state.agent_conversation.native_writer import recoverable_writer_handoff
     from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
 
     resume_anchored_references = (durable_turn is not None
         and safe_reclaimable_anchored_references(durable_turn))
+    resume_writer_handoff = durable_turn is not None and recoverable_writer_handoff(durable_turn)
+    if durable_turn is not None and not resume_writer_handoff:
+        from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+
+        execution = durable_turn.graph_context_execution
+        if execution is not None and any(type(e) in NATIVE_WRITER_TYPES for e in execution.events):
+            raise AgentTurnServiceError('The previous writer dispatch cannot be safely repeated.',
+                code='turn_already_authorized', status_code=409, provider_dispatched=None)
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     prepare_deferred_play_query = None
@@ -7899,13 +7914,13 @@ def execute_agent_turn(
             request, durable_turn.provenance
         )
         _require_play_run_receipt_matches_request(request, durable_turn.provenance, durable_turn.play_context_receipt)
-        if not resumes_deferred:
+        if not resumes_deferred and not resume_writer_handoff:
             stored_play_graph_binding = _stored_play_graph_binding(
                 request, durable_turn.provenance,
             )
 
     graph_reference = None
-    if durable_turn is not None and not resumes_deferred:
+    if durable_turn is not None and not (resumes_deferred or resume_writer_handoff):
         graph_reference = _stored_graph_reference(durable_turn.provenance)
         if (request.graph_request.mode == "none") != (graph_reference is None):
             raise AgentTurnServiceError(
@@ -8196,9 +8211,12 @@ def execute_agent_turn(
         # Only the App binding was observed. No Core head, native authority,
         # Graph query or related-page catalog exists before the work decision.
         graph_result = {"status": "not_requested", "selection_found": None}
-    elif resume_anchored_references:
+    elif resume_anchored_references or resume_writer_handoff:
         from application_state.agent_conversation.native_execution import effective_native_query
 
+        if native_principal is None or native_principal.role != 'gm':
+            raise AgentTurnServiceError('Writer handoff recovery requires current GM authority.',
+                code='native_source_access_denied', status_code=403, provider_dispatched=False)
         receipt = durable_turn.graph_context_receipt
         native_source_authority = receipt.source_authority
         native_query = effective_native_query(receipt, durable_turn.graph_context_execution)

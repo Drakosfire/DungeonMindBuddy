@@ -96,6 +96,50 @@ def _validate_writer_binding(receipt, execution):
     return _revalidate_context_binding(receipt, execution)
 
 
+def recoverable_writer_handoff(turn):
+    """Recognize an ordinary reply at its durable writer boundary."""
+    from .native_execution import (
+        NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1,
+        NATIVE_PLAN_WORK_SELECTION_TYPES,
+    )
+    from .native_retrieval import NativePlayIntentSelectedV1, NativeReadBatchConcludedV1, native_selection_types
+
+    execution = turn.graph_context_execution
+    if turn.status != 'running' or execution is None or not execution.events:
+        return False
+    action = getattr(execution.policy, 'action', None)
+    if type(action) not in (NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NativePlayActionV1):
+        return False
+    events = execution.events
+    writers = [event for event in events if type(event) in NATIVE_WRITER_TYPES]
+    if writers:
+        # SDK entry is acknowledged before I/O. Any suffix after the admitted
+        # authorization falls outside this unstarted writer recovery.
+        if len(writers) != 1 or events[-1] != writers[0]:
+            return False
+        events = events[:-1]
+        execution = execution.model_copy(update={'events': events})
+        turn = turn.model_copy(update={'graph_context_execution': execution})
+    selections = native_selection_types()
+    finished = any(type(event) is NativeReadBatchConcludedV1
+                   or type(event) in selections and event.operation == 'finish_retrieval'
+                   for event in events)
+    if type(action) is NativeBuildActionV1:
+        from .writer_evidence_selection import native_work_terminal
+
+        work = next((event for event in events if type(event) is t.BuildRequestedWorkResolutionV1), None)
+        return (work is not None and (work.requested_work, work.operation) == ('discuss', 'answer_from_sources')
+                and (finished or native_work_terminal(turn) is not None))
+    if type(action) is NativePlayActionV1:
+        return finished and any(type(event) is NativePlayIntentSelectedV1
+                                and event.requested_work in {'discuss', 'read_source'} for event in events)
+    from .native_plan_opening import anchored_discussion
+
+    return (anchored_discussion(execution) is not None or finished
+            and any(type(event) in NATIVE_PLAN_WORK_SELECTION_TYPES and event.requested_work == 'discuss'
+                    for event in events))
+
+
 def _build_request_model_frame(execution, *, schema, passages_only):
     from .build_source_free import pending_passage_forwarding
     from .native_execution import NativeBuildSourceSettledV1
