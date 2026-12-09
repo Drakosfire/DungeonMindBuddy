@@ -1761,7 +1761,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if mode:
                     assert body['input'].count(json.dumps(expected_draft, ensure_ascii=False)[1:-1]) == 1
                 else:
-                    draft_in_input = json.dumps(expected_draft, ensure_ascii=False)[1:-1] if placement_question or current_work == "clarify_request" else expected_draft
+                    draft_in_input = json.dumps(expected_draft, ensure_ascii=False)[1:-1]
                     assert sum(draft_in_input in row['content'] for row in body['input']) == 1
             handles = [row['assertion_handle'] for row in frame['native_assertions']['assertions']] if frame['native_assertions'] else []
             assert (handles or getattr(self.adapter._broker_execution().policy.action.intent, "authored_references", None) is None
@@ -4953,6 +4953,117 @@ def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path,
     assert opened.status_code == 200, opened.text
     assert opened.json()["page"] == read.page.model_dump(mode="json")
     assert opened.json()["markdown"] == read.markdown == "The linen inventory lists six towels."
+
+
+@pytest.mark.parametrize('recovery', [None, 'resume', 'stale', 'revoked'])
+def test_explicit_reference_other_source_skips_current_page_offers(lane, tmp_path, monkeypatch, recovery):
+    from application_state.agent_conversation import build_section
+    from application_state.agent_conversation.build_intentional_response import OTHER_SOURCE_LOOKUP
+    from application_state.errors import ApplicationStateConflictError
+
+    def unexpected_catalog(*_args):
+        pytest.fail('An acknowledged lookup outside the draft built a current-page section catalog')
+
+    monkeypatch.setattr(build_section, 'saved_section_catalog', unexpected_catalog)
+    read = AgentConversationService.read_pending_app_pages
+    materialized = []
+    replays = []
+
+    def read_with_interruption(service, *args, **kwargs):
+        if recovery is None:
+            return read(service, *args, **kwargs)
+        initial = kwargs['requests']
+        materialize = kwargs['materialize_page']
+
+        def open_first_page(page):
+            materialized.append(page.document_id)
+            if len(materialized) == 2:
+                raise RuntimeError('Synthetic interruption after first saved-page read')
+            return materialize(page)
+
+        before, fresh, failure = read(service, *args, **(kwargs | {'materialize_page': open_first_page}))
+        assert fresh and isinstance(failure, RuntimeError)
+        prior, = (event for event in before.graph_context_execution.events if isinstance(event, t.RelatedPageRead))
+        assert prior.page.document_id == initial[0][0]
+        committed = service.inspect_turn(world_id=before.world_id, turn_id=before.turn_id)
+        assert committed.graph_context_execution.events == before.graph_context_execution.events
+
+        def open_remaining(page):
+            assert page.document_id != prior.page.document_id
+            replays.append(page.document_id)
+            return materialize(page)
+
+        resumed = kwargs | {'expected_revision': committed.revision, 'materialize_page': open_remaining}
+        if recovery == 'stale':
+            resumed['expected_revision'] -= 1
+        if recovery == 'revoked':
+            resumed['authorize_current_access'] = lambda *_args: False
+        if recovery != 'resume':
+            with pytest.raises(ApplicationStateConflictError) as rejected:
+                read(service, *args, **resumed)
+            raise rejected.value
+        after, fresh, failure = read(service, *args, **resumed)
+        assert fresh and failure is None
+        assert prior in after.graph_context_execution.events
+        return after, fresh, failure
+
+    monkeypatch.setattr(AgentConversationService, 'read_pending_app_pages', read_with_interruption)
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message='Use the draft as context. Quote and cite the separate saved Optional lore page.',
+        requested_work='discuss', source_need=OTHER_SOURCE_LOOKUP, read_optional_page=True,
+        cite_optional_page=True, finish_after_reads=True, capture_pending=True, capture_write=True,
+        contextual='unique',
+        extra_optional_pages=(('Optional inventory', 'Two plates.'),) if recovery else (),
+    )
+    events = case.turn.graph_context_execution.events
+    assert not any(event.kind.startswith(('build_section_read_', 'validated_build_section_')) for event in events)
+    reads = [event for event in events if type(event) is t.RelatedPageRead]
+    if recovery in {'stale', 'revoked'}:
+        assert case.response.status_code >= 400 and not case.writer.calls
+        assert len(reads) == 1 and not replays
+        return
+    assert case.response.status_code == 200, case.response.text
+    assert len(reads) == (2 if recovery else 1)
+    if recovery:
+        assert replays == [materialized[1]]
+    claims = [segment for segment in case.turn.completion.answer_segments if segment.kind == 'related_page_claim']
+    assert {claim.read_id for claim in claims} == {read.read_id for read in reads}
+    assert 'The linen inventory lists six towels.' in {read.markdown for read in reads}
+    for cited in reads:
+        opened = case.client.get(
+            f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{cited.read_id}'
+        )
+        assert opened.status_code == 200, opened.text
+        assert opened.json()['page'] == cited.page.model_dump(mode='json')
+        assert opened.json()['markdown'] == cited.markdown
+
+
+def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch):
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, True, False,
+        message='Quote a passage from the saved current Page and cite its saved revision.',
+        requested_work='discuss', source_need='source_lookup', finish_after_reads=True,
+        capture_pending=True, capture_write=True, contextual='unique',
+    )
+    assert case.response.status_code == 200, case.response.text
+    captures = [event.record.snapshot for event in case.turn.graph_context_execution.events
+                if isinstance(event, t.BuildDraftContextCapturedV1)]
+    snapshot, = captures
+    assert snapshot.draft_sha256 != snapshot.content_sha256
+    claim = case.turn.completion.saved_source_citations[0]
+    identity = claim.section_event_ids[0]
+    read, = (event for event in case.turn.graph_context_execution.events
+             if isinstance(event, t.ValidatedBuildSectionReadV1) and event.event_id == identity)
+    route = (f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}'
+             f'/saved-sections/{claim.segment_index}/{identity}')
+    opened = case.client.get(route)
+    assert opened.status_code == 200, opened.text
+    assert opened.json()['target']['source_basis'] == read.source_basis.model_dump(mode='json')
+    assert opened.json()['content'] == read.text
+    save_page(tmp_path, snapshot.document_id, '# Later revision\n\nDifferent saved bytes.\n')
+    reopened = case.client.get(route)
+    assert reopened.status_code == 200 and reopened.json() == opened.json()
 
 
 @pytest.mark.parametrize("attachment", ["object", "source", "source_with_graph_available"])

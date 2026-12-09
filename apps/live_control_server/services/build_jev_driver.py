@@ -609,8 +609,9 @@ class BuildJevDriver:
                 opening_discussion_source_question, source_need_question,
             )
 
-            source_question = (opening_discussion_source_question() if opening_discussion_scope
-                               else source_need_question())
+            source_question = (opening_discussion_source_question(
+                saved_page_scope=shared_explicit and a.request.build_draft_context is not None)
+                if opening_discussion_scope else source_need_question())
             questions += (DecisionQuestion(name="source_need", kind=source_question["type"],
                                            question=source_question["instructions"],
                                            options=tuple(source_question["criteria"])),)

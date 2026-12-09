@@ -206,6 +206,8 @@ def question(*, guidance=None, work_options=None):
 
 SOURCE_NEED_OPTIONS = ("anchored", "source_lookup")
 RECORDED_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, "uncertain")
+OTHER_SOURCE_LOOKUP = "other_source_lookup"
+DISCUSSION_SOURCE_NEED_OPTIONS = (*SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP)
 _RETAINED_SOURCE_NEED_GUIDANCE = (
     "Does answering this turn require looking beyond the current page, explicitly referenced or "
     "carried material, and dialogue? Choose anchored for creative feedback on a supplied premise "
@@ -261,8 +263,21 @@ def source_need_question(*, contextual=False):
     return {"type": "choice", "instructions": guidance, "criteria": dict.fromkeys(SOURCE_NEED_OPTIONS)}
 
 
-def opening_discussion_source_question():
+def opening_discussion_source_question(*, saved_page_scope=False):
     question = source_need_question()
+    if saved_page_scope:
+        question["criteria"] = dict.fromkeys(DISCUSSION_SOURCE_NEED_OPTIONS)
+        question["instructions"] = (
+            "Read the request as ordinary language, including minor misspellings. Choose anchored "
+            "when the mounted draft, supplied or carried material, and dialogue suffice, or when "
+            "the author asks to stay within them. Preserve gaps and uncertainty. "
+            "Choose other_source_lookup when fresh evidence is needed from other sources and the "
+            "mounted draft is enough for any current Page context. A request for a separate saved "
+            "page or a World fact beyond the draft belongs here. Choose source_lookup when the "
+            "exact saved current Page may be needed, including a citation of that Page, a distinct "
+            "saved revision, or saved text missing from the draft. Use source_lookup when both "
+            "the saved current Page and other sources are needed."
+        )
     question["instructions"] = (
         "This choice applies only if you select discuss in requested_work. "
         "For any other action choose anchored here; the host will ignore this choice. "
@@ -294,7 +309,9 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question in (source_need_question(contextual="original_followup" in request.get("state", {})),
+    if question == opening_discussion_source_question(saved_page_scope=True):
+        options = clarification_choices = DISCUSSION_SOURCE_NEED_OPTIONS
+    elif question in (source_need_question(contextual="original_followup" in request.get("state", {})),
                     opening_discussion_source_question()):
         options, clarification_choices = SOURCE_NEED_OPTIONS, SOURCE_NEED_OPTIONS
     elif question in (_retained_source_need_question(guidance) for guidance in (
@@ -411,13 +428,15 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
     expected = opening_work_question(menu_digest, contextual=contextual)
     questions = {"requested_work": expected}
     if not contextual and "source_need" in offered:
-        questions["source_need"] = opening_discussion_source_question()
+        saved_page_scope = offered["source_need"] == opening_discussion_source_question(saved_page_scope=True)
+        questions["source_need"] = opening_discussion_source_question(saved_page_scope=saved_page_scope)
     if (
         set(opening_wire) != {"model", "state", "questions"}
         or opening_wire["model"] != MODEL
         or offered != questions
         or tuple(question["criteria"]) != tuple(expected["criteria"])
-        or ("source_need" in offered and tuple(offered["source_need"]["criteria"]) != SOURCE_NEED_OPTIONS)
+        or ("source_need" in offered and tuple(offered["source_need"]["criteria"])
+            != tuple(questions["source_need"]["criteria"]))
     ):
         raise ValueError("Build opening request differs from its admitted ballot")
 
@@ -431,7 +450,9 @@ def verify_build_intent_opening(opening_wire, opening_response, *, menu_digest):
 
 def opening_discussion_scope(execution, request, response, requested_work):
     """Apply a scope vote only to the ordinary discussion that offered it."""
-    if requested_work != "discuss" or request["questions"].get("source_need") != opening_discussion_source_question():
+    question = request["questions"].get("source_need")
+    saved_page_scope = question == opening_discussion_source_question(saved_page_scope=True)
+    if requested_work != "discuss" or question != opening_discussion_source_question(saved_page_scope=saved_page_scope):
         return None
     from .build_contextual_execution import BuildReasoningAuthorizedV1
     from .native_execution import uses_build_source_observation
@@ -439,6 +460,7 @@ def opening_discussion_scope(execution, request, response, requested_work):
     action = execution.policy.action
     explicit = getattr(action, "shared_saved_page_ballot", False)
     if (not (uses_build_source_observation(execution) or explicit)
+            or (saved_page_scope and (not explicit or action.intent.build_draft_context_sha256 is None))
             or action.image_move_capture is not None or action.related_page_catalog is not None
             or (not explicit and has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None)))
             or any(type(event) is BuildReasoningAuthorizedV1 for event in execution.events)):
@@ -975,7 +997,8 @@ def resolution_for(policy, label, *, source_scope=None):
         raise ValueError("Unknown semantic menu or resolver")
     resolution = json.loads(canonical(resolve(label, caps, work_options=_menu_work(menu))))
     if source_scope is not None:
-        if source_scope not in RECORDED_SOURCE_NEED_OPTIONS:
+        if (source_scope not in (*RECORDED_SOURCE_NEED_OPTIONS, OTHER_SOURCE_LOOKUP)
+                or (source_scope == OTHER_SOURCE_LOOKUP and label != "discuss")):
             raise ValueError("Invalid Build source scope")
         resolution["source_scope"] = source_scope
     return resolution
@@ -1246,7 +1269,7 @@ def validate_selection_records(execution, event, proof, trace, *, user_text, tur
             source_scope = "anchored"
         else:
             source_scope = split.discussion_scope
-            if source_scope not in {"anchored", "source_lookup"}:
+            if source_scope not in DISCUSSION_SOURCE_NEED_OPTIONS:
                 raise ValueError("Build resolution requires the separate source ballot")
     capture = getattr(getattr(policy, "action", None), "image_move_capture", None)
     from application_state.build_proposal.image_move_decision import (
