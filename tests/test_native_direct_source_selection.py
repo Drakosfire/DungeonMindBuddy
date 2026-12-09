@@ -732,7 +732,6 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     from apps.live_control_server.services import native_source_display, plan_jev_writer
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     authored_full = route == 'broad-with-attachment'
 
     def send(client, _world, body, _decisions):
@@ -2055,7 +2054,6 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     from apps.live_control_server.services import build_related_pages, native_source_display
     from tests.test_surface_native_build_ordinary import _fresh_case
 
-    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
     # This fixture selects a direct recap batch from a World without related saved pages.
     monkeypatch.setattr(build_related_pages, 'discover', lambda _request: ())
     detail = (' The repairs were careful and durable, and the group examined the work afterward.'

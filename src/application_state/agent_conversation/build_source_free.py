@@ -226,10 +226,9 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
                    for page in event.pages):
                 raise ValueError("Pending App catalog contains a foreign World or current page")
     settlements = [event for event in execution.events if type(event) is NativeBuildSourceSettledV1]
-    if not settlements:
-        return None
-    settlement, = settlements
-    _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
+    if settlements:
+        settlement, = settlements
+        _join_source_settlement(receipt.context_receipt_sha256, observed, settlement)
     from .native_batch_completion import selected_read_closure
     from .native_retrieval import NativeReadBatchConcludedV1
 
@@ -239,7 +238,7 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
                 before_sequence=event.sequence)
             if event.exhausted_continuation is not None or reads != event.read_event_ids:
                 raise ValueError('Pending read-batch conclusion differs from its selected successful reads')
-    return settlement.source_authority, settlement.native_query
+    return (settlement.source_authority, settlement.native_query) if settlements else None
 
 
 def validate_pending_work_records(execution):
@@ -709,7 +708,8 @@ def pending_native_terminal(execution):
     from .native_retrieval import NativeReadBatchConcludedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
     if not uses_build_source_observation(execution):
         return None
-    if not any(type(e) is NativeBuildSourceSettledV1 for e in execution.events):
+    if (not any(type(e) is NativeBuildSourceSettledV1 for e in execution.events)
+            and shared_build_page_catalog(execution.events) is None):
         return None
     choices = [e for e in execution.events if type(e) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1)]
     if not choices or (type(choices[-1]) is not NativeReadBatchConcludedV1

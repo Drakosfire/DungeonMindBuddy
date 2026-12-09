@@ -814,6 +814,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
     work_selected = False
     intent_selected = False
     app_catalog = page_controller = page_outcome = page_selection = None
+    app_retrieval = False
     page_reads = set()
     writer = None
     image_work = None
@@ -843,10 +844,12 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 from .build_source_free import validate_pending_writer_selection_authorization
                 validate_pending_writer_selection_authorization(execution, event)
             elif type(event) is NativeRetrievalAuthorizedV1:
-                if (not settled or event.build_context is None
+                if ((not settled and not (app_catalog and app_catalog.shared_ballot is True))
+                        or event.build_context is None
                         or (event.provider, event.model, event.api_mode)
                         != execution.policy.provider_roles.controller.identity()):
-                    raise ValueError('Pending retrieval requires its settled source and actual Build controller')
+                    raise ValueError('Pending retrieval requires its admitted scope and actual Build controller')
+                app_retrieval = not settled
             elif type(event) is BuildSourceScopeAuthorizedV1:
                 if settled:
                     raise ValueError("Build source scope cannot follow source preparation")
@@ -855,7 +858,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                     raise ValueError('App coverage cannot follow native source preparation')
                 validate_coverage_authorization(execution, event)
             elif type(event) is BuildAppPageSelectionAuthorizedV1:
-                if (settled or app_catalog is None or page_selection is not None
+                if (settled or app_catalog is None or app_catalog.shared_ballot is True or page_selection is not None
                         or event.catalog_event_id != app_catalog.event_id
                         or page_controller is not None and page_outcome != "known_not_sent"
                         or (event.provider, event.model, event.api_mode)
@@ -896,10 +899,6 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             if (event.work_event_id != work.event_id
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256):
                 raise ValueError("Pending App catalog differs from its evidence-seeking work")
-            if event.shared_ballot is True and (
-                    work.requested_work != 'discuss' or work.resolution.get('source_scope') != 'source_lookup'
-                    or work.resolution.get('barrier') is not None):
-                raise ValueError('Shared Build page offers require admitted source-required discussion')
             app_catalog_observed = True
             app_catalog = event
         elif type(event) is t.ProviderOutcomeEventV1:
@@ -918,7 +917,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 from .build_source_free import shared_build_page_selection
 
                 pointer, selection = shared_build_page_selection(execution.events[:event.sequence], event.page.document_id)
-                if (not settled or selection.event_id != event.selection_event_id
+                if (selection.event_id != event.selection_event_id
                         or event.page.document_id in page_reads
                         or event.page.model_dump(exclude={'content_sha256'}) != pointer.model_dump()):
                     raise ValueError('Shared Build page read differs from its exact selected saved pointer')
@@ -938,7 +937,7 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
             pending_source_work(execution.model_copy(update={'events': execution.events[:event.sequence]}), allow_missing_target=True)
             work = [e for e in execution.events[:event.sequence]
                     if type(e) is t.BuildRequestedWorkResolutionV1]
-            if (settled or len(work) != 1
+            if (settled or app_retrieval or len(work) != 1
                     or event.pending_context_receipt_sha256 != execution.context_receipt_sha256
                     or event.work_event_id != work[0].event_id):
                 raise ValueError("Source settlement requires its unique evidence-seeking work decision")
@@ -946,8 +945,14 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                     and event.native_query.question != execution.policy.action.intent.message):
                 raise ValueError("Settled query changed the pending author request")
             settled = True
-        elif type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, NativeReadBatchConcludedV1,
-                t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
+        elif not settled and type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2):
+            if not app_retrieval or any(not handle.startswith('saved-authored-page:')
+                                       for handle in event.selected_handles):
+                raise ValueError('App-only retrieval can select only saved pages')
+        elif not settled and type(event) is NativeReadBatchConcludedV1:
+            if not app_retrieval:
+                raise ValueError('Pending batch requires an admitted retrieval scope')
+        elif type(event) in (t.NativeDirectSourceAuthorizedV1, t.NativeDirectSourceObservedV1,
                 t.NativeBodySearchAuthorizedV1, t.NativeInitialSourceSearchAuthorizedV1, t.NativeBodySearchObservedV1,
                 t.NativeBodyReadAuthorizedV1, t.NativeBodyReadObservedV1,
                 t.NativePlanStatementReadAuthorizedV1, t.NativePlanStatementReadObservedV1,
@@ -955,9 +960,10 @@ def _validate_build_request_events(execution, *, replay_graph_records=True):
                 NativePlanAssertionReadObservedV2):
             if not settled:
                 raise ValueError('Pending native acquisition cannot precede its source settlement')
-    if settled:
+    if settled or app_retrieval:
         from .native_retrieval import validate_decision_phases
         validate_decision_phases(execution)
+    if settled:
         if replay_graph_records:
             from .native_plan_statements import validate_selected_record_events
             settlement = next(e for e in execution.events if type(e) is NativeBuildSourceSettledV1)

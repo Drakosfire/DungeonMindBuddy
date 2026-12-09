@@ -32,8 +32,8 @@ def prepared_pending_source(receipt, execution):
     return source
 
 
-def pending_native_owner(turn, *, reuse_locked_turn=False):
-    """Validate the stored turn and return its already-joined source settlement."""
+def pending_native_owner(turn, *, reuse_locked_turn=False, allow_saved_page_ballot=False):
+    """Resolve the running owner. Core readers always require a source settlement."""
     from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
 
     if (type(turn) is not ledger.Turn or turn.status != 'running'
@@ -45,7 +45,10 @@ def pending_native_owner(turn, *, reuse_locked_turn=False):
     receipt, execution = current.graph_context_receipt, current.graph_context_execution
     # The Turn codec already joined the settlement to this receipt and query.
     settlement = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
-    if settlement is None:
+    from .build_source_free import shared_build_page_catalog
+
+    if settlement is None and not (
+            allow_saved_page_ballot and shared_build_page_catalog(execution.events) is not None):
         raise ValueError('Pending observation has no admitted native source settlement')
     return receipt, execution, settlement
 

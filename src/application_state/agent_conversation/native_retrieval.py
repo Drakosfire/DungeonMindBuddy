@@ -112,9 +112,13 @@ class NativeReadBatchConcludedV1(t.StrictModel):
 
 
 def _action(execution):
+    from .build_source_free import shared_build_page_catalog
     from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
     if uses_build_source_observation(execution):
-        return execution.policy.action if any(type(row) is NativeBuildSourceSettledV1 for row in execution.events) else None
+        if (any(type(row) is NativeBuildSourceSettledV1 for row in execution.events)
+                or shared_build_page_catalog(execution.events) is not None):
+            return execution.policy.action
+        return None
     if (
         getattr(execution.policy, "policy_version", None)
         != "surface_native_execution_v1"
@@ -131,7 +135,7 @@ def owner(turn):
     from .native_execution import uses_build_source_observation
     if uses_build_source_observation(getattr(turn, 'graph_context_execution', None)):
         from .build_pending_native import pending_native_owner
-        receipt, execution, _ = pending_native_owner(turn)
+        receipt, execution, _ = pending_native_owner(turn, allow_saved_page_ballot=True)
         return receipt, execution
     from .native_context import SurfaceNativeContextReceiptV1
     from .native_execution import (
@@ -216,9 +220,11 @@ def _ballot_binding(turn, *, reuse_locked_pending_turn=False):
         from .build_pending_native import pending_native_owner
 
         receipt, execution, settlement = pending_native_owner(
-            turn, reuse_locked_turn=reuse_locked_pending_turn,
+            turn, reuse_locked_turn=reuse_locked_pending_turn, allow_saved_page_ballot=True,
         )
-        return receipt, execution, _source_pins(settlement.source_authority, settlement.native_query)
+        pins = (_source_pins(settlement.source_authority, settlement.native_query)
+                if settlement else _source_pins(None, None))
+        return receipt, execution, pins
     receipt, execution = owner(turn)
     return receipt, execution, source_pins(receipt, execution)
 
@@ -295,6 +301,14 @@ def _matching_input(turn, receipt, execution, auth, proof, pins):
         )
     parent = parse_native_retrieval_input(strict_json(proof["parent_request_json"]),
         surface_id=execution.policy.action.surface_id)
+    from .native_execution import uses_build_source_observation
+    if uses_build_source_observation(execution) and pins["source_authority_status"] == "unavailable":
+        from .build_related_pages import plan_handle
+        from .build_source_free import shared_build_page_catalog
+
+        offers = {plan_handle(page) for page in shared_build_page_catalog(execution.events[:auth.sequence]) or ()}
+        if any(candidate.handle not in offers for candidate in (*parent.candidates, *parent.examined_candidates)):
+            raise ValueError("An App-only ballot can offer only its captured saved pages")
     from .jev_retrieval_contract import NativePlanBatchDecisionInputV3, NativePlayIntentDecisionInputV1
     from .jev_retrieval_contract import NativePlayBatchDecisionInputV1
 
@@ -597,10 +611,15 @@ def validate_decision_phases(execution):
     from .native_execution import NativeBuildSourceSettledV1, BuildSourceScopeAuthorizedV1, uses_build_source_observation
     pending_source = uses_build_source_observation(execution)
     if pending_source:
-        settlements = [e for e in events if type(e) is NativeBuildSourceSettledV1]
-        if len(settlements) != 1:
-            raise ValueError('Pending retrieval requires one admitted source settlement')
-        events = events[settlements[0].sequence + 1:]
+        from .build_source_free import BuildAppPageCatalogObservedV1
+
+        opening = next((event for event in events if type(event) is NativeBuildSourceSettledV1), None)
+        if opening is None:
+            opening = next((event for event in events if type(event) is BuildAppPageCatalogObservedV1
+                            and event.shared_ballot is True), None)
+        if opening is None:
+            raise ValueError('Pending retrieval requires its admitted source or saved-page scope')
+        events = events[opening.sequence + 1:]
     for event in events:
         if isinstance(event, NativeReadBatchConcludedV1):
             # Exact read closure joins the real query at context binding;

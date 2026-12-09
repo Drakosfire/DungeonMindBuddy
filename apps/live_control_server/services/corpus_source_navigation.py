@@ -286,8 +286,9 @@ def _navigation_view(turn, *, fence=None):
         measure = getattr(getattr(fence, "trace", None), "measure_host_work", nullcontext)
         phase = "native_navigation_admitted_projection" if verified_detached_turn else "native_navigation_turn_codec"
         with measure(phase):
-            receipt, execution, settlement = pending_native_owner(turn, reuse_locked_turn=verified_detached_turn)
-            authority, query = settlement.source_authority, settlement.native_query
+            receipt, execution, settlement = pending_native_owner(turn,
+                reuse_locked_turn=verified_detached_turn, allow_saved_page_ballot=True)
+            authority, query = (settlement.source_authority, settlement.native_query) if settlement else (None, None)
             return _NativeSourceView(turn, authority, query,
                 _scope_digest(turn, receipt, execution, _source_pins(authority, query)), execution)
     from application_state.agent_conversation.native_plan_graph_need import effective_plan_source_authority

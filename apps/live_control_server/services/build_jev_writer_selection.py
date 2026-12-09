@@ -13,6 +13,21 @@ from .build_jev_driver import DriverDecisionProjection
 from .build_jev_transitions import DecisionIntent, DecisionQuestion
 
 
+def _initial_request(adapter):
+    """Read the original captured request for writer evidence selection."""
+    from .agent_prompt_evidence import read_prompt
+
+    receipt = adapter._broker_receipt()
+    first = next(event for event in adapter._broker_execution().events
+                 if isinstance(event, ledger.ProviderAttemptAuthorizedEventV1))
+    prompts = [event for event in adapter.context_capture.trace.observations
+               if getattr(event, 'kind', None) == 'prompt_reference'
+               and event.provider_attempt_id == first.provider_attempt_id]
+    if len(prompts) != 1 or prompts[0].payload_sha256 != receipt.assembled_input.assembled_input_sha256:
+        raise ValueError('Pending writer selection requires its unique captured initial request')
+    return read_prompt(prompts[0])
+
+
 class WriterSelectionDriver:
     def __init__(self, adapter, acquisition_driver, terminal):
         self._measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
@@ -42,7 +57,6 @@ class WriterSelectionDriver:
         self._pending_initial = None
         from application_state.agent_conversation.native_execution import uses_build_source_observation
         if uses_build_source_observation(adapter._broker_execution()) and self.catalog:
-            from .build_pending_app_pages import _initial_request
             self._pending_initial = _initial_request(adapter)
             self.state = selection.pending_semantic_state(adapter.turn, self.catalog, self._pending_initial)
         else:

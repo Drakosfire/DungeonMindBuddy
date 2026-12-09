@@ -4106,7 +4106,7 @@ class AgentConversationService:
 
     def observe_pending_build_app_catalog(self, world_id, conversation_id, turn_id, *,
                                           expected_revision, expected_attempt, event_id,
-                                          discover_pages, authorize_current_access, shared_ballot_enabled=False,
+                                          discover_pages, authorize_current_access,
                                           runtime_view=None, checkpoint_handoff=None):
         """Capture App navigation after selected lookup, independently of Core.
 
@@ -4163,17 +4163,6 @@ class AgentConversationService:
             if guarded_prefix is None:
                 frozen = (receipt_digest, before.graph_context_execution.execution_policy_sha256,
                           t.canonical_sha256(before.graph_context_execution), before.submitted_intent_fingerprint_v2)
-        from .build_source_free import build_observations
-        source, _ = build_observations(before.graph_context_receipt)
-        shared_ballot = (
-            shared_ballot_enabled is True
-            and before.graph_context_execution.policy.build_request_opening is True
-            and work.requested_work == 'discuss'
-            and work.resolution.get('source_scope') == 'source_lookup'
-            and work.resolution.get('barrier') is None
-            and source.binding is not None
-            and (source.requested_or_observed_revision is not None or source.deferred_head)
-        )
         pages = discover_pages(discovery_turn)
         if guarded_prefix is not None and runtime_view != before:
             raise ApplicationStateConflictError('Pending App catalog discovery changed its admitted Turn')
@@ -4184,7 +4173,7 @@ class AgentConversationService:
                 'event_id': str(event_id), 'sequence': sequence, 'work_event_id': str(work_event_id),
                 'pending_context_receipt_sha256': receipt_digest, 'admitted_from_revision': expected_revision,
                 'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages],
-                **({'shared_ballot': True} if shared_ballot else {})}))
+                'shared_ballot': True}))
             if guarded_prefix is None:
                 prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
                     before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
@@ -4576,7 +4565,8 @@ class AgentConversationService:
                 guarded_prefix=guarded_prefix)
             try:
                 with storage_phase("execution_validation"):
-                    owner = pending_native_owner(turn, reuse_locked_turn=reuse_locked_owner)
+                    owner = pending_native_owner(turn, reuse_locked_turn=reuse_locked_owner,
+                        allow_saved_page_ballot=closing_batch)
                     validated_receipt, validated_execution, _ = owner
             except (ValueError, TypeError, KeyError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
