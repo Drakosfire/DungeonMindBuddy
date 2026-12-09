@@ -48,8 +48,17 @@ class PlanJevDriver:
             if adapter.fence is not None and type(adapter.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1:
                 receipt=adapter.fence.turn.graph_context_receipt
                 if receipt.work_context.surface_id=='build':
+                    from application_state.agent_conversation.build_draft_context import context_record
+                    from application_state.agent_conversation.build_intentional_response import OTHER_SOURCE_LOOKUP, selected_action
                     from application_state.agent_conversation.build_section import saved_section_catalog
-                    self.saved_page_catalog=saved_section_catalog(adapter.work.build_source.markdown,receipt.work_context.source_basis)
+
+                    basis = receipt.work_context.source_basis
+                    execution = adapter._broker_execution()
+                    work = selected_action(execution)
+                    if not isinstance(work, t.BuildRequestedWorkResolutionV1) or work.resolution.get('source_scope') != OTHER_SOURCE_LOOKUP:
+                        self.saved_page_catalog = saved_section_catalog(adapter.work.build_source.markdown, basis)
+                    elif context_record(execution).record.snapshot.saved_basis() != basis.model_dump(mode='json', by_alias=True):
+                        raise ValueError('External source lookup requires its admitted current draft basis')
             self.attempted_related_pages = set()
             self._refresh_related_catalog()
             self.saved_statblocks = {}

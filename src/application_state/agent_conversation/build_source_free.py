@@ -407,8 +407,10 @@ def pending_source_work(execution, *, allow_missing_target=False):
 
 def pending_work_requests_evidence(work, policy, *, allow_missing_target=False):
     """Permit factual reads for an unavailable page target without granting a write."""
+    from .build_intentional_response import OTHER_SOURCE_LOOKUP
+
     scope = work.resolution.get('source_scope')
-    if (scope not in {'source_lookup', 'uncertain'}
+    if (scope not in {'source_lookup', OTHER_SOURCE_LOOKUP, 'uncertain'}
             or work.requested_work in {'review_blank_lore_page', 'clarify_request', 'clarify_creation'}):
         return False
     barrier = work.resolution.get('barrier')
