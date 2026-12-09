@@ -170,6 +170,8 @@ An ordinary reply can reclaim its committed retrieval handoff. Once a writer is 
 
 The fixed Build control removed one of five Jev calls and reopened the same source bytes. The fixed writer-off Q06 comparison, exact-head review, and production acceptance are recorded on [#6316](https://github.com/Drakosfire/DungeonMindBuddy/pull/6316).
 
+The shared writer uses the Rules record returned by the same transaction that admits its exact input. The host checks the committed scope, attempt and request digest before SDK entry. The live claim and dispatch acknowledgement still fence transport. Recovery reads the committed state when the original acknowledgement was lost. Fixed writer-off Q06 requires identical provider requests and source pins, four fewer SQL reads and one fewer read-only transaction, with the same durable writes. [Q06 comparison and production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6317)
+
 #### Remaining delivery order
 
 These are serial steps from `main`. Land each runtime responsibility with its own focused verification. Reuse existing fixed inputs and release evidence. Reserve the full cohort for the integrated candidate.

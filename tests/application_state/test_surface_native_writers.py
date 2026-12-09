@@ -241,14 +241,14 @@ def admit(case, raw, auth, **updates):
         prepared_request_json=raw,
         work_proof=case.work_proof,
     )
-    case.turn, fresh = case.service.authorize_native_writer(
+    case.turn, fresh, record = case.service.authorize_native_writer(
         case.turn.world_id,
         case.turn.conversation_id,
         case.turn.turn_id,
         **(values | updates),
     )
-    if fresh:
-        open_rules(case)
+    assert record.revision == case.rules.revision + int(fresh)
+    case.rules = record
     return fresh
 
 
@@ -550,6 +550,25 @@ def test_shared_writer_failure_leaves_both_ledgers_unchanged(
         assert "native_writer_turn_persist" not in writer_phases
 
 
+def test_rolled_back_shared_writer_admission_never_reaches_transport(application_state_dsn, monkeypatch):
+    case = prepared_case(application_state_dsn)
+    before = snapshot(case)
+
+    def reject_commit(conn):
+        pending = conn.execute(
+            "SELECT revision FROM agent.turn_rules_execution WHERE turn_id=%s AND product_attempt=%s",
+            (case.turn.turn_id, case.turn.attempt),
+        ).fetchone()
+        assert pending == (case.rules.revision + 1,)
+        raise ApplicationStateConflictError("synthetic writer admission rollback")
+
+    monkeypatch.setattr(case.service, "_validate_transaction", reject_commit)
+    with pytest.raises(GenerationEngineError):
+        run_writer(case)
+    assert not case.writer_calls
+    assert snapshot(case) == before
+
+
 def test_uncertain_shared_writer_retains_input_and_cannot_be_reclaimed(
     application_state_dsn,
 ):
@@ -752,7 +771,7 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
 
             patch.setattr(repository, "lock_turn", unexpected_reopen)
             patch.setattr(repository, "_lock_plan_session_image", observe_compact_image)
-            updated, fresh = session.execute(PlanSessionCommand.WRITER, **fields)
+            updated, fresh, record = session.execute(PlanSessionCommand.WRITER, **fields)
             assert fresh
             assert compact_sizes == [32, 32, 32]
     if failure is None:
@@ -777,6 +796,8 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             assert reopened == updated
         case.turn = reopened
         open_rules(case)
+        if failure is None:
+            assert record == case.rules
         after = snapshot(case)
         assert not admit(case, raw, auth)
         assert snapshot(case) == after

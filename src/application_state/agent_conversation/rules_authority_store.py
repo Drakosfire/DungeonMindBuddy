@@ -507,10 +507,10 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
             provenance=turn.provenance,work_proof=work_proof,play_context_receipt=turn.play_context_receipt,
             allow_retained_format=replay, admitted_prefix=None if replay else admitted_prefix)
     if replay:
-        return graph_execution, False
+        return graph_execution, False, current
     with storage_phase("native_writer_rules_persist"):
-        _persist_provider_execution_locked(conn, current, updated)
-    return graph_execution, True
+        record = _persist_provider_execution_locked(conn, current, updated)
+    return graph_execution, True, record
 
 
 def persist_accepted_locked(

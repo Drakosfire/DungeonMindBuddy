@@ -532,21 +532,24 @@ class NativePlanSession:
                     turn.conversation_id, turn.turn_id, expected_revision=expected_revision,
                     expected_attempt=expected_attempt, **owned)
                 combined_page_read = command is PlanSessionCommand.RELATED_PAGES_WITH_PASSAGES
+                writing = command is PlanSessionCommand.WRITER
                 if combined_page_read:
                     updated, fresh, page_failure = result
+                elif writing:
+                    updated, fresh, rules_record = result
                 else:
                     updated, fresh = result
                 if type(fresh) is not bool:
                     raise ApplicationStateIntegrityError('Session admission returned an invalid disposition')
                 if self.build_ballot:
                     return self._publish_build_ballot(updated, fresh)
-                if command is PlanSessionCommand.WRITER:
+                if writing:
                     if not fresh or self._pending is None or self._pending[0] is not updated:
                         raise ApplicationStateIntegrityError('Plan writer requires its fresh settled execution')
                     published = (_detach_retrieval_suffix(updated, self._opening_view)
                         if self._opening_view is not None else updated)
                     self._seal()
-                    return published, fresh
+                    return published, fresh, rules_record
                 # Service return occurs only after its transaction commits.
                 if fresh:
                     if self._pending is None or updated is not self._pending[0]:

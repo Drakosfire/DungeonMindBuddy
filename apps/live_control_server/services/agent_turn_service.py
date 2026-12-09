@@ -27,6 +27,7 @@ from application_state.content.page_presentation import PagePresentation
 from application_state.agent_conversation.native_writer import json_container_count as _json_node_count
 from application_state.agent_conversation.surface_source_answer import SOURCE_ATTRIBUTION_INSTRUCTIONS
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
+from application_state.agent_conversation.rules_authority_store import RulesLedgerRecordV1
 from application_state.agent_conversation.types import (
     Conversation,
     ConversationCommand,
@@ -1564,8 +1565,8 @@ class AgentTurnExecutionPersistencePort(Protocol):
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
         expected_attempt: int, expected_rules_revision: int, authorization: Any,
         prepared_request_json: str, work_proof: Any, authorize_current_access: Callable[..., bool],
-        checkpoint_handoff: NativeCheckpointHandoff | None = None,
-    ) -> tuple[Turn, bool]: ...
+        checkpoint_handoff: NativeCheckpointHandoff | None = None, resume_unstarted: bool = False,
+    ) -> tuple[Turn, bool, RulesLedgerRecordV1]: ...
 
     def record_pending_build_writer_lifecycle(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *, expected_revision: int,
@@ -1844,7 +1845,7 @@ class _ClaimFence:
         return self.renewer.current_turn()
 
     def append(self, method_name: str, event_name: str, event: Any, **extras: Any
-               ) -> tuple[Turn, bool] | tuple[Turn, bool, TurnContextTraceV1]:
+               ) -> tuple[Turn, bool] | tuple[Turn, bool, TurnContextTraceV1 | RulesLedgerRecordV1]:
         phase_name = {
             "authorize_provider_attempt_v2": "first_jev_provider_authorization_append",
             "authorize_build_opening_with_prompt": "first_jev_provider_authorization_append",
@@ -2057,7 +2058,8 @@ class _ClaimFence:
                         result = method(current.world_id, current.conversation_id, current.turn_id,
                             expected_revision=current.revision, expected_attempt=current.attempt, **fields)
                 if method_name in {"authorize_build_opening_with_prompt", "authorize_pending_build_opening_with_prompt",
-                                   "read_pending_app_pages", "read_plan_saved_pages_with_passages"}:
+                                   "read_pending_app_pages", "read_plan_saved_pages_with_passages",
+                                   "authorize_native_writer", "authorize_pending_build_writer"}:
                     updated, fresh, _ = result
                 else:
                     updated, fresh = result

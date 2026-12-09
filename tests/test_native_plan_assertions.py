@@ -635,7 +635,7 @@ def test_support_materialization_does_not_authorize_a_later_changed_assertion(la
 
 
 def _ordinary_native_case(
-        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, recover_writer=False):
+        lane, tmp_path, monkeypatch, qualified, unavailable, advancement, failure, mixed, native_read_admission_probes, authoring=False, authored=False, authored_source=None, plan_operation=None, extra_name=None, related_page=False, connected_review=False, connected_mutation=None, prospective=False, opening_accounting_probe=False, pdf_region=None, synthetic_guest=False, recovery_dsn=None, saved_page_only=False, different_saved_source=None, anchored=None, two_saved_pages=False, writer_interruption=None):
     import httpx2
     from hashlib import sha256
     from fastapi import FastAPI
@@ -1128,7 +1128,7 @@ def _ordinary_native_case(
     class Harness(PlanJevHarness):
         def execute_response(self, adapter, *, owner, trace, dialogue=(), retained_navigation=()):
             nonlocal interrupted
-            if recovery_dsn and not recover_writer and interrupted is None:
+            if recovery_dsn and writer_interruption is None and interrupted is None:
                 import psycopg
 
                 adapter.claim_native_plan_request(dialogue=dialogue)
@@ -1276,11 +1276,12 @@ def _ordinary_native_case(
             {'id':'ordinary-context','question':wire_request['message']},directory,context_only=True)
         wire_request=json.loads((directory/'request.json').read_text())
     else:
-        if recover_writer:
+        if writer_interruption is not None:
             from tests.test_plan_jev_writer import interrupt_unstarted_writer
 
             interrupted = interrupt_unstarted_writer(monkeypatch, recovery_dsn,
-                lambda: client.post('/api/live/agent/turn', json=wire_request))
+                lambda: client.post('/api/live/agent/turn', json=wire_request),
+                lose_commit_ack=writer_interruption == 'lost_ack')
             assert len(decision_requests) == 1 and not wire.calls
         elif recovery_dsn:
             with pytest.raises(WorkerLost):
@@ -1292,6 +1293,9 @@ def _ordinary_native_case(
             assert wire.adapter.turn.attempt == interrupted.attempt + (0 if anchored else 1)
             assert wire.adapter.turn.graph_context_execution.events[:len(interrupted.graph_context_execution.events)] == interrupted.graph_context_execution.events
             assert sum(json.loads(req.content)['state'].get('surface') == 'plan' for req in decision_requests) == 1
+            if writer_interruption is not None:
+                sdk_request, = wire.calls
+                assert sha256(sdk_request.content).hexdigest() == interrupted.graph_context_execution.events[-1].envelope_sha256
     if anchored:
         assert response.status_code == 200, response.text + getattr(wire, 'failure', '')
         assert len(decision_requests) == len(wire.calls) == 1
@@ -1850,14 +1854,14 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
     _ordinary_native_case(lane,tmp_path,monkeypatch,qualified,unavailable,advancement,failure,mixed,native_read_admission_probes)
 
 
-@pytest.mark.parametrize('recovery', [None, 'intent', 'writer'], ids=['fresh', 'recover', 'writer'])
+@pytest.mark.parametrize('recovery', [None, 'intent', 'writer', 'lost_ack'], ids=['fresh', 'recover', 'writer', 'lost_ack'])
 def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn,
         recovery):
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
                           native_read_admission_probes, anchored='What visit is proposed on the open page?',
                           recovery_dsn=application_state_dsn if recovery else None,
-                          recover_writer=recovery == 'writer')
+                          writer_interruption=recovery if recovery in {'writer', 'lost_ack'} else None)
 
 
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])
