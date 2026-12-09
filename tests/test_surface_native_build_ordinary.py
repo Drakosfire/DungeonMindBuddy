@@ -4955,8 +4955,10 @@ def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path,
     assert opened.json()["markdown"] == read.markdown == "The linen inventory lists six towels."
 
 
-@pytest.mark.parametrize('recovery', [None, 'resume', 'stale', 'revoked'])
-def test_explicit_reference_other_source_skips_current_page_offers(lane, tmp_path, monkeypatch, recovery):
+@pytest.mark.parametrize('editor_bound,recovery', [
+    (True, None), (True, 'resume'), (True, 'stale'), (True, 'revoked'), (False, None),
+])
+def test_explicit_reference_other_source_skips_current_page_offers(lane, tmp_path, monkeypatch, editor_bound, recovery):
     from application_state.agent_conversation import build_section
     from application_state.agent_conversation.build_intentional_response import OTHER_SOURCE_LOOKUP
     from application_state.errors import ApplicationStateConflictError
@@ -5012,10 +5014,11 @@ def test_explicit_reference_other_source_skips_current_page_offers(lane, tmp_pat
         lane, tmp_path, monkeypatch, None, True, False, False,
         message='Use the draft as context. Quote and cite the separate saved Optional lore page.',
         requested_work='discuss', source_need=OTHER_SOURCE_LOOKUP, read_optional_page=True,
-        cite_optional_page=True, finish_after_reads=True, capture_pending=True, capture_write=True,
-        contextual='unique',
+        cite_optional_page=True, finish_after_reads=True, capture_pending=True, capture_write=editor_bound,
+        contextual='unique' if editor_bound else False,
         extra_optional_pages=(('Optional inventory', 'Two plates.'),) if recovery else (),
     )
+    assert (case.request.get('build_write_capability') is not None) == editor_bound
     events = case.turn.graph_context_execution.events
     assert not any(event.kind.startswith(('build_section_read_', 'validated_build_section_')) for event in events)
     reads = [event for event in events if type(event) is t.RelatedPageRead]
@@ -5063,12 +5066,42 @@ def test_explicit_reference_other_source_lookup_keeps_native_corpus(lane, tmp_pa
         assert sha256(opened.json()['content'].encode()).hexdigest() == citation.excerpt_sha256
 
 
-def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize("vote", ["source_lookup", "other_source_lookup"])
+def test_read_only_reference_lore_review_keeps_source_lookup(lane, tmp_path, monkeypatch, vote):
+    from time import monotonic_ns
+
+    from evals.buddy_benchmark.context_capture import ContextCapture
+
+    sink = ContextCapture(tmp_path / "lore-packet", surface_id="build", writer_transport=True)
+
+    def capture(client, _world, body, _decisions):
+        with sink.install():
+            sink.request_started_monotonic_ns = monotonic_ns()
+            return client.post("/api/live/agent/turn", json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message="Prepare a standalone lore page for review using the separate saved Optional lore page.",
+        requested_work="review_lore_page", source_need=vote, read_optional_page=True,
+        capture_pending=True, finish_after_reads=True, dispatch=capture,
+    )
+    sink.finalize(case.turn)
+    assert case.turn.status == "interrupted" and not case.writer.calls
+    assert case.request.get("build_write_capability") is None
+    selection, = (event for event in case.turn.graph_context_execution.events
+                  if type(event) is t.BuildRequestedWorkResolutionV1)
+    assert selection.requested_work == "review_lore_page"
+    assert selection.resolution["source_scope"] == "source_lookup"
+    assert any(type(event) is t.RelatedPageRead for event in case.turn.graph_context_execution.events)
+
+
+@pytest.mark.parametrize('editor_bound', [True, False])
+def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch, editor_bound):
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, True, False,
         message='Quote a passage from the saved current Page and cite its saved revision.',
         requested_work='discuss', source_need='source_lookup', finish_after_reads=True,
-        capture_pending=True, capture_write=True, contextual='unique',
+        capture_pending=True, capture_write=editor_bound, contextual='unique' if editor_bound else False,
     )
     assert case.response.status_code == 200, case.response.text
     captures = [event.record.snapshot for event in case.turn.graph_context_execution.events
