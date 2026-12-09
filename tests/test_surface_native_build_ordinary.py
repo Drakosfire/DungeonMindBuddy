@@ -6787,9 +6787,9 @@ def test_pending_build_shared_object_navigation_settles_graph_support(
     assert (span.model_dump(mode="json") | {"text": content}) in replay.json()["excerpts"]
 
 
-@pytest.mark.parametrize('boundary', ['complete', 'partial', 'restart', 'revoked', 'graph-pending'])
+@pytest.mark.parametrize('boundary', ['complete', 'partial', 'before-close', 'restart', 'revoked', 'graph-pending'])
 def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane, tmp_path, monkeypatch, boundary):
-    from application_state.agent_conversation.native_batch_completion import terminal_passage_closure
+    from application_state.agent_conversation.native_batch_completion import selected_read_closure, terminal_passage_closure
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
     from application_state.agent_conversation.native_execution import NativeBuildWriterAuthorizedV2
     from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
@@ -6802,7 +6802,7 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
     reopened = []
     refusals = []
 
-    if boundary in {'partial', 'restart'}:
+    if boundary in {'partial', 'before-close', 'restart'}:
         from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 
         class Restart(Exception):
@@ -6812,9 +6812,13 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
         run = plan_jev_driver.PlanJevDriver.run
 
         def stop_after_commit(adapter, selection_id):
-            events = adapter.fence.turn.graph_context_execution.events
-            if not reopened and type(events[-1]) is NativeReadBatchConcludedV1:
-                raise Restart
+            if not reopened:
+                turn = adapter.fence.turn
+                execution = turn.graph_context_execution
+                if (type(execution.events[-1]) is NativeReadBatchConcludedV1
+                        or boundary == 'before-close' and selected_read_closure(
+                            turn.graph_context_receipt, execution, selection_id) is not None):
+                    raise Restart
             return conclude(adapter, selection_id)
 
         select = NativeBodyNavigation.select
@@ -6842,10 +6846,11 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
                     def unexpected(*args, **kwargs):
                         pytest.fail('Committed closure reopened Core, wrote another closure or called Jev')
 
-                    if boundary == 'restart':
+                    if boundary in {'before-close', 'restart'}:
                         recovered.setattr(native_source_navigation, 'navigator', unexpected)
                     recovered.setattr(plan_jev_driver, 'PlanJevDispatch', unexpected)
-                    recovered.setattr(AgentConversationService, 'conclude_native_read_batch', unexpected)
+                    if boundary != 'before-close':
+                        recovered.setattr(AgentConversationService, 'conclude_native_read_batch', unexpected)
                     fresh = plan_jev_driver.PlanJevDriver(adapter, dialogue=driver.dialogue,
                         rules=driver.rules, settled_build=True)
                     return await run(fresh, **arguments)
@@ -6862,6 +6867,14 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
             monkeypatch.setattr(AgentConversationService, 'read_pending_app_pages', settle_pages_only)
             monkeypatch.setattr(NativeBodyNavigation, 'select', stop_after_page)
         else:
+            if boundary == 'before-close':
+                observe = AgentConversationService.observe_native_body_reads
+
+                def settle_without_closure(service, *args, **fields):
+                    fields['conclude_if_terminal'] = False
+                    return observe(service, *args, **fields)
+
+                monkeypatch.setattr(AgentConversationService, 'observe_native_body_reads', settle_without_closure)
             monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', stop_after_commit)
         monkeypatch.setattr(plan_jev_driver.PlanJevDriver, 'run', run_and_resume)
 
@@ -6932,7 +6945,7 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
     missing_page = execution.model_copy(update={'events': without_page})
     assert terminal_passage_closure(case.turn.graph_context_receipt, missing_page, (passage,)) is None
     scopes = [row for trace in traces for row in trace.get('app_storage', ())]
-    assert not any(row['operation'] == 'conclude_native_read_batch' for row in scopes)
+    assert sum(row['operation'] == 'conclude_native_read_batch' for row in scopes) == int(boundary == 'before-close')
     (settlement,) = [row for row in scopes if row['operation'] == 'observe_native_body_reads']
     assert settlement['metrics']['commit']['count'] == 1
     if boundary == 'revoked':
@@ -6942,8 +6955,10 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
         assert not any(type(event) is NativeBuildWriterAuthorizedV2 for event in events)
         return
     assert case.response.status_code == 200, case.response.text
-    if boundary in {'partial', 'restart'}:
+    if boundary in {'partial', 'before-close', 'restart'}:
         assert reopened and events[:len(reopened)] == reopened
+    if boundary == 'before-close':
+        assert reopened[-1] == passage
     citation_index, = [i for i, citation in enumerate(case.turn.completion.native_body_citations)
                        if citation.read_event_id == passage.event_id]
     opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}'

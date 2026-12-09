@@ -388,9 +388,7 @@ class PlanJevDriver:
             if not set(selected.selected_handles) <= offered:
                 raise ValueError("Plan selection changed its offered catalog")
             from .corpus_source_navigation import NativeBodyNavigation
-            from .native_retrieval_runtime import (
-                CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches, selected_search_before_graph,
-            )
+            from .native_retrieval_runtime import CORPUS_READ_PREFIXES, apply_acknowledged_reads
 
             admitted_source_selection = admitted if type(self.native_sources) is NativeBodyNavigation else None
             if admitted_source_selection is not None:
@@ -398,116 +396,117 @@ class PlanJevDriver:
                                   if handle.startswith(CORPUS_READ_PREFIXES)}
             else:
                 native_handles = {candidate.handle for candidate in self.native_sources.offered()}
-            from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
-            from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
-            query = getattr(self.adapter, 'native_query', None)
-            if isinstance(query, NativeGraphQueryV4):
-                if any(handle.startswith("native-object:") for handle in selected.selected_handles):
-                    from .native_object_navigation import read_selected_objects
 
-                    attempts = {"statement": self.native_statement_attempts, "assertion": self.native_assertion_attempts}
-                    before_graph = (selected_search_before_graph(selected.selected_handles, native_handles,
-                        partial(self._select_corpus_batch, before_graph=True, admitted_selection=admitted_source_selection))
-                        if admitted_source_selection is not None else None)
-                    for family, ids, unavailable in read_selected_objects(
-                        self.adapter, query, selected.selected_handles, before_first_grant=before_graph,
-                    ):
-                        attempts[family].update(ids)
-                        if unavailable:
-                            self.gaps.append(f"native_{family}_support_unavailable")
-            elif isinstance(query, NativePlanQueryV1):
-                selected_ids = [m.statement_id for m in query.matches if selection_handle(query, m) in selected.selected_handles]
-                if selected_ids:
-                    self._read_native("statement", selected_ids)
+            handles = selected.selected_handles
+            page_handles = tuple(handle for handle in handles if handle in self.related_saved_pages)
+            combined_pages = ()
 
-            from application_state.agent_conversation.native_plan_assertions import NativePlanQueryV2, selection_handle as assertion_handle
-            if isinstance(query, NativePlanQueryV2) and not isinstance(query, NativeGraphQueryV4):
-                assertion_ids = [m.assertion_id for m in query.assertion_matches
-                    if assertion_handle(query, m) in selected.selected_handles]
-                if assertion_ids:
-                    self._read_native("assertion", assertion_ids)
+            def acquire_support(before_first_grant):
+                self._read_selected_support(dispatch, handles, before_first_grant)
+                if self.shared_build_pages and page_handles:
+                    from .build_pending_app_pages import acquire_selected_app_pages
 
-            nodes = [self.catalog[handle][0] for handle in selected.selected_handles
-                     if handle.startswith("node:")]
-            if any(node in self.attempted_nodes for node in nodes):
-                raise ValueError("Plan object cannot be reacquired")
-            with self.adapter.plan_graph_acquisition(nodes) if nodes else nullcontext():
-                for handle in selected.selected_handles:
-                    if not handle.startswith("node:"):
-                        continue
-                    node, _ = self.catalog[handle]
-                    if node in self.attempted_nodes: raise ValueError("Plan object cannot be reacquired")
-                    self.attempted_nodes.add(node)  # mark before IO, including failures
-                    operations.update(self._graph_read("object", node))
-            self._read_new_sources(operations)
-            from .plan_jev_acquisition import query_identity, subject_search_acquisition
-            for handle in selected.selected_handles:
-                if not handle.startswith("mentions:"):
-                    continue
-                with subject_search_acquisition(self.adapter, dispatch, handle) as query:
-                    key = query_identity(query)
-                    if key in self.attempted_queries:
-                        raise ValueError("Plan subject query cannot repeat")
-                    self.attempted_queries.add(key)  # consume even when IO fails
-                    self._graph_read("search", query=query)
-            source_batches = {batch[0]: batch for batch in selected_corpus_batches(
-                selected.selected_handles, native_handles)}
-            from application_state.agent_conversation.native_reads import saved_page_passage_handles
+                    if self.attempted_related_pages.intersection(page_handles):
+                        raise ValueError('Related saved page cannot be reacquired')
+                    acquire_selected_app_pages(self.adapter, (self.related_saved_pages[handle].document_id
+                                                              for handle in page_handles))
+                    self.attempted_related_pages.update(page_handles)
 
-            following = saved_page_passage_handles(selected.selected_handles)
-            page_handles = tuple(handle for handle in selected.selected_handles if handle in self.related_saved_pages)
-            if self.shared_build_pages and page_handles:
-                from .build_pending_app_pages import acquire_selected_app_pages
-
-                if self.attempted_related_pages.intersection(page_handles):
-                    raise ValueError('Related saved page cannot be reacquired')
-                acquire_selected_app_pages(self.adapter, (self.related_saved_pages[handle].document_id
-                                                          for handle in page_handles))
-                self.attempted_related_pages.update(page_handles)
-            combined_pages = (page_handles if not self.shared_build_pages and following
-                and type(self.native_sources) is NativeBodyNavigation
-                and tuple(selected.selected_handles) == (*page_handles, *following)
-                and source_batches.get(following[0]) == following
-                and not self.attempted_related_pages.intersection(page_handles) else ())
-            carried_passages = ()
-            for handle in selected.selected_handles:
+            def acquire_other(handle, following):
+                nonlocal combined_pages
                 if handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
-                    if self.shared_build_pages:
-                        continue
-                    if handle in combined_pages:
-                        if handle == combined_pages[0]:
-                            from .build_related_pages import acquire_plan_pages_with_passages
+                    if self.shared_build_pages or handle in combined_pages:
+                        return
+                    if (following and admitted_source_selection is not None
+                            and tuple(handles) == (*page_handles, *following)
+                            and set(following) <= native_handles
+                            and not self.attempted_related_pages.intersection(page_handles)):
+                        from .build_related_pages import acquire_plan_pages_with_passages
 
-                            carried_passages = acquire_plan_pages_with_passages(self.adapter,
-                                (self.related_saved_pages[page] for page in combined_pages),
-                                dispatch.selection_event, following)
-                            self.attempted_related_pages.update(combined_pages)
-                        continue
+                        grants = acquire_plan_pages_with_passages(self.adapter,
+                            (self.related_saved_pages[page] for page in page_handles),
+                            dispatch.selection_event, following)
+                        combined_pages = page_handles
+                        self.attempted_related_pages.update(combined_pages)
+                        return grants
                     if handle in self.attempted_related_pages:
                         raise ValueError('Related saved page cannot be reacquired')
                     self.attempted_related_pages.add(handle)
                     from .build_related_pages import acquire_plan_page
+
                     acquire_plan_page(self.adapter, self.related_saved_pages[handle], dispatch.selection_event)
                 elif handle in self.saved_page_catalog:
                     if handle in self.attempted_saved_pages:
                         raise ValueError('Saved page block cannot be reacquired')
                     self.attempted_saved_pages.add(handle)
-                    first,last=self.saved_page_catalog[handle][1]
-                    self.adapter.read_build_section(line_start=first,line_end=last)
-                elif handle in source_batches:
-                    fields = {'admitted_passages': carried_passages} if carried_passages and handle == following[0] else {}
-                    self._select_corpus_batch(source_batches[handle], conclude_if_terminal=(
-                        getattr(admitted, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'),
-                        admitted_selection=admitted_source_selection, **fields)
+                    first, last = self.saved_page_catalog[handle][1]
+                    self.adapter.read_build_section(line_start=first, line_end=last)
                 elif handle == rules_candidate().handle:
-                    if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
+                    if self.rules is None or self.rules.selected:
+                        raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
-            if conclude_final_batch(self.adapter, admitted.event_id):
-                self.finished = True
+
+            self.finished = apply_acknowledged_reads(
+                self.adapter, admitted, native_handles,
+                acquire_corpus=partial(self._select_corpus_batch, admitted_selection=admitted_source_selection),
+                acquire_support=acquire_support, acquire_other=acquire_other,
+                search_before_graph=admitted_source_selection is not None,
+            )
             return
         self._read_new_sources(operations)
+
+    def _read_selected_support(self, dispatch, handles, before_first_grant):
+        from application_state.agent_conversation.native_plan_statements import NativePlanQueryV1, selection_handle
+        from application_state.agent_conversation.native_plan_assertions import (
+            NativeGraphQueryV4, NativePlanQueryV2, selection_handle as assertion_handle,
+        )
+
+        query = getattr(self.adapter, 'native_query', None)
+        if isinstance(query, NativeGraphQueryV4):
+            if any(handle.startswith("native-object:") for handle in handles):
+                from .native_object_navigation import read_selected_objects
+
+                attempts = {"statement": self.native_statement_attempts, "assertion": self.native_assertion_attempts}
+                for family, ids, unavailable in read_selected_objects(
+                    self.adapter, query, handles, before_first_grant=before_first_grant,
+                ):
+                    attempts[family].update(ids)
+                    if unavailable:
+                        self.gaps.append(f"native_{family}_support_unavailable")
+        elif isinstance(query, NativePlanQueryV1):
+            selected_ids = [m.statement_id for m in query.matches if selection_handle(query, m) in handles]
+            if selected_ids:
+                self._read_native("statement", selected_ids)
+        if isinstance(query, NativePlanQueryV2) and not isinstance(query, NativeGraphQueryV4):
+            assertion_ids = [m.assertion_id for m in query.assertion_matches if assertion_handle(query, m) in handles]
+            if assertion_ids:
+                self._read_native("assertion", assertion_ids)
+
+        nodes = [self.catalog[handle][0] for handle in handles if handle.startswith("node:")]
+        if any(node in self.attempted_nodes for node in nodes):
+            raise ValueError("Plan object cannot be reacquired")
+        operations = set()
+        with self.adapter.plan_graph_acquisition(nodes) if nodes else nullcontext():
+            for node in nodes:
+                if node in self.attempted_nodes:
+                    raise ValueError("Plan object cannot be reacquired")
+                self.attempted_nodes.add(node)  # mark before IO, including failures
+                operations.update(self._graph_read("object", node))
+        self._read_new_sources(operations)
+
+        from .plan_jev_acquisition import query_identity, subject_search_acquisition
+
+        for handle in handles:
+            if not handle.startswith("mentions:"):
+                continue
+            with subject_search_acquisition(self.adapter, dispatch, handle) as query:
+                key = query_identity(query)
+                if key in self.attempted_queries:
+                    raise ValueError("Plan subject query cannot repeat")
+                self.attempted_queries.add(key)  # consume even when IO fails
+                self._graph_read("search", query=query)
 
     def _select_corpus_batch(self, handles, *, before_graph=False, conclude_if_terminal=False, admitted_passages=(),
                              admitted_selection=None):
@@ -522,6 +521,8 @@ class PlanJevDriver:
                 fields['admitted_selection'] = admitted_selection
             self.native_sources.select(handles, **fields)
         except (ValueError, ApplicationStateValidationError):
+            if self.settled_build:
+                raise
             self.native_sources.unavailable('source_navigation_unavailable')
             if before_graph:
                 grant, observed, _, _ = self.native_sources._events()
@@ -934,9 +935,8 @@ class PlanJevDriver:
         return dict(candidates=candidates, dialogue=self.dialogue,
             examined_candidates=examined, allowed_operations=operations)
 
-    def _settled_build_arguments(self, previous, *, source_view=None):
-        """Apply a settled Build decision under its existing APP claim and offer the next round."""
-        from uuid import uuid4
+    def _advance_settled_build(self, previous, *, source_view=None):
+        """Bind an acknowledged Build selection to its durable scope before offering another round."""
         from application_state.agent_conversation.build_source_free import shared_build_page_catalog
         from application_state.agent_conversation.build_related_pages import RelatedPageRead, plan_handle
         from application_state.agent_conversation.native_corpus import native_corpus_search_handle
@@ -950,7 +950,7 @@ class PlanJevDriver:
         from .corpus_source_navigation import _navigation_view
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
         from .native_retrieval_runtime import (
-            CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches, selected_search_before_graph,
+            CORPUS_READ_PREFIXES, apply_acknowledged_reads, conclude_final_batch,
         )
         from .native_source_navigation import navigator
 
@@ -1019,38 +1019,34 @@ class PlanJevDriver:
             if not set(selected.selected_handles) <= known:
                 raise ValueError('Pending native selection differs from its actual acquisition catalogue')
             from .build_pending_app_pages import acquire_selected_app_pages
-            from application_state.agent_conversation.native_reads import saved_page_passage_handles
 
             eligible_reads = native_offers - settled - metadata
             selected_pages = tuple(handle for handle in selected.selected_handles if handle in pages)
             unread_pages = tuple(handle for handle in selected_pages if handle not in read_pages)
-            following = (saved_page_passage_handles(selected.selected_handles)
-                         if unread_pages and unread_pages == selected_pages else ())
-            if not set(following) <= eligible_reads:
-                following = ()
-            fields = {'following_passage_handles': following} if following else {}
-            carried_passages = acquire_selected_app_pages(adapter,
-                (pages[handle].document_id for handle in unread_pages), **fields)
-            read_pages.update(unread_pages)
-            # Keywords and expansion are already reflected in the acknowledged
-            # selection. They change navigation without opening a source.
-            selection_fields = {'admitted_selection': selected} if previous is not None else {}
-            before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads,
-                partial(sources.select, **selection_fields)) if previous is not None else None)
-            read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
-                before_first_grant=before_graph)
-            for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
-                terminal_passage = (getattr(selected, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'
-                                    and batch[-1].startswith('native-body:'))
-                fields = {'conclude_if_terminal': True} if terminal_passage else {}
-                if carried_passages and batch == following:
-                    fields['admitted_passages'] = carried_passages
-                sources.select(batch, **fields, **selection_fields)
-            if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
-                if previous is None or previous.selection_event != selected:
-                    raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
-                rules.lookup_selected(previous.proof['parent_request_json'])
-            if conclude_final_batch(adapter, selected.event_id):
+
+            def acquire_pages_first(following):
+                grants = acquire_selected_app_pages(adapter, (pages[handle].document_id for handle in unread_pages),
+                    following_passage_handles=following if unread_pages == selected_pages
+                    and set(following) <= eligible_reads else ())
+                read_pages.update(unread_pages)
+                return grants
+
+            def acquire_support(before_first_grant):
+                read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
+                                      before_first_grant=before_first_grant)
+
+            def acquire_rules():
+                if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
+                    if previous is None or previous.selection_event != selected:
+                        raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
+                    rules.lookup_selected(previous.proof['parent_request_json'])
+
+            if apply_acknowledged_reads(
+                adapter, selected, eligible_reads,
+                acquire_corpus=partial(self._select_corpus_batch, admitted_selection=selected if previous is not None else None),
+                acquire_support=acquire_support, acquire_pages_first=acquire_pages_first, acquire_tail=acquire_rules,
+                search_before_graph=previous is not None,
+            ):
                 return None
         trace = getattr(adapter, "trace", None)
         with trace.measure_host_work("settled_retrieval_offer_projection") if trace is not None else nullcontext():
@@ -1105,7 +1101,7 @@ class PlanJevDriver:
             nonlocal preflight_view
             if self.settled_build:
                 with trace.measure_host_work("settled_retrieval_pass") if trace is not None else nullcontext():
-                    arguments = self._settled_build_arguments(previous, source_view=preflight_view)
+                    arguments = self._advance_settled_build(previous, source_view=preflight_view)
                 preflight_view = None
                 if arguments is None:
                     self.finished = True

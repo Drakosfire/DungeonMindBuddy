@@ -1,6 +1,7 @@
 """Advance retrieval only after the preceding result has been applied."""
 
 from contextlib import nullcontext
+from functools import partial
 from itertools import groupby
 from uuid import uuid4
 
@@ -38,6 +39,39 @@ def selected_search_before_graph(handles, remaining, acquire):
         remaining.remove(search)
 
     return acquire_search
+
+
+def apply_acknowledged_reads(adapter, selection, corpus_handles, *, acquire_corpus,
+                             acquire_support, acquire_other=None, acquire_pages_first=None,
+                             acquire_tail=None, search_before_graph=False):
+    """Apply the admitted handles once, then close the same batch if it is complete."""
+    from application_state.agent_conversation.native_reads import saved_page_passage_handles
+
+    trace = getattr(adapter, "trace", None)
+    measure = getattr(trace, "measure_retrieval_interval", nullcontext)
+    with measure("native_acknowledged_read_application"):
+        handles = selection.selected_handles
+        following = saved_page_passage_handles(handles)
+        passages = acquire_pages_first(following) if acquire_pages_first is not None else ()
+        before_first_grant = (
+            selected_search_before_graph(handles, corpus_handles, partial(acquire_corpus, before_graph=True))
+            if search_before_graph else None
+        )
+        acquire_support(before_first_grant)
+        batches = {batch[0]: batch for batch in selected_corpus_batches(handles, corpus_handles)}
+        terminal = getattr(selection, "post_read_plan", None) == "finish_if_selected_reads_succeed"
+        for handle in handles:
+            if handle in batches:
+                batch = batches[handle]
+                acquire_corpus(batch, conclude_if_terminal=terminal,
+                               admitted_passages=passages if batch == following else ())
+            elif acquire_other is not None:
+                grants = acquire_other(handle, following)
+                if grants is not None:
+                    passages = grants
+        if acquire_tail is not None:
+            acquire_tail()
+        return conclude_final_batch(adapter, selection.event_id)
 
 
 def conclude_final_batch(adapter, selection_event_id):

@@ -109,6 +109,7 @@ _RETRIEVAL_WORK_OPERATIONS = frozenset({
     "settled_retrieval_pass",
     "settled_retrieval_offer_projection",
     "retrieval_selection_apply",
+    "native_acknowledged_read_application",
     "native_source_selection",
     "native_source_selection_validation",
     "native_source_grant_group",
