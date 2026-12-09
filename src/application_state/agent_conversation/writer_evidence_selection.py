@@ -387,14 +387,13 @@ def native_conversation_terminal(turn):
     return {"status": "ready", "reason": reason}
 
 
-def anchored_reference_terminal(turn):
+def anchored_reference_terminal(execution):
     from . import types as t
     from .authored_graph_references import BuildAuthoredReferenceReadV2, native_references, object_selections
     from .build_source_free import shared_explicit_anchored_work
     from .native_corpus import NativeAuthoredSourceReadV1
     from .native_retrieval import NativeRetrievalAuthorizedV1
 
-    execution = turn.graph_context_execution
     work = shared_explicit_anchored_work(execution)
     if work is None:
         return None
@@ -430,7 +429,7 @@ def safe_reclaimable_anchored_references(turn):
     events = turn.graph_context_execution.events
     providers = [event for event in events if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
     return (len(providers) == 1 and type(events[-1]) in (t.BuildDraftContextCapturedV1, t.BuildWriterEvidenceSelectionV2)
-            and anchored_reference_terminal(turn) is not None)
+            and anchored_reference_terminal(turn.graph_context_execution) is not None)
 
 
 def native_work_terminal(turn):
@@ -441,7 +440,8 @@ def native_work_terminal(turn):
     source_free = pending_source_free_terminal(turn.graph_context_execution)
     if source_free is None and native_build(turn) and split_build_clarification(turn.graph_context_execution) is not None:
         return {"status": "ready", "reason": "build_intent_requires_clarification"}
-    return (native_approval_terminal(turn) or native_conversation_terminal(turn) or anchored_reference_terminal(turn)
+    return (native_approval_terminal(turn) or native_conversation_terminal(turn)
+        or anchored_reference_terminal(turn.graph_context_execution)
         or source_free
         or pending_app_writer_terminal(turn.graph_context_execution)
         or pending_native_terminal(turn.graph_context_execution))

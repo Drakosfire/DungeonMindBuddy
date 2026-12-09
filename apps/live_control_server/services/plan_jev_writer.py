@@ -286,7 +286,7 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
     from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
 
     anchored_access = ({'anchored_reference_access': adapter.build_intent_access}
-                       if anchored_reference_terminal(adapter.fence.turn) is not None else {})
+                       if anchored_reference_terminal(adapter._broker_execution()) is not None else {})
     adapter.turn=_require_fresh_execution_append(adapter.fence.append(
         'authorize_pending_build_writer' if pending else 'authorize_native_writer','authorization',event,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
