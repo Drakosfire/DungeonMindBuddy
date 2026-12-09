@@ -457,7 +457,7 @@ def native_terminal(turn, *, before_sequence=None):
     approval_terminal = native_work_terminal(turn)
     if approval_terminal is not None:
         return approval_terminal
-    if (not any(type(e) is NativeReadBatchConcludedV1 and e.stop_reason is not None
+    if (not any(type(e) is NativeReadBatchConcludedV1 and e.scheduler_stop is not None
                 for e in turn.graph_context_execution.events)
             and current_selection(turn).operation != 'finish_retrieval'):
         raise ValueError('Semantic selection requires acknowledged finished retrieval')

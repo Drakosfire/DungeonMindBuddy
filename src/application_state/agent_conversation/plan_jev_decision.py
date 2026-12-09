@@ -349,6 +349,9 @@ def verify_selection_records(receipt, execution, event, proof, trace, *, questio
             validate_selection(request, selected, expected_request_sha256=auth.parent_request_sha256,
                 current_scope_sha256=scope_sha256, current_revision=receipt.graph_authority.graph_revision,
                 current_parent_attempt_id=auth.provider_attempt_id)
+    from .native_retrieval import validate_eligible_offer
+
+    validate_eligible_offer(event, request)
     exclusions = getattr(event, "exclusion_replay", None)
     if exclusions is not None:
         from .jev_retrieval_contract import retrieval_exclusions_for_replay

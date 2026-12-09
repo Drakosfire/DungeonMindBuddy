@@ -58,6 +58,8 @@ class NativePlanAuthorScopeAuthorizedV1(t.PlanRequestedWorkAuthorizedV2):
 
 class NativeRetrievalSelectedV1(t.PlanJevRetrievalSelectionV1):
     kind: Literal["native_retrieval_selected_v1"] = "native_retrieval_selected_v1"
+    eligible_offer_sha256: str | None = Field(
+        default=None, pattern=r"^[a-f0-9]{64}$", exclude_if=lambda value: value is None)
 
 
 class NativeRetrievalSelectedV2(NativeRetrievalSelectedV1):
@@ -100,6 +102,12 @@ def play_read_batch_enabled(execution, *, before_sequence=None):
         for event in execution.events[:before_sequence])
 
 
+class NativeSchedulerStopV1(t.StrictModel):
+    reason: Literal['exhausted', 'no_progress']
+    basis_event_id: UUID
+    eligible_offer_sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
 class NativeReadBatchConcludedV1(t.StrictModel):
     """APP conclusion over a settled selection, never a provider response."""
     kind: Literal['native_read_batch_concluded_v1'] = 'native_read_batch_concluded_v1'
@@ -109,8 +117,21 @@ class NativeReadBatchConcludedV1(t.StrictModel):
     read_event_ids: tuple[UUID, ...]
     exhausted_continuation: Literal[True] | None = Field(
         default=None, exclude_if=lambda value: value is None)
-    stop_reason: Literal["exhausted", "no_progress"] | None = Field(
+    scheduler_stop: NativeSchedulerStopV1 | None = Field(
         default=None, exclude_if=lambda value: value is None)
+
+
+def eligible_offer_sha256(candidates, allowed_operations):
+    from .native_source_keywords import KEYWORD_PREFIX
+
+    handles = sorted({row.handle for row in candidates if not row.handle.startswith(KEYWORD_PREFIX)})
+    return t.canonical_sha256({'handles': handles, 'discovery': 'discover_more' in allowed_operations})
+
+
+def validate_eligible_offer(event, parent):
+    retained = getattr(event, 'eligible_offer_sha256', None)
+    if retained is not None and retained != eligible_offer_sha256(parent.candidates, parent.allowed_operations):
+        raise ValueError('Retained eligible offer differs from the actual acknowledged ballot')
 
 
 def _action(execution):
@@ -482,6 +503,7 @@ def verify_selection(turn, event, proof, trace, *, reuse_locked_pending_turn=Fal
     if type(event) is NativePlayIntentSelectedV1 and event.requested_work != decode_play_opening(result):
         raise ValueError("Recorded Play intent differs from the actual controller choice")
     selected = decode_selection(parent, result)
+    validate_eligible_offer(event, parent)
     if (type(event) is NativeRetrievalSelectedV2
             and event.exhausted_continuation_offer != exhausts_continuation_offer(parent, selected)):
         raise ValueError("Native selection differs from the accepted bounded continuation offer")
@@ -630,9 +652,9 @@ def validate_decision_phases(execution):
                     or pending_author_nodes or pending_author_sources
                     or selected is None
                     or selected.event_id != event.selection_event_id
-                    or (event.stop_reason is not None and (
+                    or (event.scheduler_stop is not None and (
                         event.exhausted_continuation is not None or type(selected) not in native_selection_types()))
-                    or (event.stop_reason is None and (
+                    or (event.scheduler_stop is None and (
                         type(selected) not in prospective_selection_types()
                         or selected.operation != 'select_candidates'
                         or (event.exhausted_continuation is True and (

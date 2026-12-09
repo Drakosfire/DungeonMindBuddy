@@ -104,34 +104,29 @@ def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
     return None
 
 
-def _eligible_moves(candidates, operations):
-    from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
-
-    return {row.handle for row in candidates if not row.handle.startswith(KEYWORD_PREFIX)}, "discover_more" in operations
-
-
-def continue_after_selection(adapter, selection, arguments, *, prior_offer=None):
+def continue_after_selection(adapter, selection, arguments):
     """Resolve an outstanding read plan against the current, untried offer."""
     from application_state.agent_conversation.native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
-    from application_state.agent_conversation.native_retrieval import native_selection_types
+    from application_state.agent_conversation.native_retrieval import (
+        NativeSchedulerStopV1, eligible_offer_sha256, native_selection_types,
+    )
 
     if type(selection) not in native_selection_types():
         return True
     execution = adapter.fence.turn.graph_context_execution
     if type(execution) not in (BuildPendingExecutionV1, SurfaceNativeExecutionV1):
         return True
-    candidates, discovery = _eligible_moves(arguments["candidates"], arguments["allowed_operations"])
-    reason = None
-    if prior_offer is not None:
-        previous, previous_discovery = _eligible_moves(prior_offer.candidates, prior_offer.allowed_operations)
-        if ((candidates or discovery) and (candidates, discovery) == (previous, previous_discovery)
-                and not round_read_ids(execution.events[selection.sequence + 1:])):
-            reason = "no_progress"
-    if reason is None and not (candidates or discovery):
+    offer = eligible_offer_sha256(arguments['candidates'], arguments['allowed_operations'])
+    if offer == eligible_offer_sha256((), ()):
         reason = "exhausted"
-    if reason is None:
+    elif (offer == selection.eligible_offer_sha256
+          and not round_read_ids(execution.events[selection.sequence + 1:])):
+        reason = "no_progress"
+    else:
         return True
-    if not conclude_final_batch(adapter, selection.event_id, stop_reason=reason):
+    stop = NativeSchedulerStopV1(reason=reason, basis_event_id=execution.events[-1].event_id,
+                                eligible_offer_sha256=offer)
+    if not conclude_final_batch(adapter, selection.event_id, scheduler_stop=stop):
         raise ValueError("Retrieval stop requires its acknowledged native selection")
     return False
 
@@ -196,7 +191,7 @@ def apply_acknowledged_reads(adapter, selection, corpus_handles, *, acquire_corp
         return conclude_final_batch(adapter, selection.event_id)
 
 
-def conclude_final_batch(adapter, selection_event_id, *, stop_reason=None):
+def conclude_final_batch(adapter, selection_event_id, *, scheduler_stop=None):
     """Commit the shared closure proof using the surface's existing claim owner."""
     trace = getattr(adapter, "trace", None)
     measure = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -210,12 +205,12 @@ def conclude_final_batch(adapter, selection_event_id, *, stop_reason=None):
     # App proves closure again against its locked owner before committing.
     with measure("native_batch_closure_proof"):
         pending_build = uses_build_source_observation(execution)
-        if selected_read_closure(receipt, execution, selection_event_id, stop_reason=stop_reason) is None:
+        if selected_read_closure(receipt, execution, selection_event_id, scheduler_stop=scheduler_stop) is None:
             return False
 
     fields = dict(event_id=uuid4(), selection_event_id=selection_event_id)
-    if stop_reason is not None:
-        fields["stop_reason"] = stop_reason
+    if scheduler_stop is not None:
+        fields['scheduler_stop'] = scheduler_stop
     if pending_build:
         fields['authorize_current_access'] = adapter.pending_build_access
     with observe_claim_lock_waits(trace, "native_batch_closure_claim_wait"):

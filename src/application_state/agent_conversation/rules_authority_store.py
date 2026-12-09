@@ -135,15 +135,21 @@ def load_turn_rules_locked(conn, turn):
     return record
 
 
-def native_batch_rules_settled_locked(conn, turn):
+def native_batch_rules_settled_locked(conn, turn, *, scheduler_selection=None):
     """Prove that the current Turn has no outstanding Rules read."""
+    from .plan_jev_rules_lookup import RULES_HANDLE
+    from .rules_authority_events import RulesPlanJevToolAuthorizedV1
+
+    selected_rules = scheduler_selection is not None and RULES_HANDLE in scheduler_selection.selected_handles
     record = load_turn_rules_locked(conn, turn)
     if record is None:
-        return True
+        return not selected_rules
     events = record.execution.events
     calls = {event.call_id for event in events if isinstance(event, RulesToolAuthorizedV1)}
     observed = {event.call_id for event in events if isinstance(event, RulesQueryObservedV1)}
-    return calls == observed
+    return calls == observed and (not selected_rules or any(
+        type(event) is RulesPlanJevToolAuthorizedV1 and event.decision_event_id == scheduler_selection.event_id
+        for event in events))
 
 
 def close_unused_locked(conn, turn):

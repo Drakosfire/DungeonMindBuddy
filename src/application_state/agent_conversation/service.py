@@ -2762,7 +2762,10 @@ class AgentConversationService:
                 if type(event) is NativeReadBatchConcludedV1:
                     from .rules_authority_store import native_batch_rules_settled_locked
 
-                    if not native_batch_rules_settled_locked(conn, turn):
+                    selection = (next(e for e in execution.events if e.event_id == event.selection_event_id)
+                                 if event.scheduler_stop is not None else None)
+                    scope = {'scheduler_selection': selection} if selection is not None else {}
+                    if not native_batch_rules_settled_locked(conn, turn, **scope):
                         raise ApplicationStateValidationError("Plan retrieval cannot finish with an unresolved Rules read")
                 if isinstance(event, (tuple, list)):
                     from .native_corpus import (NativeDirectSourceAuthorizedV1, NativeDirectSourceObservedV1,
@@ -3585,7 +3588,7 @@ class AgentConversationService:
 
     def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, selection_event_id,
-            exhausted_continuation=None, stop_reason=None, authorize_current_access=None,
+            exhausted_continuation=None, scheduler_stop=None, authorize_current_access=None,
             checkpoint_handoff=None, runtime_view=None):
         from .native_batch_completion import conclude_selected_batch
         if authorize_current_access is not None and exhausted_continuation is not None:
@@ -3595,7 +3598,8 @@ class AgentConversationService:
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             runtime_view=runtime_view,
             producer=conclude_selected_batch, event_id=event_id, selection_event_id=selection_event_id,
-            exhausted_continuation=exhausted_continuation, **({"stop_reason": stop_reason} if stop_reason else {}))
+            exhausted_continuation=exhausted_continuation,
+            **({'scheduler_stop': scheduler_stop} if scheduler_stop is not None else {}))
 
     def authorize_initial_native_source_search(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorize_current_access=None,
@@ -4607,7 +4611,15 @@ class AgentConversationService:
             if closing_batch:
                 try:
                     with storage_phase("native_batch_rules_gate"):
-                        self._require_pending_native_rules_closed(conn, turn)
+                        if arguments.get('scheduler_stop') is None:
+                            self._require_pending_native_rules_closed(conn, turn)
+                        else:
+                            from .native_retrieval import _current_selection_from_execution
+                            from .rules_authority_store import native_batch_rules_settled_locked
+
+                            selection = _current_selection_from_execution(validated_execution)
+                            if not native_batch_rules_settled_locked(conn, turn, scheduler_selection=selection):
+                                raise ValueError('Scheduler closure requires the selected Rules outcome')
                 except ValueError as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 try:

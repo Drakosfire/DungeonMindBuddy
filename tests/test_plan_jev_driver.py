@@ -642,31 +642,32 @@ def test_shared_schedule_stops_repeated_offer_without_new_evidence(monkeypatch):
     from types import SimpleNamespace
 
     from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
-    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2, eligible_offer_sha256
     from apps.live_control_server.services import native_retrieval_runtime
 
     same = SimpleNamespace(handle="native-body:source:same")
     fresh = SimpleNamespace(handle="native-body:source:second")
+    operations = ("select_candidates", "finish_retrieval")
     selection = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), sequence=0,
-        operation="select_candidates", selected_handles=(same.handle,))
+        operation="select_candidates", selected_handles=(same.handle,),
+        eligible_offer_sha256=eligible_offer_sha256((same,), operations))
     execution = SurfaceNativeExecutionV1.model_construct(events=(selection,))
     adapter = SimpleNamespace(fence=SimpleNamespace(turn=SimpleNamespace(graph_context_execution=execution)))
-    operations = ("select_candidates", "finish_retrieval")
-    first_offer = SimpleNamespace(candidates=(same,), allowed_operations=operations)
     concluded = []
 
-    def close(current, event_id, *, stop_reason):
+    def close(current, event_id, *, scheduler_stop):
         assert current is adapter and event_id == selection.event_id
-        concluded.append(stop_reason)
+        assert scheduler_stop.basis_event_id == selection.event_id
+        concluded.append(scheduler_stop.reason)
         return True
 
     monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", close)
     schedule = native_retrieval_runtime.continue_after_selection
     arguments = dict(candidates=(same, fresh), allowed_operations=operations)
-    assert schedule(adapter, selection, arguments, prior_offer=first_offer)
+    assert schedule(adapter, selection, arguments)
     assert not concluded
     arguments["candidates"] = (same,)
-    assert not schedule(adapter, selection, arguments, prior_offer=first_offer)
+    assert not schedule(adapter, selection, arguments)
     assert concluded == ["no_progress"]
 
 

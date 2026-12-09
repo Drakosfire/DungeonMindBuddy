@@ -4992,7 +4992,22 @@ def test_shared_schedule_closes_the_last_saved_page_without_another_ballot(
     conclusion, = (event for event in events if event.kind == "native_read_batch_concluded_v1")
     assert conclusion.selection_event_id == selection.event_id
     assert conclusion.read_event_ids == (read.event_id,)
-    assert conclusion.stop_reason == (None if finish_after_reads else "exhausted")
+    if finish_after_reads:
+        assert conclusion.scheduler_stop is None
+    else:
+        from application_state.agent_conversation.native_batch_completion import selected_read_closure
+
+        assert conclusion.scheduler_stop.reason == 'exhausted'
+        stop = conclusion.scheduler_stop
+        execution, receipt = case.turn.graph_context_execution, case.turn.graph_context_receipt
+        prove = lambda candidate, sequence: selected_read_closure(receipt, execution,
+            selection.event_id, scheduler_stop=candidate, before_sequence=sequence)
+        assert prove(stop, conclusion.sequence) == (read.event_id,)
+        assert prove(stop, read.sequence) is None  # The projection is stale at this prefix.
+        assert prove(stop.model_copy(update={'basis_event_id': selection.event_id}), read.sequence) is None
+        assert prove(stop.model_copy(update={'eligible_offer_sha256': selection.eligible_offer_sha256}),
+                     conclusion.sequence) is None
+        assert prove(stop.model_copy(update={'reason': 'no_progress'}), conclusion.sequence) is None
     assert len(case.decisions.calls) == 2  # Work intent and one acquisition ballot.
 
 

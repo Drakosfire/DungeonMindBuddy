@@ -1124,8 +1124,7 @@ class PlanJevDriver:
                     if not self.settled_build:
                         arguments = self.decision_arguments()
                     with measure_interval("native_retrieval_schedule"):
-                        if not continue_after_selection(self.adapter, selected, arguments,
-                                                        prior_offer=prior.parent if prior is not None else None):
+                        if not continue_after_selection(self.adapter, selected, arguments):
                             self.finished = True
                             return None
                     self.current = PlanJevDispatch(self.adapter, **arguments)

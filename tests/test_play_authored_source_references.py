@@ -1304,7 +1304,7 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     delivered=response.rules_context.base_context if mode=='rules' else response.play_context
     assert type(delivered.receipt) is SurfaceNativeContextReceiptV1
     assert delivered.delivery_replay is False
-    expected_decisions = 3 if mode == 'rules' else 2 if mode in {'automatic', 'graph'} else 1
+    expected_decisions = 2 if mode in {'automatic', 'graph', 'rules'} else 1
     assert len(decisions.calls) == expected_decisions
     assert len(wire.calls) == 1
     openings=[json.loads(call.content) for call in decisions.calls
@@ -1336,6 +1336,15 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
     assert len(decisions.calls) == expected_decisions and len(wire.calls) == 1
     stored=AgentConversationService().list_turns(world,wire.adapter.turn.conversation_id)[-1]
     if mode=='rules':stored=stored.base_projection.turn
+    if mode == 'rules':
+        from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
+        from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
+
+        events = stored.graph_context_execution.events
+        closure, = (event for event in events if type(event) is NativeReadBatchConcludedV1)
+        selection, = (event for event in events if event.event_id == closure.selection_event_id)
+        assert closure.scheduler_stop.reason == 'exhausted'
+        assert RULES_HANDLE in selection.selected_handles
     if mode in {'work', 'automatic', 'graph'}:
         from application_state.agent_conversation.native_play_source_settlement import (
             NativePlaySourceSettledV1, NativePlaySourceStartedV1,
