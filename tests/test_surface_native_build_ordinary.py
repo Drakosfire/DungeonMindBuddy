@@ -4917,18 +4917,52 @@ def test_fresh_build_can_open_saved_statblock(lane, tmp_path, monkeypatch, mode)
 
 @pytest.mark.parametrize("scope", ["anchored", "source_lookup"])
 def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, monkeypatch, scope):
-    case = _fresh_case(
-        lane, tmp_path, monkeypatch, None, True, False, False,
-        message="Draft the variant for this encounter in conversation.",
-        requested_work="draft_in_conversation", saved_statblock="associated",
-        source_need=scope, read_optional_page=True,
-    )
+    from evals.negative_retrieval.related_page_probe import observe_related_page_owners
+
+    with observe_related_page_owners() as page_operations:
+        case = _fresh_case(
+            lane, tmp_path, monkeypatch, None, True, False, False,
+            message="Draft the variant for this encounter in conversation.",
+            requested_work="draft_in_conversation", saved_statblock="associated",
+            source_need=scope, read_optional_page=True, capture_pending=True,
+        )
+    assert case.response.status_code == 200, case.response.text
     requests = [json.loads(call.content) for call in case.decisions.calls]
-    assert any(name.startswith("related_page_") for request in requests for name in request["questions"])
+    assert not any(name.startswith("related_page_") for request in requests for name in request["questions"])
     events = case.turn.graph_context_execution.events
     assert any(isinstance(event, t.BuildDraftContextCapturedV1) for event in events)
-    assert any(event.kind == "build_related_page_read_v1" for event in events) == (scope == "source_lookup")
     assert any(event.kind == "build_saved_statblock_read_v1" for event in events)
+    reads = [event for event in events if isinstance(event, t.RelatedPageRead)]
+    observed = [event for event in events if event.kind == "build_app_page_catalog_observed_v1"]
+    if scope == "anchored":
+        assert not observed and not reads and not page_operations
+        return
+    assert [row["owner"] for row in page_operations] == [
+        "related_catalog_discovery", "related_page_materialization",
+    ]
+    assert len(observed) == 1 and observed[0].shared_ballot
+    read, = reads
+    selected = next(event for event in events if event.event_id == read.selection_event_id)
+    assert selected.kind in {"native_retrieval_selected_v1", "native_retrieval_selected_v2"}
+
+
+def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path, monkeypatch):
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        cite_optional_page=True, finish_after_reads=True, capture_pending=True,
+    )
+    assert case.response.status_code == 200, case.response.text
+    assert case.request["build_authored_references"]
+    read, = (event for event in case.turn.graph_context_execution.events if isinstance(event, t.RelatedPageRead))
+    claim, = (segment for segment in case.turn.completion.answer_segments if segment.kind == "related_page_claim")
+    assert claim.read_id == read.read_id
+    opened = case.client.get(
+        f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{claim.read_id}"
+    )
+    assert opened.status_code == 200, opened.text
+    assert opened.json()["page"] == read.page.model_dump(mode="json")
+    assert opened.json()["markdown"] == read.markdown == "The linen inventory lists six towels."
 
 
 @pytest.mark.parametrize("source_state", [

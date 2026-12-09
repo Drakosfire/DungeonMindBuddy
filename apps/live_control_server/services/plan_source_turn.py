@@ -403,6 +403,7 @@ def freeze_build(request, work, view, budget, *, authority, native_query, proven
     action = NativeBuildActionV1(intent=submitted_intent, write_capability=request.build_write_capability,
         image_move_capture=request.build_image_move_capture,
         capabilities=caps, related_page_catalog=related,
+        shared_saved_page_ballot=actions.get("shared_saved_page_ballot"),
         saved_source_char_count=len(basis.markdown), requested_work_menu_sha256=menu,
         response_resolver_sha256=resolver, contextual_source_search=search)
     if not reviewed:

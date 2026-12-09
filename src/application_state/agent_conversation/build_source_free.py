@@ -422,6 +422,19 @@ def pending_work_requests_evidence(work, policy, *, allow_missing_target=False):
     return True
 
 
+def shared_explicit_page_work(execution):
+    """Find the admitted native Build intent that may offer optional pages."""
+    from . import types as t
+
+    action = getattr(execution.policy, "action", None)
+    if not getattr(action, "shared_saved_page_ballot", False):
+        return None
+    work = next((event for event in execution.events if type(event) is t.BuildRequestedWorkResolutionV1), None)
+    if work is None or not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
+        return None
+    return work
+
+
 def _pending_evidence_work(execution, *, allow_missing_target=False):
     """Pre-coverage work shape only; never permission for source preparation."""
     from . import types as t
@@ -482,14 +495,14 @@ def shared_build_page_catalog(events):
 
 def shared_build_page_selection(events, document_id):
     from .build_related_pages import plan_handle
-    from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV2
+    from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
     pages = shared_build_page_catalog(events)
     pointer = next((page for page in pages or () if page.document_id == document_id), None)
     authorization = next((event for event in reversed(events)
                           if type(event) is NativeRetrievalAuthorizedV1), None)
     selection = next((event for event in reversed(events)
-                      if type(event) is NativeRetrievalSelectedV2), None)
+                      if type(event) in (NativeRetrievalSelectedV1, NativeRetrievalSelectedV2)), None)
     if (pointer is None or authorization is None or selection is None
             or selection.controller_attempt_id != authorization.provider_attempt_id
             or selection.operation != 'select_candidates' or plan_handle(pointer) not in selection.selected_handles):

@@ -31,7 +31,8 @@ class PendingBuildSourceScopeDriver:
         self.graph_reference = has_explicit_build_graph_reference(getattr(self.before.policy.action.intent, "authored_references", None))
         self.discovered_pages = None
         self.related_pages = self.before.policy.action.related_page_catalog
-        if self.intent.requested_work != "place_generated_image" and self.graph_reference and self.related_pages is None:
+        if (self.intent.requested_work != "place_generated_image" and self.graph_reference
+                and self.related_pages is None and not self.before.policy.action.shared_saved_page_ballot):
             from application_state.agent_conversation.build_related_pages import PagePointer
             from .build_related_pages import discover
 

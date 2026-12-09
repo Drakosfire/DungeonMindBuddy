@@ -63,6 +63,7 @@ class NativeBuildActionV1(Strict):
     image_move_capture: BuildImageMoveCapture | None = Field(default=None, exclude_if=lambda value: value is None)
     capabilities: Capabilities
     related_page_catalog: tuple[PagePointer, ...] | None
+    shared_saved_page_ballot: Literal[True] | None = Field(default=None, exclude_if=lambda value: value is None)
     saved_source_char_count: int = Field(ge=0, strict=True)
     requested_work_menu_sha256: Digest
     response_resolver_sha256: Digest
@@ -119,6 +120,9 @@ class NativeBuildActionV1(Strict):
                 raise ValueError("Image movement requires an ordinary clean Build turn")
             validate_work_intent(capture.basis, self.intent)
         catalog = self.related_page_catalog
+        if self.shared_saved_page_ballot and (
+                self.intent.authored_references is None or self.intent.reviewed_step is not None or catalog is not None):
+            raise ValueError("Shared Build pages require fresh explicit reference work without an opening catalog")
         if catalog is not None and (len({row.document_id for row in catalog}) != len(catalog)
                 or any(row.world_id != self.intent.world_id
                     or str(row.document_id) == str(self.intent.primary_work.object_id) for row in catalog)):
@@ -1027,7 +1031,7 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Shared Build work requires its acknowledged source scope")
             return self
         if any(type(event) in (
-                *REASONING_EVENTS, NativeBuildSourceSettledV1, BuildAppPageCatalogObservedV1, BuildAppPageSelectionAuthorizedV1,
+                *REASONING_EVENTS, NativeBuildSourceSettledV1, BuildAppPageSelectionAuthorizedV1,
                 BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1,
         ) for event in self.events):
             raise ValueError("Build acquisition event requires its request-owned opening")
@@ -1081,6 +1085,19 @@ class SurfaceNativeExecutionV1(Strict):
                     raise ValueError("Prior body evidence requires the unique producing Build work decision")
             if isinstance(event, BuildSavedStatblockReadV1):
                 validate_saved_statblock_read(event, self)
+            if type(event) is BuildAppPageCatalogObservedV1:
+                from .build_source_free import shared_explicit_page_work
+
+                prefix = self.events[:event.sequence]
+                work = shared_explicit_page_work(self.model_copy(update={"events": prefix}))
+                if (work is None or work.event_id != event.work_event_id or event.shared_ballot is not True
+                        or event.pending_context_receipt_sha256 != self.context_receipt_sha256
+                        or any(type(prior) in (BuildAppPageCatalogObservedV1, NativeRetrievalAuthorizedV1)
+                               for prior in prefix)
+                        or any(page.world_id != action.intent.world_id
+                               or str(page.document_id) == str(action.intent.primary_work.object_id)
+                               for page in event.pages)):
+                    raise ValueError("Shared Build page catalog differs from its admitted source-seeking work")
             if type(event) is PlanPageCatalogObservedV1:
                 prefix = self.events[:event.sequence]
                 from .native_plan_graph_need import NativePlanGraphQueryClosedV1
