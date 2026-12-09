@@ -928,6 +928,9 @@ class PlanJevDriver:
             raise ValueError("Pending retrieval cannot substitute its prepared query")
         if any(type(e) is NativeReadBatchConcludedV1 for e in execution.events):
             return None
+        if view.authority is None:
+            # Saved pages remain useful without a Core source scope.
+            rules = None
         auths = [e for e in execution.events if type(e) is NativeRetrievalAuthorizedV1]
         selected = None
         if auths:

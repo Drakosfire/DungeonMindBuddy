@@ -92,6 +92,7 @@ class PendingBuildSourcePreparation:
         """Publish host contexts only after the transactional access owner returns."""
         from .plan_source_turn import prepare_source_and_graph, publish_prepared_source_and_graph
         from .build_construction_stream import observe_native_discovery, observe_retrieval, retrieval_sink
+        from ..integrations.dungeonmind.native_corpus_source import NativeSourceHeadUnavailable
 
         if not uses_build_source_observation(adapter._broker_execution()):
             raise ValueError('Pending source owner cannot prepare another action family')
@@ -120,6 +121,9 @@ class PendingBuildSourcePreparation:
                 revision = current.requested_or_observed_revision
 
                 def resolve_graph(source):
+                    if source is None:
+                        return None, NativePlanQueryUnavailableV1(
+                            managed_world_id=self.world_id, reason='native_graph_head_unavailable')
                     self._require_prepared_source(getattr(source, 'authority', None), current, revision)
                     return self.resolve_query(turn, source)
 
@@ -131,6 +135,10 @@ class PendingBuildSourcePreparation:
                     source_phase='build_native_source_authority', query_phase='build_native_statement_query',
                     allow_selective=self.allow_selective,
                 )
+                if (context is None and type(authority) is ledger.NativeCorpusUnavailableV1
+                        and authority.managed_world_id == self.world_id
+                        and authority.failure_code == 'native_source_head_unavailable'):
+                    raise NativeSourceHeadUnavailable('Captured Build source scope has no available head')
                 if context is None:
                     raise ValueError('Pending source preparation did not verify the captured revision')
                 if (type(query) not in (NativeGraphQueryV4, NativePlanQueryUnavailableV1)
@@ -140,8 +148,12 @@ class PendingBuildSourcePreparation:
                 prepared.append((context, authority, query_context, query))
                 return authority, query
             from .agent_turn_service import _require_fresh_execution_append
-            adapter.turn = _require_fresh_execution_append(adapter.fence.commit('settle_pending_build_source',
-                event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
+            try:
+                adapter.turn = _require_fresh_execution_append(adapter.fence.commit('settle_pending_build_source',
+                    event_id=uuid4(), materialize_source=materialize, authorize_current_access=self._authorize))
+            except NativeSourceHeadUnavailable:
+                # The shared ballot can still use its captured App page offers.
+                return False
         else:
             def reopen(turn, source):
                 query = source[1]
@@ -177,17 +189,18 @@ class PendingBuildSourcePreparation:
 
 
 def prepare_pending_native_source(adapter):
-    """Acquire native context only for unresolved lookup after App acquisition.
-
-    Read App pages must first pass their coverage owner; their presence alone
-    cannot authorize a second search or prove sufficient factual coverage.
-    """
+    """Prepare native context for unresolved lookup before its shared ballot."""
     if not uses_build_source_observation(adapter._broker_execution()):
         return False
     execution = adapter._broker_execution()
     stored = observed_build_source(adapter._broker_receipt(), execution)
     if stored is None:
-        if any(type(event) is ledger.BuildPriorBodyEvidenceAdmittedV3 for event in execution.events):
+        from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
+
+        # A committed App-only ballot must resume with that exact scope, even
+        # if native sources become available later.
+        if any(type(event) in (ledger.BuildPriorBodyEvidenceAdmittedV3, NativeRetrievalAuthorizedV1)
+               for event in execution.events):
             return False
         work = [event for event in execution.events if type(event) is ledger.BuildRequestedWorkResolutionV1]
         if len(work) != 1:
@@ -196,13 +209,6 @@ def prepare_pending_native_source(adapter):
         from application_state.agent_conversation.build_source_free import pending_work_requests_evidence
         if not pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):
             return False
-        from application_state.agent_conversation.build_related_pages import RelatedPageRead
-        if any(type(event) is RelatedPageRead for event in execution.events):
-            from application_state.agent_conversation.build_pending_app_coverage import BuildAppCoverageDecidedV1
-            decisions = [event for event in execution.events if type(event) is BuildAppCoverageDecidedV1]
-            if len(decisions) != 1 or decisions[0].verdict != 'native_sources_required':
-                return False
-            pending_source_work(execution, allow_missing_target=True)
     owner = adapter.pending_build_source_preparation
     if type(owner) is not PendingBuildSourcePreparation:
         raise ValueError('Pending native preparation has no current host owner')

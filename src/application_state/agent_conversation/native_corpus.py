@@ -556,10 +556,14 @@ def build_initial_source_settlement(execution):
     """The shared Build ballot can discover passages alongside saved-page offers."""
     from .build_source_free import shared_build_page_catalog
     from .native_execution import NativeBuildSourceSettledV1, uses_build_source_observation
+    from .types import BuildRequestedWorkResolutionV1
 
     if uses_build_source_observation(execution) and shared_build_page_catalog(execution.events):
-        return next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1
-                     and isinstance(event.source_authority, NativeCorpusAuthorityV1)), None)
+        work = next((event for event in execution.events if type(event) is BuildRequestedWorkResolutionV1), None)
+        if (work is not None and work.requested_work == 'discuss'
+                and work.resolution.get('source_scope') == 'source_lookup'):
+            return next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1
+                         and isinstance(event.source_authority, NativeCorpusAuthorityV1)), None)
     return None
 
 

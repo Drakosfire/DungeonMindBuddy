@@ -617,10 +617,8 @@ class BuildJevHarness:
         if pending_source_free_terminal(adapter._broker_execution()) is None:
             from .build_pending_retained import admit_pending_conversation
             admit_pending_conversation(adapter)
-            from .build_pending_app_pages import acquire_pending_app_pages
-            asyncio.run(acquire_pending_app_pages(adapter, self))
-            from .build_pending_app_coverage import assess_pending_app_coverage
-            asyncio.run(assess_pending_app_coverage(adapter, self))
+            from .build_pending_app_pages import discover_pending_app_pages
+            discover_pending_app_pages(adapter)
             from .build_pending_source import prepare_pending_native_source
             prepare_pending_native_source(adapter)
         trace = getattr(adapter, "trace", None)

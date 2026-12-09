@@ -496,7 +496,7 @@ def test_ordinary_build_asks_for_placement_before_source_lookup(lane, tmp_path, 
     def forbidden(*args, **kwargs):
         pytest.fail("Unresolved placement attempted source acquisition")
 
-    monkeypatch.setattr(build_pending_app_pages, "acquire_pending_app_pages", forbidden)
+    monkeypatch.setattr(build_pending_app_pages, "discover_pending_app_pages", forbidden)
     monkeypatch.setattr(build_pending_source, "prepare_pending_native_source", forbidden)
     monkeypatch.setattr(native_corpus_source, "turn_source_repository", lambda **kwargs: lane.repo)
 
@@ -671,7 +671,7 @@ def _stafl_placement_replay(lane, tmp_path, monkeypatch, destination, *, finish_
             return operation(adapter, *args, **kwargs)
         return measured
 
-    for owner, name in ((build_pending_app_pages, "acquire_pending_app_pages"),
+    for owner, name in ((build_pending_app_pages, "discover_pending_app_pages"),
                         (build_pending_source, "prepare_pending_native_source")):
         monkeypatch.setattr(owner, name, record_read(name, getattr(owner, name)))
 
@@ -1058,7 +1058,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),future_app_verdict=None,extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1550,15 +1550,6 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 if self.deny_routing and name=='requested_work':
                     raise AssertionError('The reviewed operation must not be reselected by a model')
                 choices = question['criteria']
-                if (cite_optional_page or future_app_verdict) and (name == "source_requirement" or name.startswith("page") and name[4:].isdigit()):
-                    if name == "source_requirement":
-                        chosen = future_app_verdict or "saved_pages_sufficient"
-                    else:
-                        title = next(row["title"] for row in body["state"]["saved_pages"] if row["choice"] == name)
-                        chosen = "read" if title in optional_contents else "skip"
-                    answers[name] = dict(type="choice", choice=chosen, confidence=1,
-                        probabilities={key: float(key == chosen) for key in choices})
-                    continue
                 if cite_optional_page and name.startswith("related_page_"):
                     chosen = "read" if "Optional lore" in question["instructions"] else "skip"
                     answers[name] = dict(type="choice", choice=chosen, confidence=1,
@@ -1846,7 +1837,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             candidate = dict(schema=NATIVE_ANSWER_POLICY,
                 answer_segments=([dict(kind='native_assertion_claim', text='The Graph retains the qualified description.', assertion_handles=handles)] if handles else [])+([dict(kind='saved_source_claim',text='The saved page proposes a conversation.',section_read_ids=read_ids,supporting_quotes=[source_text(r) for r in sections])] if saved else []),
                 limitations=[], requested_detail_gaps=[], collaboration=self.review)
-            if future_app_verdict == 'saved_pages_sufficient' or (cite_optional_page and current_work == 'discuss'):
+            if cite_optional_page and (current_work == 'discuss'
+                    or (current_work == 'write_current_page' and self.adapter.request.build_write_capability is None)):
                 assert len(work['related_pages']) == len(optional_contents)
                 candidate['answer_segments'] = [dict(kind='related_page_claim',
                     text='The saved source contains the relevant note.', read_id=related['selection'],
@@ -3718,7 +3710,6 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     from tests.test_agent_turn_trace import assert_direct_source_app_timing
     from tests.test_plan_jev_dispatch import assert_retrieval_driver_entry_trace
 
-    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     logs = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log',
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
@@ -4940,9 +4931,12 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
     assert any(event.kind == "build_saved_statblock_read_v1" for event in events)
 
 
-@pytest.mark.parametrize("enabled", [False, True])
-def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, enabled):
+@pytest.mark.parametrize("source_state", ["available", "no_corpus_head", "no_graph_head"])
+def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, source_state):
     from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
+    from apps.live_control_server.services import native_graph_reads, plan_source_turn
+    from evals.negative_retrieval.related_page_probe import observe_related_page_owners
 
     saved_page_guards = []
     read_pages = AgentConversationService.read_pending_app_pages
@@ -4958,39 +4952,60 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
             return read_pages(service, *args, **kwargs)
 
     monkeypatch.setattr(AgentConversationService, "read_pending_app_pages", record_read_guards)
-    if enabled:
-        monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
-    else:
-        monkeypatch.delenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", raising=False)
+    if source_state != "available":
+        monkeypatch.delenv("DMB_SELECTIVE_PREPARATION", raising=False)
+    if source_state == "no_corpus_head":
+        monkeypatch.setattr(plan_source_turn, "prepare", lambda world_id, *_args, **_kwargs: (
+            None, t.NativeCorpusUnavailableV1(managed_world_id=world_id,
+                failure_code="native_source_head_unavailable"),
+        ))
+    if source_state == "no_graph_head":
+        monkeypatch.setattr(native_graph_reads, "prepare_query", lambda world_id, *_args, **_kwargs: (
+            None, t.NativePlanQueryUnavailableV1(managed_world_id=world_id,
+                reason="native_graph_head_unavailable"),
+        ))
 
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
         return client.post("/api/live/agent/turn", json=body)
 
-    case = _fresh_case(
-        lane, tmp_path, monkeypatch, None, True, False, False,
-        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
-        cite_optional_page=True, finish_after_reads=True, capture_pending=True,
-        extra_optional_pages=(("Optional inventory", "The supply cupboard lists two plates."),),
-        dispatch=send, future_app_verdict=None if enabled else "saved_pages_sufficient",
-    )
+    with observe_related_page_owners() as page_operations:
+        case = _fresh_case(
+            lane, tmp_path, monkeypatch, None, True, False, False,
+            requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+            cite_optional_page=True, finish_after_reads=True, capture_pending=True,
+            extra_optional_pages=(("Optional inventory", "The supply cupboard lists two plates."),),
+            dispatch=send,
+        )
     assert case.response.status_code == 200, case.response.text
+    assert [row["owner"] for row in page_operations] == [
+        "related_catalog_discovery", "related_page_materialization", "related_page_materialization",
+    ]
+    assert all(row["state"] == "returned" for row in page_operations)
     requests = [json.loads(call.content) for call in case.decisions.calls]
     events = case.turn.graph_context_execution.events
     kinds = {event.kind for event in events}
     observed, = [event for event in events if event.kind == "build_app_page_catalog_observed_v1"]
-    assert ("shared_ballot" in observed.model_dump(mode="json")) is enabled
-    assert ("build_app_page_selection_authorized_v1" in kinds) is not enabled
-    assert ("build_app_coverage_decided_v1" in kinds) is not enabled
-    assert any("source_requirement" in request["questions"] for request in requests) is not enabled
-    if enabled:
-        admitted, settled = saved_page_guards
-        assert admitted is settled
-        ballot = next(request for request in requests if "operation" in request["questions"])
-        assert any(candidate["kind"] == "Saved authored Worldbuilding page"
-                   and candidate["label"] == "Optional lore" for candidate in ballot["state"]["candidates"])
-        assert "native_read_batch_concluded_v1" in kinds
-        monkeypatch.delenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES")
+    assert observed.shared_ballot is True
+    assert len(requests) == 2
+    assert not kinds & {"build_app_page_selection_authorized_v1",
+                        "build_app_coverage_authorized_v1", "build_app_coverage_decided_v1"}
+    assert not any("source_requirement" in request["questions"] for request in requests)
+    admitted, settled = saved_page_guards
+    assert admitted is settled
+    ballot = next(request for request in requests if "operation" in request["questions"])
+    candidates = ballot["state"]["candidates"]
+    assert any(candidate["kind"] == "Saved authored Worldbuilding page"
+               and candidate["label"] == "Optional lore" for candidate in candidates)
+    assert "native_read_batch_concluded_v1" in kinds
+    if source_state == "no_corpus_head":
+        assert all(candidate["kind"] == "Saved authored Worldbuilding page" for candidate in candidates)
+        assert not kinds & {"native_build_source_settled_v1", "native_initial_source_search_authorized_v1",
+                            "native_direct_source_authorized_v1", "native_body_read_authorized_v1"}
+    if source_state == "no_graph_head":
+        settlement, = [event for event in events if type(event) is NativeBuildSourceSettledV1]
+        assert type(settlement.native_query) is t.NativePlanQueryUnavailableV1
+        assert not any(candidate["kind"].startswith("Native Graph object") for candidate in candidates)
 
     reads = [event for event in events if isinstance(event, t.RelatedPageRead)]
     assert len(reads) == 2 and reads[0].selection_event_id == reads[1].selection_event_id
@@ -5012,7 +5027,6 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
 def test_saved_page_ballot_keeps_committed_prefix_when_second_read_fails(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import build_related_pages
 
-    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     public_materialize = build_related_pages.materialize
     attempted = []
 
@@ -5050,7 +5064,6 @@ def test_saved_page_ballot_guards_the_next_native_grant(
     from application_state.agent_conversation.native_reads import authorize_direct_sources_locked
     from apps.live_control_server.services import agent_turn_trace
 
-    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     traces, grants, guarded = [], [], []
     monkeypatch.setattr(agent_turn_trace, "emit_baseline_trace_log",
                         lambda trace: traces.append(agent_turn_trace.retained_trace_payload(trace)))
@@ -5107,7 +5120,6 @@ def test_saved_page_ballot_refuses_replaced_checkpoint_during_io(
     import psycopg
     from apps.live_control_server.services import build_related_pages
 
-    monkeypatch.setenv("DMB_SHARED_RETRIEVAL_SAVED_PAGES", "1")
     public_materialize = build_related_pages.materialize
     rewrites = []
 
@@ -5154,7 +5166,6 @@ def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state
     from apps.live_control_server.services import agent_turn_trace, build_related_pages
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
 
-    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
     traces, pages, issued, opened = [], [], [], []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
     materialize = build_related_pages.materialize
@@ -6423,7 +6434,6 @@ def test_mixed_ballot_closes_when_the_passage_settles_after_the_listed_page(lane
     from apps.live_control_server.services import agent_turn_trace, native_retrieval_runtime, native_source_navigation, plan_jev_driver
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
 
-    monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
     traces = []
     monkeypatch.setattr(agent_turn_trace, 'emit_baseline_trace_log', traces.append)
     reopened = []
@@ -6720,116 +6730,11 @@ def test_ordinary_failed_citation_retries_with_fresh_authoring_capability(lane, 
         assert "automatic_retry_grant" not in packet and "recovery_kind" not in packet
 
 
-@pytest.mark.parametrize('judgment,future_app_verdict', [('direct_support', None), ('irrelevant', None), ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient')])
-def test_missing_target_source_records_remain_readable_without_a_write(lane, tmp_path, monkeypatch, judgment, future_app_verdict):
-    """A missing destination must not discard a separately requested source lookup."""
-    import inspect
-    import textwrap
-    from application_state.build_proposal.service import BuildProposalService
-    from application_state.agent_conversation.service import AgentConversationService
-    from apps.live_control_server.services import build_pending_app_pages, build_pending_source, build_pending_app_coverage
-    from application_state.agent_conversation import build_pending_app_coverage as coverage
-
-    from application_state.agent_conversation import build_source_free
-    original_pending_source_work = build_source_free.pending_source_work
-    def future_work(execution, **kwargs):
-        return original_pending_source_work(execution, allow_missing_target=True)
-    monkeypatch.setattr(build_source_free, 'pending_source_work', future_work)
-    monkeypatch.setattr(build_pending_source, 'pending_source_work', future_work)
-
-    original_reads, original_input = coverage.pending_app_coverage_reads, coverage.pending_app_coverage_input
-    def future_reads(receipt, execution, **kwargs):
-        return original_reads(receipt, execution, allow_missing_target=True)
-    def future_input(receipt, execution, initial, **kwargs):
-        return original_input(receipt, execution, initial, allow_missing_target=True)
-    if future_app_verdict:
-        monkeypatch.setattr(coverage, 'pending_app_coverage_reads', future_reads)
-        monkeypatch.setattr(coverage, 'pending_app_coverage_input', future_input)
-        monkeypatch.setattr(build_pending_app_coverage, 'pending_app_coverage_reads', future_reads)
-        monkeypatch.setattr(build_pending_app_coverage, 'pending_app_coverage_input', future_input)
-
-    # Synthesize a future producer while keeping the shipped producers unchanged.
-    # The actual receipt, source settlement and completed turn use real owners.
-    for module, name in ((build_pending_app_pages, 'acquire_pending_app_pages'),
-                         (build_pending_source, 'prepare_pending_native_source')):
-        source = textwrap.dedent(inspect.getsource(getattr(module, name)))
-        marker = "if (work.resolution.get('barrier') is not None"
-        if marker not in source:
-            continue  # The separately reviewed producer now supplies this admission.
-        start = source.index(marker)
-        stop = source.index("):\n", start) + 2
-        replacement = ("if not __import__('application_state.agent_conversation.build_source_free', "
-                       "fromlist=['pending_work_requests_evidence']).pending_work_requests_evidence(work, execution.policy, allow_missing_target=True):")
-        namespace = dict(module.__dict__)
-        namespace['pending_source_work'] = future_work
-        exec(compile(source[:start] + replacement + source[stop:], '<synthetic-producer>', 'exec'), namespace)
-        monkeypatch.setattr(module, name, namespace[name])
-
-    def send(client, world, body, decisions):
-        body.pop('build_write_capability', None)
-        body['build_authored_references'] = None
-        return client.post('/api/live/agent/turn', json=body)
-
-    case = _fresh_case(
-        lane, tmp_path, monkeypatch, None, True, False, False,
-        message='This page is a timeline of fictional Sable; retrieve the first sessions and summarize her impact.',
-        capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
-        native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
-        read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
-    )
-    assert case.response.status_code == 200, case.response.text
-    # Return to strict producer admission before reconstructing history and replay.
-    monkeypatch.setattr(build_source_free, 'pending_source_work', original_pending_source_work)
-    monkeypatch.setattr(build_pending_source, 'pending_source_work', original_pending_source_work)
-    monkeypatch.setattr(coverage, 'pending_app_coverage_reads', original_reads)
-    monkeypatch.setattr(coverage, 'pending_app_coverage_input', original_input)
-    monkeypatch.setattr(build_pending_app_coverage, 'pending_app_coverage_reads', original_reads)
-    monkeypatch.setattr(build_pending_app_coverage, 'pending_app_coverage_input', original_input)
-    resolution, = [event for event in case.turn.graph_context_execution.events
-                   if type(event) is t.BuildRequestedWorkResolutionV1]
-    assert resolution.requested_work == 'write_current_page'
-    assert resolution.operation == 'answer_from_sources'
-    assert resolution.resolution['barrier'] == 'current_page_target_absent'
-    assert resolution.resolution['source_scope'] == 'source_lookup'
-    if future_app_verdict:
-        from application_state.agent_conversation.build_related_pages import RelatedPageRead
-        from application_state.agent_conversation.build_pending_app_coverage import (
-            BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1, validate_coverage_authorization,
-        )
-        events = case.turn.graph_context_execution.events
-        assert any(type(event) is RelatedPageRead for event in events)
-        verdict, = [event for event in events if type(event) is BuildAppCoverageDecidedV1]
-        assert verdict.verdict == future_app_verdict
-        authorization, = [event for event in events if type(event) is BuildAppCoverageAuthorizedV1]
-        validate_coverage_authorization(case.turn.graph_context_execution, authorization)
-        forged = authorization.model_copy(update={'read_event_ids': ()})
-        with pytest.raises(ValueError):
-            validate_coverage_authorization(case.turn.graph_context_execution, forged)
-    prefix = case.turn.graph_context_execution.model_copy(update={
-        'events': case.turn.graph_context_execution.events[:resolution.sequence + 1],
-    })
-    with pytest.raises(ValueError, match='does not request evidence acquisition'):
-        original_pending_source_work(prefix)
-    assert bool(case.turn.completion.native_body_citations) == (judgment == 'direct_support')
-    if judgment == 'direct_support':
-        url = f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/0'
-        opened = case.client.get(url)
-        assert opened.status_code == 200 and opened.json()['content']
-    assert not BuildProposalService().list(case.world, case.turn.conversation_id)
-    # _fresh_case checks the page snapshot and source head after this request.
-    stored = AgentConversationService().inspect_turn(world_id=case.world, turn_id=case.turn.turn_id)
-    assert stored.status == 'completed' and stored.completion == case.turn.completion
-    calls = len(case.decisions.calls), len(case.writer.calls)
-    replay = case.client.post('/api/live/agent/turn', json=case.request)
-    assert replay.status_code == 200 and replay.json()['knowledge_context']['delivery_replay'] is True
-    assert (len(case.decisions.calls), len(case.writer.calls)) == calls
-
-
-@pytest.mark.parametrize('judgment,future_app_verdict', [
-    ('direct_support', None), ('irrelevant', None),
-    ('direct_support', 'native_sources_required'), (None, 'saved_pages_sufficient'),
+@pytest.mark.parametrize('judgment,saved_page', [
+    ('direct_support', False), ('irrelevant', False),
+    ('direct_support', True), (None, True),
 ])
-def test_missing_target_source_producer_answers_without_page_write(lane, tmp_path, monkeypatch, judgment, future_app_verdict):
+def test_missing_target_source_producer_answers_without_page_write(lane, tmp_path, monkeypatch, judgment, saved_page):
     from application_state.build_proposal.service import BuildProposalService
     from application_state.agent_conversation.service import AgentConversationService
 
@@ -6843,7 +6748,7 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
         message='This page is a timeline of fictional Sable; retrieve the first sessions and summarize her impact.',
         capture_pending=True, dispatch=send, requested_work='write_current_page', source_need='source_lookup',
         native_body=judgment, native_source_text='# Session 1\n\nSable saved the bridge.\n', finish_after_reads=True,
-        read_optional_page=bool(future_app_verdict), future_app_verdict=future_app_verdict,
+        read_optional_page=saved_page, cite_optional_page=saved_page and judgment is None,
     )
     assert case.response.status_code == 200, case.response.text
     writer_request = json.loads(case.writer.calls[0].content)
@@ -6855,14 +6760,12 @@ def test_missing_target_source_producer_answers_without_page_write(lane, tmp_pat
     assert resolution.operation == 'answer_from_sources'
     assert resolution.resolution['barrier'] == 'current_page_target_absent'
     assert resolution.resolution['source_scope'] == 'source_lookup'
-    if future_app_verdict:
-        from application_state.agent_conversation.build_related_pages import RelatedPageRead
-        from application_state.agent_conversation.build_pending_app_coverage import BuildAppCoverageDecidedV1
-        events = case.turn.graph_context_execution.events
-        assert any(type(event) is RelatedPageRead for event in events)
-        verdict, = [event for event in events if type(event) is BuildAppCoverageDecidedV1]
-        assert verdict.verdict == future_app_verdict
-    if future_app_verdict == 'saved_pages_sufficient':
+    events = case.turn.graph_context_execution.events
+    assert not {event.kind for event in events} & {
+        'build_app_page_selection_authorized_v1', 'build_app_coverage_decided_v1',
+    }
+    assert any(type(event) is t.RelatedPageRead for event in events) is saved_page
+    if saved_page and judgment is None:
         segment, = case.turn.completion.answer_segments
         assert segment.kind == 'related_page_claim'
         opened = case.client.get(f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/related-pages/{segment.read_id}')

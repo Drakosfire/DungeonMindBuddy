@@ -2737,113 +2737,37 @@ def pending_app_runtime_case(monkeypatch, *, seed=None, initial_request_json=Non
         fence.stop()
 
 
-@pytest.mark.parametrize('choice', ['read', 'skip'])
 @pytest.mark.parametrize('catalog_state', ['retained', 'fresh', 'empty'])
-def test_pending_app_runtime_real_sdk_admits_actual_choice_and_reads_only_selected_snapshot(monkeypatch, choice, catalog_state):
-    import asyncio
-    import httpx2
-    from hashlib import sha256
-    from apps.live_control_server.services.build_pending_app_pages import acquire_pending_app_pages
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
+def test_pending_app_discovery_retains_catalog_without_controller_or_page_reads(monkeypatch, catalog_state):
     from apps.live_control_server.services import build_related_pages
-    from application_state.agent_conversation.build_related_pages import RelatedPageRead, RelatedPagesSelection
-    monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
-    calls, bodies = [], []
-    class Transport(httpx2.AsyncBaseTransport):
-        async def handle_async_request(self, request):
-            body = json.loads(request.content)
-            calls.append(body)
-            return httpx2.Response(200, request=request, json={'model': body['model'],
-                'usage': {'input_tokens': 23, 'output_tokens': 4}, 'answers': {
-                    key: {'type': 'choice', 'choice': choice, 'confidence': 1,
-                        'probabilities': {'read': float(choice == 'read'), 'skip': float(choice == 'skip')}}
-                    for key in body['questions']}})
+    from apps.live_control_server.services.build_pending_app_pages import discover_pending_app_pages
+
     with pending_app_runtime_case(monkeypatch) as (state, adapter):
         page = state.turn.graph_context_execution.events[-1].pages[0]
-        def materialize(pointer):
-            assert pointer == page
-            bodies.append(pointer.document_id)
-            text = 'The saved page describes Ethel and the dream password.'
-            return dict(pointer.model_dump(mode='json'), content_sha256=sha256(text.encode()).hexdigest(), markdown=text)
-        monkeypatch.setattr(build_related_pages, 'materialize', materialize)
-        discoveries = []
+        calls = []
         def discover(request):
             assert request is adapter.request
-            discoveries.append(request)
+            calls.append(request)
             return [] if catalog_state == 'empty' else [page.model_dump(mode='json')]
-        if catalog_state == 'retained':
-            monkeypatch.setattr(build_related_pages, 'discover', lambda request: pytest.fail('Retained catalog rediscovered'))
-        else:
+        monkeypatch.setattr(build_related_pages, 'discover', discover)
+        monkeypatch.setattr(build_related_pages, 'materialize', lambda *_: pytest.fail('Discovery read a page'))
+        if catalog_state != 'retained':
             execution = state.turn.graph_context_execution
             execution = type(execution).model_validate_json(execution.model_copy(update={
                 'events': execution.events[:-1]}).model_dump_json(by_alias=True))
             state.turn = t.Turn.model_validate(state.turn.model_copy(update={'graph_context_execution': execution}))
             adapter.fence.renewer.update_turn(state.turn)
-            monkeypatch.setattr(build_related_pages, 'discover', discover)
-
-        harness = BuildJevHarness(decision_transport=Transport())
-        harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
-        asyncio.run(acquire_pending_app_pages(adapter, harness))
-        assert len(discoveries) == (0 if catalog_state == 'retained' else 1)
-        if catalog_state == 'empty':
-            assert not calls and not bodies and state.materialized == 0
-            asyncio.run(acquire_pending_app_pages(adapter, harness))
-            assert len(discoveries) == 1 and not calls and not bodies
-            return
-        assert len(calls) == 1 and len(calls[0]['state']['history']) == 60
-        assert str(page.document_id) not in json.dumps(calls[0])
-        selected, = [event for event in state.turn.graph_context_execution.events if type(event) is RelatedPagesSelection]
-        assert selected.document_ids == ([page.document_id] if choice == 'read' else [])
-        assert bodies == selected.document_ids
-        if bodies:
-            from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
-            # Reading a saved page is not permission for a redundant Core search.
-            assert prepare_pending_native_source(adapter) is False
-        assert len([event for event in state.turn.graph_context_execution.events if type(event) is RelatedPageRead]) == len(bodies)
-        asyncio.run(acquire_pending_app_pages(adapter, harness))
-        assert len(calls) == 1 and bodies == selected.document_ids
+        discover_pending_app_pages(adapter)
+        discover_pending_app_pages(adapter)
+        assert len(calls) == (0 if catalog_state == 'retained' else 1)
         assert state.materialized == 0
-
-
-@pytest.mark.parametrize('failure', ['access', 'unknown'])
-def test_pending_app_runtime_denied_or_unknown_dispatch_cannot_read_or_resend(monkeypatch, failure):
-    import asyncio
-    import httpx2
-    from generationengine import GenerationEngineError
-    from apps.live_control_server.services.build_pending_app_pages import acquire_pending_app_pages
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
-    from apps.live_control_server.services import build_related_pages
-    monkeypatch.setenv('TYPESAFE_JEV_API_KEY', 'synthetic-only')
-    calls = []
-    with pending_app_runtime_case(monkeypatch) as (state, adapter):
-        class Transport(httpx2.AsyncBaseTransport):
-            async def handle_async_request(self, request):
-                calls.append(request)
-                if failure == 'unknown':
-                    raise httpx2.ReadTimeout('synthetic uncertain delivery', request=request)
-                state.denied = True
-                body = json.loads(request.content)
-                return httpx2.Response(200, request=request, json={'model': body['model'], 'answers': {
-                    key: {'type': 'choice', 'choice': 'read', 'confidence': 1,
-                        'probabilities': {'read': 1.0, 'skip': 0.0}} for key in body['questions']}})
-        monkeypatch.setattr(build_related_pages, 'materialize', lambda page: pytest.fail('Unresolved choice read a page'))
-        monkeypatch.setattr(build_related_pages, 'discover', lambda request: pytest.fail('Retained catalog rediscovered'))
-        harness = BuildJevHarness(decision_transport=Transport())
-        harness.adapter, harness.calls, harness.timings, harness._inflight = adapter, [], [], {}
-        with pytest.raises(GenerationEngineError):
-            asyncio.run(acquire_pending_app_pages(adapter, harness))
-        assert len(calls) == 1 and state.materialized == 0
-        with pytest.raises(GenerationEngineError):
-            asyncio.run(acquire_pending_app_pages(adapter, harness))
-        assert len(calls) == 1 and state.materialized == 0
 
 
 @pytest.mark.parametrize('label,scope', [('discuss', 'anchored'), ('clarify_request', 'uncertain'),
     ('clarify_creation', 'uncertain'), ('write_current_page', 'anchored')])
 def test_pending_app_runtime_does_not_acquire_for_retained_or_source_free_work(label, scope):
-    import asyncio
     from types import SimpleNamespace
-    from apps.live_control_server.services.build_pending_app_pages import acquire_pending_app_pages
+    from apps.live_control_server.services.build_pending_app_pages import discover_pending_app_pages
     from tests.test_build_source_free_routing import pending_work_prefix
     from application_state.agent_conversation.build_intentional_response import resolution_for
     receipt, policy = pending_execution_pair()
@@ -2856,7 +2780,7 @@ def test_pending_app_runtime_does_not_acquire_for_retained_or_source_free_work(l
     execution = pending_execution(receipt, policy, events)
     adapter = SimpleNamespace(_broker_receipt=lambda: receipt, _broker_execution=lambda: execution)
     # No claim, discovery, controller, source or page-read ports are available.
-    asyncio.run(acquire_pending_app_pages(adapter, object()))
+    discover_pending_app_pages(adapter)
 
 
 @pytest.mark.parametrize('reference_image', [False, True])
@@ -3165,9 +3089,8 @@ def pending_retained_runtime_case(monkeypatch, *, lore_page=False):
 
 
 def test_pending_retained_runtime_freezes_full_existing_context_without_search_and_reuses_closure(monkeypatch):
-    import asyncio
     from apps.live_control_server.services.build_pending_retained import admit_pending_conversation
-    from apps.live_control_server.services.build_pending_app_pages import acquire_pending_app_pages
+    from apps.live_control_server.services.build_pending_app_pages import discover_pending_app_pages
     from apps.live_control_server.services.build_pending_source import prepare_pending_native_source
     from application_state.agent_conversation.retained_conversation import admission, dialogue_messages, authored_frame
     from application_state.agent_conversation.writer_evidence_selection import native_conversation_terminal
@@ -3182,7 +3105,7 @@ def test_pending_retained_runtime_freezes_full_existing_context_without_search_a
         visible = json.dumps([messages, authored_frame(state.turn.graph_context_execution)])
         assert str(state.turn.turn_id) not in visible and str(state.turn.conversation_id) not in visible
         assert native_conversation_terminal(state.turn) == {'status': 'ready', 'reason': 'native_discussion_from_conversation'}
-        asyncio.run(acquire_pending_app_pages(adapter, object()))
+        discover_pending_app_pages(adapter)
         assert prepare_pending_native_source(adapter) is False
         assert admit_pending_conversation(adapter)
         assert state.retained_reads == state.persisted == 1 and state.materialized == 0
@@ -4594,100 +4517,26 @@ def test_pending_app_reads_cannot_prepare_native_sources_before_coverage_starts(
     assert not calls and state.persisted==state.materialized==0
 
 
-@pytest.mark.parametrize('verdict',['saved_pages_sufficient','native_sources_required','unknown','skip'])
-def test_pending_app_coverage_runtime_actual_sdk_preserves_context_and_never_repeats_reads_or_dispatch(monkeypatch,verdict):
-    monkeypatch.setenv('TYPESAFE_JEV_API_KEY','synthetic-no-network')
-    import asyncio
-    import httpx2
-    from hashlib import sha256
-    from generationengine import GenerationEngineError
-    from apps.live_control_server.services import build_related_pages
-    from apps.live_control_server.services.build_pending_app_pages import acquire_pending_app_pages
-    from apps.live_control_server.services.build_pending_app_coverage import assess_pending_app_coverage
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
-    calls,reads=[],[]
-    class Transport(httpx2.AsyncBaseTransport):
-        async def handle_async_request(self,request):
-            body=json.loads(request.content);calls.append(body)
-            coverage='source_requirement' in body['questions']
-            if coverage and verdict=='unknown':raise httpx2.ReadTimeout('Synthetic unknown coverage',request=request)
-            choices=('saved_pages_sufficient','native_sources_required') if coverage else ('read','skip')
-            chosen=verdict if coverage else 'skip' if verdict=='skip' else 'read'
-            return httpx2.Response(200,request=request,json={'model':body['model'],
-                'usage':{'input_tokens':23,'output_tokens':4},'answers':{
-                    name:{'type':'choice','choice':chosen,'confidence':1,
-                        'probabilities':{key:float(key==chosen) for key in choices}} for name in body['questions']}})
-    with pending_app_runtime_case(monkeypatch) as (state,adapter):
-        def materialize(pointer):
-            reads.append(pointer.document_id)
-            text='Ethel dreamed of Maelthor; the password remains uncertain.'
-            return pointer.model_dump(mode='json')|{'markdown':text,'content_sha256':sha256(text.encode()).hexdigest()}
-        monkeypatch.setattr(build_related_pages,'materialize',materialize)
-        harness=BuildJevHarness(decision_transport=Transport())
-        harness.adapter,harness.calls,harness.timings,harness._inflight=adapter,[],[],{}
-        asyncio.run(acquire_pending_app_pages(adapter,harness))
-        if verdict=='skip':
-            assert asyncio.run(assess_pending_app_coverage(adapter,harness)) is None
-            assert len(calls)==1 and not reads
-            return
-        if verdict=='unknown':
-            with pytest.raises(GenerationEngineError):asyncio.run(assess_pending_app_coverage(adapter,harness))
-            with pytest.raises(ValueError,match='unresolved'):asyncio.run(assess_pending_app_coverage(adapter,harness))
-            assert state.turn.graph_context_execution.events[-1].outcome=='outcome_unknown'
-        else:
-            assert asyncio.run(assess_pending_app_coverage(adapter,harness))==verdict
-            assert asyncio.run(assess_pending_app_coverage(adapter,harness))==verdict
-        assert len(calls)==2 and len(reads)==1 and state.materialized==0
-        coverage=calls[-1]
-        assert len(coverage['state']['history'])==60
-        assert coverage['state']['saved_authored_pages'][0]['markdown'].startswith('Ethel dreamed')
-        for value in (str(state.turn.turn_id),str(reads[0]),state.turn.graph_context_receipt.context_receipt_sha256):
-            assert value not in json.dumps(coverage)
-        if verdict!='unknown':
-            state.denied=True
-            from application_state.errors import ApplicationStateError
-            with pytest.raises(ApplicationStateError):asyncio.run(assess_pending_app_coverage(adapter,harness))
-            assert len(calls)==2 and len(reads)==1
-
-
 @_pending_test_contextmanager
 def pending_app_writer_seed(monkeypatch, *, lore_page=False):
-    import asyncio
-    import httpx2
-    from hashlib import sha256
-    from apps.live_control_server.services import build_related_pages
-    from apps.live_control_server.services.build_pending_app_pages import acquire_pending_app_pages
-    from apps.live_control_server.services.build_pending_app_coverage import assess_pending_app_coverage
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
-    monkeypatch.setenv('TYPESAFE_JEV_API_KEY','synthetic-no-network')
-    class Transport(httpx2.AsyncBaseTransport):
-        async def handle_async_request(self,request):
-            body=json.loads(request.content)
-            coverage='source_requirement' in body['questions']
-            keys=('saved_pages_sufficient','native_sources_required') if coverage else ('read','skip')
-            chosen=keys[0]
-            return httpx2.Response(200,request=request,json={'model':body['model'],
-                'usage':{'input_tokens':23,'output_tokens':4},'answers':{name:{'type':'choice','choice':chosen,
-                    'confidence':1,'probabilities':{key:float(key==chosen) for key in keys}} for name in body['questions']}})
-    with pending_app_runtime_case(monkeypatch) as (state,adapter):
-        def materialize(pointer):
-            text='Ethel dreamed of Maelthor. The cult password is “Remember the rain”.'
-            return pointer.model_dump(mode='json')|{'markdown':text,'content_sha256':sha256(text.encode()).hexdigest()}
-        monkeypatch.setattr(build_related_pages,'materialize',materialize)
-        harness=BuildJevHarness(decision_transport=Transport())
-        harness.adapter,harness.calls,harness.timings,harness._inflight=adapter,[],[],{}
-        asyncio.run(acquire_pending_app_pages(adapter,harness))
-        assert asyncio.run(assess_pending_app_coverage(adapter,harness))=='saved_pages_sufficient'
-        original_access=adapter.pending_build_access
-        state.writer_page_checks=0
-        def writer_access(conn,current,pages):
-            assert pages and all(type(page).__name__=='PageReference' for page in pages)
-            state.writer_page_checks+=1
-            return original_access(conn,current,pages)
-        adapter.pending_build_access=adapter.fence.pending_build_access=writer_access
-        history=json.loads(state.initial_request)['state']['interaction']['history']
-        adapter.app_test_dialogue=tuple({'role':role,'content':row[role]} for row in history for role in ('user','assistant'))
-        yield state,adapter,[]
+    # Retain historical saved-page writer coverage through the durable protocol.
+    state, admit, lifecycle, settle, entry, response, _, proof = pending_app_coverage_service_case(monkeypatch)
+    admit()
+    lifecycle(entry)
+    lifecycle(response)
+    settle()
+    state.initial_request = proof['initial_request_json']
+    with pending_app_runtime_case(monkeypatch, seed=state, initial_request_json=state.initial_request) as (state, adapter):
+        original_access = adapter.pending_build_access
+        state.writer_page_checks = 0
+        def writer_access(conn, current, pages):
+            assert pages and all(type(page).__name__ == 'PageReference' for page in pages)
+            state.writer_page_checks += 1
+            return original_access(conn, current, pages)
+        adapter.pending_build_access = adapter.fence.pending_build_access = writer_access
+        history = json.loads(state.initial_request)['state']['interaction']['history']
+        adapter.app_test_dialogue = tuple({'role': role, 'content': row[role]} for row in history for role in ('user', 'assistant'))
+        yield state, adapter, []
 
 
 @pytest.mark.parametrize('failure,shared', [(None,False),('alias',False),('access',False),('access_after',False),(None,True),('access_after',True)])
@@ -4825,80 +4674,6 @@ def configure_pending_completion_storage(monkeypatch,state):
         state.completions += 1
         return state.turn
     monkeypatch.setattr(repository, 'complete_claimed_turn', complete)
-
-
-@pytest.mark.parametrize('mode',['sufficient','unknown','needed'])
-def test_pending_main_build_harness_completes_app_citation_without_native_preparation_or_repeated_calls(monkeypatch,mode):
-    import httpx
-    import httpx2
-    from types import SimpleNamespace,MethodType
-    from hashlib import sha256
-    from generationengine import GenerationEngineError
-    from apps.live_control_server.services import build_related_pages,plan_jev_driver
-    from apps.live_control_server.services.agent_turn_service import _PolicyExecutionAdapter,_turn_idempotency_key
-    from apps.live_control_server.services.build_jev_harness import BuildJevHarness
-    monkeypatch.setenv('TYPESAFE_JEV_API_KEY','synthetic-no-network')
-    monkeypatch.setenv('OPENAI_API_KEY','synthetic-no-network')
-    decisions,writers,reads=[],[],[]
-    class Transport(httpx2.AsyncBaseTransport):
-        async def handle_async_request(self,request):
-            body=json.loads(request.content);decisions.append(body)
-            coverage='source_requirement' in body['questions']
-            if coverage and mode=='unknown':raise httpx2.ReadTimeout('Synthetic unknown coverage',request=request)
-            keys=('saved_pages_sufficient','native_sources_required') if coverage else ('read','skip')
-            chosen=keys[1] if coverage and mode=='needed' else keys[0]
-            return httpx2.Response(200,request=request,json={'model':body['model'],'usage':{'input_tokens':23,'output_tokens':4},
-                'answers':{name:{'type':'choice','choice':chosen,'confidence':1,'probabilities':{
-                    key:float(key==chosen) for key in keys}} for name in body['questions']}})
-    def reply(request):
-        writers.append(json.loads(request.content))
-        candidate={'answer_segments':[{'kind':'related_page_claim','text':'The cult password is “Remember the rain”.',
-            'read_id':'source0'}],'limitations':[]}
-        return httpx.Response(200,request=request,json={'id':'resp_main','object':'response','created_at':1,
-            'model':writers[-1]['model'],'status':'completed','output':[{'type':'message','id':'msg_main',
-                'role':'assistant','status':'completed','content':[{'type':'output_text','text':json.dumps(candidate),'annotations':[]}]}]})
-    with pending_app_runtime_case(monkeypatch) as (state,adapter):
-        def materialize(pointer):
-            reads.append(pointer.document_id)
-            text='Ethel dreamed of Maelthor. The cult password is “Remember the rain”.'
-            return pointer.model_dump(mode='json')|{'markdown':text,'content_sha256':sha256(text.encode()).hexdigest()}
-        monkeypatch.setattr(build_related_pages,'materialize',materialize)
-        def forbidden(*args,**kwargs):raise AssertionError('Sufficient App evidence opened native retrieval')
-        monkeypatch.setattr(plan_jev_driver,'PlanJevDriver',forbidden)
-        request_id=str(uuid4())
-        adapter.request=SimpleNamespace(turn_id=request_id,surface=SimpleNamespace(surface_id='build'),
-            build_draft_context=None,build_write_capability=None)
-        adapter.world_id,adapter.expected_conversation_id=state.turn.world_id,None
-        adapter.submitted_intent=state.turn.graph_context_execution.policy.action.intent
-        adapter.service,adapter.pending_build_source_preparation=state.service,None
-        adapter.budget={'apiMode':'typesafe_decision','estimator':state.turn.graph_context_execution.policy.provider_input_accounting.estimator}
-        adapter.stop=MethodType(_PolicyExecutionAdapter.stop,adapter)
-        adapter.build_frozen_history=tuple(json.loads(state.initial_request)['state']['interaction']['history'])
-        state.turn=t.Turn.model_validate(state.turn.model_copy(update={
-            'idempotency_key':_turn_idempotency_key(state.turn.world_id,request_id)}))
-        adapter.turn=state.turn;adapter.fence.renewer.update_turn(state.turn)
-        state.writer_trace=state.trace.model_dump(mode='json',by_alias=True)
-        configure_pending_rules_storage(state)
-        configure_pending_completion_storage(monkeypatch,state)
-        from application_state.agent_conversation.rules_authority_policy import rules_capability
-        harness=BuildJevHarness(decision_transport=Transport(),writer_transport=httpx.MockTransport(reply),
-            rules_capability=rules_capability(graph=True))
-        harness.adapter,harness.calls,harness.timings,harness._inflight=adapter,[],[],{}
-        work=SimpleNamespace(operation='answer_from_sources',selection=SimpleNamespace(paragraph_placement=None),
-            _material=lambda:((),(),()))
-        if mode=='unknown':
-            with pytest.raises(GenerationEngineError):harness._native_completion(adapter,work)
-        elif mode=='needed':
-            with pytest.raises(ValueError,match='no current host owner'):harness._native_completion(adapter,work)
-        else:
-            completed=harness._native_completion(adapter,work)
-            assert completed.status=='completed' and state.completions==1
-            assert completed.completion.answer_segments[0].kind=='related_page_claim'
-            row,references=stored_row(completed)
-            assert repository._turn_from_row(None,row,references=references)==completed
-            assert len(writers)==1 and 'Already discussed detail 59' in json.dumps(writers[0]['input'])
-        assert len(decisions)==2 and len(reads)==1 and state.materialized==0
-        if mode!='sufficient':assert state.completions==0 and not writers
 
 
 def test_pending_native_retrieval_owner_uses_only_actual_settlement_without_repreparing_or_relabeling(monkeypatch):
