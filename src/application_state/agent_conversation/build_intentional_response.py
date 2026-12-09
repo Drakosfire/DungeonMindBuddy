@@ -544,11 +544,20 @@ def opening_work(policy, request, response, image_choice):
     label = selected(response, menu=menu, tie_fallback="discuss" if terminal else None)
     work = resolve_question_retry_work(policy, label)
     source_independent = label in {"clarify_request", "clarify_creation"}
-    current_scope = request["questions"].get("source_need") == source_need_question()
+    question = request["questions"].get("source_need")
+    mounted_draft_scope = question == opening_discussion_source_question(saved_page_scope=True)
+    if mounted_draft_scope:
+        action = policy.action
+        if (not action.shared_saved_page_ballot or action.intent.build_draft_context_sha256 is None
+                or action.write_capability is not None):
+            raise ValueError("Read-only Build opening scope requires the admitted draft and shared ballot")
     scope = source_need(
         request, response, tie_fallback="anchored" if terminal or source_independent else None,
-        clarify_scope_tie=not terminal and (work if current_scope else label) == "discuss",
+        clarify_scope_tie=not terminal
+        and (work if mounted_draft_scope or question == source_need_question() else label) == "discuss",
     )
+    if mounted_draft_scope and work != "discuss":
+        return work, "anchored"
     return work, scope
 
 

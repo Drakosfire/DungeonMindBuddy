@@ -602,7 +602,10 @@ class BuildJevDriver:
                 state["interaction"][OPENING_STATE_KEY] = self.image_move.semantic_state()
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
-        opening_discussion_scope = ((split_reference and shared_explicit) or (pending and not contextual_followup
+        mounted_draft_scope = shared_explicit and a.request.build_draft_context is not None
+        opening_discussion_scope = ((shared_explicit and split_reference)
+            or (mounted_draft_scope and a.request.build_write_capability is None)
+            or (pending and not contextual_followup
             and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (
@@ -610,7 +613,7 @@ class BuildJevDriver:
             )
 
             source_question = (opening_discussion_source_question(
-                saved_page_scope=shared_explicit and a.request.build_draft_context is not None)
+                saved_page_scope=mounted_draft_scope)
                 if opening_discussion_scope else source_need_question())
             questions += (DecisionQuestion(name="source_need", kind=source_question["type"],
                                            question=source_question["instructions"],
