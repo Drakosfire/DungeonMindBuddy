@@ -496,7 +496,7 @@ def _resolve_episode_campaign_focus(shape, objects, assertions, read, *, selecti
 def prepare_query(managed_world_id, question, principal, *, source_context=None,
                   revision_id=None, repository=None, resolve_binding=None,
                   scope_mode='world', campaign_id=None, authored_references=None,
-                  measure_work=None, resolve_event_source_scope=False):
+                  measure_work=None, resolve_event_source_scope=False, authored_only=False):
     _require_gm(principal)
     from apps.live_control_server.services.hosted_native_graph_access import require_guest_read_access
     require_guest_read_access(principal, managed_world_id)
@@ -506,6 +506,8 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         if type(authored_references) not in {AuthoredGraphReferencesV1, AuthoredReferencesV2} or scope_mode != 'world' or campaign_id is not None:
             raise ValueError('Authored references require their exact World-scoped human input')
         authored_references.require_world(managed_world_id)
+    if authored_only and (authored_references is None or not authored_references.references):
+        raise ValueError('Exact authored preparation requires an attached reference')
     resolve = resolve_binding or resolve_managed_world_binding
     try:
         bound = resolve(managed_world_id)
@@ -613,13 +615,18 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
             selected = read_entity(ref.graph_revision, ref.node_id, origin)
             if not selected.found or selected.completeness.status != 'complete':
                 raise ValueError('Authored entity is unavailable in its selection snapshot')
-    with measure("native_turn_graph_entity_search"):
-        result = (SearchReadService().search_entities(pinned[0], question) if selective is None
-                  else selective.search_entities(question))
-    if (result.identity.space_id, result.identity.revision_id) != (space, revision_id):
-        raise ValueError('Core search changed query authority')
-    gaps = [] if result.completeness.status == 'complete' else ['native_search_partial']
-    discovered = tuple(hit.entity.entity_id for hit in result.hits)
+    if authored_only:
+        gaps, discovered = [], ()
+        result_digest = digest({'authored_targets_only': authored_references.model_dump(mode='json', by_alias=True)})
+    else:
+        with measure("native_turn_graph_entity_search"):
+            result = (SearchReadService().search_entities(pinned[0], question) if selective is None
+                      else selective.search_entities(question))
+        if (result.identity.space_id, result.identity.revision_id) != (space, revision_id):
+            raise ValueError('Core search changed query authority')
+        gaps = [] if result.completeness.status == 'complete' else ['native_search_partial']
+        discovered = tuple(hit.entity.entity_id for hit in result.hits)
+        result_digest = result.result_digest
     if scope_mode == 'campaign':
         from apps.live_control_server.services.native_recap_preparation import TIMELINE_PREDICATE
 
@@ -659,12 +666,14 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         assertion_digest = _offer_digest_for_revision(access.parsed)
     else:
         assertion_digest = _wire_assertion_digest
-    with measure("native_turn_graph_match_catalog"):
-        matches, assertion_matches, entity_gaps, _entities = _entity_catalog(discovered, pinned,
-            space=space, revision_id=revision_id, scope_mode=scope_mode, campaign_id=campaign_id,
-            read_entity=read_entity, prefetch_entities=prefetch_entities,
-            assertion_digest=assertion_digest, discovery_hops=discovery_hops)
-    gaps.extend(entity_gaps)
+    matches, assertion_matches, _entities = (), (), {}
+    if not authored_only:
+        with measure("native_turn_graph_match_catalog"):
+            matches, assertion_matches, entity_gaps, _entities = _entity_catalog(discovered, pinned,
+                space=space, revision_id=revision_id, scope_mode=scope_mode, campaign_id=campaign_id,
+                read_entity=read_entity, prefetch_entities=prefetch_entities,
+                assertion_digest=assertion_digest, discovery_hops=discovery_hops)
+        gaps.extend(entity_gaps)
     replay_entities = {
         node: value for (revision, node), value in entities_by_revision.items()
         if discovery_hops and revision == revision_id
@@ -691,11 +700,11 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
         scope=((statements.CAMPAIGN_SCOPE_AXIS,campaign_id),) if scope_mode=='campaign' else None)
     objects = [NativeObjectMatchV1(entity_id=identity,label=labels[identity]) for identity in discovered]
     recap_bound = None
-    if resolve_event_source_scope and _named_recap_words(question):
+    if not authored_only and resolve_event_source_scope and _named_recap_words(question):
         with measure("native_turn_graph_named_recap_bound"):
             recap_bound = _resolve_named_recap_bound(question, pinned[0], selective=selective)
     episode_focus = None
-    if resolve_event_source_scope and (episode_shape := _episode_request(question)):
+    if not authored_only and resolve_event_source_scope and (episode_shape := _episode_request(question)):
         with measure("native_turn_graph_episode_campaign_focus"):
             episode_focus = _resolve_episode_campaign_focus(
                 episode_shape, objects, assertion_matches, pinned[0], selective=selective,
@@ -703,7 +712,7 @@ def prepare_query(managed_world_id, question, principal, *, source_context=None,
     query = NativeGraphQueryV4(authority=authority, question=question, named_recap_bound=recap_bound,
         episode_campaign_focus=episode_focus,
         assertion_matches=assertion_matches,
-        search_result_sha256=result.result_digest, discovered_entity_ids=discovered,
+        search_result_sha256=result_digest, discovered_entity_ids=discovered,
         matches=tuple(matches), status='partial' if gaps else 'complete', gap_codes=tuple(sorted(set(gaps))),
         authored_targets=tuple(targets), object_matches=tuple(objects), discovery_hops=tuple(discovery_hops))
     replay_neighborhood = None

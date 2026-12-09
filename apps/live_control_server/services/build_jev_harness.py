@@ -10,6 +10,7 @@ import sys
 import time
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass
+from functools import partial
 from uuid import UUID, uuid4
 
 from generationengine import GenerationClient, GenerationEngineError, TextCompleted, TextDelta, TextFailed
@@ -257,6 +258,16 @@ class BuildJevHarness:
                 (UUID(item["turn_id"]), item["assistant"])
                 for item in history
             )
+            from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
+            if adapter.turn is not None and safe_reclaimable_anchored_references(adapter.turn):
+                from application_state.agent_conversation.build_source_free import shared_explicit_anchored_work
+
+                adapter._claim_initial(None, resume_anchored_references=True)
+                driver.selection = shared_explicit_anchored_work(adapter._broker_execution())
+                driver.operation = driver.selection.operation
+                adapter.last_provider_attempt_id = driver.selection.controller_attempt_id
+                capture_draft_context(adapter)
+                return self._native_completion(adapter, driver)
             if driver._selection_intent is not None:
                 asyncio.run(self._decide(adapter, driver))
             if adapter.turn is not None and adapter.turn.status == "completed":
@@ -351,7 +362,9 @@ class BuildJevHarness:
             if split_build_clarification(adapter._broker_execution()) is not None:
                 return self._native_completion(adapter, driver)
             from application_state.agent_conversation.native_corpus import conversation_route_can_admit, prior_conversation_work
+            from application_state.agent_conversation.build_source_free import shared_explicit_anchored_work
             if (adapter.native_source_authority is not None
+                    and shared_explicit_anchored_work(adapter._broker_execution()) is None
                     and conversation_route_can_admit(adapter._broker_receipt(), adapter._broker_execution())
                     and prior_conversation_work(adapter._broker_execution().events, allow_discussion=True) is not None):
                 adapter.turn, _ = adapter.fence.append(
@@ -651,6 +664,10 @@ class BuildJevHarness:
                 with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
                     rules.restore_pending()
             if terminal is None:
+                from application_state.agent_conversation.build_source_free import shared_explicit_anchored_work
+
+                if shared_explicit_anchored_work(adapter._broker_execution()) is not None:
+                    raise ValueError("Anchored Build requires the exact admitted draft and attached references")
                 if question is None and not pending:
                     from .build_pending_app_pages import discover_explicit_app_pages
 
@@ -665,7 +682,8 @@ class BuildJevHarness:
                 candidate = PlanJevWriter(adapter,proof,rules,dialogue=dialogue)
                 if candidate.accepts_forwarded_passages():
                     writer = candidate
-            if writer is None:
+            if writer is None and not any(isinstance(event, ledger.BuildWriterEvidenceSelectionV1)
+                    for event in adapter._broker_execution().events):
                 from .build_jev_writer_selection import WriterSelectionDriver
                 selector = WriterSelectionDriver(adapter,work_driver,terminal)
                 if selector.catalog:
@@ -862,12 +880,14 @@ class BuildJevHarness:
                 if not opening_dispatched:
                     raise ValueError("Deferred Build query requires witnessed opening transport")
                 conversation_only = False
+                anchored_reference = False
                 if split_proof is not None:
                     from application_state.agent_conversation.native_corpus import is_prior_conversation_work
 
                     from application_state.agent_conversation.build_intentional_response import resolve_question_retry_work
 
                     work = resolve_question_retry_work(adapter._broker_execution().policy, split_proof["intent"])
+                    anchored_reference = work == "discuss" and split_proof["scope"] == "anchored"
                     conversation_only = (
                         split_proof.get("image_move") in {"move_existing", "unresolved"}
                         or work in {"clarify_request", "clarify_creation", "place_generated_image"}
@@ -890,19 +910,27 @@ class BuildJevHarness:
                         conversation_only = True
                     elif resolve_graph_reference_opening(request, result) != "place_existing_reference":
                         try:
+                            work, scope = opening_work(policy, request, response, image_choice)
+                            anchored_reference = work == "discuss" and scope == "anchored"
                             conversation_only = is_prior_conversation_work(
-                                *opening_work(policy, request, response, image_choice), allow_discussion=True,
+                                work, scope, allow_discussion=True,
                             )
                         except UnresolvedDiscussionSource:
                             # The driver emits the checked clarification without admitting work.
                             conversation_only = True
-                if not conversation_only:
+                anchored_reference = (anchored_reference and getattr(adapter._broker_execution().policy.action,
+                                                                    "shared_saved_page_ballot", False))
+                from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
+
+                exact_graph = anchored_reference and has_explicit_build_graph_reference(adapter.request.build_authored_references)
+                if not conversation_only or exact_graph:
                     with measure_opening("build_deferred_graph_settlement"):
                         from .build_construction_stream import observe_native_discovery, observe_retrieval
 
                         observe_retrieval({'stage': 'native_retrieval'})
                         prepared = await asyncio.get_running_loop().run_in_executor(
-                            _BUILD_GRAPH_PREPARATION, prepare_deferred_query,
+                            _BUILD_GRAPH_PREPARATION,
+                            partial(prepare_deferred_query, authored_only=True) if exact_graph else prepare_deferred_query,
                         )
                         adapter.settle_deferred_build_query(*prepared)
                         observe_native_discovery(prepared[1], context=prepared[0])

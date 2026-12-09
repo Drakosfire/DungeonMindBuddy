@@ -905,7 +905,7 @@ def test_stafl_final_batch_preserves_exact_writer_requests_and_citation(applicat
     }, sort_keys=True))
 
 
-@pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory", "foreign_catalog"])
+@pytest.mark.parametrize("disposition", ["ready", "wrong_kind", "different_page", "remapped_inventory"])
 def test_ordinary_build_graph_reference_replays_without_writer(lane, tmp_path, monkeypatch, disposition):
     request = ("Insert a reference to the selected object on the separate Lanterns page."
                if disposition == "different_page"
@@ -1058,7 +1058,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False,anchored_bound_only=False):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1354,18 +1354,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             pytest.fail("Graph-reference review opened an unrelated authoring page")
 
         monkeypatch.setattr(build_related_pages, "materialize", unexpected_related_page_read)
-        discover_pages = build_related_pages.discover
+        def unexpected_page_discovery(*_args, **_kwargs):
+            pytest.fail("Graph-reference review discovered unrelated authoring pages")
 
-        def discover_after_intent(request):
-            opening, = decisions.calls
-            assert set(json.loads(opening.content)["questions"]) == {"requested_work"}
-            pages = discover_pages(request)
-            if graph_reference == "foreign_catalog":
-                first, *rest = pages
-                return [first | {"world_id": "foreign-world"}, *rest]
-            return pages
-
-        monkeypatch.setattr(build_related_pages, "discover", discover_after_intent)
+        monkeypatch.setattr(build_related_pages, "discover", unexpected_page_discovery)
         reference = selected.references[0].model_copy(update={"graph_revision": current_revision})
         selected = selected.model_copy(update={"references": (reference,)})
         identities = [{"node_id": reference.node_id, "label": reference.label, "kind": "threat", "selectable": True}]
@@ -1386,7 +1378,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         def read_reference_inventory(scope, principal):
             ballots = [json.loads(call.content)["questions"] for call in decisions.calls]
             assert len(ballots) >= 2
-            assert set(ballots[0]) == {"requested_work"}
+            assert set(ballots[0]) == {"requested_work", "source_need"}
             assert "typed_graph_reference" in ballots[1]
             return {
                 "scope": {"managed_world_id": world, "native_world_id": world, "binding_version": 1,
@@ -1401,7 +1393,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         def prepare_after_ballot(*args, **kwargs):
             ballots = [json.loads(call.content)["questions"] for call in decisions.calls]
             assert len(ballots) == 2
-            assert set(ballots[0]) == {"requested_work"}
+            assert set(ballots[0]) == {"requested_work", "source_need"}
             assert "typed_graph_reference" in ballots[1]
             return prepare_query(*args, **kwargs)
 
@@ -1778,7 +1770,9 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                     or image_move == "other_discussion"
                     or current_work in {"review_lore_page", "review_lore_page_from_conversation"})
             assert 'DISPLAY ONLY' not in str(frame)
-            if saved_statblock:
+            if anchored_bound_only:
+                assert not work.get("saved_statblocks")
+            elif saved_statblock:
                 from application_state.agent_conversation.response_prompt import VARIANT_BASE
 
                 assert (VARIANT_BASE.text in body["instructions"]) == (current_work == "draft_in_conversation")
@@ -1866,7 +1860,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 candidate["answer_segments"] = [
                     dict(kind="discussion", text="The image would sit to the right of the nearby material."),
                 ]
-            if saved_statblock in {"associated", "by-name"}:
+            if saved_statblock in {"associated", "by-name"} and not anchored_bound_only:
                 candidate["answer_segments"] = [dict(kind="statblock_pdf_claim",
                     source="pdf0:0", quote="Hit Points 41")]
             if saved_statblock and current_work == "draft_in_conversation":
@@ -2449,11 +2443,6 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         from application_state.errors import ApplicationStateNotFoundError
 
         store = BuildGraphReferenceReviewService()
-        if graph_reference == "foreign_catalog":
-            assert response.status_code in {409, 503}, response.text
-            assert len(decisions.calls) == 1 and not writer.calls
-            assert get_workspace_document_snapshot(tmp_path, page.document_id) == source
-            return
         if graph_reference == "remapped_inventory":
             assert response.status_code == 503, response.text
             assert len(decisions.calls) == 3 and not writer.calls
@@ -2467,10 +2456,10 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert len(decisions.calls) == 3 and not writer.calls
         opening, followup, nomination = [json.loads(call.content) for call in decisions.calls]
         assert opening["state"]["interaction"]["surface"] == "build"
-        assert set(opening["questions"]) == {"requested_work"}
+        assert set(opening["questions"]) == {"requested_work", "source_need"}
         assert "related_page_labels" not in opening["state"]["interaction"]
         assert "typed_graph_reference" in followup["questions"]
-        assert any(name.startswith("related_page_") for name in followup["questions"])
+        assert not any(name.startswith("related_page_") for name in followup["questions"])
         assert "reference_nomination" in nomination["questions"]
         turn = writer.adapter.turn
         assert turn.status == "completed"
@@ -2606,7 +2595,8 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert response.status_code == (422 if failure=='reference_world' else 409), response.text
         if failure!='reference_world':
             assert response.json()['detail']['code']=='native_graph_query_rejected'
-        assert not decisions.calls and not writer.calls and not classic_calls
+        assert len(decisions.calls) == (1 if with_draft and failure != 'reference_world' else 0)
+        assert not writer.calls and not classic_calls
         assert get_workspace_document_snapshot(tmp_path,page.document_id)==source
         assert lane.repo.get_head(world).head_revision_id==current_revision
         return
@@ -4965,6 +4955,122 @@ def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path,
     assert opened.json()["markdown"] == read.markdown == "The linen inventory lists six towels."
 
 
+@pytest.mark.parametrize("attachment", ["object", "source"])
+def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, monkeypatch, attachment):
+    from apps.live_control_server.services import build_related_pages, native_graph_reads
+
+    def forbidden(*_args, **_kwargs):
+        pytest.fail("Anchored Build attempted optional discovery")
+
+    monkeypatch.setattr(build_related_pages, "discover", forbidden)
+    monkeypatch.setattr(native_graph_reads.SearchReadService, "search_entities", forbidden)
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="anchored", capture_pending=True,
+        authored_source="source_only" if attachment == "source" else None, capture_write=True,
+        message="Discuss the attached reference using only this draft and the attached evidence.",
+    )
+    assert case.response.status_code == 200, case.response.text
+    assert len(case.decisions.calls) == 1
+    events = case.turn.graph_context_execution.events
+    assert not any(event.kind.startswith(("native_retrieval_", "build_section_read_")) for event in events)
+    assert not any(event.kind == "build_app_page_catalog_observed_v1" for event in events)
+    settled = [event for event in events if event.kind == "native_build_query_settled_v1"]
+    if attachment == "object":
+        event, = settled
+        assert not event.query.discovered_entity_ids
+    else:
+        assert not settled
+    assert len(case.writer.calls) == 1
+    assert sum(event.kind == ("build_authored_reference_read_v3" if attachment == "object"
+                               else "native_authored_source_read_v1") for event in events) == 1
+    citations = getattr(case.turn.completion, "native_assertion_citations" if attachment == "object" else "native_body_citations")
+    assert citations
+    route = "native-assertion-sources" if attachment == "object" else "native-body-excerpts"
+    for index, citation in enumerate(citations):
+        opened = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/{route}/{index}")
+        assert opened.status_code == 200, opened.text
+        payload = opened.json()
+        actual = sha256(payload["content"].encode()).hexdigest()
+        if attachment == "object":
+            read = next(event for event in events if event.event_id == citation.read_event_id)
+            span, = [span for record in read.assertion_reads if record.assertion.assertion_id == citation.assertion_id
+                     for span in record.spans if span.evidence_ref_id == citation.evidence_ref_id]
+            assert payload["citation"] == citation.model_dump(mode="json")
+            assert actual == span.span_sha256
+        else:
+            assert actual == citation.excerpt_sha256
+
+
+@pytest.mark.parametrize("outcome", ["resume", "revoked", "stale", "ambiguous"])
+def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_path, monkeypatch, outcome):
+    import psycopg
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
+    from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
+    from apps.live_control_server.services import native_authored_references, plan_source_turn
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+
+    retained = []
+
+    def send(client, world, request, decisions):
+        with monkeypatch.context() as patch:
+            if outcome == "ambiguous":
+                authorize = PlanJevWriter.authorize
+
+                def crash_after_authorization(writer, prepared):
+                    assert authorize(writer, prepared)
+                    retained.append(writer.adapter.fence.turn)
+                    raise SystemExit("synthetic lost writer dispatch")
+
+                patch.setattr(PlanJevWriter, "authorize", crash_after_authorization)
+            else:
+                def crash_before_writer(writer, adapter, *_args, **_kwargs):
+                    assert anchored_reference_terminal(adapter.fence.turn)
+                    retained.append(adapter.fence.turn)
+                    raise SystemExit("synthetic crash after evidence")
+
+                patch.setattr(PlanJevWriter, "__init__", crash_before_writer)
+            with pytest.raises(SystemExit, match="synthetic"):
+                client.post("/api/live/agent/turn", json=request)
+        prior, = retained
+        assert prior.status == "running"
+        with psycopg.connect(application_state_dsn) as conn:
+            conn.execute("UPDATE agent.turn SET claim_expires_at=clock_timestamp()-interval '1 minute' WHERE turn_id=%s",
+                         (prior.turn_id,))
+
+        def unexpected_read(*_args, **_kwargs):
+            pytest.fail("Anchored recovery reread its committed references")
+
+        if outcome != "ambiguous":
+            monkeypatch.setattr(native_authored_references, "acquire", unexpected_read)
+            monkeypatch.setattr(plan_source_turn, "prepare", unexpected_read)
+        if outcome == "revoked":
+            monkeypatch.setattr(PendingBuildWorldAccess, "__call__", lambda *_args: False)
+        if outcome == "stale":
+            authorize = AgentConversationService.authorize_native_writer
+
+            def with_stale_claim(service, *args, **kwargs):
+                return authorize(service, *args, **(kwargs | {"expected_revision": prior.revision}))
+
+            monkeypatch.setattr(AgentConversationService, "authorize_native_writer", with_stale_claim)
+        return client.post("/api/live/agent/turn", json=request)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="anchored", capture_pending=True, dispatch=send,
+    )
+    prior, = retained
+    assert len(case.decisions.calls) == 1
+    assert case.turn.attempt == prior.attempt
+    assert case.turn.graph_context_execution.events[:len(prior.graph_context_execution.events)] == prior.graph_context_execution.events
+    if outcome == "resume":
+        assert case.response.status_code == 200, case.response.text
+        assert case.turn.status == "completed" and len(case.writer.calls) == 1
+    else:
+        assert case.response.status_code >= 400, case.response.text
+        assert not case.writer.calls
+
+
 @pytest.mark.parametrize("source_state", [
     "available", "no_corpus_head", "no_graph_head", "resume_app_only", "revoke_app_only",
 ])
@@ -5374,7 +5480,7 @@ def test_saved_pages_and_passage_grants_share_one_commit(lane, application_state
         assert len(reads) == int(outcome == 'second-page-unavailable') and not grants and not issued
 
 
-def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, tmp_path, monkeypatch):
+def test_anchored_discussion_skips_discovery_of_linked_saved_mechanics(lane, tmp_path, monkeypatch):
     from apps.live_control_server.services import plan_source_turn
 
     monkeypatch.setattr(plan_source_turn, "prepare_source_and_graph",
@@ -5382,23 +5488,13 @@ def test_anchored_discussion_only_offers_current_page_and_saved_mechanics(lane, 
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         message="Let's brainstorm this creature.", requested_work="discuss",
-        saved_statblock="associated", source_need="anchored", read_optional_page=True,
+        saved_statblock="associated", source_need="anchored", read_optional_page=True, capture_pending=True,
+        anchored_bound_only=True,
     )
-    resolution, = [event for event in case.turn.graph_context_execution.events
-                   if isinstance(event, t.BuildRequestedWorkResolutionV1)]
-    assert resolution.resolution["source_scope"] == "anchored"
-    requests = [json.loads(call.content) for call in case.decisions.calls]
-    assert any(name.startswith("related_page_") for request in requests for name in request["questions"])
-    assert not any(event.kind.startswith("build_related_page") for event in case.turn.graph_context_execution.events)
-    retrieval = [request for request in requests if "operation" in request["questions"]]
-    assert retrieval
-    kinds = [candidate["kind"] for request in retrieval
-             for candidate in request["state"].get("candidates", [])]
-    assert any(kind.startswith("Saved statblock") for kind in kinds)
-    assert all(kind.startswith(("Saved statblock", "Saved authored page block"))
-               or kind == "public_rules_lookup" for kind in kinds)
-    assert all("discover_more" not in request["questions"]["operation"]["criteria"]
-               for request in retrieval)
+    assert case.response.status_code == 200, case.response.text
+    assert len(case.decisions.calls) == 1
+    assert not any(event.kind in ("build_saved_statblock_read_v1", "build_related_page_read_v1")
+                   for event in case.turn.graph_context_execution.events)
 
 
 @pytest.mark.parametrize("editor_mounted", [False, True])

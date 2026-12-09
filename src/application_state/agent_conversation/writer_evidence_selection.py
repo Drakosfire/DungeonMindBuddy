@@ -387,6 +387,52 @@ def native_conversation_terminal(turn):
     return {"status": "ready", "reason": reason}
 
 
+def anchored_reference_terminal(turn):
+    from . import types as t
+    from .authored_graph_references import BuildAuthoredReferenceReadV2, native_references, object_selections
+    from .build_source_free import shared_explicit_anchored_work
+    from .native_corpus import NativeAuthoredSourceReadV1
+    from .native_retrieval import NativeRetrievalAuthorizedV1
+
+    execution = turn.graph_context_execution
+    work = shared_explicit_anchored_work(execution)
+    if work is None:
+        return None
+    events = execution.events
+    controllers = [event for event in events if isinstance(event, t.ProviderAttemptAuthorizedEventV1)
+                   and (event.provider, event.model, event.api_mode) == execution.policy.provider_roles.controller.identity()]
+    if (len(controllers) != 1 or controllers[0].provider_attempt_id != work.controller_attempt_id
+            or not any(type(event) is t.ProviderOutcomeEventV1 and event.outcome == 'response_received'
+                       and event.provider_attempt_id == work.controller_attempt_id for event in events[:work.sequence])
+            or any(isinstance(event, (NativeRetrievalAuthorizedV1, t.BuildSectionReadAuthorizationV1))
+                   for event in events)
+            or not any(type(event) is t.BuildDraftContextCapturedV1 for event in events)):
+        return None
+    references = native_references(execution)
+    if {event.node_id for event in events if isinstance(event, BuildAuthoredReferenceReadV2)} != {
+            reference.node_id for reference in object_selections(references)}:
+        return None
+    from .authored_graph_references import AuthoredSourceReferenceV1
+
+    if {event.reference_index for event in events if type(event) is NativeAuthoredSourceReadV1} != {
+            index for index, reference in enumerate(references.references)
+            if isinstance(reference, AuthoredSourceReferenceV1)}:
+        return None
+    return {"status": "ready", "reason": "native_anchored_explicit_references"}
+
+
+def safe_reclaimable_anchored_references(turn):
+    """Resume the same acknowledged attempt before any writer authorization."""
+    from . import types as t
+
+    if turn.status != 'running' or turn.graph_context_execution is None:
+        return False
+    events = turn.graph_context_execution.events
+    providers = [event for event in events if isinstance(event, t.ProviderAttemptAuthorizedEventV1)]
+    return (len(providers) == 1 and type(events[-1]) in (t.BuildDraftContextCapturedV1, t.BuildWriterEvidenceSelectionV2)
+            and anchored_reference_terminal(turn) is not None)
+
+
 def native_work_terminal(turn):
     from .build_source_free import pending_source_free_terminal, pending_native_terminal
     from .build_pending_app_coverage import pending_app_writer_terminal
@@ -395,7 +441,7 @@ def native_work_terminal(turn):
     source_free = pending_source_free_terminal(turn.graph_context_execution)
     if source_free is None and native_build(turn) and split_build_clarification(turn.graph_context_execution) is not None:
         return {"status": "ready", "reason": "build_intent_requires_clarification"}
-    return (native_approval_terminal(turn) or native_conversation_terminal(turn)
+    return (native_approval_terminal(turn) or native_conversation_terminal(turn) or anchored_reference_terminal(turn)
         or source_free
         or pending_app_writer_terminal(turn.graph_context_execution)
         or pending_native_terminal(turn.graph_context_execution))
@@ -490,6 +536,7 @@ def validate_selection_proof(turn, selection, trace, proof):
                 or selection.terminal_disposition.get("reason") in {
                     "native_variant_approval_requires_no_retrieval", "native_lore_page_from_conversation",
                     "native_lore_page_from_conversation_with_open_questions", "build_intent_requires_clarification",
+                    "native_anchored_explicit_references",
                 }) and selection.terminal_disposition != scoped_terminal:
             raise ValueError("Empty scoped catalog must bind to the acknowledged work decision")
         judgments, historical, semantic = {}, {}, False

@@ -283,10 +283,15 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
         from application_state.agent_conversation.native_execution import uses_build_source_observation
         pending = uses_build_source_observation(adapter._broker_execution())
+    from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
+
+    anchored_access = ({'anchored_reference_access': adapter.build_intent_access}
+                       if anchored_reference_terminal(adapter.fence.turn) is not None else {})
     adapter.turn=_require_fresh_execution_append(adapter.fence.append(
         'authorize_pending_build_writer' if pending else 'authorize_native_writer','authorization',event,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
+        **anchored_access,
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
             if rules.authoring is not None else {})))
     with measure("writer_post_app_authorization"):

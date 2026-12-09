@@ -772,7 +772,7 @@ def _plan_context_resolver(
     trace: AgentTurnTraceBuilder | None = None,
     parent_span_id: str | None = None,
     frozen_source_scope: Any | None = None,
-    native_source_context=None, native_query_mode=False, native_principal=None,
+    native_source_context=None, native_query_mode=False, native_principal=None, authored_only=False,
 ) -> AgentPlanWorldGraphBootstrap:
     """Resolve one source-free, revision-pinned DungeonMind retrieval packet."""
     if native_query_mode:
@@ -784,6 +784,7 @@ def _plan_context_resolver(
         try:
             context, query = prepare_query(work.world_id, body.message, native_principal,
                 source_context=native_source_context,
+                **({'authored_only': True} if authored_only else {}),
                 resolve_event_source_scope=body.surface.surface_id == 'plan' and frozen_receipt is None,
                 measure_work=trace.measure_host_work if trace is not None else None,
                 authored_references=body.build_authored_references if body.surface.surface_id == 'build' else body.authored_references,
@@ -2628,9 +2629,9 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
                 turn, owner, work, receipt, trace=trace,
                 parent_span_id=parent_span_id, frozen_source_scope=frozen_source_scope,
             ),
-            native_graph_query_resolver=lambda turn, owner, work, receipt, source_context: _plan_context_resolver(
+            native_graph_query_resolver=lambda turn, owner, work, receipt, source_context, **options: _plan_context_resolver(
                 turn, owner, work, receipt, trace=trace, native_query_mode=True,
-                native_source_context=source_context, native_principal=principal),
+                native_source_context=source_context, native_principal=principal, **options),
             runtime_factory=lambda: getattr(
                 request.app.state, "agent_turn_runtime", None
             ),

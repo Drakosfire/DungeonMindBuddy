@@ -558,10 +558,11 @@ class BuildJevDriver:
             raise ValueError("Pending Build discovers related pages only after selecting work")
         from application_state.agent_conversation.build_intentional_response import has_explicit_build_graph_reference
 
+        shared_explicit = a.budget.get("buildJevActions", {}).get("shared_saved_page_ballot") is True
         split_reference = (
             callable(getattr(a, "build_intent_access", None))
             and self._boundary_catalog is not None
-            and has_explicit_build_graph_reference(a.request.build_authored_references)
+            and (shared_explicit or has_explicit_build_graph_reference(a.request.build_authored_references))
         )
         split_image = capture is not None and callable(getattr(a, "build_intent_access", None))
         self.split_opening = fresh and (pending or split_reference or split_image)
@@ -601,8 +602,8 @@ class BuildJevDriver:
                 state["interaction"][OPENING_STATE_KEY] = self.image_move.semantic_state()
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
-        opening_discussion_scope = (pending and capture is None and not contextual_followup
-            and not has_explicit_build_graph_reference(a.request.build_authored_references))
+        opening_discussion_scope = ((split_reference and shared_explicit) or (pending and not contextual_followup
+            and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (
                 opening_discussion_source_question, source_need_question,
