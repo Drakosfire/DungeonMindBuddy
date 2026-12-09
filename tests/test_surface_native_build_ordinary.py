@@ -4931,16 +4931,26 @@ def test_draft_acquires_optional_page_only_for_source_lookup(lane, tmp_path, mon
     assert any(event.kind == "build_saved_statblock_read_v1" for event in events)
 
 
-@pytest.mark.parametrize("source_state", ["available", "no_corpus_head", "no_graph_head"])
+@pytest.mark.parametrize("source_state", [
+    "available", "no_corpus_head", "no_graph_head", "resume_app_only", "revoke_app_only",
+])
 def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypatch, source_state):
     from application_state.agent_conversation import repository
+    from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from application_state.agent_conversation.native_execution import NativeBuildSourceSettledV1
-    from apps.live_control_server.services import native_graph_reads, plan_source_turn
+    from apps.live_control_server.services import build_pending_source, native_graph_reads, plan_jev_driver, plan_source_turn
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
     from evals.negative_retrieval.related_page_probe import observe_related_page_owners
 
     saved_page_guards = []
+    reopened = []
+    recover = source_state in {"resume_app_only", "revoke_app_only"}
+    app_only = recover or source_state == "no_corpus_head"
     read_pages = AgentConversationService.read_pending_app_pages
     guard_checkpoint = repository.guard_retrieval_checkpoint
+
+    class StopAfterPage(Exception):
+        pass
 
     def record_read_guards(service, *args, **kwargs):
         def record_guard(conn, turn, checkpoint):
@@ -4949,12 +4959,18 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
 
         with monkeypatch.context() as patch:
             patch.setattr(repository, "guard_retrieval_checkpoint", record_guard)
+            if recover and not reopened:
+                requests = kwargs.pop("requests")
+                assert len(requests) == 2
+                update, fresh, error = read_pages(service, *args, requests=requests[:1], **kwargs)
+                assert fresh and error is None
+                return update, fresh, StopAfterPage()
             return read_pages(service, *args, **kwargs)
 
     monkeypatch.setattr(AgentConversationService, "read_pending_app_pages", record_read_guards)
     if source_state != "available":
         monkeypatch.delenv("DMB_SELECTIVE_PREPARATION", raising=False)
-    if source_state == "no_corpus_head":
+    if app_only:
         monkeypatch.setattr(plan_source_turn, "prepare", lambda world_id, *_args, **_kwargs: (
             None, t.NativeCorpusUnavailableV1(managed_world_id=world_id,
                 failure_code="native_source_head_unavailable"),
@@ -4964,6 +4980,37 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
             None, t.NativePlanQueryUnavailableV1(managed_world_id=world_id,
                 reason="native_graph_head_unavailable"),
         ))
+    if recover:
+        run = plan_jev_driver.PlanJevDriver.run
+
+        async def run_and_recover(driver, **fields):
+            try:
+                return await run(driver, **fields)
+            except StopAfterPage:
+                adapter = driver.adapter
+                current, error = adapter.fence.stop()
+                assert error is None
+                durable = adapter.service.inspect_turn(world_id=current.world_id, turn_id=current.turn_id)
+                assert durable.graph_context_execution == current.graph_context_execution
+                reopened.extend(durable.graph_context_execution.events)
+                if source_state == "revoke_app_only":
+                    adapter.pending_build_access = PendingBuildWorldAccess(current.world_id, lambda _: False)
+                adapter.fence = _ClaimFence(adapter.service, durable, trace=adapter.trace,
+                    pending_build_access=adapter.pending_build_access)
+                adapter.context_capture.fence = adapter.fence
+
+                def unexpected(*_args, **_fields):
+                    pytest.fail("A committed App-only ballot retried dispatch or attempted Core preparation")
+
+                with monkeypatch.context() as restart:
+                    restart.setattr(plan_jev_driver, "PlanJevDispatch", unexpected)
+                    restart.setattr(build_pending_source.PendingBuildSourcePreparation, "prepare", unexpected)
+                    assert not build_pending_source.prepare_pending_native_source(adapter)
+                    fresh = plan_jev_driver.PlanJevDriver(adapter, dialogue=driver.dialogue,
+                        rules=driver.rules, settled_build=True)
+                    return await run(fresh, **fields)
+
+        monkeypatch.setattr(plan_jev_driver.PlanJevDriver, "run", run_and_recover)
 
     def send(client, world, body, _decisions):
         body["build_authored_references"] = None
@@ -4977,10 +5024,10 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
             extra_optional_pages=(("Optional inventory", "The supply cupboard lists two plates."),),
             dispatch=send,
         )
-    assert case.response.status_code == 200, case.response.text
-    assert [row["owner"] for row in page_operations] == [
-        "related_catalog_discovery", "related_page_materialization", "related_page_materialization",
-    ]
+    revoked = source_state == "revoke_app_only"
+    assert [row["owner"] for row in page_operations] == (
+        ["related_catalog_discovery"] + ["related_page_materialization"] * (1 if revoked else 2)
+    )
     assert all(row["state"] == "returned" for row in page_operations)
     requests = [json.loads(call.content) for call in case.decisions.calls]
     events = case.turn.graph_context_execution.events
@@ -4991,14 +5038,16 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
     assert not kinds & {"build_app_page_selection_authorized_v1",
                         "build_app_coverage_authorized_v1", "build_app_coverage_decided_v1"}
     assert not any("source_requirement" in request["questions"] for request in requests)
-    admitted, settled = saved_page_guards
-    assert admitted is settled
+    if not recover:
+        admitted, settled = saved_page_guards
+        assert admitted is settled
+    else:
+        assert reopened and events[:len(reopened)] == reopened
     ballot = next(request for request in requests if "operation" in request["questions"])
     candidates = ballot["state"]["candidates"]
     assert any(candidate["kind"] == "Saved authored Worldbuilding page"
                and candidate["label"] == "Optional lore" for candidate in candidates)
-    assert "native_read_batch_concluded_v1" in kinds
-    if source_state == "no_corpus_head":
+    if app_only:
         assert all(candidate["kind"] == "Saved authored Worldbuilding page" for candidate in candidates)
         assert not kinds & {"native_build_source_settled_v1", "native_initial_source_search_authorized_v1",
                             "native_direct_source_authorized_v1", "native_body_read_authorized_v1"}
@@ -5008,6 +5057,13 @@ def test_broad_lookup_puts_saved_page_on_shared_ballot(lane, tmp_path, monkeypat
         assert not any(candidate["kind"].startswith("Native Graph object") for candidate in candidates)
 
     reads = [event for event in events if isinstance(event, t.RelatedPageRead)]
+    if revoked:
+        assert case.response.status_code >= 400, case.response.text
+        assert len(reads) == 1 and not case.writer.calls
+        assert "native_read_batch_concluded_v1" not in kinds
+        return
+    assert case.response.status_code == 200, case.response.text
+    assert "native_read_batch_concluded_v1" in kinds
     assert len(reads) == 2 and reads[0].selection_event_id == reads[1].selection_event_id
     assert reads[1].sequence == reads[0].sequence + 1
     claims = [row for row in case.turn.completion.answer_segments if row.kind == "related_page_claim"]
