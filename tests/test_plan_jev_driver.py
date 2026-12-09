@@ -606,6 +606,38 @@ def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_ad
     assert rules.selected and driver.attempted_nodes=={'pond','bridge'}
 
 
+def test_acknowledged_batch_opens_search_once_before_graph_grant(monkeypatch):
+    from types import SimpleNamespace
+
+    from apps.live_control_server.services import native_retrieval_runtime
+
+    search = 'native-corpus-search:lookup'
+    passages = ('native-body:first:section', 'native-body:second:section')
+    selection = SimpleNamespace(event_id=uuid4(), selected_handles=('native-object:pond', search, *passages),
+                                post_read_plan='finish_if_selected_reads_succeed')
+    order = []
+
+    def acquire_corpus(handles, *, before_graph=False, conclude_if_terminal=False, admitted_passages=()):
+        assert not admitted_passages
+        order.append((handles, before_graph, conclude_if_terminal))
+
+    def acquire_support(before_first_grant):
+        before_first_grant()
+        order.append('graph grant')
+
+    def close(_adapter, event_id):
+        assert event_id == selection.event_id
+        order.append('close')
+        return True
+
+    monkeypatch.setattr(native_retrieval_runtime, 'conclude_final_batch', close)
+    assert native_retrieval_runtime.apply_acknowledged_reads(
+        SimpleNamespace(), selection, {search, *passages}, acquire_corpus=acquire_corpus,
+        acquire_support=acquire_support, search_before_graph=True,
+    )
+    assert order == [((search,), True, False), 'graph grant', (passages, False, True), 'close']
+
+
 class SubjectDecisions(Decisions):
     async def handle_async_request(self, request):
         body = json.loads(request.content)
