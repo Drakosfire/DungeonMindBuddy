@@ -1065,16 +1065,24 @@ def test_native_scope_expands_through_actual_sdk_reload_and_exact_core_read(
             if retained['expansion'] in selected.selected_handles:
                 for parent in (step.parent.model_copy(update={'request_id':uuid4()}),
                         step.parent.model_copy(update={'candidates':()})):
+                    dispatch.parent = parent
                     with pytest.raises(ValueError):
-                        driver.native_sources.expand_selected(retained['expansion'],parent=parent)
+                        driver.apply(dispatch)
+                dispatch.parent = step.parent
                 actual_turn=adapter.fence.renewer._turn
                 try:
                     adapter.fence.renewer._turn=actual_turn.model_copy(update={'attempt':actual_turn.attempt+1})
-                    with pytest.raises(ValueError):
-                        driver.native_sources.expand_selected(retained['expansion'],parent=step.parent)
+                    with pytest.raises(ValueError, match='another frozen scope'):
+                        driver.apply(dispatch)
                 finally:
                     adapter.fence.renewer._turn=actual_turn
                 assert tuple(adapter.fence.turn.graph_context_execution.events)==before
+            handles = selected.selected_handles
+            selected.selected_handles = (*handles, 'native-corpus-expand:forged')
+            with pytest.raises(ValueError, match='no longer current'):
+                driver.apply(dispatch)
+            selected.selected_handles = handles
+            assert tuple(adapter.fence.turn.graph_context_execution.events) == before
             driver.apply(dispatch)
             after = tuple(adapter.fence.turn.graph_context_execution.events)
             if scoped and not mixed and retained['expansion'] in selected.selected_handles:
@@ -1085,11 +1093,6 @@ def test_native_scope_expands_through_actual_sdk_reload_and_exact_core_read(
             else:
                 reads = [event for event in after[len(before):] if isinstance(event, NativeBodyReadObservedV1)]
                 assert len(reads) == 1 and reads[0].excerpt is not None
-            with pytest.raises(ValueError):
-                driver.native_sources.expand_selected((retained['expansion'] or 'native-corpus-expand:')+'forged', parent=step.parent)
-            if retained['expansion'] and retained['expansion'] not in selected.selected_handles:
-                with pytest.raises(ValueError):
-                    driver.native_sources.expand_selected(retained['expansion'], parent=step.parent)
             assert any(type(event) is NativeRetrievalSelectedV1 for event in after)
 
     def broader(case):
@@ -1150,10 +1153,12 @@ def test_native_graph_objects_survive_source_scope_and_share_exact_expansion_bat
 ):
     import json
     from hashlib import sha256
+    from tests.test_native_direct_source_selection import install_recap_passage_reader
     from tests.test_source_statements import GM, NOW
     from tests.test_surface_native_context import seal
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from apps.live_control_server.services import native_source_display
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
@@ -1161,18 +1166,22 @@ def test_native_graph_objects_survive_source_scope_and_share_exact_expansion_bat
     from application_state.agent_conversation.plan_jev_decision import current_selection
 
     world = published_lane.world.world_id
+    view_type = type(published_lane.repo.open_native_source_view(world))
+    install_recap_passage_reader(monkeypatch, view_type, [])
     for name in ('session-8','session-9'):
-        body = '# Recap\n\nB fled.\n'
+        body = ('---\ntitle: Fixture recap\n---\n\nB fled through the garden gate.\n\n'
+                'Later the village watch found an unrelated shipment by the river.\n')
+        raw = body.encode()
+        digest = sha256(raw).hexdigest()
         publish_native_text_source_evidence(repository=published_lane.repo,
             domain_contract=dungeonbuddy_world_domain_contract(), semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
             request=NativeTextSourceAdmissionV1(space_id=world,admission_id=name,
                 expected_parent_revision_id=published_lane.repo.get_head(world).head_revision_id,
-                created_at=NOW,body_text=body,expected_body_sha256=sha256(body.encode()).hexdigest(),
+                created_at=NOW,body_text=body,expected_body_sha256=digest,
                 source_classification='dungeonbuddy.source:session_recap',authority='primary',
                 visibility={'kind':'labels_any','labels':[GM_LABEL]},
                 origin={'namespace':'test.scope','object_id':name,'revision_id':'1'},
-                spans=[dict(client_ref='support',evidence_role='support',start_byte=0,end_byte=len(body.encode()),
-                    expected_slice_sha256=sha256(body.encode()).hexdigest())]))
+                spans=_recap_source_spans(body, raw, digest)))
     binding = SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id='scope-fixture')
     source_context = prepare_native_source_context(managed_world_id=world,principal=GM,
         repository=published_lane.repo,resolve_identity=lambda _:binding)
@@ -1208,10 +1217,6 @@ def test_native_graph_objects_survive_source_scope_and_share_exact_expansion_bat
             step = case.steps[-1]
             selection = current_selection(case.turn)
             before = tuple(adapter.fence.turn.graph_context_execution.events)
-            for handle in selection.selected_handles:
-                if handle.startswith('native-corpus-expand:'):
-                    driver.native_sources.expand_selected(handle,parent=step.parent)
-                    assert tuple(adapter.fence.turn.graph_context_execution.events)==before
             dispatch = SimpleNamespace(parent=step.parent,authorization=step.auth,
                 selection=SimpleNamespace(operation=selection.operation,selected_handles=tuple(selection.selected_handles)))
             driver.current=dispatch
@@ -1281,13 +1286,15 @@ def test_keyword_first_view_reloads_and_broad_recovery_reads_excluded_source_sec
             if retained.get('hint') in dispatch.selection.selected_handles:
                 for parent in (step.parent.model_copy(update={'request_id':uuid4()}),
                         step.parent.model_copy(update={'candidates':()})):
+                    dispatch.parent = parent
                     with pytest.raises(ValueError):
-                        driver.native_sources.accept_keyword_selection(retained['hint'], parent=parent)
+                        driver.apply(dispatch)
+                dispatch.parent = step.parent
                 actual = adapter.fence.renewer._turn
                 try:
                     adapter.fence.renewer._turn = actual.model_copy(update={'attempt':actual.attempt+1})
-                    with pytest.raises(ValueError):
-                        driver.native_sources.accept_keyword_selection(retained['hint'], parent=step.parent)
+                    with pytest.raises(ValueError, match='another frozen scope'):
+                        driver.apply(dispatch)
                 finally:
                     adapter.fence.renewer._turn = actual
                 assert tuple(adapter.fence.turn.graph_context_execution.events) == before
