@@ -5039,6 +5039,30 @@ def test_explicit_reference_other_source_skips_current_page_offers(lane, tmp_pat
         assert opened.json()['markdown'] == cited.markdown
 
 
+def test_explicit_reference_other_source_lookup_keeps_native_corpus(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.build_intentional_response import OTHER_SOURCE_LOOKUP
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message='Check the World source for the source-local episode beyond the current draft.',
+        requested_work='discuss', source_need=OTHER_SOURCE_LOOKUP, native_body='direct_support',
+        direct_source='full-document', finish_after_reads=True, capture_pending=True,
+        capture_write=True, contextual='unique',
+    )
+    assert case.response.status_code == 200, case.response.text
+    kinds = [event.kind for event in case.turn.graph_context_execution.events]
+    assert 'native_direct_source_authorized_v1' in kinds and 'native_direct_source_observed_v1' in kinds
+    assert 'validated_build_section_read_v1' not in kinds
+    citations = case.turn.completion.native_body_citations
+    assert citations
+    for index, citation in enumerate(citations):
+        opened = case.client.get(
+            f'/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/native-body-excerpts/{index}'
+        )
+        assert opened.status_code == 200, opened.text
+        assert sha256(opened.json()['content'].encode()).hexdigest() == citation.excerpt_sha256
+
+
 def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch):
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, True, False,
