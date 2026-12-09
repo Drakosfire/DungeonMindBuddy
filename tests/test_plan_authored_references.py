@@ -153,6 +153,9 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
                 with pytest.raises(ValueError, match='current acknowledged selection'):
                     select(navigator, handles, admitted_passages=admitted_passages,
                         **(fields | {'admitted_selection': stale}))
+                with pytest.raises(ValueError, match='current acknowledged selection'):
+                    select(navigator, (*handles, 'native-body:unselected:section'),
+                        admitted_passages=admitted_passages, **fields)
                 return select(navigator, handles, admitted_passages=admitted_passages, **fields)
         return select(navigator, handles, admitted_passages=admitted_passages, **fields)
 
