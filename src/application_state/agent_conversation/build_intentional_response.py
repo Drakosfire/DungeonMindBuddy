@@ -287,14 +287,24 @@ def opening_discussion_source_question(*, saved_page_scope=False):
 
 
 def read_only_source_need_question():
-    return {"type": "choice", "criteria": dict.fromkeys(DISCUSSION_SOURCE_NEED_OPTIONS), "instructions":
-        SOURCE_NEED_GUIDANCE + (
-            " For discussion that needs fresh evidence from elsewhere, prefer other_source_lookup "
-            "when the mounted draft suffices for current Page context. Keep source_lookup when "
-            "the request needs exact saved current Page text, a distinct saved revision, a "
-            "citation of that Page, or evidence from both the saved current Page and elsewhere. "
-            "For work other than discussion, choose anchored or source_lookup as directed above."
-        )}
+    return {
+        "type": "choice",
+        "criteria": dict.fromkeys(DISCUSSION_SOURCE_NEED_OPTIONS),
+        "instructions": (
+            "Decide which fresh evidence the requested work needs. The mounted Page is the "
+            "one in interaction.current_page. A separately named page is an external source. "
+            "Choose anchored when the mounted draft, supplied or carried material and dialogue "
+            "suffice, or when the author limits the work to them. Preserve gaps and uncertainty. "
+            "For discuss, choose other_source_lookup when fresh evidence is needed elsewhere "
+            "and the mounted draft supplies any needed current Page context. Quoting or citing "
+            "a separate saved page is other_source_lookup. For discuss, choose source_lookup "
+            "only if the saved revision of the mounted Page itself must be opened. This includes "
+            "a citation to the mounted Page, its exact saved text absent from the draft, or "
+            "a comparison with its saved revision. If both the saved mounted Page and other "
+            "sources are needed, choose source_lookup. For all work other than discuss, "
+            "choose source_lookup whenever any fresh evidence is needed."
+        ),
+    }
 
 
 def _retained_source_need_question(guidance):
