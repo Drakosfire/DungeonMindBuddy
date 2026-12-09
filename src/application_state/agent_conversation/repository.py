@@ -1986,6 +1986,7 @@ def claim_turn(
     expected_revision: int,
     lease_seconds: int,
     locked_turn: Turn | None = None,
+    resume_attempt: bool = False,
 ) -> Turn | None:
     from .native_execution import SurfaceNativeExecutionV1
 
@@ -2007,7 +2008,7 @@ def claim_turn(
             UPDATE agent.turn
             SET status = 'running', revision = revision + 1,
                 assistant_text = NULL, failure_code = NULL,
-                attempt = attempt + 1,
+                attempt = attempt + %s,
                 claim_expires_at = clock_timestamp() + make_interval(secs => %s),
                 completed_at = NULL, updated_at = clock_timestamp()
             WHERE world_id = %s AND turn_id = %s AND revision = %s
@@ -2020,7 +2021,7 @@ def claim_turn(
               )
             RETURNING {columns}
             """,
-            (lease_seconds, world_id, turn_id, expected_revision),
+            (0 if resume_attempt else 1, lease_seconds, world_id, turn_id, expected_revision),
         )
         row = cur.fetchone()
     if row is None:
@@ -2030,7 +2031,8 @@ def claim_turn(
             or any(row[name] is not None for name in ('assistant_text', 'failure_code', 'completed_at'))
             or row['claim_expires_at'] is None or row['claim_expires_at'] <= row['updated_at']):
         raise ApplicationStateIntegrityError('Fresh Turn claim differs from its storage acknowledgement')
-    settled = _settle_plan_checkpoint(conn, row, prior_revision=expected_revision, prior_attempt=row["attempt"] - 1)
+    settled = _settle_plan_checkpoint(conn, row, prior_revision=expected_revision,
+        prior_attempt=row['attempt'] if resume_attempt else row['attempt'] - 1)
     if not reuse:
         return _turn_from_row(conn, row)
     if settled:

@@ -1855,10 +1855,20 @@ class AgentConversationService:
                     "turn claim fence changed before it could be acquired"
                 )
             from .native_plan_graph_producer import safe_reclaimable_graph_need_prefix
+            from .writer_evidence_selection import safe_reclaimable_anchored_references
+
+            resume_anchored = safe_reclaimable_anchored_references(turn)
+            if resume_anchored:
+                trace = conn.execute(
+                    "SELECT payload->>'capture_status', payload->>'closed_at' "
+                    "FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s FOR UPDATE",
+                    (turn.turn_id, turn.attempt),
+                ).fetchone()
+                resume_anchored = trace == ('recording', None)
             if (turn.graph_context_execution is not None and any(
                 isinstance(event, ProviderAttemptAuthorizedEventV1)
                 for event in turn.graph_context_execution.events
-            ) and not safe_reclaimable_graph_need_prefix(turn)):
+            ) and not (resume_anchored or safe_reclaimable_graph_need_prefix(turn))):
                 if turn.status == "running" and (
                     turn.claim_expires_at is None or turn.claim_expires_at <= now
                 ):
@@ -1972,7 +1982,7 @@ class AgentConversationService:
                         )
                     interrupted_after_dispatch = True
                     interrupted_domain = "Rules"
-                elif rules is not None and rules.execution.state == "active":
+                elif rules is not None and rules.execution.state == "active" and not resume_anchored:
                     # A new product attempt must never inherit old source cache or
                     # pending output authority, even when nothing was dispatched.
                     fail_execution_locked(conn, turn)
@@ -1981,7 +1991,7 @@ class AgentConversationService:
                     raise ApplicationStateConflictError(
                         "turn is not eligible for a runtime claim"
                     )
-                if turn.status == "running" and (
+                if not resume_anchored and turn.status == "running" and (
                     turn.claim_expires_at is None or turn.claim_expires_at <= now
                 ):
                     close_context_trace_locked(
@@ -1999,6 +2009,7 @@ class AgentConversationService:
                     expected_revision=expected_revision,
                     lease_seconds=lease_seconds,
                     locked_turn=turn,
+                    **({'resume_attempt': True} if resume_anchored else {}),
                 )
                 if claimed is None:
                     raise ApplicationStateConflictError(
@@ -2229,6 +2240,7 @@ class AgentConversationService:
         prepared_decision_json=None,
         graph_reference_decision=None,
         native_writer_proof=None,
+        anchored_reference_access=None,
         opening_authorization=None,
         _connection=None,
         _claimed_draft_turn=None,
@@ -2387,6 +2399,12 @@ class AgentConversationService:
             if turn.claim_expires_at is None or turn.claim_expires_at <= now:
                 raise ApplicationStateConflictError("Graph execution claim has expired")
             if native_writer:
+                from .writer_evidence_selection import anchored_reference_terminal
+
+                if anchored_reference_terminal(turn) is not None and (
+                        not callable(anchored_reference_access)
+                        or anchored_reference_access(conn, turn, None) is not True):
+                    raise ApplicationStateConflictError('Current World access does not authorize this anchored reply')
                 if (not isinstance(native_writer_proof,dict) or set(native_writer_proof) !=
                         {'prepared_request_json','work_proof','expected_rules_revision'}):
                     raise ApplicationStateValidationError("Native writer requires its exact producing-input proof")
@@ -3001,14 +3019,14 @@ class AgentConversationService:
 
     def authorize_native_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
-            prepared_request_json, work_proof, authoring_reservation=None):
+            prepared_request_json, work_proof, authoring_reservation=None, anchored_reference_access=None):
         """A fresh shared writer plus its Rules input are one dispatch admission."""
         from .native_execution import NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
         if type(authorization) not in NATIVE_WRITER_TYPES:
             raise ApplicationStateValidationError("The concrete shared writer authorization is required")
         arguments = dict(expected_revision=expected_revision, expected_attempt=expected_attempt,
             event=authorization, duplicate_key='provider_attempt_id',
-            plan_authoring_reservation=authoring_reservation,
+            plan_authoring_reservation=authoring_reservation, anchored_reference_access=anchored_reference_access,
             native_writer_proof=dict(prepared_request_json=prepared_request_json,work_proof=work_proof,
                 expected_rules_revision=expected_rules_revision))
         from .native_execution import NativeBuildWriterAuthorizedV2

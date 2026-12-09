@@ -608,7 +608,8 @@ def effective_native_query(context, execution):
     action = execution.policy.action
     references = getattr(action.intent, "authored_references", None)
     if (type(action) is not NativeBuildActionV1 or action.intent.reviewed_step is not None
-            or (references is not None and not has_explicit_build_graph_reference(references))
+            or (references is not None and not action.shared_saved_page_ballot
+                and not has_explicit_build_graph_reference(references))
             or query.question != action.intent.message
             or action.intent.graph_request.revision_pin not in (None, query.authority.revision_id)):
         raise ValueError("Pending Graph query differs from the admitted Build request")
@@ -629,10 +630,15 @@ def effective_native_query(context, execution):
             raise ValueError("A local image review cannot acquire additional work or evidence")
         events = execution.events[:image_work.sequence]
     elif settlement is None and conversation_work is not None:
+        from .build_source_free import shared_explicit_anchored_work
+        from .native_corpus import NativeAuthoredSourceReadV1
         from .native_retrieval import NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1, NativeRetrievalSelectedV2
 
+        source_attachment_only = (shared_explicit_anchored_work(execution) is not None
+                                  and not has_explicit_build_graph_reference(references))
         if any(isinstance(event, (*t.NATIVE_BODY_EVENTS, NativeRetrievalAuthorizedV1,
                                  NativeRetrievalSelectedV1, NativeRetrievalSelectedV2, t.RelatedPageRead))
+               and not (source_attachment_only and type(event) is NativeAuthoredSourceReadV1)
                for event in execution.events):
             raise ValueError("Conversation draft without Graph settlement cannot acquire new evidence")
         events = execution.events[:conversation_work.sequence]

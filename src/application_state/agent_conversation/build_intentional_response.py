@@ -437,9 +437,10 @@ def opening_discussion_scope(execution, request, response, requested_work):
     from .native_execution import uses_build_source_observation
 
     action = execution.policy.action
-    if (not uses_build_source_observation(execution)
+    explicit = getattr(action, "shared_saved_page_ballot", False)
+    if (not (uses_build_source_observation(execution) or explicit)
             or action.image_move_capture is not None or action.related_page_catalog is not None
-            or has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None))
+            or (not explicit and has_explicit_build_graph_reference(getattr(action.intent, "authored_references", None)))
             or any(type(event) is BuildReasoningAuthorizedV1 for event in execution.events)):
         raise ValueError("Opening scope cannot replace a decision that uses newly resolved context")
     try:

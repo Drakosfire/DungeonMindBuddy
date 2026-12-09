@@ -71,6 +71,8 @@ class ContextTraceCollector:
                 attempt=turn.attempt, trace_id=uuid4(),
                 started_at=datetime.now(timezone.utc),
             )
+            if initial_trace is not None and self.trace.observations:
+                self.started -= self.trace.observations[-1].elapsed_ms / 1000
 
     @property
     def elapsed_ms(self) -> float:

@@ -2253,10 +2253,16 @@ class _PolicyExecutionAdapter:
             raise ValueError('Pending Build host inputs require their actual source observation')
         if native_source_authority is not None:
             from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
+            from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
+
             if native_source_authority.managed_world_id != world_id:
                 raise ValueError("Plan source authority differs from the resolved World")
+            retained_anchored = (existing_turn is not None and native_corpus_context is None
+                and safe_reclaimable_anchored_references(existing_turn)
+                and existing_turn.graph_context_receipt.source_authority == native_source_authority)
             if isinstance(native_source_authority, NativeCorpusAuthorityV1) and (
-                    native_corpus_context is None or native_corpus_context.authority != native_source_authority):
+                    not retained_anchored and (native_corpus_context is None
+                    or native_corpus_context.authority != native_source_authority)):
                 raise ValueError("Plan source execution requires its trusted source context")
         elif bootstrap is None and pending_build_source_observation is None:
             raise ValueError("Plan execution requires an actual capability basis")
@@ -2493,7 +2499,8 @@ class _PolicyExecutionAdapter:
         self._claim_initial(None, plan_request_dialogue=tuple(dialogue))
         return self.fence.turn
 
-    def _claim_initial(self, view, *, plan_jev_request=None, reviewed_admission=None, plan_request_dialogue=None):
+    def _claim_initial(self, view, *, plan_jev_request=None, reviewed_admission=None, plan_request_dialogue=None,
+                       resume_anchored_references=False):
         from application_state.agent_conversation.native_context import BuildPendingContextReceiptV1
         if self.fence is not None:
             receipt = self.fence.turn.graph_context_receipt
@@ -2629,9 +2636,9 @@ class _PolicyExecutionAdapter:
                     not isinstance(receipt, (_app_state_graph_execution_types().PlanSourceContextReceiptV1,
                     _app_state_graph_execution_types().SurfaceNativeContextReceiptV1))
                     or receipt.source_authority != self.native_source_authority))
-                or (not request_matches if plan_request_dialogue is not None else
+                or (not resume_anchored_references and (not request_matches if plan_request_dialogue is not None else
                     receipt.assembled_input.assembled_input_sha256
-                    != (_canonical_sha256({"schema":"dmb_reviewed_action_admission_v1", "intent":reviewed_admission.model_dump(mode="json", by_alias=True)}) if reviewed_admission is not None else view["payloadSha256"]))
+                    != (_canonical_sha256({"schema":"dmb_reviewed_action_admission_v1", "intent":reviewed_admission.model_dump(mode="json", by_alias=True)}) if reviewed_admission is not None else view["payloadSha256"])))
             ):
                 raise AgentTurnServiceError(
                     "The retry provider envelope differs from the frozen receipt.",
@@ -2646,10 +2653,13 @@ class _PolicyExecutionAdapter:
                     provider_dispatched=False,
                 )
             from application_state.agent_conversation.native_plan_graph_producer import safe_reclaimable_graph_need_prefix
+            from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
+            if resume_anchored_references and not safe_reclaimable_anchored_references(self.turn):
+                raise ValueError("Anchored Build can recover only its committed evidence before writing")
             if any(
                 _is_provider_authorization(event)
                 for event in execution.events
-            ) and not safe_reclaimable_graph_need_prefix(self.turn):
+            ) and not (resume_anchored_references or safe_reclaimable_graph_need_prefix(self.turn)):
                 raise AgentTurnServiceError(
                     "The stored provider attempt cannot be automatically repeated.",
                     code="turn_already_authorized", status_code=409,
@@ -2722,7 +2732,12 @@ class _PolicyExecutionAdapter:
         # Build requires capture; existing Plan rollout remains explicitly opt-in.
         if (plan_request_dialogue is not None or plan_jev_request is not None or self._is_build_turn() or os.environ.get("DMB_CONTEXT_TRACE_CAPTURE") == "1"
                 or os.environ.get("DMB_AGENT_PROMPT_CAPTURE") == "1"):
-            if capture is None:
+            if resume_anchored_references:
+                retained, = [item for item in self.service.list_context_trace_attempts(
+                    world_id=claim.turn.world_id, turn_id=claim.turn.turn_id)
+                    if item.attempt == claim.turn.attempt and item.closed_at is None]
+                self.context_capture = ContextTraceCollector(self.fence, initial_trace=retained)
+            elif capture is None:
                 self.context_capture = ContextTraceCollector(self.fence)
             else:
                 initial_trace, self.build_draft_record = capture
@@ -2737,8 +2752,9 @@ class _PolicyExecutionAdapter:
             self.admission_span_id = None
         from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
         if type(self.fence.turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
-            from .native_authored_references import capture_input
-            capture_input(self)
+            if not resume_anchored_references:
+                from .native_authored_references import capture_input
+                capture_input(self)
         elif isinstance(self.fence.turn.graph_context_execution, _app_state_graph_execution_types().PlayWorldGraphExecutionV1):
             from .native_play_graph_owner import acquire_authored_sources
             acquire_authored_sources(self)
@@ -7267,8 +7283,10 @@ def project_plan_turn_context(
                 raise ValueError("Stored Build citations require their durable Graph settlement")
             statements = {(cite.statement_id, cite.campaign_id) for cite in completion.native_clause_citations}
             assertions = {(cite.assertion_id, cite.assertion_sha256) for cite in completion.native_assertion_citations}
-            if (statements - {(match.statement_id, match.campaign_id) for match in settled.matches}
-                    or assertions - {(match.assertion_id, match.assertion_sha256) for match in settled.assertion_matches}):
+            statement_matches = (*settled.matches, *(match for target in settled.authored_targets for match in target.matches))
+            assertion_matches = (*settled.assertion_matches, *(match for target in settled.authored_targets for match in target.assertion_matches))
+            if (statements - {(match.statement_id, match.campaign_id) for match in statement_matches}
+                    or assertions - {(match.assertion_id, match.assertion_sha256) for match in assertion_matches}):
                 raise ValueError("Stored Build citations differ from their durable Graph settlement")
             citation_membership = DeferredBuildCitationMembership(
                 context_receipt_sha256=receipt.context_receipt_sha256,
@@ -7745,6 +7763,10 @@ def execute_agent_turn(
         and (durable_turn is None or isinstance(durable_turn.graph_context_receipt,
             (graph_types.PlanSourceContextReceiptV1, graph_types.SurfaceNativeContextReceiptV1))))
     native_corpus_context = native_source_authority = None
+    from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
+
+    resume_anchored_references = (durable_turn is not None
+        and safe_reclaimable_anchored_references(durable_turn))
     native_query_context = native_query = prepare_deferred_build_query = prepare_deferred_plan_query = None
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     prepare_deferred_play_query = None
@@ -8174,6 +8196,13 @@ def execute_agent_turn(
         # Only the App binding was observed. No Core head, native authority,
         # Graph query or related-page catalog exists before the work decision.
         graph_result = {"status": "not_requested", "selection_found": None}
+    elif resume_anchored_references:
+        from application_state.agent_conversation.native_execution import effective_native_query
+
+        receipt = durable_turn.graph_context_receipt
+        native_source_authority = receipt.source_authority
+        native_query = effective_native_query(receipt, durable_turn.graph_context_execution)
+        graph_result = {"status": "not_requested", "selection_found": None}
     elif native_surface_sources:
         from .plan_source_turn import prepare, prepare_selective_query, prepare_source_and_graph
         if native_principal is None or native_principal.role != "gm":
@@ -8283,8 +8312,10 @@ def execute_agent_turn(
 
             deferred_explicit_reference = (
                 callable(authorize_build_world)
-                and has_explicit_build_graph_reference(request.build_authored_references)
-                and catalog_for_build_capability(request.build_write_capability) is not None
+                and request.build_authored_references is not None
+                and (request.build_draft_context is not None or (
+                    has_explicit_build_graph_reference(request.build_authored_references)
+                    and catalog_for_build_capability(request.build_write_capability) is not None))
             )
             can_defer = (_governed_build_turn(request) and (request.retry_of is None or request.retry_of.question_only)
                 and isinstance(submitted_intent, BuildGraphIntentV1) and submitted_intent.reviewed_step is None
@@ -8301,13 +8332,14 @@ def execute_agent_turn(
                     raise AgentTurnServiceError("The retained opening Graph authority changed.",
                         code="turn_receipt_unverifiable", status_code=409, provider_dispatched=False)
                 if native_query is not None:
-                    def prepare_deferred_build_query():
+                    def prepare_deferred_build_query(*, authored_only=False):
                         from ..integrations.dungeonmind.native_corpus_source import _refresh_native_context
                         fresh = _refresh_native_context(native_corpus_context,
                             authority=native_source_authority, principal=native_principal)
                         if fresh.authority != native_source_authority:
                             raise ValueError("Build source authority changed before Graph settlement")
-                        return native_graph_query_resolver(request, owner, work, frozen, fresh)
+                        return native_graph_query_resolver(request, owner, work, frozen, fresh,
+                            **({'authored_only': True} if authored_only else {}))
             if can_defer_plan and native_corpus_context is not None:
                 from .native_graph_reads import pending_plan_query
                 with trace.phase('plan_graph_query_pin'):

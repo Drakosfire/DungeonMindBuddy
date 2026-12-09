@@ -435,6 +435,19 @@ def shared_explicit_page_work(execution):
     return work
 
 
+def shared_explicit_anchored_work(execution):
+    from .build_intentional_response import is_anchored_discussion
+    from .types import BuildRequestedWorkResolutionV1
+
+    action = getattr(execution.policy, 'action', None)
+    if not getattr(action, 'shared_saved_page_ballot', False):
+        return None
+    work = next((event for event in execution.events if type(event) is BuildRequestedWorkResolutionV1), None)
+    if is_anchored_discussion(work) and work.resolution.get('barrier') is None:
+        return work
+    return None
+
+
 def _pending_evidence_work(execution, *, allow_missing_target=False):
     """Pre-coverage work shape only; never permission for source preparation."""
     from . import types as t
