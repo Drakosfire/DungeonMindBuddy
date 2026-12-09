@@ -4965,6 +4965,8 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
 
     monkeypatch.setattr(build_related_pages, "discover", forbidden)
     monkeypatch.setattr(native_graph_reads.SearchReadService, "search_entities", forbidden)
+    if attachment == "source_with_graph_available":
+        monkeypatch.setattr(native_graph_reads, "prepare_query", forbidden)
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="anchored", capture_pending=True,
@@ -5006,8 +5008,9 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
             assert actual == citation.excerpt_sha256
 
 
+@pytest.mark.parametrize("attachment", ["object", "source_with_graph_available"])
 @pytest.mark.parametrize("outcome", ["resume", "revoked", "stale", "ambiguous"])
-def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_path, monkeypatch, outcome):
+def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_path, monkeypatch, outcome, attachment):
     import psycopg
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
@@ -5062,6 +5065,8 @@ def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_p
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="anchored", capture_pending=True, dispatch=send,
+        authored_source=None if attachment == "object" else "source_only",
+        source_only_graph_available=attachment == "source_with_graph_available",
     )
     prior, = retained
     assert len(case.decisions.calls) == 1
