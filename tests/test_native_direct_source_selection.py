@@ -747,14 +747,7 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     published_geometry = lexical_then_direct or route.startswith(('direct-published', 'broad'))
     oversized = route.endswith('-oversized')
     if oversized:
-        estimate = plan_jev_writer._estimate_native_writer_input
-
-        def exceed_forwarding_bound(adapter, *args):
-            if any(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in adapter._broker_execution().events):
-                return estimate(adapter, *args)
-            return 128_000
-
-        monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', exceed_forwarding_bound)
+        monkeypatch.setattr(plan_jev_writer, '_estimate_native_writer_input', lambda *_: 128_000)
     lead = 'The ferryman lowered the bridge before sunrise.\n\n' if prefix_case else ''
     body = (('---\ntitle: Fixture recap\n---\n\n' if published_geometry else '')
             + 'Préface.\n\nÉphanna repaired the bridge.\n\n'
@@ -892,7 +885,8 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
     selection = ('direct-then-passages' if after_direct else route if lexical_then_direct
                  else 'lexical-sections' if lexical
                  else 'session-9-recap' if mixed_hint else True)
-    case = _fresh_case(publication_lane, tmp_path, monkeypatch, None, with_draft, False, False,
+    case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'writer_capacity' if oversized else None,
+        with_draft, False, False,
         message=('What happened to the bridge in Session 9 recap?' if route == 'named' else 'Who repaired the bridge?'),
         native_body='direct_support', direct_source=selection,
         authored_source='full_document' if authored_full else None,
@@ -902,6 +896,12 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             ((additional_digest, additional),) if after_direct else ()),
         include_keyword_hint=mixed_hint,
         before_provider=(lambda adapter, _: adapters.append(adapter)) if after_direct else None)
+    if oversized:
+        assert case.turn.status == 'interrupted' and published and requested
+        assert not any(type(e) is NativeBuildWriterAuthorizedV2 for e in case.turn.graph_context_execution.events)
+        assert not any(type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
+                       for e in case.turn.graph_context_execution.events)
+        return
     if interrupt_direct:
         assert case.response.status_code == 503 and not case.writer.calls
         assert case.turn.status == 'interrupted'
@@ -965,7 +965,6 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
             assert {row['text'].encode() for row in evidence} == {fragment, second}
             assert all(row['extent_kind'] == 'section' for row in evidence)
     assert (execution.policy.action.intent.build_draft_context_sha256 is not None) == with_draft
-    expects_vote = oversized or authored_full
     if not lexical and not mixed_hint:
         exploratory = [e.excerpt for e in execution.events if getattr(e, 'excerpt', None) is not None
                        and e.excerpt.selector_policy == 'native_full_document_v1']
@@ -974,13 +973,12 @@ def test_ordinary_build_registered_recap_reopens_exact_published_passage(
         evidence = json.loads(request['input'][-1]['content'])['native_body_evidence']['excerpts']
         assert [row['text'].encode() for row in evidence] == [fragment]
         assert evidence[0]['extent_kind'] == 'section'
-    assert sum(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events) == int(expects_vote)
-    assert sum(type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
-               for e in execution.events) == int(expects_vote)
-    if not expects_vote:
-        writer, = (e for e in execution.events if type(e) is NativeBuildWriterAuthorizedV2)
-        with pytest.raises(ValueError, match='Pending writer'):
-            validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
+    assert not any(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in execution.events)
+    assert not any(type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
+                   for e in execution.events)
+    writer, = (e for e in execution.events if type(e) is NativeBuildWriterAuthorizedV2)
+    with pytest.raises(ValueError, match='Pending writer'):
+        validate_pending_writer_authorization(execution, writer.model_copy(update={'input_tokens': 128_000}))
     if published_geometry:
         assert len(nominations) == (2 if lexical_then_direct else 1)
         evidence_ids, result = nominations[0]

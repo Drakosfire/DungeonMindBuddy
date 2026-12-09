@@ -164,9 +164,11 @@ Use fixed writer-off Q06 to check exact Jev requests, ordered evidence and citat
 
 #### Shared writer admission uses the acknowledged retrieval attempt
 
-Build and Adventure Prep and Run admit writer input from the same validated retrieval prefix. Build's ordinary path now uses the already selected and settled reads, including the exact attached references, saved-page reads, and source extents. It uses the existing packet and citation checks in App. The separate Build relevance ballot is gone from this route. The writer still attributes supported details and surfaces gaps using the supplied evidence. Preserve the established passage projection and configured packet limit. [Writer input and evidence proof](../../src/application_state/agent_conversation/native_writer.py) · [Shared dispatch and claim handoff](../../apps/live_control_server/services/plan_jev_writer.py)
+Build and Adventure Prep and Run admit writer input from the same validated retrieval prefix. Build's ordinary path now uses the already selected and settled reads, including the exact attached references, saved-page reads, and source extents. It uses the existing packet and citation checks in App. The separate Build relevance ballot is gone from this route. The writer still attributes supported details and surfaces gaps using the supplied evidence. Preserve the established passage projection and configured packet limit. An oversized packet leaves the request and evidence saved without contacting the writer or opening another ballot. [Writer input and evidence proof](../../src/application_state/agent_conversation/native_writer.py) · [Shared dispatch and claim handoff](../../apps/live_control_server/services/plan_jev_writer.py)
 
 An ordinary reply can reclaim its committed retrieval handoff. Once a writer is authorized, reclaim requires the same attempt, an exact SDK packet, current claim and access, and no acknowledged SDK entry. The resumed SDK call uses the original durable writer authorization. A possibly sent writer is refused, and a completed turn replays its saved result. Preserve the separate authorization for edits and proposals.
+
+The fixed Build control removed one of five Jev calls and reopened the same source bytes. The fixed writer-off Q06 comparison, exact-head review, and production acceptance are recorded on [#6316](https://github.com/Drakosfire/DungeonMindBuddy/pull/6316).
 
 #### Remaining delivery order
 

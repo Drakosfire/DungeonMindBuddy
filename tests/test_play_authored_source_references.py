@@ -1236,6 +1236,10 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
         interrupted = interrupt_unstarted_writer(monkeypatch, application_state_dsn,
             lambda: execute_agent_turn(request, **kwargs))
         assert len(decisions.calls) == 2 and not wire.calls
+        with pytest.raises(AgentTurnServiceError) as refused:
+            execute_agent_turn(request, **(kwargs | {'native_principal': SimpleNamespace(role='player')}))
+        assert refused.value.code == 'native_source_access_denied'
+        assert len(decisions.calls) == 2 and not wire.calls
     response=execute_agent_turn(request,**kwargs)
     if recover_writer:
         assert wire.adapter.turn.attempt == interrupted.attempt
