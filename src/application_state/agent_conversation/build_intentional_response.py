@@ -286,6 +286,17 @@ def opening_discussion_source_question(*, saved_page_scope=False):
     return question
 
 
+def read_only_source_need_question():
+    return {"type": "choice", "criteria": dict.fromkeys(DISCUSSION_SOURCE_NEED_OPTIONS), "instructions":
+        SOURCE_NEED_GUIDANCE + (
+            " For discussion that needs fresh evidence from elsewhere, prefer other_source_lookup "
+            "when the mounted draft suffices for current Page context. Keep source_lookup when "
+            "the request needs exact saved current Page text, a distinct saved revision, a "
+            "citation of that Page, or evidence from both the saved current Page and elsewhere. "
+            "For work other than discussion, choose anchored or source_lookup as directed above."
+        )}
+
+
 def _retained_source_need_question(guidance):
     return {"type": "choice", "instructions": guidance,
             "criteria": dict.fromkeys(RECORDED_SOURCE_NEED_OPTIONS)}
@@ -309,7 +320,7 @@ def source_need(request, response, *, tie_fallback=None, clarify_scope_tie=False
     question = request["questions"].get("source_need")
     if question is None:
         return None
-    if question == opening_discussion_source_question(saved_page_scope=True):
+    if question in (opening_discussion_source_question(saved_page_scope=True), read_only_source_need_question()):
         options = clarification_choices = DISCUSSION_SOURCE_NEED_OPTIONS
     elif question in (source_need_question(contextual="original_followup" in request.get("state", {})),
                     opening_discussion_source_question()):
@@ -545,7 +556,7 @@ def opening_work(policy, request, response, image_choice):
     work = resolve_question_retry_work(policy, label)
     source_independent = label in {"clarify_request", "clarify_creation"}
     question = request["questions"].get("source_need")
-    mounted_draft_scope = question == opening_discussion_source_question(saved_page_scope=True)
+    mounted_draft_scope = question == read_only_source_need_question()
     if mounted_draft_scope:
         action = policy.action
         if (not action.shared_saved_page_ballot or action.intent.build_draft_context_sha256 is None
@@ -556,8 +567,8 @@ def opening_work(policy, request, response, image_choice):
         clarify_scope_tie=not terminal
         and (work if mounted_draft_scope or question == source_need_question() else label) == "discuss",
     )
-    if mounted_draft_scope and work != "discuss":
-        return work, "anchored"
+    if mounted_draft_scope and work != "discuss" and scope == OTHER_SOURCE_LOOKUP:
+        return work, "source_lookup"
     return work, scope
 
 

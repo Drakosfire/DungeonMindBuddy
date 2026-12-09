@@ -603,18 +603,19 @@ class BuildJevDriver:
                 questions += tuple(DecisionQuestion(name=q.name, kind="choice", question=q.question, options=q.options)
                                    for q in self.image_move.questions())
         mounted_draft_scope = shared_explicit and a.request.build_draft_context is not None
-        opening_discussion_scope = ((shared_explicit and split_reference)
-            or (mounted_draft_scope and a.request.build_write_capability is None)
-            or (pending and not contextual_followup
+        opening_discussion_scope = ((split_reference and shared_explicit) or (pending and not contextual_followup
             and not has_explicit_build_graph_reference(a.request.build_authored_references))) and capture is None
         if fresh and (not self.split_opening or opening_discussion_scope):
             from application_state.agent_conversation.build_intentional_response import (
-                opening_discussion_source_question, source_need_question,
+                opening_discussion_source_question, read_only_source_need_question, source_need_question,
             )
 
-            source_question = (opening_discussion_source_question(
-                saved_page_scope=mounted_draft_scope)
-                if opening_discussion_scope else source_need_question())
+            if opening_discussion_scope:
+                source_question = opening_discussion_source_question(saved_page_scope=mounted_draft_scope)
+            elif mounted_draft_scope and a.request.build_write_capability is None and capture is None:
+                source_question = read_only_source_need_question()
+            else:
+                source_question = source_need_question()
             questions += (DecisionQuestion(name="source_need", kind=source_question["type"],
                                            question=source_question["instructions"],
                                            options=tuple(source_question["criteria"])),)

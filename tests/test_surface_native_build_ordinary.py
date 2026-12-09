@@ -5066,6 +5066,23 @@ def test_explicit_reference_other_source_lookup_keeps_native_corpus(lane, tmp_pa
         assert sha256(opened.json()['content'].encode()).hexdigest() == citation.excerpt_sha256
 
 
+@pytest.mark.parametrize("vote", ["source_lookup", "other_source_lookup"])
+def test_read_only_reference_lore_review_keeps_source_lookup(lane, tmp_path, monkeypatch, vote):
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        message="Prepare a standalone lore page for review using the separate saved Optional lore page.",
+        requested_work="review_lore_page", source_need=vote, read_optional_page=True,
+        capture_pending=True, finish_after_reads=True,
+    )
+    assert case.response.status_code == 200, case.response.text
+    assert case.request.get("build_write_capability") is None
+    selection, = (event for event in case.turn.graph_context_execution.events
+                  if type(event) is t.BuildRequestedWorkResolutionV1)
+    assert selection.requested_work == "review_lore_page"
+    assert selection.resolution["source_scope"] == "source_lookup"
+    assert any(type(event) is t.RelatedPageRead for event in case.turn.graph_context_execution.events)
+
+
 @pytest.mark.parametrize('editor_bound', [True, False])
 def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch, editor_bound):
     case = _fresh_case(
