@@ -660,6 +660,11 @@ class PlanJevDispatch:
                 event_type, kind = NativeRetrievalSelectedV1, 'native_retrieval_selected_v1'
             else:
                 event_type, kind = t.PlanJevRetrievalSelectionV1, 'plan_jev_retrieval_selected_v1'
+            from application_state.agent_conversation.native_retrieval import eligible_offer_sha256, native_selection_types
+
+            if event_type in native_selection_types():
+                selected_fields['eligible_offer_sha256'] = eligible_offer_sha256(
+                    self.parent.candidates, self.parent.allowed_operations)
             event = event_type(kind=kind, event_id=uuid4(),
                 sequence=execution.sequence, context_receipt_sha256=execution.context_receipt_sha256,
                 execution_policy_sha256=execution.execution_policy_sha256,

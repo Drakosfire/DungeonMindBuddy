@@ -119,7 +119,7 @@ class PlanJevHarness:
         self.calls = []
         author_scope_calls = []
         page_title = next((line[2:].strip() for line in adapter.work.plan_markdown.splitlines() if line.startswith('# ') and line[2:].strip()), 'Current Plan')
-        semantic = graph_need = None
+        semantic = None
         rules = PlanRulesRuntime(adapter, rules_capability(graph=True))
         driver = writer = None
         primary_error = False
@@ -144,75 +144,30 @@ class PlanJevHarness:
                 adapter.claim_native_plan_request(dialogue=dialogue)
                 prepare_graph = getattr(adapter, 'prepare_deferred_plan_query', None)
                 if prepare_graph is not None:
-                    from .plan_graph_need_dispatch import PlanGraphNeedDispatch, settle_graph_need
-                    from application_state.agent_conversation.native_plan_graph_need import NativePlanGraphNeedObservedV1
-                    from application_state.agent_conversation.native_plan_opening import anchored_discussion
-                    from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
+                    from .plan_graph_need_dispatch import PlanGraphNeedDispatch
+                    from .native_retrieval_runtime import prepare_plan_scope, prepare_retrieval_start
                     intent = self._interpret_opening_intent(adapter, dialogue, author_scope_calls)
-                    if anchored_discussion(adapter.fence.turn.graph_context_execution) is not None:
+                    if prepare_retrieval_start(adapter) is not None:
                         proof = dict(plan_markdown=adapter.work.plan_markdown,
                             session_evidence=(adapter.work.session_evidence or {}).get('sessions', []),
                             dialogue=list(dialogue))
                         writer = PlanJevWriter(adapter, proof, rules)
                         return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
-                    saved_page_only = (intent.scope_observation.requested_work != "clarify"
-                                       and intent.scope_observation.source_use == "saved_page_only")
-                    events = adapter.fence.turn.graph_context_execution.events
-                    observed_events = [event for event in events if type(event) is NativePlanGraphNeedObservedV1]
-                    if observed_events:
-                        observed = observed_events[0]
-                    elif any(type(event) is NativePlanGraphNeedAuthorizedV1 for event in events):
-                        raise AgentTurnServiceError('The earlier Graph decision has an uncertain outcome and cannot be repeated.',
-                            code='plan_graph_need_outcome_uncertain', status_code=409, provider_dispatched=False)
-                    else:
-                        observed = None
-                        if (intent.scope_observation.requested_work != 'clarify'
-                                and intent.scope_observation.source_use not in {'conversation_only', 'uncertain', 'saved_page_only'}):
-                            graph_need = PlanGraphNeedDispatch(adapter, dialogue=dialogue)
-                            try:
-                                observed = asyncio.run(graph_need.run(
-                                    transport=self.decision_transport, api_key=self.decision_api_key
-                                ))
-                            finally:
-                                if graph_need.call is not None:
-                                    author_scope_calls.append(graph_need.call)
-                    if observed is None:
-                        adapter.native_query_context = adapter.native_query = None
-                    else:
-                        from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
 
-                        if observed.choice == 'uncertain':
-                            adapter.turn = adapter.fence.finish_shared_opening()
-                        prepare_corpus = (type(adapter.native_source_authority) is NativePlanSourcePendingV1
-                                          and intent.scope_observation.source_use == "source_needed")
-                        clarification = settle_graph_need(adapter, observed, prepare_graph=prepare_graph,
-                            prepare_corpus=prepare_corpus)
-                        if clarification is not None:
-                            return clarification
-                    if saved_page_only or (observed is not None and (observed.choice == "require_graph"
-                            or intent.scope_observation.source_use == "source_needed")):
-                        from uuid import uuid4
-                        from .agent_turn_service import _require_fresh_execution_append
-                        from .build_related_pages import discover
-                        from application_state.agent_conversation.build_related_pages import PagePointer, PlanPageCatalogObservedV1
-                        from application_state.agent_conversation.native_plan_graph_need import (
-                            NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1,
-                        )
+                    def decide_graph_need():
+                        dispatch = PlanGraphNeedDispatch(adapter, dialogue=dialogue)
+                        try:
+                            return asyncio.run(dispatch.run(
+                                transport=self.decision_transport, api_key=self.decision_api_key,
+                            ))
+                        finally:
+                            if dispatch.call is not None:
+                                author_scope_calls.append(dispatch.call)
 
-                        execution = adapter.fence.turn.graph_context_execution
-                        if (execution.policy.action.related_page_catalog is None
-                                and not any(type(event) is PlanPageCatalogObservedV1 for event in execution.events)):
-                            source_decision = intent
-                            if not saved_page_only:
-                                source_decision, = [event for event in execution.events
-                                    if type(event) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1)]
-                            event = PlanPageCatalogObservedV1(
-                                event_id=uuid4(), sequence=len(execution.events), source_decision_event_id=source_decision.event_id,
-                                pages=tuple(PagePointer.model_validate(row) for row in discover(adapter.request)),
-                            )
-                            adapter.turn = _require_fresh_execution_append(
-                                adapter.fence.append("record_plan_page_catalog", "event", event))
-                    adapter.turn = adapter.fence.finish_shared_opening()
+                    clarification = prepare_plan_scope(adapter, intent, prepare_graph=prepare_graph,
+                                                       decide_graph_need=decide_graph_need)
+                    if clarification is not None:
+                        return clarification
                 from application_state.agent_conversation.native_execution import NativePlanActionV3
                 action = adapter.fence.turn.graph_context_execution.policy.action
                 if type(action) is NativePlanActionV3:
@@ -255,10 +210,8 @@ class PlanJevHarness:
                     raise AgentTurnServiceError('The Plan or conversation changed before writing could start. The request is retained; review the current page location before trying again.',
                         code='plan_authoring_target_changed', status_code=409) from exc
                 rules.authoring = (action, capture)
-            if not retained_sdk and semantic.selection_event.operation is not None:
-                with measure("plan_opening_selection_apply"):
-                    driver.apply_opening(semantic)
-            else:
+            opening = semantic if not retained_sdk and semantic.selection_event.operation is not None else None
+            if opening is None:
                 if retained_sdk and type(adapter.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1:
                     from .native_authored_references import acquire
                     acquire(adapter)
@@ -266,7 +219,8 @@ class PlanJevHarness:
                 from .corpus_source_navigation import NativeBodyNavigation
                 if isinstance(driver.native_sources, NativeBodyNavigation):
                     driver.native_sources.discover_initial()
-            proof = asyncio.run(driver.run(transport=self.decision_transport, api_key=self.decision_api_key))
+            proof = asyncio.run(driver.run(transport=self.decision_transport, api_key=self.decision_api_key,
+                                          opening=opening))
             if detailed:
                 completed_at = monotonic()
                 observer(trace.trace_id, "plan_retrieval_complete", completed_at, completed_at, False)

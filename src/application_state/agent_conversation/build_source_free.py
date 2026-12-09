@@ -235,7 +235,7 @@ def _join_build_source_observation(receipt, execution, observed, captured, *, ve
     for event in execution.events:
         if type(event) is NativeReadBatchConcludedV1:
             reads = selected_read_closure(receipt, execution, event.selection_event_id,
-                before_sequence=event.sequence)
+                before_sequence=event.sequence, scheduler_stop=event.scheduler_stop)
             if event.exhausted_continuation is not None or reads != event.read_event_ids:
                 raise ValueError('Pending read-batch conclusion differs from its selected successful reads')
     return (settlement.source_authority, settlement.native_query) if settlements else None

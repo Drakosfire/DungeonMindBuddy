@@ -448,7 +448,7 @@ def native_work_terminal(turn):
 
 
 def native_terminal(turn, *, before_sequence=None):
-    from .native_retrieval import current_selection
+    from .native_retrieval import NativeReadBatchConcludedV1, current_selection
     if not native_build(turn):
         raise ValueError('Semantic selection has no native Build terminal owner')
     if before_sequence is not None:
@@ -457,7 +457,9 @@ def native_terminal(turn, *, before_sequence=None):
     approval_terminal = native_work_terminal(turn)
     if approval_terminal is not None:
         return approval_terminal
-    if current_selection(turn).operation != 'finish_retrieval':
+    if (not any(type(e) is NativeReadBatchConcludedV1 and e.scheduler_stop is not None
+                for e in turn.graph_context_execution.events)
+            and current_selection(turn).operation != 'finish_retrieval'):
         raise ValueError('Semantic selection requires acknowledged finished retrieval')
     return dict(status='ready', reason='native_retrieval_finished')
 

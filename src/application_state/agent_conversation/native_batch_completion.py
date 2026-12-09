@@ -14,8 +14,13 @@ _SOURCE_BODY_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-d
 
 
 def selected_read_closure(receipt, execution, selection_event_id, *, before_sequence=None,
-                          exhausted_continuation=None):
-    """Require the real controller's prospective finish plan."""
+                          exhausted_continuation=None, scheduler_stop=None):
+    """Prove the reads for a prospective finish or a settled scheduler stop."""
+    if scheduler_stop is not None:
+        if exhausted_continuation is not None:
+            return None
+        return stopped_round_reads(receipt, execution, selection_event_id, before_sequence=before_sequence,
+                                   stop=scheduler_stop)
     if exhausted_continuation:
         from .native_retrieval import NativeRetrievalSelectedV2
 
@@ -28,6 +33,55 @@ def selected_read_closure(receipt, execution, selection_event_id, *, before_sequ
     plan = 'review_after_reads' if exhausted_continuation else 'finish_if_selected_reads_succeed'
     return _settled_read_batch(receipt, execution, selection_event_id,
         before_sequence=before_sequence, required_plan=plan)
+
+
+def round_read_ids(events):
+    """Only successful durable reads can appear as evidence in a host stop."""
+    from .build_related_pages import RelatedPageRead
+    from .build_saved_statblock import BuildSavedStatblockReadV1
+
+    return tuple(sorted((e.event_id for e in events if (
+        isinstance(e, (RelatedPageRead, BuildSavedStatblockReadV1, t.ValidatedBuildSectionReadV1,
+                       t.ValidatedSourceReadEventV2))
+        or isinstance(e, t.NativeBodyReadObservedV1) and e.excerpt is not None
+        or isinstance(e, (t.NativePlanStatementReadObservedV1, t.NativePlanAssertionReadObservedV1)) and e.reads
+    )), key=str))
+
+
+def stopped_round_reads(receipt, execution, selection_event_id, *, before_sequence, stop):
+    """Bind the host stop to the last acknowledged native round and its exact outputs."""
+    from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
+    from .native_play_source_settlement import NativePlaySourceSettledV1
+    from .native_retrieval import NativeSchedulerStopV1, eligible_offer_sha256, native_selection_types
+
+    if (type(stop) is not NativeSchedulerStopV1
+            or type(execution) not in (BuildPendingExecutionV1, SurfaceNativeExecutionV1)):
+        return None
+    events = execution.events if before_sequence is None else execution.events[:before_sequence]
+    if not events or events[-1].event_id != stop.basis_event_id:
+        return None
+    selection = next((e for e in reversed(events) if type(e) in native_selection_types()), None)
+    if (selection is None or selection.event_id != selection_event_id
+            or selection.operation not in {"select_candidates", "discover_more"}):
+        return None
+    after = events[selection.sequence + 1:]
+    if any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after):
+        return None
+    reads = round_read_ids(after)
+    empty_offer = eligible_offer_sha256((), ())
+    if stop.reason == 'exhausted':
+        if stop.eligible_offer_sha256 != empty_offer:
+            return None
+    elif reads or stop.eligible_offer_sha256 == empty_offer or stop.eligible_offer_sha256 != selection.eligible_offer_sha256:
+        return None
+    if selection.operation == 'select_candidates':
+        settled = _settled_read_batch(receipt, execution, selection_event_id,
+            before_sequence=before_sequence, required_plan=getattr(selection, 'post_read_plan', None), scheduler=True)
+        if settled is None:
+            return None
+    elif not any(isinstance(e, (t.ValidatedGraphOperationEventV1, NativePlaySourceSettledV1)) for e in after):
+        return None
+    return reads
 
 
 def terminal_passage_closure(receipt, execution, observations):
@@ -62,7 +116,33 @@ def terminal_passage_closure(receipt, execution, observations):
         sequence=len(settled.events), selection_event_id=selection.event_id, read_event_ids=reads)
 
 
-def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan):
+def _settled_scheduler_navigation(selection, handles, after):
+    from re import fullmatch
+
+    from .build_saved_statblock import BuildSavedStatblockReadV1
+    from .native_corpus import NativeBodySearchAuthorizedV1, NativeBodySearchObservedV1, native_corpus_search_handle
+    from .plan_jev_rules_lookup import RULES_HANDLE
+
+    observed_searches = {e.authorization_event_id for e in after if type(e) is NativeBodySearchObservedV1}
+    applied = {native_corpus_search_handle(e.query_sha256) for e in after
+               if type(e) is NativeBodySearchAuthorizedV1 and e.event_id in observed_searches
+               and e.provider_attempt_id == selection.controller_attempt_id}
+    applied.update(e.handle for e in after if type(e) is BuildSavedStatblockReadV1
+                   and e.selection_event_id == selection.event_id)
+    # App admits each saved block against its selected handle and rejects
+    # duplicate ranges. Matching unique outcomes closes that part of the round.
+    sections = {h for h in handles if fullmatch(r'b[0-9a-f]{64}', h)}
+    section_grants = {e.read_id for e in after if type(e) is t.BuildSectionReadAuthorizationV1}
+    section_outcomes = {e.read_id for e in after if type(e) is t.ValidatedBuildSectionReadV1}
+    if len(sections) == len(section_grants) and section_grants == section_outcomes:
+        applied.update(sections)
+    # Expansion is committed by the selection itself. Rules has a separately
+    # owned ledger checked under the same App lock before writing the closure.
+    return tuple(h for h in handles if h not in applied and h != RULES_HANDLE
+                 and not h.startswith('native-corpus-expand:'))
+
+
+def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequence, required_plan, scheduler=False):
     """Check grants and observations for the caller's already validated closure policy."""
     from .native_corpus import (
         initial_source_discovery_enabled, NativeBodyReadAuthorizedV1, NativeBodyReadObservedV1,
@@ -77,29 +157,33 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     from .native_execution import uses_build_source_observation
 
     pending_build = uses_build_source_observation(execution)
-    from .native_retrieval import play_read_batch_enabled
+    from .native_retrieval import native_selection_types, play_read_batch_enabled, prospective_selection_types
 
-    if not (pending_build or initial_source_discovery_enabled(execution)
+    if not (scheduler or pending_build or initial_source_discovery_enabled(execution)
             or play_read_batch_enabled(execution, before_sequence=before_sequence)):
         return None
     events = execution.events if before_sequence is None else execution.events[:before_sequence]
     selections = [e for e in events if isinstance(e, t.PlanJevRetrievalSelectionV1)]
     selection = selections[-1] if selections else None
-    from .native_retrieval import prospective_selection_types
-    if (type(selection) not in prospective_selection_types() or selection.event_id != selection_event_id
+    selection_types = native_selection_types() if scheduler else prospective_selection_types()
+    if (type(selection) not in selection_types or selection.event_id != selection_event_id
             or selection.operation != 'select_candidates'
-            or selection.post_read_plan != required_plan):
+            or getattr(selection, 'post_read_plan', None) != required_plan):
         return None
     before, after = events[:selection.sequence], events[selection.sequence + 1:]
     if any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after):
         return None
     handles = selection.selected_handles
-    if required_plan == 'finish_if_selected_reads_succeed':
+    if scheduler or required_plan == 'finish_if_selected_reads_succeed':
         from .native_source_keywords import KEYWORD_PREFIX
 
         # An optional hint only ranks a later source offer. The explicit plan
         # ends after its verified reads succeed, leaving no offer to rank.
         handles = tuple(handle for handle in handles if not handle.startswith(KEYWORD_PREFIX))
+    if scheduler:
+        handles = _settled_scheduler_navigation(selection, handles, after)
+        if handles == ():
+            return ()
     supported = ('native-object:', 'saved-authored-page:', *_SOURCE_BODY_PREFIXES)
     if not handles or any(not h.startswith(supported) for h in handles):
         return None  # Discovery, expansion, Rules and unknown choices require review.
@@ -136,7 +220,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
                 if grant.provider_attempt_id != selection.controller_attempt_id or grant.query_sha256 != catalog.query_sha256:
                     return None
                 observed = [e for e in after if isinstance(e, observed_type) and e.authorization_event_id == grant.event_id]
-                if len(observed) != 1 or observed[0].status != 'complete':
+                if len(observed) != 1 or not scheduler and observed[0].status != 'complete':
                     return None
                 fulfilled.update(getattr(grant, ids_field))
                 reads.add(observed[0].event_id)
@@ -158,7 +242,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
                 return None
             pages = shared_build_page_catalog(events[:authorizations[-1].sequence])
         else:
-            if not plan_read_enabled(execution):
+            if not scheduler and not plan_read_enabled(execution):
                 return None
             pages = page_catalog(execution)
         offered = {plan_handle(page): page for page in pages or ()}
@@ -202,7 +286,7 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
             return None
         observations = [e for e in after if isinstance(e, NativeBodyReadObservedV1)
             and e.authorization_event_id == matched[0].event_id]
-        if len(observations) != 1 or observations[0].excerpt is None:
+        if len(observations) != 1 or not scheduler and observations[0].excerpt is None:
             return None
         reads.add(observations[0].event_id)
     # No unused/pending read grant may be hidden by a successful subset.
@@ -215,28 +299,29 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     return tuple(sorted(reads, key=str)) if reads else None
 
 
-def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_continuation=None):
+def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_continuation=None, scheduler_stop=None):
     from .native_retrieval import owner
     with storage_phase("native_batch_owner_binding"):
         receipt, execution = owner(turn)
     return _conclude_owned_selected_batch(receipt, execution, event_id=event_id,
-        selection_event_id=selection_event_id, exhausted_continuation=exhausted_continuation)
+        selection_event_id=selection_event_id, exhausted_continuation=exhausted_continuation, scheduler_stop=scheduler_stop)
 
 
-def _conclude_owned_selected_batch(receipt, execution, *, event_id, selection_event_id, exhausted_continuation=None):
+def _conclude_owned_selected_batch(receipt, execution, *, event_id, selection_event_id, exhausted_continuation=None,
+                                   scheduler_stop=None):
     """Prove closure against the caller's already admitted execution prefix."""
     prior = next((e for e in execution.events if e.event_id == event_id), None)
     if prior is not None:
         if (type(prior) is not NativeReadBatchConcludedV1
                 or prior.selection_event_id != selection_event_id
-                or prior.exhausted_continuation != exhausted_continuation):
+                or prior.exhausted_continuation != exhausted_continuation or prior.scheduler_stop != scheduler_stop):
             raise ValueError('Read-batch conclusion replay changed identity')
         return prior
     with storage_phase("native_batch_read_proof"):
         reads = selected_read_closure(receipt, execution, selection_event_id,
-            exhausted_continuation=exhausted_continuation)
+            exhausted_continuation=exhausted_continuation, scheduler_stop=scheduler_stop)
         if reads is None:
-            raise ValueError('Selected read batch has no proven prospective completion')
+            raise ValueError('Selected read batch has no proven conclusion')
         return NativeReadBatchConcludedV1(event_id=event_id, sequence=len(execution.events),
             selection_event_id=selection_event_id, read_event_ids=reads,
-            exhausted_continuation=exhausted_continuation)
+            exhausted_continuation=exhausted_continuation, scheduler_stop=scheduler_stop)

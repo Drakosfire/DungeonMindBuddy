@@ -627,15 +627,11 @@ class BuildJevHarness:
                 guidance.get(placement.disposition, "Which existing paragraph should I use, and should I insert before or after it?"),
                 code="build_contextual_placement_unresolved", status_code=409,
             )
-        from application_state.agent_conversation.build_source_free import pending_source_free_terminal
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        from .native_retrieval_runtime import prepare_retrieval_start
 
-        if pending_source_free_terminal(adapter._broker_execution()) is None:
-            from .build_pending_retained import admit_pending_conversation
-            admit_pending_conversation(adapter)
-            from .build_pending_app_pages import discover_pending_app_pages
-            discover_pending_app_pages(adapter)
-            from .build_pending_source import prepare_pending_native_source
-            prepare_pending_native_source(adapter)
+        terminal = prepare_retrieval_start(adapter, placement_unresolved=question is not None)
+        pending = uses_build_source_observation(adapter._broker_execution())
         trace = getattr(adapter, "trace", None)
         with trace.measure_host_work("build_retrieval_setup") if trace is not None else nullcontext():
             from .plan_jev_rules_runtime import PlanRulesRuntime
@@ -646,11 +642,6 @@ class BuildJevHarness:
             # dialogue resolves follow-up references; it is never source evidence.
             dialogue = tuple({'role': role, 'content': pair[role]}
                 for pair in adapter.build_frozen_history for role in ('user', 'assistant'))
-        with trace.measure_host_work("build_retrieval_terminal") if trace is not None else nullcontext():
-            from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
-            terminal = native_work_terminal(adapter.turn)
-            from application_state.agent_conversation.native_execution import uses_build_source_observation
-            pending = uses_build_source_observation(adapter._broker_execution())
         retrieval = None
         writer = None
         try:
@@ -664,14 +655,6 @@ class BuildJevHarness:
                 with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
                     rules.restore_pending()
             if terminal is None:
-                from application_state.agent_conversation.build_source_free import shared_explicit_anchored_work
-
-                if shared_explicit_anchored_work(adapter._broker_execution()) is not None:
-                    raise ValueError("Anchored Build requires the exact admitted draft and attached references")
-                if question is None and not pending:
-                    from .build_pending_app_pages import discover_explicit_app_pages
-
-                    discover_explicit_app_pages(adapter)
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
                 proof = asyncio.run(retrieval.run(transport=self.decision_transport,
                     observe_round=self._observe_settled_retrieval_round if pending else None))
