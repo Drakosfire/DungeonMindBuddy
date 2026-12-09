@@ -412,11 +412,6 @@ class NativeBodyNavigation:
         from application_state.agent_conversation.native_source_keywords import acknowledged_keyword_catalog
         return set(acknowledged_keyword_catalog(view.turn, scope_sha256=view.scope_sha256).values())
 
-    def accept_keyword_selection(self, handle, *, parent):
-        if handle not in self._keyword_catalog():
-            raise ValueError('Native keyword belongs to another query or frozen scope')
-        self._require_metadata_selection(handle, parent=parent)
-
     def expansion_handle(self, view=None):
         from application_state.agent_conversation.native_retrieval import source_expansion_handle
         if view is None:
@@ -593,23 +588,6 @@ class NativeBodyNavigation:
                 label='Expand source search if the currently offered passages cannot establish the requested details',
                 kind='Expand to all other admitted native sources and matching sections; no source text is read by this choice'))
         return tuple(narrowed)
-
-    def _require_metadata_selection(self, handle, *, parent):
-        from application_state.agent_conversation.build_pending_native import read_selection as current_selection
-        selection = current_selection(self.adapter.fence.turn)
-        if (selection.operation != 'select_candidates'
-                or handle not in selection.selected_handles
-                or parent.request_id != selection.decision_request_id
-                or parent.digest != selection.parent_request_sha256
-                or handle not in {row.handle for row in parent.candidates}):
-            raise ValueError('Native navigation lacks its exact acknowledged parent selection')
-
-    def expand_selected(self, handle, *, parent):
-        if handle != self.expansion_handle():
-            raise ValueError('Native corpus expansion belongs to another query or frozen scope')
-        self._require_metadata_selection(handle, parent=parent)
-        # The admitted event already reconstructs the broad view. No grant,
-        # source read, Graph operation, or extra state transition is needed.
 
     def discover_initial(self):
         """Commit request-owned lexical discovery once, before retrieval votes.

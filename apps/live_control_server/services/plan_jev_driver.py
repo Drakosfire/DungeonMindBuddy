@@ -323,6 +323,15 @@ class PlanJevDriver:
             if self._plan_saved_page_only() and (selected.operation == "discover_more"
                     or any(handle not in self.related_saved_pages for handle in selected.selected_handles)):
                 raise ValueError("Saved-page-only Plan intent cannot acquire other sources")
+            from application_state.agent_conversation.native_retrieval import scope_digest
+            from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
+
+            # The committed ballot owns navigation metadata. Check its scope
+            # once before applying any effects from a mixed selection.
+            if (any(handle.startswith((KEYWORD_PREFIX, 'native-corpus-expand:'))
+                    for handle in selected.selected_handles)
+                    and dispatch.parent.scope_sha256 != scope_digest(self.adapter.fence.turn)):
+                raise ValueError('Native navigation selection belongs to another frozen scope')
         self.current = None
         from application_state.agent_conversation.native_retrieval import NativePlayIntentSelectedV1
 
@@ -452,13 +461,6 @@ class PlanJevDriver:
                     self.attempted_saved_pages.add(handle)
                     first,last=self.saved_page_catalog[handle][1]
                     self.adapter.read_build_section(line_start=first,line_end=last)
-                elif handle.startswith('native-corpus-keyword:'):
-                    self.native_sources.accept_keyword_selection(handle, parent=dispatch.parent)
-                elif handle.startswith('native-corpus-expand:'):
-                    # Expansion is already recorded, so offered() now presents
-                    # the broad view. The original parent/current selection above
-                    # still owns this metadata-only action and all mixed reads.
-                    self.native_sources.expand_selected(handle, parent=dispatch.parent)
                 elif handle in source_batches:
                     fields = {'admitted_passages': carried_passages} if carried_passages and handle == following[0] else {}
                     self._select_corpus_batch(source_batches[handle], conclude_if_terminal=(
@@ -904,7 +906,7 @@ class PlanJevDriver:
             NativeReadBatchConcludedV1, NativeRetrievalAuthorizedV1, NativeRetrievalSelectedV1,
             NativeRetrievalSelectedV2, _current_selection_from_execution, source_expansion_handle,
         )
-        from application_state.agent_conversation.native_source_keywords import keyword_catalog_for_turn
+        from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX, keyword_catalog_for_turn
         from application_state.agent_conversation.plan_jev_rules_lookup import RULES_HANDLE
         from .corpus_source_navigation import _navigation_view
         from .native_object_navigation import object_candidates, object_read_state, read_selected_objects
@@ -959,14 +961,17 @@ class PlanJevDriver:
                 settled.add(native_corpus_search_handle(grant.query_sha256))
             if previous is None:
                 native_offers = {row.handle for row in sources.offered(view=view)}
+                metadata = set(keyword_catalog_for_turn(turn, scope_sha256)) | {
+                    source_expansion_handle(turn, scope_sha256=scope_sha256)}
             else:
                 if (previous.selection_event != selected or previous.parent.request_id != selected.decision_request_id
-                        or previous.parent.digest != selected.parent_request_sha256):
+                        or previous.parent.digest != selected.parent_request_sha256
+                        or previous.parent.scope_sha256 != scope_sha256):
                     raise ValueError('Pending native selection differs from its admitted ballot')
                 native_offers = {row.handle for row in previous.parent.candidates
                                  if row.handle.startswith(CORPUS_READ_PREFIXES)}
-            metadata = set(keyword_catalog_for_turn(turn, scope_sha256)) | {
-                source_expansion_handle(turn, scope_sha256=scope_sha256)}
+                metadata = {handle for handle in selected.selected_handles
+                            if handle.startswith((KEYWORD_PREFIX, 'native-corpus-expand:'))}
             known = object_handles | native_offers | settled | metadata | ({RULES_HANDLE} if rules is not None else set())
             known |= pages.keys()
             if not set(selected.selected_handles) <= known:
