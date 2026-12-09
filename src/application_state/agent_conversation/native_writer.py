@@ -144,12 +144,17 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
         raise ValueError("Native evidence projection requires the prefix before its writer")
     query = effective_native_query(receipt, execution)
     from .native_context import NativeBuildQueryPendingV1, NativePlanGraphQueryPendingV1
+    anchored_without_graph = False
     if isinstance(query, NativePlanGraphQueryPendingV1):
         raise ValueError("Native Plan writer requires a settled query or explicit no-Graph closure")
     if isinstance(query, NativeBuildQueryPendingV1):
         from .build_intentional_response import split_build_clarification
+        from .writer_evidence_selection import anchored_reference_terminal
 
-        if (split_build_clarification(execution) is None
+        # The same terminal proof that skips retrieval admits its exact attached
+        # evidence here. A pending Graph query supplies no writer evidence.
+        anchored_without_graph = anchored_reference_terminal(execution) is not None
+        if (not anchored_without_graph and split_build_clarification(execution) is None
                 and not any(isinstance(event, t.BuildPriorBodyEvidenceAdmittedV1) for event in execution.events)):
             raise ValueError("Native writer requires its Build query, admitted conversation evidence, or clarification")
         query = None
@@ -170,7 +175,9 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
     statement_frame = statements.model_frame_records(query, execution)
     from .native_context import NativePlayWorldPendingV1
 
-    if isinstance(receipt.native_query, (NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1)) and query is None:
+    if anchored_without_graph or (
+        isinstance(receipt.native_query, (NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1)) and query is None
+    ):
         # No Graph was requested; do not label an unqueried catalog complete.
         statement_frame['status'] = 'not_requested'
     return dict(schema=schema, answer_policy=assertions.POLICY, input_status='partial' if partial else 'complete',

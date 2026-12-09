@@ -1058,7 +1058,7 @@ def test_image_grounded_revision_continues_with_its_original_image(lane, tmp_pat
         reference_image="saved")
 
 
-def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False,anchored_bound_only=False):
+def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,recovery_dsn=None,recovery_mutation=None,retry_mutation=None,connected_review=None,native_body=None,authored_source=None,historical_query_versions=None,direct_source=False,native_source_text=None,before_provider=None,message=None,capture_write=False,selection_probabilities=None,reference_image=None,saved_statblock=False,proposal_markdown=None,requested_work=None,dispatch=None,source_need="source_lookup",read_optional_page=False,variant_validation="valid",lore_limitation=False,contextual=False,graph_reference=None,image_move=None,capture_pending=False,cite_optional_page=False,finish_after_reads=False,stafl_target=None,native_corpus_sources=(),extra_optional_pages=(),include_keyword_hint=False,real_world_binding=False,anchored_bound_only=False,source_only_graph_available=False):
     from apps.live_control_server.routes import agent
     from apps.live_control_server.services import native_graph_reads as native, managed_world_graph_projection as managed
     from apps.live_control_server.services import build_jev_runtime as factory
@@ -1402,7 +1402,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
     if not real_world_binding:
         monkeypatch.setattr(managed, 'resolve_managed_source_identity', lambda _: binding)
         monkeypatch.setattr(native, 'resolve_managed_world_binding', lambda _: binding)
-    if authored_source=='source_only':
+    if authored_source=='source_only' and not source_only_graph_available:
         from apps.live_control_server.services.world_graph_projection import WorldGraphProjectionServiceError
         def no_object_binding(_):
             raise WorldGraphProjectionServiceError('No active object Graph',code='native_graph_binding_missing',status_code=409)
@@ -4955,8 +4955,9 @@ def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path,
     assert opened.json()["markdown"] == read.markdown == "The linen inventory lists six towels."
 
 
-@pytest.mark.parametrize("attachment", ["object", "source"])
+@pytest.mark.parametrize("attachment", ["object", "source", "source_with_graph_available"])
 def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, monkeypatch, attachment):
+    from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from apps.live_control_server.services import build_related_pages, native_graph_reads
 
     def forbidden(*_args, **_kwargs):
@@ -4967,7 +4968,8 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, False, False,
         requested_work="discuss", source_need="anchored", capture_pending=True,
-        authored_source="source_only" if attachment == "source" else None, capture_write=True,
+        authored_source=None if attachment == "object" else "source_only", capture_write=True,
+        source_only_graph_available=attachment == "source_with_graph_available",
         message="Discuss the attached reference using only this draft and the attached evidence.",
     )
     assert case.response.status_code == 200, case.response.text
@@ -4981,6 +4983,8 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
         assert not event.query.discovered_entity_ids
     else:
         assert not settled
+    if attachment == "source_with_graph_available":
+        assert type(case.turn.graph_context_receipt.native_query) is NativeBuildQueryPendingV1
     assert len(case.writer.calls) == 1
     assert sum(event.kind == ("build_authored_reference_read_v3" if attachment == "object"
                                else "native_authored_source_read_v1") for event in events) == 1
@@ -5025,7 +5029,7 @@ def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_p
                 patch.setattr(PlanJevWriter, "authorize", crash_after_authorization)
             else:
                 def crash_before_writer(writer, adapter, *_args, **_kwargs):
-                    assert anchored_reference_terminal(adapter.fence.turn)
+                    assert anchored_reference_terminal(adapter.fence.turn.graph_context_execution)
                     retained.append(adapter.fence.turn)
                     raise SystemExit("synthetic crash after evidence")
 

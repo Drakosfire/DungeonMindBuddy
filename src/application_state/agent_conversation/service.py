@@ -2401,7 +2401,7 @@ class AgentConversationService:
             if native_writer:
                 from .writer_evidence_selection import anchored_reference_terminal
 
-                if anchored_reference_terminal(turn) is not None and (
+                if anchored_reference_terminal(execution) is not None and (
                         not callable(anchored_reference_access)
                         or anchored_reference_access(conn, turn, None) is not True):
                     raise ApplicationStateConflictError('Current World access does not authorize this anchored reply')
