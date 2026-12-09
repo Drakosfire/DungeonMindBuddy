@@ -172,6 +172,8 @@ The fixed Build control removed one of five Jev calls and reopened the same sour
 
 The shared writer uses the Rules record returned by the same transaction that admits its exact input. The host checks the committed scope, attempt and request digest before SDK entry. The live claim and dispatch acknowledgement still fence transport. Recovery reads the committed state when the original acknowledgement was lost. Fixed writer-off Q06 requires identical provider requests and source pins, four fewer SQL reads and one fewer read-only transaction, with the same durable writes. [Q06 comparison and production receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6317)
 
+Fresh writer admission proves the exact Rules packet once under the App lock. The admission appends the authorization and inclusion to the same sealed Rules ledger and uses that transaction's proof to verify their binding and output schema. Recovery and readback prove the original request against committed state. Fixed writer-off Q06 must retain exact requests, ordered evidence, source batches and durable writes with one packet proof per fresh admission. A real Rules lookup exercises excerpt, support and digest binding, including rejection of substituted evidence before SDK entry.
+
 #### Remaining delivery order
 
 These are serial steps from `main`. Land each runtime responsibility with its own focused verification. Reuse existing fixed inputs and release evidence. Reserve the full cohort for the integrated candidate.
