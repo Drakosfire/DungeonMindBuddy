@@ -670,6 +670,26 @@ class NativeBodyNavigation:
             for catalog, excerpt in capture.published_recaps
         }
 
+    @staticmethod
+    def _readable_events(view, admitted_passages):
+        from application_state.agent_conversation.native_corpus import (
+            NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled,
+            NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
+        )
+
+        turn = view.turn
+        grant, search, auths, reads = view.events
+        request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
+        expected_grant = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
+        if ((request_owned or initial_source_discovery_enabled(turn.graph_context_execution))
+                and type(grant) is not expected_grant):
+            raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
+        if tuple(auth for auth in auths if auth.event_id not in reads) != admitted_passages:
+            raise ValueError("Native source read has an unresolved durable grant")
+        if grant is not None and search is None:
+            raise ValueError("Native source search has an unresolved durable grant")
+        return grant, search, auths
+
     def offered(self, *, view=None, admitted_passages=()):
         from application_state.agent_conversation.native_corpus import (
             NativeCorpusAuthorityV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
@@ -691,20 +711,7 @@ class NativeBodyNavigation:
         turn = view.turn
         if not isinstance(view.authority, NativeCorpusAuthorityV1):
             return ()
-        grant, search, auths, reads = view.events
-        from application_state.agent_conversation.native_corpus import (
-            NativeInitialSourceSearchAuthorizedV1, initial_source_discovery_enabled,
-            NativePlanRequestSearchAuthorizedV1, request_source_discovery_enabled,
-        )
-        request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
-        expected_grant = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
-        if ((request_owned or initial_source_discovery_enabled(turn.graph_context_execution))
-                and type(grant) is not expected_grant):
-            raise ValueError("Readonly Plan requires initial source discovery before retrieval preparation")
-        if tuple(auth for auth in auths if auth.event_id not in reads) != admitted_passages:
-            raise ValueError("Native source read has an unresolved durable grant")
-        if grant is not None and search is None:
-            raise ValueError("Native source search has an unresolved durable grant")
+        grant, search, auths = self._readable_events(view, admitted_passages)
 
         def source_identity(catalog):
             source = catalog.source
@@ -929,7 +936,7 @@ class NativeBodyNavigation:
             current_selection_only=current_selection_only,
         ))
 
-    def select(self, handles, *, conclude_if_terminal=False, admitted_passages=()):
+    def select(self, handles, *, conclude_if_terminal=False, admitted_passages=(), admitted_selection=None):
         # Reuse transports across selected work and publish each grant before I/O.
         from application_state.agent_conversation.service import reuse_source_append_connection
 
@@ -937,13 +944,16 @@ class NativeBodyNavigation:
         with (measure("native_source_selection"), reuse_source_append_connection(),
               closing(ExitStack()) as source_session):
             return self._select_with_read_session(handles, source_session,
-                conclude_if_terminal=conclude_if_terminal, admitted_passages=admitted_passages)
+                conclude_if_terminal=conclude_if_terminal, admitted_passages=admitted_passages,
+                admitted_selection=admitted_selection)
 
-    def _select_with_read_session(self, handles, source_session, *, conclude_if_terminal, admitted_passages):
+    def _select_with_read_session(self, handles, source_session, *, conclude_if_terminal, admitted_passages,
+                                  admitted_selection):
         from application_state.agent_conversation.native_corpus import (
             NativeBodyReadAuthorizedV1, NativePublishedRecapCatalogV1, lexical_query_text, native_corpus_search_handle,
         )
         from application_state.agent_conversation.native_reads import NativeBodyCapture, selected_body_extents
+        from .native_retrieval_runtime import CORPUS_READ_PREFIXES
         from ..integrations.dungeonmind.native_corpus_source import (
             DirectNativeSourceBatch, NativeCorpusContext, is_recap_artifact, read_native_corpus_member,
             reopen_published_recap_passages,
@@ -959,18 +969,36 @@ class NativeBodyNavigation:
             if not _navigation_source_context_matches(view.turn, context, view.authority):
                 raise ValueError("Native navigation requires its original trusted source context")
             reuse_connection = getattr(context.repository, "reuse_native_source_read_connection", None)
+            requested = set(handles)
+            if not requested or len(requested) != len(handles):
+                raise ValueError('Native source selection requires distinct selected handles')
+            granted = set()
             if admitted_passages:
                 if any(type(grant) is not NativeBodyReadAuthorizedV1 or grant.retrieval_kind != 'section'
                        for grant in admitted_passages) or any(not handle.startswith('native-body:') for handle in handles):
                     raise ValueError('Preissued grants require a selected passage group')
                 granted = {self._handle(grant) for grant in admitted_passages}
-                if not granted <= set(handles):
+                if not granted <= requested:
                     raise ValueError('Native source selection differs from its preissued passage grants')
-                offered = {row.handle for row in self.offered(view=view, admitted_passages=admitted_passages)} | granted
+            if admitted_selection is not None:
+                from application_state.agent_conversation.native_reads import _current_body_selection
+
+                current = _current_body_selection(view.turn, view.turn.graph_context_execution)
+                if (current != admitted_selection or current.operation != 'select_candidates'
+                        or tuple(h for h in current.selected_handles if h in requested) != tuple(handles)
+                        or any(not h.startswith(CORPUS_READ_PREFIXES) for h in handles)
+                        or any(g.provider_attempt_id != current.controller_attempt_id for g in admitted_passages)):
+                    raise ValueError('Native source batch differs from its current acknowledged selection')
+                grant, _, prior_grants = self._readable_events(view, admitted_passages)
+                # Routing comes from the ballot. The current grant owner still
+                # proves exact extents and access before the selected Core I/O.
+                attempted = {self._handle(auth) for auth in prior_grants}
+                if grant is not None:
+                    attempted.add(native_corpus_search_handle(grant.query_sha256))
+                offered = (requested - attempted) | granted
             else:
-                offered = {row.handle for row in self.offered(view=view)}
-            if (not handles or len(set(handles)) != len(handles)
-                    or any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles)):
+                offered = {row.handle for row in self.offered(view=view, admitted_passages=admitted_passages)} | granted
+            if any(handle not in offered and not self._fulfilled_in_current_selection(handle) for handle in handles):
                 raise ValueError("Native source selection differs from its offered current catalog")
 
         def ensure_read_connection():

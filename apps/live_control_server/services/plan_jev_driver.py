@@ -368,8 +368,8 @@ class PlanJevDriver:
                 CORPUS_READ_PREFIXES, conclude_final_batch, selected_corpus_batches, selected_search_before_graph,
             )
 
-            if type(self.native_sources) is NativeBodyNavigation:
-                # The committed ballot owns routing. The read owner checks live offers before grants.
+            admitted_source_selection = admitted if type(self.native_sources) is NativeBodyNavigation else None
+            if admitted_source_selection is not None:
                 native_handles = {handle for handle in selected.selected_handles
                                   if handle.startswith(CORPUS_READ_PREFIXES)}
             else:
@@ -383,8 +383,8 @@ class PlanJevDriver:
 
                     attempts = {"statement": self.native_statement_attempts, "assertion": self.native_assertion_attempts}
                     before_graph = (selected_search_before_graph(selected.selected_handles, native_handles,
-                        partial(self._select_corpus_batch, before_graph=True))
-                        if type(self.native_sources) is NativeBodyNavigation else None)
+                        partial(self._select_corpus_batch, before_graph=True, admitted_selection=admitted_source_selection))
+                        if admitted_source_selection is not None else None)
                     for family, ids, unavailable in read_selected_objects(
                         self.adapter, query, selected.selected_handles, before_first_grant=before_graph,
                     ):
@@ -464,7 +464,8 @@ class PlanJevDriver:
                 elif handle in source_batches:
                     fields = {'admitted_passages': carried_passages} if carried_passages and handle == following[0] else {}
                     self._select_corpus_batch(source_batches[handle], conclude_if_terminal=(
-                        getattr(admitted, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'), **fields)
+                        getattr(admitted, 'post_read_plan', None) == 'finish_if_selected_reads_succeed'),
+                        admitted_selection=admitted_source_selection, **fields)
                 elif handle == rules_candidate().handle:
                     if self.rules is None or self.rules.selected: raise ValueError("Plan Rules offer was already used")
                     self.rules.lookup_selected(dispatch.parent.model_dump_json(by_alias=True))
@@ -473,7 +474,8 @@ class PlanJevDriver:
             return
         self._read_new_sources(operations)
 
-    def _select_corpus_batch(self, handles, *, before_graph=False, conclude_if_terminal=False, admitted_passages=()):
+    def _select_corpus_batch(self, handles, *, before_graph=False, conclude_if_terminal=False, admitted_passages=(),
+                             admitted_selection=None):
         from application_state.errors import ApplicationStateValidationError
 
         try:
@@ -481,6 +483,8 @@ class PlanJevDriver:
             fields = {'conclude_if_terminal': True} if terminal_passage else {}
             if admitted_passages:
                 fields['admitted_passages'] = admitted_passages
+            if admitted_selection is not None:
+                fields['admitted_selection'] = admitted_selection
             self.native_sources.select(handles, **fields)
         except (ValueError, ApplicationStateValidationError):
             self.native_sources.unavailable('source_navigation_unavailable')
@@ -992,8 +996,9 @@ class PlanJevDriver:
             read_pages.update(unread_pages)
             # Keywords and expansion are already reflected in the acknowledged
             # selection. They change navigation without opening a source.
-            before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads, sources.select)
-                            if previous is not None else None)
+            selection_fields = {'admitted_selection': selected} if previous is not None else {}
+            before_graph = (selected_search_before_graph(selected.selected_handles, eligible_reads,
+                partial(sources.select, **selection_fields)) if previous is not None else None)
             read_selected_objects(adapter, query, selected.selected_handles, catalog=object_catalog,
                 before_first_grant=before_graph)
             for batch in selected_corpus_batches(selected.selected_handles, eligible_reads):
@@ -1002,7 +1007,7 @@ class PlanJevDriver:
                 fields = {'conclude_if_terminal': True} if terminal_passage else {}
                 if carried_passages and batch == following:
                     fields['admitted_passages'] = carried_passages
-                sources.select(batch, **fields)
+                sources.select(batch, **fields, **selection_fields)
             if rules is not None and RULES_HANDLE in selected.selected_handles and not rules.selected:
                 if previous is None or previous.selection_event != selected:
                     raise ValueError('Recovered Rules selection requires its original runtime and prepared proof')
