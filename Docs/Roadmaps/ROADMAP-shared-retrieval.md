@@ -1,6 +1,6 @@
 # Replace retrieval orchestration and prove the result
 
-Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The anchored opening and writer handoff shipped in [#6290](https://github.com/Drakosfire/DungeonMindBuddy/pull/6290). The next PR carries that same admitted Turn into shared source and Graph preparation. Use implementation evidence and individual patches from the superseded [#6202 queue](https://github.com/Drakosfire/DungeonMindBuddy/pull/6202) as donors.
+Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The anchored opening, shared source and Graph preparation, and acquisition batches have shipped. [#6300](https://github.com/Drakosfire/DungeonMindBuddy/pull/6300) recorded the integrated qualification on `main`. The next phase is [demolition and final proof](#3-finish-with-demolition-and-proof). Use implementation evidence and individual patches from the superseded [#6202 queue](https://github.com/Drakosfire/DungeonMindBuddy/pull/6202) as donors.
 
 The user-facing surfaces are Build and Adventure. Exercise both Prep and Run within Adventure. Older evidence and internal code may call these contexts Plan and Play. The contexts supply their own saved page or scene and permissions to the shared execution path.
 
@@ -26,19 +26,25 @@ Start each PR from fetched `main` after its predecessor lands. Deliver one revie
 
 **Release evidence.** Fixed-input tests met the anchored operation counts, including Build with an editor snapshot. At `0596a7ab2c1`, execution entry to writer-ready was 513 ms in saved Build, 361 ms in Build with a snapshot, 333 ms in Prep and 391 ms in Run. These are individual local observations. The [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48113993929) served `e7a89759e4`. Ordinary signed-in sends in Build and Adventure Prep and Run each saved a reply with one Jev call and no fresh source or Graph work in the retained trace. The Build heading and first-body-line probes quoted other saved lines. A question naming the creature returned the exact saved AC and HP. This is live path verification. A matched live latency comparison remains open.
 
-### 2. Close the evidence loop
+### 2. Close the evidence loop — shipped and qualified
 
-#### Next PR — Carry one admitted Turn through source and Graph preparation
+<a id="next-pr--carry-one-admitted-turn-through-source-and-graph-preparation"></a>
 
-Start from `main` containing #6290. In the ordinary source-required path, pass the guarded checkpoint from settled intent into one preparation owner shared by Build and Adventure. The owner resolves current source authority and the pinned Graph once and hands prepared input to the current retrieval loop. Reuse the existing checkpoint and preparation code. Adapt the exact-predecessor checks from [#6244](https://github.com/Drakosfire/DungeonMindBuddy/pull/6244) to the landed claim. Remove the routine full Turn reload or copy and duplicate preparation where callers move. Preserve the existing durable authorization before selected reads and the recovery entry point. Acquisition batching, evidence ranking, and writer delivery are subsequent changes.
+#### Carry one admitted Turn through source and Graph preparation — shipped
+
+In the ordinary source-required path, Build and Adventure pass the guarded checkpoint from settled intent into one preparation owner. It resolves current source authority and the pinned Graph once and hands prepared input to the shared retrieval driver. The exact-predecessor checks from [#6244](https://github.com/Drakosfire/DungeonMindBuddy/pull/6244) informed the landed claim. Preserve durable authorization before selected reads and the recovery entry point.
 
 Qualify one fixed source-required opening through ordinary Send in Build, Adventure Prep, and Adventure Run. For each, compare the same saved context and pinned authority against its baseline, from settled intent to prepared input. Require one preparation pass, zero routine full Turn reloads or copies after claim through that handoff, and identical ordered source and Graph inputs and access decisions. Verify that a stale claim, replaced checkpoint, or revoked access cannot advance. Interrupt before acquisition and resume from the committed state without repeating a completed effect. Reuse the anchored checks above to show all three contexts skip preparation. Record decodes, copies, reads, commits, and elapsed time at the handoff. After deployment, verify one cited source-required reply through ordinary Send in Build and both Adventure contexts, plus their anchored controls. Use the fixed checks to identify removed work and the live sends to verify the shipped route.
 
 [#6292](https://github.com/Drakosfire/DungeonMindBuddy/pull/6292) extends the guarded claim through Build's App navigation and Adventure's source and Graph settlement. Fixed ordinary sends each prepared once and used one full Turn decode at claim with zero later full decodes or copies through preparation settlement. The anchored controls still skipped preparation. The PR records the before-and-after operation counts, recovery checks, and production acceptance for this slice.
 
-#### Following work — Batch acquisition and close the writer packet
+<a id="following-work--batch-acquisition-and-close-the-writer-packet"></a>
 
-Connect direct and Graph acquisition, compatible grants and outcomes, and the writer packet. Reuse [bulk lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6250) and [batched nomination](https://github.com/Drakosfire/DungeonMindBuddy/pull/6258) where applicable. Delete redundant adapters, proof passes and progress writes alongside adoption.
+#### Batch acquisition and close the writer packet — shipped
+
+**Status.** Article reads, direct recap nomination, passage settlement and closure, and saved pages with passage grants are live. The integrated qualification below covers the fixed mixed-acquisition replay, recovery and cap checks, and ordinary Sends across Build and Adventure Prep and Run.
+
+The shipped acquisition slices reuse the [bulk lookup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6250) and [batched nomination](https://github.com/Drakosfire/DungeonMindBuddy/pull/6258) work. Keep the direct and Graph acquisition, compatible grants and outcomes, and writer packet on the shared path as the remaining orchestration is removed.
 
 **Worldbuilding article batch.** Build and Adventure Prep and Run use the same direct reader. Under one acknowledged ballot, a consecutive group of up to eight compatible exact Worldbuilding articles shares one Core body read and one provenance load. Each grant is durable before Core I/O. The App lock is released during I/O, and outcomes settle in ballot order. A temporary transport failure reopens the Core connection and resumes the outstanding grants. Recheck access before using any buffered article after a fresh read. A terminal error settles the verified prefix and leaves the rest pending in the interrupted Turn. The existing claim fence still governs reclaim after a worker or lease is lost.
 
@@ -60,7 +66,7 @@ The fixed ordinary Build pair against `b9589f515270` used PostgreSQL App storage
 
 **Offer Build passages alongside saved pages.** Five ordinary Build Sends settled a saved page on their first ballot before bounded passages could be offered. Adventure Prep already discovers passages before asking Jev to choose reads. Build now reuses that discovery at its settled source-required discussion boundary when saved-page offers are present. Keep discovery to one durable grant and one settled result under the current source scope. Core runs outside the App lock. A grant without an observation fences further work for recovery. The first ballot can offer saved pages and bounded passages together, and #6298 still owns the combined acquisition commit. Anchored controls skip discovery. Require the fixed writer-off packet comparison and exact citation reopening, then verify the combined commit in an ordinary live Build Send.
 
-The fixed ordinary Build comparison against `8d3567b95f62` removed the search-selection Jev request, from four calls to three. The three remaining requests, ordered evidence and 7,000-byte writer-ready packet matched. The selected page and passage boundary kept one durable append, 34 SQL SELECTs, two mutations, two Turn model copies and zero full Turn decodes. Writer-ready took 853 ms and 768 ms in these local samples with fixed Jev responses and the writer off. The live check must establish whether the provider selects a compatible mixed ballot from the earlier offers.
+The fixed ordinary Build comparison against `8d3567b95f62` removed the search-selection Jev request, from four calls to three. The three remaining requests, ordered evidence and 7,000-byte writer-ready packet matched. The selected page and passage boundary kept one durable append, 34 SQL SELECTs, two mutations, two Turn model copies and zero full Turn decodes. Writer-ready took 853 ms and 768 ms in these local samples with fixed Jev responses and the writer off. The serving check below confirmed that the provider selected a compatible mixed ballot from the earlier offers. [#6299](https://github.com/Drakosfire/DungeonMindBuddy/pull/6299)
 
 **Stop at the recovery boundary.** Replay the fixed Q06 shape with two saved pages, 29 direct selections and 19 opened sections. Compare ordered evidence, packet, citation identities, SQL, grants, batches, commits, decodes and copies. Require zero standalone progress commits and no routine full reloads. Interrupt after grant and during partial acquisition. Reopen committed progress, resume outstanding work without duplicate effects, reject revoked access and check an ambiguous provider outcome. Verify Q04/Q09 witness survival and combined Graph plus passage limits. Synthetic parity cannot establish corpus coverage.
 
@@ -86,7 +92,13 @@ These are fixture operation counts and local timing. Carry the 38 model copies a
 
 **Serving check.** Signed-in ordinary Sends ran on `a8ebb0a23b7`, with `DMB_SHARED_RETRIEVAL_SAVED_PAGES=1`. Build and Adventure Prep each committed a saved page with its passage grants and closed the batch. Adventure Run acquired direct sources, discovered and opened two bounded passages, and closed its final batch through the shared observer. All three completed. Both displayed citations per context reopened through the ordinary UI with HTTP 200. The four bounded citation digests matched their durable excerpts. The Run reply did not establish the requested guardhouse event, so it qualifies the path and exact reopening only. [Serving deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48176227718)
 
-### 3. Finish with demolition and proof
+**Qualification closeout.** All three owned test chats were permanently deleted through Buddy. Each conversation and associated Turn was verified absent by exact ID. The disposable App fixture was removed. The remaining corpus and timing targets belong to the final proof below.
+
+<a id="3-finish-with-demolition-and-proof"></a>
+
+### 3. Finish with demolition and proof — next
+
+**Next PR.** Start from fetched `main` and trace ordinary source-required Sends through `PlanJevDriver` and `run_retrieval_loop` to writer admission. Build and both Adventure contexts already construct the shared driver. Use the call trace to locate one remaining duplicate orchestration responsibility or obsolete fallback, then remove it and its callers in one PR. Compare the fixed writer-off packet, ordered citations and App operation counts against the pinned starting tree. Keep the recovery and shared-cap checks and verify the changed path through ordinary Sends. Run the registered cohort after the final deletions.
 
 **Demolition is measured on the final tree.** Pin the starting and final SHAs. Trace each ordinary caller from submit through writer admission. Record the old symbols, their replacements, removed callers and remaining exceptions with reasons. Inspect PlanJevHarness, PlayJevHarness, Build orchestration, PlanJevDriver and native_retrieval_runtime by responsibility. Require one reachable retrieval loop, zero competing surface schedulers, zero legacy fallback branches for ordinary turns and zero duplicate catalog or full-prefix passes. Remove dead code, temporary switches and obsolete tests. Report net runtime lines and operation counts alongside the call paths. Renaming a wrapper earns no deletion credit.
 
