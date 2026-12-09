@@ -470,6 +470,7 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
     replay = bool(stored)
     if replay and stored != [authorization]:
         raise ApplicationStateConflictError("Native writer authorization changed on replay")
+    fresh_packet_proof = None
     if replay:
         updated = current.execution
     else:
@@ -478,9 +479,10 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
                 for event in current.execution.events):
             raise ApplicationStateConflictError("Native writer input requires atomic admission")
         with storage_phase("native_writer_rules_prepare"):
-            _body, _frame, outputs, supports = packet_input_records(current.execution, prepared_request_json,
+            fresh_packet_proof = packet_input_records(current.execution, prepared_request_json,
                 expected_envelope_sha256=authorization.envelope_sha256,
                 allow_build=isinstance(graph_execution.policy.action, NativeBuildActionV1))
+            _, _, outputs, supports = fresh_packet_proof
             scope = current.execution.scope
             auth = RulesProviderAuthorizedV1(kind='provider_authorized',event_id=uuid4(),
                 sequence=len(current.execution.events),execution_id=scope.execution_id,
@@ -505,7 +507,8 @@ def admit_native_writer_input_locked(conn, turn, graph_execution, authorization,
             idempotency_key=turn.idempotency_key,submitted_intent_fingerprint=turn.submitted_intent_fingerprint_v2,
             world_id=turn.world_id,conversation_id=turn.conversation_id,turn_id=turn.turn_id,attempt=turn.attempt,
             provenance=turn.provenance,work_proof=work_proof,play_context_receipt=turn.play_context_receipt,
-            allow_retained_format=replay, admitted_prefix=None if replay else admitted_prefix)
+            allow_retained_format=replay, admitted_prefix=None if replay else admitted_prefix,
+            fresh_packet_proof=fresh_packet_proof)
     if replay:
         return graph_execution, False, current
     with storage_phase("native_writer_rules_persist"):

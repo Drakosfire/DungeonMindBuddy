@@ -276,11 +276,14 @@ def raw_request(case):
     )
 
 
-def run_writer(case, *, timeout=False):
+def run_writer(case, *, timeout=False, change_input=None):
     async def authorize(prepared):
         case.prepared = prepared
-        case.auth = writer_auth(case, prepared.body.decode(), UUID(prepared.attempt_id))
-        assert admit(case, prepared.body.decode(), case.auth)
+        raw = prepared.body.decode()
+        case.auth = writer_auth(case, raw, UUID(prepared.attempt_id))
+        if change_input is not None:
+            raw, case.auth = change_input(raw, case.auth)
+        assert admit(case, raw, case.auth)
         return True
 
     async def record(event):
@@ -386,6 +389,8 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
 
     case = prepared_case(application_state_dsn, used=used)
     bindings = []
+    proofs = []
+    prove = rules_authority_plan_packet.packet_input_records
     verify = rules_authority_plan_packet._verify_bound_native_rules_packet_input
     bind = native_writer._validate_writer_binding
     admit_locked = rules_authority_store.admit_native_writer_input_locked
@@ -400,10 +405,15 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
             kwargs["admitted_prefix"] = prefix.model_copy(update={"events": prefix.events[:-1]})
         return verify(*args, **kwargs)
 
+    def record_proof(execution, raw, **kwargs):
+        proofs.append(raw.encode())
+        return prove(execution, raw, **kwargs)
+
     def record_locked_admission(*args, **kwargs):
         with monkeypatch.context() as patch:
             patch.setattr(native_writer, "_validate_writer_binding", record_binding)
             patch.setattr(rules_authority_plan_packet, "_verify_bound_native_rules_packet_input", verify_prefix)
+            patch.setattr(rules_authority_plan_packet, "packet_input_records", record_proof)
             return admit_locked(*args, **kwargs)
 
     monkeypatch.setattr(rules_authority_store, "admit_native_writer_input_locked", record_locked_admission)
@@ -411,6 +421,7 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
     with observe_storage(intervals=intervals):
         run_writer(case)
     assert bindings == ([True] if prefix_matches else [True, False])
+    assert proofs == [case.prepared.body]
     writer_phases = [(name, failed) for name, _, _, failed in intervals.rows
                      if name.startswith("native_writer_")]
     assert writer_phases == [(name, False) for name in (
@@ -427,10 +438,25 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
         == included[0].provider_attempt_id
         == case.auth.provider_attempt_id
     )
+    if used:
+        prepared = case.delivery.prepared
+        wire = json.loads(case.writer_calls[0].content)
+        rules_frame = json.loads(wire["input"][1]["content"])
+        assert rules_frame == json.loads(canonical_bytes(case.rule_frame))
+        assert rules_frame["supports"]
+        assert all(row["excerpt_text"] for row in rules_frame["supports"])
+        assert auths[0].declared_support_refs == included[0].support_refs == prepared.observation.support_refs
+        [output] = included[0].matched_outputs
+        assert auths[0].matched_outputs == (output,)
+        assert (output.call_id, output.packet_sha256) == (
+            prepared.observation.call_id, prepared.observation.packet_sha256,
+        )
     before = snapshot(case)
     bindings.clear()
+    proofs.clear()
     assert not admit(case, case.prepared.body.decode(), case.auth)
     assert bindings == [True, False]
+    assert proofs == [case.prepared.body]
     assert snapshot(case) == before and len(case.writer_calls) == 1
     assert (
         AgentConversationService().inspect_turn(
@@ -450,6 +476,28 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
             expected_ledger_revision=owner.revision,
             event=event,
         )
+    assert snapshot(case) == before
+
+
+@pytest.mark.parametrize("mutation", ["request_bytes", "rules_excerpt"])
+def test_actual_sdk_refuses_tampered_rules_writer_input(application_state_dsn, mutation):
+    case = prepared_case(application_state_dsn, used=True)
+    before = snapshot(case)
+
+    def change_input(raw, auth):
+        if mutation == "request_bytes":
+            return raw + " ", auth
+        body = json.loads(raw)
+        message = body["input"][1]
+        frame = json.loads(message["content"])
+        frame["supports"][0]["excerpt_text"] = "Substituted Rules evidence."
+        message["content"] = json.dumps(frame)
+        changed = json.dumps(body, ensure_ascii=False)
+        return changed, writer_auth(case, changed, auth.provider_attempt_id)
+
+    with pytest.raises(GenerationEngineError):
+        run_writer(case, change_input=change_input)
+    assert not case.writer_calls
     assert snapshot(case) == before
 
 

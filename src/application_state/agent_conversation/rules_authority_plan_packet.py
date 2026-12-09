@@ -292,14 +292,14 @@ def verify_native_rules_packet_input(execution, receipt, graph_execution, prepar
 
     receipt, graph_execution = _validate_writer_binding(receipt, graph_execution)
     return _verify_bound_native_rules_packet_input(
-        execution, receipt, graph_execution, prepared_request_json, **identity)
+        execution, receipt, graph_execution, prepared_request_json, fresh_packet_proof=None, **identity)
 
 
 def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution, prepared_request_json, *,
                                             provider_attempt_id, expected_envelope_sha256, idempotency_key,
                                             submitted_intent_fingerprint, world_id, conversation_id, turn_id, attempt,
                                             provenance, work_proof, play_context_receipt=None, allow_retained_format=False,
-                                            admitted_prefix=None):
+                                            fresh_packet_proof, admitted_prefix=None):
     """Shared record proof; actual locked consumer identity remains mandatory.
 
     No synthetic Turn and no new Rules event family. The generic Rules ledger
@@ -337,8 +337,12 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
             or expected_envelope_sha256 != writer.envelope_sha256):
         raise ValueError('Shared Rules scope differs from its actual native submission')
     auth, included = validate_native_packet_writer(execution,provider_attempt_id)
-    body, frame, outputs, supports = packet_input_records(execution,prepared_request_json,
-        expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1))
+    # Fresh locked admission only appends the writer declarations after proving
+    # the exact request. Recovery and readback prove it against committed state.
+    if fresh_packet_proof is None:
+        fresh_packet_proof = packet_input_records(execution,prepared_request_json,
+            expected_envelope_sha256=expected_envelope_sha256,allow_build=isinstance(action,NativeBuildActionV1))
+    body, frame, outputs, supports = fresh_packet_proof
     from .build_intentional_response import placement_question, selected_action
     selected=selected_action(graph_execution) if isinstance(action,NativeBuildActionV1) else None
     operation=selected.operation if selected is not None else None
