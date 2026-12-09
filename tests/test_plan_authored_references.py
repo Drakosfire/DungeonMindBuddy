@@ -129,7 +129,7 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
                 service.read_plan_saved_pages_with_passages(*args, **(fields | {'requests': requests[::-1]}))
         return acquire(adapter, pointers, selection, following_handles)
 
-    def inspect_granted_passages(navigator, handles, *, admitted_passages=()):
+    def inspect_granted_passages(navigator, handles, *, admitted_passages=(), **fields):
         if admitted_passages:
             turn = navigator.adapter.fence.turn
             stored = AgentConversationService().inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
@@ -142,10 +142,22 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
                 assert conn.execute('SELECT turn_id FROM agent.turn WHERE turn_id=%s FOR UPDATE NOWAIT',
                     (stored.turn_id,)).fetchone() == (stored.turn_id,)
             issued_with_pages.extend(admitted_passages)
+            selection = fields['admitted_selection']
+            stale = selection.model_copy(update={'event_id': uuid4()})
             altered = admitted_passages[0].model_copy(update={'event_id': uuid4()})
-            with pytest.raises(ValueError, match='unresolved durable grant'):
-                select(navigator, handles, admitted_passages=(altered, *admitted_passages[1:]))
-        return select(navigator, handles, admitted_passages=admitted_passages)
+            with monkeypatch.context() as fresh:
+                fresh.setattr(NativeBodyNavigation, 'offered',
+                    lambda *_args, **_kwargs: pytest.fail('An acknowledged source batch rebuilt its offers'))
+                with pytest.raises(ValueError, match='unresolved durable grant'):
+                    select(navigator, handles, admitted_passages=(altered, *admitted_passages[1:]), **fields)
+                with pytest.raises(ValueError, match='current acknowledged selection'):
+                    select(navigator, handles, admitted_passages=admitted_passages,
+                        **(fields | {'admitted_selection': stale}))
+                with pytest.raises(ValueError, match='current acknowledged selection'):
+                    select(navigator, (*handles, 'native-body:unselected:section'),
+                        admitted_passages=admitted_passages, **fields)
+                return select(navigator, handles, admitted_passages=admitted_passages, **fields)
+        return select(navigator, handles, admitted_passages=admitted_passages, **fields)
 
     monkeypatch.setattr(NativeBodyNavigation, 'select', inspect_granted_passages)
     monkeypatch.setattr(build_related_pages, 'acquire_plan_pages_with_passages', check_admission)
@@ -175,11 +187,11 @@ def test_plan_interruption_after_page_commit_keeps_the_grant_without_reopening(
     select = NativeBodyNavigation.select
     pending = []
 
-    def interrupt_before_source(navigator, handles, *, admitted_passages=()):
+    def interrupt_before_source(navigator, handles, *, admitted_passages=(), **fields):
         if admitted_passages:
             pending.extend(admitted_passages)
             raise RuntimeError('Interrupted after combined page and source admission')
-        return select(navigator, handles)
+        return select(navigator, handles, **fields)
 
     monkeypatch.setattr(NativeBodyNavigation, 'select', interrupt_before_source)
     failed = _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None,

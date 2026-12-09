@@ -578,7 +578,10 @@ def test_mixed_selection_closes_objects_before_passages_native_and_rules(plan_ad
     before_rules = ('native-body:first:section', 'native-body:second:section')
     after_rules = ('native-body:third:section',)
     native = tuple(RetrievalCandidate(handle=h, label=h, kind='Source') for h in (*before_rules, *after_rules))
-    def select(handles):
+    def select(handles, *, admitted_selection=None):
+        assert (admitted_selection is not None) == current_corpus
+        if admitted_selection is not None:
+            assert set(handles) <= set(admitted_selection.selected_handles)
         outside(tuple(handles))
 
     def unavailable(_):

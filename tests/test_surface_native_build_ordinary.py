@@ -4372,7 +4372,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         conclusion, = conclusions
         assert last_selection.event_id == conclusion.selection_event_id
         assert last_selection.operation == "select_candidates"
-        assert offer_checks_before_read == [last_selection.event_id]
+        assert not offer_checks_before_read
     else:
         assert not conclusions and not settlements
         assert last_selection.operation == "finish_retrieval"

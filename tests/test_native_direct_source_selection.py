@@ -2052,10 +2052,12 @@ def test_ordinary_direct_recaps_share_passage_read_and_reopen_citations(
     from dungeonmind.domain.errors import PersistenceIntegrityError, PersistenceUnavailableError
     from application_state.agent_conversation.plan_jev_decision import current_selection
     from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
-    from apps.live_control_server.services import native_source_display
+    from apps.live_control_server.services import build_related_pages, native_source_display
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     monkeypatch.setenv('DMB_SHARED_RETRIEVAL_SAVED_PAGES', '1')
+    # This fixture selects a direct recap batch from a World without related saved pages.
+    monkeypatch.setattr(build_related_pages, 'discover', lambda _request: ())
     detail = (' The repairs were careful and durable, and the group examined the work afterward.'
               if outcome == 'wide-passage' else '')
     bodies = (
