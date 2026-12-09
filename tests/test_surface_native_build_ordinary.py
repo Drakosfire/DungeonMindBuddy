@@ -4984,11 +4984,22 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
     assert len(case.writer.calls) == 1
     assert sum(event.kind == ("build_authored_reference_read_v3" if attachment == "object"
                                else "native_authored_source_read_v1") for event in events) == 1
-    claim = getattr(case.turn.completion, "native_assertion_citations" if attachment == "object" else "native_body_citations")
-    assert claim
+    citations = getattr(case.turn.completion, "native_assertion_citations" if attachment == "object" else "native_body_citations")
+    assert citations
     route = "native-assertion-sources" if attachment == "object" else "native-body-excerpts"
-    opened = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/{route}/0")
-    assert opened.status_code == 200, opened.text
+    for index, citation in enumerate(citations):
+        opened = case.client.get(f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/{route}/{index}")
+        assert opened.status_code == 200, opened.text
+        payload = opened.json()
+        actual = sha256(payload["content"].encode()).hexdigest()
+        if attachment == "object":
+            read = next(event for event in events if event.event_id == citation.read_event_id)
+            span, = [span for record in read.assertion_reads if record.assertion.assertion_id == citation.assertion_id
+                     for span in record.spans if span.evidence_ref_id == citation.evidence_ref_id]
+            assert payload["citation"] == citation.model_dump(mode="json")
+            assert actual == span.span_sha256
+        else:
+            assert actual == citation.excerpt_sha256
 
 
 @pytest.mark.parametrize("outcome", ["resume", "revoked", "stale", "ambiguous"])
