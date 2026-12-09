@@ -103,6 +103,8 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
 
     from application_state.agent_conversation import AgentConversationService
     from application_state.agent_conversation.build_related_pages import RelatedPageRead
+    from application_state.agent_conversation.native_execution import NATIVE_PLAN_OPENING_SELECTION_TYPES
+    from application_state.agent_conversation.native_plan_assertions import NativePlanAssertionReadObservedV1
     from application_state.content import pages
     from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
     from apps.live_control_server.services import agent_turn_trace, build_related_pages
@@ -115,6 +117,13 @@ def test_ordinary_plan_batches_pages_selected_with_graph_and_source(
     def check_admission(adapter, pointers, selection, following_handles):
         pointers = tuple(pointers)
         current = adapter.fence.turn
+        events = current.graph_context_execution.events
+        opening, = (event for event in events if type(event) in NATIVE_PLAN_OPENING_SELECTION_TYPES)
+        assert opening.post_read_plan == 'review_after_reads'
+        assert opening.sequence < selection.sequence
+        assert any(isinstance(event, NativePlanAssertionReadObservedV1) and event.reads
+                   for event in events[opening.sequence + 1:selection.sequence])
+        assert all(handle not in opening.selected_handles for handle in following_handles)
         requests = tuple((page.document_id, uuid4(), uuid4()) for page in pointers)
         service = AgentConversationService()
         args = (current.world_id, current.conversation_id, current.turn_id)

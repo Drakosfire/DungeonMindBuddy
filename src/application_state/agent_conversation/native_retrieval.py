@@ -101,13 +101,15 @@ def play_read_batch_enabled(execution, *, before_sequence=None):
 
 
 class NativeReadBatchConcludedV1(t.StrictModel):
-    """APP fulfillment of a real prospective plan, not a provider response."""
+    """APP conclusion over a settled selection, never a provider response."""
     kind: Literal['native_read_batch_concluded_v1'] = 'native_read_batch_concluded_v1'
     event_id: UUID
     sequence: int = Field(ge=0, strict=True)
     selection_event_id: UUID
     read_event_ids: tuple[UUID, ...]
     exhausted_continuation: Literal[True] | None = Field(
+        default=None, exclude_if=lambda value: value is None)
+    stop_reason: Literal["exhausted", "no_progress"] | None = Field(
         default=None, exclude_if=lambda value: value is None)
 
 
@@ -626,15 +628,19 @@ def validate_decision_phases(execution):
             # this phase owner checks the actual controller intent and order.
             if (retrieval_finished or writer is not None or pending_sources
                     or pending_author_nodes or pending_author_sources
-                    or type(selected) not in prospective_selection_types()
-                    or selected.operation != 'select_candidates'
+                    or selected is None
                     or selected.event_id != event.selection_event_id
-                    or (event.exhausted_continuation is True and (
-                        type(selected) is not NativeRetrievalSelectedV2
-                        or selected.exhausted_continuation_offer is not True))
-                    or selected.post_read_plan != (
-                        'review_after_reads' if event.exhausted_continuation
-                        else 'finish_if_selected_reads_succeed')):
+                    or (event.stop_reason is not None and (
+                        event.exhausted_continuation is not None or type(selected) not in native_selection_types()))
+                    or (event.stop_reason is None and (
+                        type(selected) not in prospective_selection_types()
+                        or selected.operation != 'select_candidates'
+                        or (event.exhausted_continuation is True and (
+                            type(selected) is not NativeRetrievalSelectedV2
+                            or selected.exhausted_continuation_offer is not True))
+                        or selected.post_read_plan != (
+                            'review_after_reads' if event.exhausted_continuation
+                            else 'finish_if_selected_reads_succeed')))):
                 raise ValueError('Read batch conclusion lacks its active prospective plan')
             retrieval_finished = True
             continue

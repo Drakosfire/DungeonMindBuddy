@@ -1066,10 +1066,10 @@ class PlanJevDriver:
                     handle=handle, label=page.title, kind='Saved authored Worldbuilding page'))
             if rules is not None:
                 (reviewed if rules.selected else candidates).append(rules_candidate())
-            return dict(candidates=candidates, dialogue=self.dialogue,
+            return selected, dict(candidates=candidates, dialogue=self.dialogue,
                 examined_candidates=reviewed, allowed_operations=('select_candidates', 'finish_retrieval'))
 
-    async def run(self, *, transport=None, api_key=None, observe_round=None):
+    async def run(self, *, transport=None, api_key=None, observe_round=None, opening=None):
         trace = getattr(self.adapter, "trace", None)
         measure_host = getattr(trace, "measure_host_work", nullcontext)
         preflight_view = None
@@ -1091,35 +1091,45 @@ class PlanJevDriver:
                     raise ValueError('Question-only work cannot carry an active retrieval dispatch')
                 self.finished = True
                 return self.proof()
+            if opening is not None:
+                with measure_host("plan_opening_selection_apply"):
+                    self.apply_opening(opening)
             if self.finished:
                 return self.proof()
-            from .native_retrieval_runtime import run_retrieval_loop
+            from .native_retrieval_runtime import continue_after_selection, run_retrieval_loop
 
         measure = getattr(trace, "phase_before_first_jev", nullcontext)
+        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
 
         def advance(previous):
             nonlocal preflight_view
+            prior = previous if previous is not None else opening
             if self.settled_build:
                 with trace.measure_host_work("settled_retrieval_pass") if trace is not None else nullcontext():
-                    arguments = self._advance_settled_build(previous, source_view=preflight_view)
+                    pending_round = self._advance_settled_build(previous, source_view=preflight_view)
                 preflight_view = None
-                if arguments is None:
+                if pending_round is None:
                     self.finished = True
                     return None
+                selected, arguments = pending_round
             else:
                 if previous is not None:
                     with trace.measure_host_work("retrieval_selection_apply") if trace is not None else nullcontext():
                         self.apply(previous)
                 if self.finished:
                     return None
+                selected = prior.selection_event if prior is not None else None
             with trace.measure_host_work("retrieval_candidate_preparation") if trace is not None else nullcontext():
                 with measure("native_first_jev_candidate_preparation"):
                     if not self.settled_build:
                         arguments = self.decision_arguments()
+                    with measure_interval("native_retrieval_schedule"):
+                        if not continue_after_selection(self.adapter, selected, arguments,
+                                                        prior_offer=prior.parent if prior is not None else None):
+                            self.finished = True
+                            return None
                     self.current = PlanJevDispatch(self.adapter, **arguments)
             return self.current
-
-        measure_interval = getattr(trace, "measure_retrieval_interval", nullcontext)
 
         async def dispatch(current, client):
             if observe_round is not None:

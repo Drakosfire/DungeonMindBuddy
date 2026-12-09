@@ -638,6 +638,38 @@ def test_acknowledged_batch_opens_search_once_before_graph_grant(monkeypatch):
     assert order == [((search,), True, False), 'graph grant', (passages, False, True), 'close']
 
 
+def test_shared_schedule_stops_repeated_offer_without_new_evidence(monkeypatch):
+    from types import SimpleNamespace
+
+    from application_state.agent_conversation.native_execution import SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import NativeRetrievalSelectedV2
+    from apps.live_control_server.services import native_retrieval_runtime
+
+    same = SimpleNamespace(handle="native-body:source:same")
+    fresh = SimpleNamespace(handle="native-body:source:second")
+    selection = NativeRetrievalSelectedV2.model_construct(event_id=uuid4(), sequence=0,
+        operation="select_candidates", selected_handles=(same.handle,))
+    execution = SurfaceNativeExecutionV1.model_construct(events=(selection,))
+    adapter = SimpleNamespace(fence=SimpleNamespace(turn=SimpleNamespace(graph_context_execution=execution)))
+    operations = ("select_candidates", "finish_retrieval")
+    first_offer = SimpleNamespace(candidates=(same,), allowed_operations=operations)
+    concluded = []
+
+    def close(current, event_id, *, stop_reason):
+        assert current is adapter and event_id == selection.event_id
+        concluded.append(stop_reason)
+        return True
+
+    monkeypatch.setattr(native_retrieval_runtime, "conclude_final_batch", close)
+    schedule = native_retrieval_runtime.continue_after_selection
+    arguments = dict(candidates=(same, fresh), allowed_operations=operations)
+    assert schedule(adapter, selection, arguments, prior_offer=first_offer)
+    assert not concluded
+    arguments["candidates"] = (same,)
+    assert not schedule(adapter, selection, arguments, prior_offer=first_offer)
+    assert concluded == ["no_progress"]
+
+
 class SubjectDecisions(Decisions):
     async def handle_async_request(self, request):
         body = json.loads(request.content)

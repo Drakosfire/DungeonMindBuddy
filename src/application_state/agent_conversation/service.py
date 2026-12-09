@@ -3585,7 +3585,8 @@ class AgentConversationService:
 
     def conclude_native_read_batch(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, selection_event_id,
-            exhausted_continuation=None, authorize_current_access=None, checkpoint_handoff=None, runtime_view=None):
+            exhausted_continuation=None, stop_reason=None, authorize_current_access=None,
+            checkpoint_handoff=None, runtime_view=None):
         from .native_batch_completion import conclude_selected_batch
         if authorize_current_access is not None and exhausted_continuation is not None:
             raise ApplicationStateValidationError('Build closure requires its selected batch proof')
@@ -3594,7 +3595,7 @@ class AgentConversationService:
             authorize_current_access=authorize_current_access, checkpoint_handoff=checkpoint_handoff,
             runtime_view=runtime_view,
             producer=conclude_selected_batch, event_id=event_id, selection_event_id=selection_event_id,
-            exhausted_continuation=exhausted_continuation)
+            exhausted_continuation=exhausted_continuation, **({"stop_reason": stop_reason} if stop_reason else {}))
 
     def authorize_initial_native_source_search(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, event_id, authorize_current_access=None,

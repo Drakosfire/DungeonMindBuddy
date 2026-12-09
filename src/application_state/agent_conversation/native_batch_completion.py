@@ -14,8 +14,11 @@ _SOURCE_BODY_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-d
 
 
 def selected_read_closure(receipt, execution, selection_event_id, *, before_sequence=None,
-                          exhausted_continuation=None):
-    """Require the real controller's prospective finish plan."""
+                          exhausted_continuation=None, stop_reason=None):
+    """Prove the reads for a prospective finish or a settled scheduler stop."""
+    if stop_reason is not None:
+        return stopped_round_reads(execution, selection_event_id, before_sequence=before_sequence,
+                                   stop_reason=stop_reason) if exhausted_continuation is None else None
     if exhausted_continuation:
         from .native_retrieval import NativeRetrievalSelectedV2
 
@@ -28,6 +31,39 @@ def selected_read_closure(receipt, execution, selection_event_id, *, before_sequ
     plan = 'review_after_reads' if exhausted_continuation else 'finish_if_selected_reads_succeed'
     return _settled_read_batch(receipt, execution, selection_event_id,
         before_sequence=before_sequence, required_plan=plan)
+
+
+def round_read_ids(events):
+    """Only successful durable reads can appear as evidence in a host stop."""
+    from .build_related_pages import RelatedPageRead
+    from .build_saved_statblock import BuildSavedStatblockReadV1
+
+    return tuple(sorted((e.event_id for e in events if (
+        isinstance(e, (RelatedPageRead, BuildSavedStatblockReadV1, t.ValidatedBuildSectionReadV1,
+                       t.ValidatedSourceReadEventV2))
+        or isinstance(e, t.NativeBodyReadObservedV1) and e.excerpt is not None
+        or isinstance(e, (t.NativePlanStatementReadObservedV1, t.NativePlanAssertionReadObservedV1)) and e.reads
+    )), key=str))
+
+
+def stopped_round_reads(execution, selection_event_id, *, before_sequence, stop_reason):
+    """Bind the host stop to the last acknowledged native round and its exact outputs."""
+    from .native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
+    from .native_retrieval import native_selection_types
+
+    if (stop_reason not in {"exhausted", "no_progress"}
+            or type(execution) not in (BuildPendingExecutionV1, SurfaceNativeExecutionV1)):
+        return None
+    events = execution.events if before_sequence is None else execution.events[:before_sequence]
+    selection = next((e for e in reversed(events) if type(e) in native_selection_types()), None)
+    if (selection is None or selection.event_id != selection_event_id
+            or selection.operation not in {"select_candidates", "discover_more"}):
+        return None
+    after = events[selection.sequence + 1:]
+    if any(isinstance(e, (t.ProviderAttemptAuthorizedEventV1, NativeReadBatchConcludedV1)) for e in after):
+        return None
+    reads = round_read_ids(after)
+    return reads if stop_reason == "exhausted" or not reads else None
 
 
 def terminal_passage_closure(receipt, execution, observations):
@@ -215,28 +251,29 @@ def _settled_read_batch(receipt, execution, selection_event_id, *, before_sequen
     return tuple(sorted(reads, key=str)) if reads else None
 
 
-def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_continuation=None):
+def conclude_selected_batch(turn, *, event_id, selection_event_id, exhausted_continuation=None, stop_reason=None):
     from .native_retrieval import owner
     with storage_phase("native_batch_owner_binding"):
         receipt, execution = owner(turn)
     return _conclude_owned_selected_batch(receipt, execution, event_id=event_id,
-        selection_event_id=selection_event_id, exhausted_continuation=exhausted_continuation)
+        selection_event_id=selection_event_id, exhausted_continuation=exhausted_continuation, stop_reason=stop_reason)
 
 
-def _conclude_owned_selected_batch(receipt, execution, *, event_id, selection_event_id, exhausted_continuation=None):
+def _conclude_owned_selected_batch(receipt, execution, *, event_id, selection_event_id, exhausted_continuation=None,
+                                   stop_reason=None):
     """Prove closure against the caller's already admitted execution prefix."""
     prior = next((e for e in execution.events if e.event_id == event_id), None)
     if prior is not None:
         if (type(prior) is not NativeReadBatchConcludedV1
                 or prior.selection_event_id != selection_event_id
-                or prior.exhausted_continuation != exhausted_continuation):
+                or prior.exhausted_continuation != exhausted_continuation or prior.stop_reason != stop_reason):
             raise ValueError('Read-batch conclusion replay changed identity')
         return prior
     with storage_phase("native_batch_read_proof"):
         reads = selected_read_closure(receipt, execution, selection_event_id,
-            exhausted_continuation=exhausted_continuation)
+            exhausted_continuation=exhausted_continuation, stop_reason=stop_reason)
         if reads is None:
-            raise ValueError('Selected read batch has no proven prospective completion')
+            raise ValueError('Selected read batch has no proven conclusion')
         return NativeReadBatchConcludedV1(event_id=event_id, sequence=len(execution.events),
             selection_event_id=selection_event_id, read_event_ids=reads,
-            exhausted_continuation=exhausted_continuation)
+            exhausted_continuation=exhausted_continuation, stop_reason=stop_reason)

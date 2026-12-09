@@ -5,13 +5,135 @@ from functools import partial
 from itertools import groupby
 from uuid import uuid4
 
-from application_state.agent_conversation.native_batch_completion import selected_read_closure
+from application_state.agent_conversation.native_batch_completion import round_read_ids, selected_read_closure
 from application_state.agent_conversation.native_execution import uses_build_source_observation
 from application_state.agent_conversation.native_retrieval import NativeReadBatchConcludedV1
 from .agent_turn_trace import observe_claim_lock_waits
 
 
 CORPUS_READ_PREFIXES = ('native-direct-source:', 'native-body:', 'native-full-document:', 'native-corpus-search:')
+
+
+def prepare_retrieval_start(adapter, *, placement_unresolved=False):
+    """Use the surface's admitted work to skip or prepare source-required retrieval."""
+    execution = adapter._broker_execution()
+    surface = execution.policy.action.surface_id
+    if surface == "plan":
+        from application_state.agent_conversation.native_plan_opening import anchored_discussion
+
+        return anchored_discussion(execution)
+    if surface != "build":
+        return None
+    from application_state.agent_conversation.build_source_free import (
+        pending_source_free_terminal, shared_explicit_anchored_work,
+    )
+    from application_state.agent_conversation.writer_evidence_selection import native_work_terminal
+
+    if pending_source_free_terminal(execution) is None:
+        from .build_pending_app_pages import discover_pending_app_pages
+        from .build_pending_retained import admit_pending_conversation
+        from .build_pending_source import prepare_pending_native_source
+
+        admit_pending_conversation(adapter)
+        discover_pending_app_pages(adapter)
+        prepare_pending_native_source(adapter)
+    trace = getattr(adapter, "trace", None)
+    measure = getattr(trace, "measure_host_work", nullcontext)
+    with measure("build_retrieval_terminal"):
+        terminal = native_work_terminal(adapter.turn)
+        execution = adapter._broker_execution()
+        if terminal is None and shared_explicit_anchored_work(execution) is not None:
+            raise ValueError("Anchored Build requires the exact admitted draft and attached references")
+    if terminal is None and not placement_unresolved and not uses_build_source_observation(execution):
+        from .build_pending_app_pages import discover_explicit_app_pages
+
+        discover_explicit_app_pages(adapter)
+    return terminal
+
+
+def prepare_plan_scope(adapter, intent, *, prepare_graph, decide_graph_need):
+    """Prepare only the Graph and source scope admitted by the Plan opening."""
+    from application_state.agent_conversation.build_related_pages import PagePointer, PlanPageCatalogObservedV1
+    from application_state.agent_conversation.native_context import NativePlanSourcePendingV1
+    from application_state.agent_conversation.native_plan_graph_need import (
+        NativePlanGraphNeedObservedV1, NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1,
+    )
+    from application_state.agent_conversation.native_retrieval import NativePlanGraphNeedAuthorizedV1
+    from .agent_turn_service import AgentTurnServiceError, _require_fresh_execution_append
+    from .build_related_pages import discover
+    from .plan_graph_need_dispatch import settle_graph_need
+
+    scope = intent.scope_observation
+    events = adapter.fence.turn.graph_context_execution.events
+    observed = next((e for e in events if type(e) is NativePlanGraphNeedObservedV1), None)
+    if observed is None:
+        if any(type(e) is NativePlanGraphNeedAuthorizedV1 for e in events):
+            raise AgentTurnServiceError('The earlier Graph decision has an uncertain outcome and cannot be repeated.',
+                code='plan_graph_need_outcome_uncertain', status_code=409, provider_dispatched=False)
+        if scope.requested_work != 'clarify' and scope.source_use not in {
+                'conversation_only', 'uncertain', 'saved_page_only'}:
+            observed = decide_graph_need()
+    if observed is None:
+        adapter.native_query_context = adapter.native_query = None
+    else:
+        if observed.choice == 'uncertain':
+            adapter.turn = adapter.fence.finish_shared_opening()
+        prepare_corpus = (type(adapter.native_source_authority) is NativePlanSourcePendingV1
+                          and scope.source_use == 'source_needed')
+        clarification = settle_graph_need(adapter, observed, prepare_graph=prepare_graph,
+                                          prepare_corpus=prepare_corpus)
+        if clarification is not None:
+            return clarification
+    saved_page_only = scope.requested_work != 'clarify' and scope.source_use == 'saved_page_only'
+    if saved_page_only or (observed is not None and (
+            observed.choice == 'require_graph' or scope.source_use == 'source_needed')):
+        execution = adapter.fence.turn.graph_context_execution
+        if (execution.policy.action.related_page_catalog is None
+                and not any(type(e) is PlanPageCatalogObservedV1 for e in execution.events)):
+            source_decision = intent
+            if not saved_page_only:
+                source_decision, = (e for e in execution.events
+                    if type(e) in (NativePlanGraphQueryClosedV1, NativePlanGraphQuerySettledV1))
+            event = PlanPageCatalogObservedV1(
+                event_id=uuid4(), sequence=len(execution.events), source_decision_event_id=source_decision.event_id,
+                pages=tuple(PagePointer.model_validate(row) for row in discover(adapter.request)),
+            )
+            adapter.turn = _require_fresh_execution_append(
+                adapter.fence.append('record_plan_page_catalog', 'event', event))
+    adapter.turn = adapter.fence.finish_shared_opening()
+    return None
+
+
+def _eligible_moves(candidates, operations):
+    from application_state.agent_conversation.native_source_keywords import KEYWORD_PREFIX
+
+    return {row.handle for row in candidates if not row.handle.startswith(KEYWORD_PREFIX)}, "discover_more" in operations
+
+
+def continue_after_selection(adapter, selection, arguments, *, prior_offer=None):
+    """Resolve an outstanding read plan against the current, untried offer."""
+    from application_state.agent_conversation.native_execution import BuildPendingExecutionV1, SurfaceNativeExecutionV1
+    from application_state.agent_conversation.native_retrieval import native_selection_types
+
+    if type(selection) not in native_selection_types():
+        return True
+    execution = adapter.fence.turn.graph_context_execution
+    if type(execution) not in (BuildPendingExecutionV1, SurfaceNativeExecutionV1):
+        return True
+    candidates, discovery = _eligible_moves(arguments["candidates"], arguments["allowed_operations"])
+    reason = None
+    if prior_offer is not None:
+        previous, previous_discovery = _eligible_moves(prior_offer.candidates, prior_offer.allowed_operations)
+        if ((candidates or discovery) and (candidates, discovery) == (previous, previous_discovery)
+                and not round_read_ids(execution.events[selection.sequence + 1:])):
+            reason = "no_progress"
+    if reason is None and not (candidates or discovery):
+        reason = "exhausted"
+    if reason is None:
+        return True
+    if not conclude_final_batch(adapter, selection.event_id, stop_reason=reason):
+        raise ValueError("Retrieval stop requires its acknowledged native selection")
+    return False
 
 
 def selected_corpus_batches(handles, offered):
@@ -74,7 +196,7 @@ def apply_acknowledged_reads(adapter, selection, corpus_handles, *, acquire_corp
         return conclude_final_batch(adapter, selection.event_id)
 
 
-def conclude_final_batch(adapter, selection_event_id):
+def conclude_final_batch(adapter, selection_event_id, *, stop_reason=None):
     """Commit the shared closure proof using the surface's existing claim owner."""
     trace = getattr(adapter, "trace", None)
     measure = getattr(trace, "measure_retrieval_interval", nullcontext)
@@ -88,10 +210,12 @@ def conclude_final_batch(adapter, selection_event_id):
     # App proves closure again against its locked owner before committing.
     with measure("native_batch_closure_proof"):
         pending_build = uses_build_source_observation(execution)
-        if selected_read_closure(receipt, execution, selection_event_id) is None:
+        if selected_read_closure(receipt, execution, selection_event_id, stop_reason=stop_reason) is None:
             return False
 
     fields = dict(event_id=uuid4(), selection_event_id=selection_event_id)
+    if stop_reason is not None:
+        fields["stop_reason"] = stop_reason
     if pending_build:
         fields['authorize_current_access'] = adapter.pending_build_access
     with observe_claim_lock_waits(trace, "native_batch_closure_claim_wait"):

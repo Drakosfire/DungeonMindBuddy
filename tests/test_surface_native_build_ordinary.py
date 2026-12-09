@@ -4955,6 +4955,47 @@ def test_explicit_reference_shared_page_citation_reopens_exactly(lane, tmp_path,
     assert opened.json()["markdown"] == read.markdown == "The linen inventory lists six towels."
 
 
+@pytest.mark.parametrize("finish_after_reads", [True, False])
+def test_shared_schedule_closes_the_last_saved_page_without_another_ballot(
+        lane, tmp_path, monkeypatch, finish_after_reads):
+    from apps.live_control_server.services import build_related_pages, native_graph_reads, plan_source_turn
+
+    monkeypatch.delenv('DMB_SELECTIVE_PREPARATION', raising=False)
+    monkeypatch.setattr(plan_source_turn, "prepare", lambda world_id, *_args, **_kwargs: (
+        None, t.NativeCorpusUnavailableV1(managed_world_id=world_id,
+            failure_code="native_source_head_unavailable"),
+    ))
+    monkeypatch.setattr(native_graph_reads, "prepare_query", lambda world_id, *_args, **_kwargs: (
+        None, t.NativePlanQueryUnavailableV1(managed_world_id=world_id,
+            reason="native_graph_head_unavailable"),
+    ))
+    discover = build_related_pages.discover
+    monkeypatch.setattr(build_related_pages, 'discover', lambda req: [
+        page for page in discover(req) if page['title'] == 'Optional lore'])
+
+    def send(client, world, body, _decisions):
+        body['build_authored_references'] = None
+        return client.post('/api/live/agent/turn', json=body)
+
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, False, False,
+        requested_work="discuss", source_need="source_lookup", read_optional_page=True,
+        cite_optional_page=True, finish_after_reads=finish_after_reads, capture_pending=True, dispatch=send,
+    )
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    selected = [event for event in events if type(event) is t.NativeRetrievalSelectedV2]
+    assert len(selected) == 1, [json.loads(call.content).get('state', {}).get('candidates')
+                                for call in case.decisions.calls if 'operation' in json.loads(call.content)['questions']]
+    selection = selected[0]
+    read, = (event for event in events if type(event) is t.RelatedPageRead)
+    conclusion, = (event for event in events if event.kind == "native_read_batch_concluded_v1")
+    assert conclusion.selection_event_id == selection.event_id
+    assert conclusion.read_event_ids == (read.event_id,)
+    assert conclusion.stop_reason == (None if finish_after_reads else "exhausted")
+    assert len(case.decisions.calls) == 2  # Work intent and one acquisition ballot.
+
+
 @pytest.mark.parametrize('editor_bound,recovery', [
     (True, None), (True, 'resume'), (True, 'stale'), (True, 'revoked'), (False, None),
 ])

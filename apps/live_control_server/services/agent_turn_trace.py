@@ -83,7 +83,9 @@ _WRITER_WORK_OPERATIONS = frozenset({
 _CLAIM_LOCK_WAIT_OPERATIONS = frozenset({
     "sdk_entry_claim_lock_wait", "prompt_capture_claim_lock_wait", "native_batch_closure_claim_wait",
 })
-_PRIORITY_WORK_OPERATIONS = _WRITER_WORK_OPERATIONS | _CLAIM_LOCK_WAIT_OPERATIONS
+_PRIORITY_WORK_OPERATIONS = _WRITER_WORK_OPERATIONS | _CLAIM_LOCK_WAIT_OPERATIONS | {
+    "native_retrieval_schedule",
+}
 _GRAPH_PREGRANT_WORK_OPERATIONS = frozenset({
     "plan_opening_selection_check",
     "plan_opening_related_catalog",
