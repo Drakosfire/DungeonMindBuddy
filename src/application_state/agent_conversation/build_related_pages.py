@@ -127,6 +127,10 @@ def catalog(policy):
 def effective_catalog(execution):
     from .native_execution import BuildSourceScopeAuthorizedV1
 
+    if getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
+        from .build_source_free import shared_build_page_catalog
+
+        return shared_build_page_catalog(execution.events)
     discovered = [event.discovered_pages for event in execution.events
                   if type(event) is BuildSourceScopeAuthorizedV1 and event.discovered_pages is not None]
     if discovered:
@@ -168,8 +172,9 @@ def project(execution):
         return pending_related_pages_project(execution)
     if effective_catalog(execution) is None:
         return None
-    if is_plan_catalog(execution):
-        if not plan_read_enabled(execution):
+    plan = is_plan_catalog(execution)
+    if plan or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
+        if plan and not plan_read_enabled(execution):
             return None
         acquired = {e.page.document_id for e in records(execution)}
         return {"policy": POLICY, "role": ROLE,
@@ -261,19 +266,25 @@ def plan_handle(page):
     return f"saved-authored-page:{page.document_id}"
 
 
-def _validate_plan_reads(execution):
+def _validate_ballot_reads(execution):
     """Use the admitted native selection; never create a second vote ledger."""
     from .native_retrieval import NativeRetrievalSelectedV1
     from . import types as t
     offered = {p.document_id: p for p in (effective_catalog(execution) or ())}
+    if is_plan_catalog(execution):
+        can_read = plan_read_enabled(execution)
+    else:
+        from .build_source_free import shared_explicit_page_work
+
+        can_read = shared_explicit_page_work(execution) is not None
     seen, read_ids = set(), set()
     for event in execution.events:
         if isinstance(event, (RelatedPagesSelection, RelatedPageInclusion)):
-            raise ValueError("Plan saved pages use their native selection and writer inclusion")
+            raise ValueError("Shared saved pages use their native selection and writer inclusion")
         if not isinstance(event, RelatedPageRead):
             continue
-        if not plan_read_enabled(execution):
-            raise ValueError("Plan saved-page context lacks its requested discussion or connected-page review")
+        if not can_read:
+            raise ValueError("Shared saved-page context lacks its admitted work")
         prior = execution.events[:event.sequence]
         choices = [e for e in prior if isinstance(e, NativeRetrievalSelectedV1)]
         selection = choices[-1] if choices else None
@@ -287,14 +298,14 @@ def _validate_plan_reads(execution):
                 or event.page.document_id in seen or event.read_id in read_ids
                 or any((e.provider,e.model,e.api_mode) == execution.policy.provider_roles.writer.identity()
                     for e in auths)):
-            raise ValueError("Plan saved-page read differs from its current acknowledged selection and catalogue")
+            raise ValueError("Saved-page read differs from its current acknowledged selection and catalogue")
         seen.add(event.page.document_id)
         read_ids.add(event.read_id)
 
 
 def validate_events(execution):
-    if is_plan_catalog(execution):
-        return _validate_plan_reads(execution)
+    if is_plan_catalog(execution) or getattr(getattr(execution.policy, "action", None), "shared_saved_page_ballot", False):
+        return _validate_ballot_reads(execution)
     from .types import (
         ProviderAttemptAuthorizedEventV3,
         ProviderOutcomeEventV1,

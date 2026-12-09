@@ -8762,7 +8762,16 @@ def execute_agent_turn(
                 "The selected Agent Harness cannot authorize provider requests.",
                 code="plan_graph_execution_unavailable", status_code=503,
             )
-        deferred_pages = pending_build or (
+        durable_policy = getattr(getattr(durable_turn, "graph_context_execution", None), "policy", None)
+        shared_authored_pages = (
+            isinstance(selected_runtime, BuildJevHarness) and selected_runtime.related_pages
+            and native_surface_sources and _governed_build_turn(request)
+            and request.build_draft_context is not None and request.build_authored_references is not None
+            and request.reviewed_step is None and callable(authorize_build_world)
+            and (durable_turn is None or getattr(getattr(durable_policy, "action", None),
+                                                 "shared_saved_page_ballot", None) is True)
+        )
+        deferred_pages = pending_build or shared_authored_pages or (
             prepare_deferred_build_query is not None and deferred_explicit_reference
             and (durable_turn is None
                  or durable_turn.graph_context_execution.policy.action.related_page_catalog is None)
@@ -8771,6 +8780,8 @@ def execute_agent_turn(
             if deferred_pages and isinstance(selected_runtime, BuildJevHarness)
             else selected_runtime.configured_budget(request) if isinstance(selected_runtime, (BuildJevHarness, PlanJevHarness))
             else _policy_request_budget())
+        if shared_authored_pages:
+            budget["buildJevActions"]["shared_saved_page_ballot"] = True
         if pending_build and not isinstance(selected_runtime, BuildJevHarness):
             raise AgentTurnServiceError('The selected runtime cannot own pending Build.',
                 code='build_jev_runtime_unavailable', status_code=503, provider_dispatched=False)

@@ -4115,10 +4115,10 @@ class AgentConversationService:
         authorized by admitting this metadata observation.
         """
         from . import types as t
-        from .native_execution import SurfaceNativeExecutionV1
+        from .native_execution import SurfaceNativeExecutionV1, uses_build_source_observation
         from .build_related_pages import PagePointer
         from .build_source_free import (BuildAppPageCatalogObservedV1,
-            pending_source_work, effective_pending_app_catalog)
+            pending_source_work, effective_pending_app_catalog, shared_explicit_page_work)
         world_id = _world_id(world_id)
         if (type(event_id) is not UUID or type(expected_revision) is not int or expected_revision < 1
                 or type(expected_attempt) is not int or expected_attempt < 1
@@ -4131,11 +4131,12 @@ class AgentConversationService:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
                 expected_revision=expected_revision, expected_attempt=expected_attempt,
                 replay_event_id=event_id, replay_event_type=BuildAppPageCatalogObservedV1,
-                guarded_prefix=guarded_prefix)
+                guarded_prefix=guarded_prefix, allow_native_build_intent=True)
+            pending_owner = uses_build_source_observation(before.graph_context_execution)
             if guarded_prefix is not None:
                 if runtime_view is before or runtime_view != before:
                     raise ApplicationStateConflictError('Pending App catalog differs from its admitted work Turn')
-            elif (type(before.graph_context_execution) is SurfaceNativeExecutionV1
+            elif (pending_owner and type(before.graph_context_execution) is SurfaceNativeExecutionV1
                     and type(runtime_view) is Turn and runtime_view is not before and runtime_view == before):
                 checkpoint = repo.capture_retrieval_checkpoint(conn, before)
                 if checkpoint is not None:
@@ -4155,7 +4156,10 @@ class AgentConversationService:
                     return before, False
                 raise ApplicationStateConflictError('Pending App catalog was already observed')
             try:
-                work = pending_source_work(before.graph_context_execution, allow_missing_target=True)
+                work = (pending_source_work(before.graph_context_execution, allow_missing_target=True)
+                        if pending_owner else shared_explicit_page_work(before.graph_context_execution))
+                if work is None:
+                    raise ValueError('App catalog requires admitted Build evidence-seeking work')
             except ValueError as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             work_event_id, sequence = work.event_id, len(before.graph_context_execution.events)
@@ -4174,7 +4178,7 @@ class AgentConversationService:
                 'pending_context_receipt_sha256': receipt_digest, 'admitted_from_revision': expected_revision,
                 'pages': [page.model_dump(mode='json') if type(page) is PagePointer else page for page in pages],
                 'shared_ballot': True}))
-            if guarded_prefix is None:
+            if guarded_prefix is None and pending_owner:
                 prepared_execution = type(before.graph_context_execution).model_validate_json(json.dumps(
                     before.graph_context_execution.model_dump(mode='json', by_alias=True) | {
                         'events': [event.model_dump(mode='json', by_alias=True)
@@ -4184,7 +4188,8 @@ class AgentConversationService:
             raise ApplicationStateValidationError(str(exc)) from exc
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
+                allow_native_build_intent=True)
             if guarded_prefix is None:
                 actual = (current.graph_context_receipt.context_receipt_sha256,
                           current.graph_context_execution.execution_policy_sha256,
@@ -4195,6 +4200,9 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Current App access changed during catalog discovery')
             if current.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending App catalog claim expired before admission')
+            if not pending_owner:
+                return self._append_pending_checked(conn, current, observed, expected_revision,
+                    authorize_current_access=authorize_current_access, allow_native_build_intent=True)
             if guarded_prefix is None:
                 try:
                     execution = type(current.graph_context_execution).model_validate_json(json.dumps(
@@ -5167,7 +5175,8 @@ class AgentConversationService:
         from . import types as t
         from .build_related_pages import PagePointer, PageReference, RelatedPagesSelection, RelatedPageRead, plan_handle
         from .build_source_free import (BuildAppPageCatalogObservedV1, shared_build_page_catalog,
-            shared_build_page_selection)
+            shared_build_page_selection, shared_explicit_page_work)
+        from .native_execution import uses_build_source_observation
         from .native_reads import authorize_following_passages, saved_page_passage_handles
         from .native_retrieval import NativeRetrievalSelectedV2
         world_id = _world_id(world_id)
@@ -5184,7 +5193,11 @@ class AgentConversationService:
             world_id, conversation_id, turn_id, expected_revision, expected_attempt)
         with unit_of_work(_ready_dsn()) as conn:
             before = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
+                allow_native_build_intent=True)
+            pending_owner = uses_build_source_observation(before.graph_context_execution)
+            if not pending_owner and shared_explicit_page_work(before.graph_context_execution) is None:
+                raise ApplicationStateValidationError('Selected saved pages require admitted Build evidence-seeking work')
             detached = type(runtime_view) is Turn and runtime_view is not before and runtime_view == before
             if guarded_prefix is not None and not detached:
                 raise ApplicationStateConflictError('Pending saved-page runtime view differs from its acknowledged Turn')
@@ -5241,7 +5254,8 @@ class AgentConversationService:
             if following_passage_handles and len(pending) != len(requests):
                 raise ApplicationStateConflictError('Previously settled pages cannot issue another mixed passage grant')
             sequence = len(events)
-            if guarded_prefix is None and _locked_pending_append_input(before, authorize_current_access) is not None:
+            if (pending_owner and guarded_prefix is None
+                    and _locked_pending_append_input(before, authorize_current_access) is not None):
                 checkpoint = repo.capture_retrieval_checkpoint(conn, before)
                 if checkpoint is not None:
                     guarded_prefix = before, checkpoint
@@ -5274,7 +5288,8 @@ class AgentConversationService:
         committed = None
         with unit_of_work(_ready_dsn()) as conn:
             current = self._pending_source_turn_locked(conn, world_id, conversation_id, turn_id,
-                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix)
+                expected_revision=expected_revision, expected_attempt=expected_attempt, guarded_prefix=guarded_prefix,
+                allow_native_build_intent=True)
             if guarded_prefix is None:
                 actual = (current.graph_context_receipt.context_receipt_sha256,
                           current.graph_context_execution.execution_policy_sha256,
@@ -5307,7 +5322,7 @@ class AgentConversationService:
                         guarded_image=checkpoint)
             else:
                 updated, fresh = self._append_pending_checked(conn, current, suffix[0], expected_revision, *suffix[1:],
-                    authorize_current_access=authorize_current_access)
+                    authorize_current_access=authorize_current_access, allow_native_build_intent=not pending_owner)
         if committed is not None:
             checkpoint_handoff.committed = committed
         return updated, fresh, failure

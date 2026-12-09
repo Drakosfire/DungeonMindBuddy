@@ -50,8 +50,8 @@ class PlanJevDriver:
                 if receipt.work_context.surface_id=='build':
                     from application_state.agent_conversation.build_section import saved_section_catalog
                     self.saved_page_catalog=saved_section_catalog(adapter.work.build_source.markdown,receipt.work_context.source_basis)
-            self._refresh_related_catalog()
             self.attempted_related_pages = set()
+            self._refresh_related_catalog()
             self.saved_statblocks = {}
             self.prior_statblock_read = None
             self.attempted_statblocks = set()
@@ -95,10 +95,22 @@ class PlanJevDriver:
                 self.node_kinds[node_id] = kind
 
     def _refresh_related_catalog(self):
-        from application_state.agent_conversation.build_related_pages import plan_catalog_available, effective_catalog, plan_handle
+        from application_state.agent_conversation.build_related_pages import (
+            plan_catalog_available, effective_catalog, plan_handle, records,
+        )
+        from application_state.agent_conversation.build_source_free import shared_explicit_page_work
+
         a = self.adapter
-        self.related_saved_pages = ({plan_handle(p): p for p in (effective_catalog(a._broker_execution()) or ())}
-            if a.fence is not None and plan_catalog_available(a.fence.turn.graph_context_receipt, a._broker_execution()) else {})
+        self.related_saved_pages = {}
+        self.shared_build_pages = False
+        if a.fence is None:
+            return
+        execution = a._broker_execution()
+        self.shared_build_pages = shared_explicit_page_work(execution) is not None
+        if self.shared_build_pages or plan_catalog_available(a.fence.turn.graph_context_receipt, execution):
+            self.related_saved_pages = {plan_handle(page): page for page in effective_catalog(execution) or ()}
+        if self.shared_build_pages:
+            self.attempted_related_pages.update(plan_handle(read.page) for read in records(execution))
 
     def _collect_candidates(self, session):
         for row in session.get("candidates", []):
@@ -166,8 +178,11 @@ class PlanJevDriver:
                    for event in self.adapter._broker_execution().events)
 
     def _related_saved_page_candidates(self):
+        kind = ("Saved authored Worldbuilding page" if self.shared_build_pages else
+                "Saved authored Worldbuilding page; read its exact current saved text, not played truth. "
+                "New connected-page review needs a relevant saved page origin.")
         return tuple(RetrievalCandidate(handle=handle, label=page.title,
-            kind="Saved authored Worldbuilding page; read its exact current saved text, not played truth. New connected-page review needs a relevant saved page origin.")
+            kind=kind)
             for handle, page in self.related_saved_pages.items() if handle not in self.attempted_related_pages)
 
     def offered(self, *, object_catalog=None, source_view=None):
@@ -432,7 +447,16 @@ class PlanJevDriver:
 
             following = saved_page_passage_handles(selected.selected_handles)
             page_handles = tuple(handle for handle in selected.selected_handles if handle in self.related_saved_pages)
-            combined_pages = (page_handles if following and type(self.native_sources) is NativeBodyNavigation
+            if self.shared_build_pages and page_handles:
+                from .build_pending_app_pages import acquire_selected_app_pages
+
+                if self.attempted_related_pages.intersection(page_handles):
+                    raise ValueError('Related saved page cannot be reacquired')
+                acquire_selected_app_pages(self.adapter, (self.related_saved_pages[handle].document_id
+                                                          for handle in page_handles))
+                self.attempted_related_pages.update(page_handles)
+            combined_pages = (page_handles if not self.shared_build_pages and following
+                and type(self.native_sources) is NativeBodyNavigation
                 and tuple(selected.selected_handles) == (*page_handles, *following)
                 and source_batches.get(following[0]) == following
                 and not self.attempted_related_pages.intersection(page_handles) else ())
@@ -441,6 +465,8 @@ class PlanJevDriver:
                 if handle in self.saved_statblocks:
                     self._read_saved_statblock(handle, dispatch.selection_event)
                 elif handle in self.related_saved_pages:
+                    if self.shared_build_pages:
+                        continue
                     if handle in combined_pages:
                         if handle == combined_pages[0]:
                             from .build_related_pages import acquire_plan_pages_with_passages

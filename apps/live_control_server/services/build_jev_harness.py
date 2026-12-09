@@ -369,7 +369,9 @@ class BuildJevHarness:
             from application_state.agent_conversation.build_related_pages import (
                 is_anchored_conversation_draft, is_anchored_current_page_edit,
             )
-            if not (is_anchored_discussion(driver.selection) or is_variant_approval(driver.selection)
+            if not (getattr(getattr(adapter._broker_execution().policy, "action", None),
+                            "shared_saved_page_ballot", False)
+                    or is_anchored_discussion(driver.selection) or is_variant_approval(driver.selection)
                     or is_anchored_current_page_edit(driver.selection)
                     or is_anchored_conversation_draft(adapter._broker_execution(), driver.selection)):
                 acquire_selected_pages(adapter)
@@ -649,6 +651,10 @@ class BuildJevHarness:
                 with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
                     rules.restore_pending()
             if terminal is None:
+                if question is None and not pending:
+                    from .build_pending_app_pages import discover_explicit_app_pages
+
+                    discover_explicit_app_pages(adapter)
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
                 proof = asyncio.run(retrieval.run(transport=self.decision_transport,
                     observe_round=self._observe_settled_retrieval_round if pending else None))
