@@ -1154,13 +1154,9 @@ class PlanJevDriver:
             return {}  # Build work is reconstructed from the captured APP records.
         a = self.adapter
         if type(a.fence.turn.graph_context_receipt) is t.SurfaceNativeContextReceiptV1:
-            if a.fence.turn.graph_context_execution.policy.action.surface_id == "build":
-                return {}  # Build work is reconstructed from its actual captured APP records.
-            if a.fence.turn.graph_context_execution.policy.action.surface_id=='play':
-                from .plan_source_turn import play_work_proof
-                return play_work_proof(a.request,a.work,self.dialogue)
-            return dict(plan_markdown=a.work.plan_markdown,
-                session_evidence=(a.work.session_evidence or {}).get('sessions',[]),dialogue=self.dialogue)
+            from .plan_source_turn import native_writer_work_proof
+
+            return native_writer_work_proof(a, self.dialogue)
         names = {}
         for event in a._broker_execution().events:
             if not isinstance(event, t.SOURCE_PASSAGE_EVENTS) or event.event_id not in a.source_payloads:

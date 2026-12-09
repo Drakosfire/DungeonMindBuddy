@@ -96,14 +96,20 @@ def selection(execution):
 
 
 def records(execution, basis=None):
-    from .types import ValidatedBuildSectionReadV1
-    from .build_source_free import can_forward_pending_passages
+    from .types import BuildWriterEvidenceSelectionV1, ValidatedBuildSectionReadV1
+    from .build_draft_context import native_build_action
+    from .native_execution import NATIVE_WRITER_TYPES
 
     if not enabled(execution.policy):
         return ()
-    if can_forward_pending_passages(execution):
-        return ()  # The direct passage path has no legacy saved-section votes.
-    boundary = selection(execution).sequence
+    votes = [e for e in execution.events if isinstance(e, BuildWriterEvidenceSelectionV1)]
+    if native_build_action(execution) is not None and not votes:
+        # Each saved block was already selected and bound at its read grant.
+        boundary = next((e.sequence for e in execution.events if type(e) in NATIVE_WRITER_TYPES), len(execution.events))
+        selected = None
+    else:
+        selected = selection(execution)
+        boundary = selected.sequence
     rows = tuple(
         sorted(
             (
@@ -128,10 +134,11 @@ def records(execution, basis=None):
         if (captured_context_sha256(captures[0].record) != action.intent.build_draft_context_sha256 if action is not None
                 else captures[0].record.snapshot.snapshot_sha256 != execution.policy.working_draft_snapshot_sha256):
             raise ValueError("Selected primary work requires its complete captured draft")
-        chosen = selection(execution).section_read_ids
-        if len(set(chosen)) != len(chosen) or not set(chosen) <= {e.read_id for e in rows}:
-            raise ValueError("Selected primary work requires unique acquired pre-selection reads")
-        rows = tuple(e for e in rows if e.read_id in chosen)
+        if selected is not None:
+            chosen = set(selected.section_read_ids)
+            if len(chosen) != len(selected.section_read_ids) or not chosen <= {e.read_id for e in rows}:
+                raise ValueError("Selected primary work requires unique acquired pre-selection reads")
+            rows = tuple(e for e in rows if e.read_id in chosen)
     return rows
 
 

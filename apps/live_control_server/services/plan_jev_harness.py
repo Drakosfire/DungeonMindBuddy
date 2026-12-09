@@ -128,6 +128,11 @@ class PlanJevHarness:
         detailed = trace is not None and observer is not None
         measure = trace.measure_host_work if detailed else lambda _: nullcontext()
         try:
+            from application_state.agent_conversation.native_writer import recoverable_writer_handoff
+
+            if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
+                writer = PlanJevWriter.reclaim(adapter, rules, dialogue=dialogue)
+                return asyncio.run(writer.deliver(transport=self.writer_transport, api_key=self.writer_api_key))
             from application_state.agent_conversation import types as t
             from application_state.agent_conversation.native_context import NativeProviderInputV1
             # Continue an existing SDK-admitted turn with its exact first wire.

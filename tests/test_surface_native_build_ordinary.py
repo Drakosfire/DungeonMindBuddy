@@ -83,7 +83,7 @@ def test_build_context_capture_stops_at_local_writer_transport(lane, tmp_path, m
 
 @pytest.mark.parametrize('failure,with_draft,saved,proposal',
     [(f,d,s,False) for f,d,s in ([(f,d,False) for f in (None,'revision','node','reference_world') for d in (False,True)]
-        +[(None,d,True) for d in (False,True)]+[(f,False,True) for f in ('section_scope','selection_text')])]
+        +[(None,d,True) for d in (False,True)]+[('section_scope',False,True)])]
     +[(f,True,False,mode) for mode in (True,'image')
         for f in (None,'native_work','rules_frame','attempt_count','sdk_model','stale_rules','used_rules')]
     +[('unsafe_direction',True,False,'image')])
@@ -1897,15 +1897,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
                 acquired = corpus.acquired_body_reads(self.adapter._broker_execution())
                 assert acquired
                 exposed = frame['native_body_evidence']['excerpts']
-                assert bool(exposed) == (bool(authored_source) or native_body != 'irrelevant')
                 if stafl_target:
                     assert "Before heading to sleep Stafl asks" in json.dumps(exposed)
-                if exposed and not mode:
+                supports_answer = bool(authored_source) or native_body != 'irrelevant'
+                if exposed and supports_answer and not mode:
                     candidate['answer_segments'].append(dict(kind='native_body_claim',
                         text='The source describes a source-local episode.',
                         excerpt_handles=[r['excerpt_handle'] for r in exposed]))
-                elif not exposed:
-                    assert all(r.excerpt.text not in json.dumps(frame) for r in acquired)
+                elif not supports_answer:
                     if current_work == 'write_current_page' and not self.adapter.submitted_intent.build_write_capability_sha256:
                         candidate['answer_segments'].append(dict(kind='discussion',
                             text='The retrieved sources do not support a summary, and nothing was written to the page.'))
@@ -2021,17 +2020,14 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
             return result
         monkeypatch.setattr(rules_lookup_broker,'prepare_plan_lookup',completed_rules)
     actual_harness = factory.BuildJevHarness
-    if failure=='selection_text':
-        from dataclasses import replace
-        from apps.live_control_server.services.build_jev_writer_selection import WriterSelectionDriver
-        original_stage=WriterSelectionDriver.stage
-        def substituted_stage(self):
-            plan=original_stage(self)
-            state=plan.state()
-            next(iter(state['sources'].values()))['text']='Substituted private-looking source body.'
-            self._plan=replace(plan,state_json=json.dumps(state,sort_keys=True,separators=(',',':')))
-            return self._plan
-        monkeypatch.setattr(WriterSelectionDriver,'stage',substituted_stage)
+    if failure == 'writer_bytes':
+        for name in ('authorize_pending_build_writer', 'authorize_native_writer'):
+            original_admit = getattr(AgentConversationService, name)
+
+            def changed_wire(self, *args, prepared_request_json, _admit=original_admit, **kwargs):
+                return _admit(self, *args, prepared_request_json=prepared_request_json + ' ', **kwargs)
+
+            monkeypatch.setattr(AgentConversationService, name, changed_wire)
     class Harness(actual_harness):
         def _capture_failure(self, adapter, exc):
             import traceback
@@ -2610,14 +2606,13 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert get_workspace_document_snapshot(tmp_path, page.document_id) == source
         assert lane.repo.get_head(world).head_revision_id == current_revision
         return
-    if failure in {'section_scope','selection_text'}:
-        assert response.status_code==503,response.text
+    if failure in {'section_scope', 'writer_bytes', 'writer_capacity'}:
+        assert response.status_code == 503, response.text
         assert not writer.calls and not classic_calls
-        if failure=='selection_text':
-            assert all('writer_selection' not in req.content.decode() for req in decisions.calls)
         assert get_workspace_document_snapshot(tmp_path,page.document_id)==source
         assert lane.repo.get_head(world).head_revision_id==current_revision
-        return
+        return SimpleNamespace(response=response, writer=writer, decisions=decisions,
+            turn=writer.adapter.service.inspect_turn(world_id=world, turn_id=writer.adapter.turn.turn_id))
     if proposal and failure is not None:
         from application_state.build_proposal.service import BuildProposalService
         if failure == 'target_unavailable':
@@ -2824,12 +2819,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert reads[0] in selected_body_reads(turn.graph_context_execution)
         assert body_selection_unit_id(reads[0]) not in acquired_catalog(
             turn.graph_context_execution, {'capture_status':'recording'})
-        vote=next(e for e in turn.graph_context_execution.events if isinstance(e,t.BuildWriterEvidenceSelectionV2))
-        forged=vote.model_copy(update={'judgments':dict(vote.judgments)|{body_selection_unit_id(reads[0]):'irrelevant'}})
-        altered=turn.graph_context_execution.model_copy(update={'events':[forged if e.event_id==vote.event_id else e
-            for e in turn.graph_context_execution.events]})
-        with pytest.raises(ValueError,match='complete acquired extent closure'):
-            selected_body_reads(altered)
+        assert not any(isinstance(e, t.BuildWriterEvidenceSelectionV2) for e in turn.graph_context_execution.events)
         from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
         writer_event=next(e for e in turn.graph_context_execution.events if type(e) in NATIVE_WRITER_TYPES)
         assert reads[0].event_id in writer_event.native_read_event_ids
@@ -3014,7 +3004,7 @@ def _fresh_case(lane,tmp_path,monkeypatch,failure,with_draft,saved,proposal,*,re
         assert targets
         cite=context['completion']['saved_source_citations'][0]
         assert cite['segment_index']==1
-        assert any(isinstance(e,t.BuildWriterEvidenceSelectionV1) and e.mode=='jev' for e in turn.graph_context_execution.events)
+        assert not any(isinstance(e,t.BuildWriterEvidenceSelectionV1) for e in turn.graph_context_execution.events)
         for identity in cite['section_event_ids']:
             url=f'/api/live/agent/worlds/{world}/conversation/turns/{turn.turn_id}/saved-sections/{cite["segment_index"]}/{identity}'
             original=client.get(url)
@@ -3262,23 +3252,19 @@ def test_create_page_after_connected_review_stays_on_the_existing_build_route(la
 
 
 @pytest.mark.parametrize('judgment',['direct_support','qualification_or_conflict','uncertain','irrelevant'])
-def test_ordinary_build_selects_native_body_and_reopens_only_included_support(lane,tmp_path,monkeypatch,judgment):
-    from application_state.agent_conversation import native_corpus as corpus, writer_evidence_selection as selection
+def test_ordinary_build_writer_receives_native_body_and_reopens_cited_support(lane,tmp_path,monkeypatch,judgment):
+    from application_state.agent_conversation import native_corpus as corpus
     case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body=judgment)
     events=case.turn.graph_context_execution.events
-    vote,=[e for e in events if type(e) is t.BuildWriterEvidenceSelectionV2]
-    acquired=corpus.acquired_body_reads(case.turn.graph_context_execution)
-    assert acquired and not vote.source_event_ids
-    assert {k:v for k,v in vote.judgments.items() if k.startswith('body:')}=={
-        corpus.body_selection_unit_id(r):judgment for r in acquired}
-    calls=[json.loads(r.content) for r in case.decisions.calls
-           if json.loads(r.content)['questions'] and all(k.startswith('s') and k[1:].isdigit() for k in json.loads(r.content)['questions'])]
-    assert len(calls)==1
-    catalog = selection.acquired_catalog(case.turn.graph_context_execution,{'capture_status':'complete'})
-    for read in acquired:
-        slot='s'+str(list(catalog).index(corpus.body_selection_unit_id(read)))
-        unit=calls[0]['state']['sources'][slot]
-        assert unit['text']==read.excerpt.text
+    assert not any(type(e) is t.BuildWriterEvidenceSelectionV2 for e in events)
+    acquired = corpus.acquired_body_reads(case.turn.graph_context_execution)
+    assert acquired
+    writer, = case.writer.calls
+    payload = json.loads(writer.content)
+    evidence = next(frame for message in payload['input']
+                    if (frame := json.loads(message['content'])).get('native_body_evidence'))
+    assert [entry['text'] for entry in evidence['native_body_evidence']['excerpts']] == [
+        read.excerpt.text for read in acquired]
     citations=case.turn.completion.native_body_citations
     assert bool(citations)==(judgment!='irrelevant')
     for index,citation in enumerate(citations):
@@ -3564,7 +3550,7 @@ def test_ordinary_graph_checkpoint_survives_lease_renewal(lane, tmp_path, monkey
     assert all(row['metrics']['commit']['count'] == 1 for row in (renewal, ballot))
 
 
-def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt(lane, tmp_path, monkeypatch):
+def test_ordinary_build_reaches_shared_writer_without_an_evidence_ballot(lane, tmp_path, monkeypatch):
     from tests.test_agent_turn_trace import (
         assert_app_base_reply_acceptance, assert_writer_completion_trace, assert_writer_post_app_authorization_trace,
     )
@@ -3578,15 +3564,12 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
                         lambda trace: logs.append(agent_turn_trace.retained_trace_payload(trace)))
     case = _fresh_case(lane, tmp_path, monkeypatch, None, False, False, False, native_body='direct_support')
     assert case.turn.status == 'completed' and case.turn.completion.native_body_citations
-    authorization, = [event for event in case.turn.graph_context_execution.events
-        if type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == 'writer_selection']
+    assert not any(type(event) is t.ProviderAttemptAuthorizedEventV5 and event.context_phase == 'writer_selection'
+                   for event in case.turn.graph_context_execution.events)
     trace, = [log for log in logs if log.get('correlation', {}).get('durable_turn_id') == str(case.turn.turn_id)
-        and any(row['provider_attempt_id'] == str(authorization.provider_attempt_id)
-                for row in log.get('jev_transport', ()))]
-    attempt, = [row for row in trace['jev_transport']
-                if row['provider_attempt_id'] == str(authorization.provider_attempt_id)]
-    phases = ('initialize', 'controller_stage', 'request_preparation', 'authorization', 'sending_acknowledgement')
+        and log.get('writer_timing')]
     rows = trace['retrieval_work']
+    assert not any(row['operation'].startswith('build_writer_selection_') for row in rows)
     assert_controller_sdk_trace(rows)
     assert_retrieval_driver_entry_trace(rows, next_operation='writer_packet_composition')
     shared_ids = {str(event.provider_attempt_id) for event in case.turn.graph_context_execution.events
@@ -3596,7 +3579,6 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     usage = [row for row in trace['app_storage'] if row['operation'] == 'build_controller_usage']
     encodes = [row for row in rows if row['operation'] == 'build_controller_response_serialization']
     captures = [row for row in trace['app_storage'] if row['operation'] == 'build_controller_response_capture']
-    assert direct[-1] == attempt
     for transport, stats, encode, capture in zip(direct, usage, encodes, captures, strict=True):
         assert not any(row['failed'] for row in (stats, encode, capture))
         assert stats['metrics']['sql_select']['count'] > 0
@@ -3609,15 +3591,7 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
     acceptance, = [row for row in trace['app_storage'] if row['operation'] == 'durable_turn_accept']
     assert admission['end_offset_ms'] <= acceptance['start_offset_ms']
     assert acceptance['end_offset_ms'] <= trace['jev_transport'][0]['dispatch_offset_ms']
-    previous_end = 0
-    for phase in phases:
-        interval, = [row for row in rows if row['operation'] == f'build_writer_selection_{phase}']
-        assert not interval['failed']
-        assert previous_end <= interval['start_offset_ms'] <= interval['end_offset_ms'] <= attempt['dispatch_offset_ms']
-        previous_end = interval['end_offset_ms']
-    response, = [row for row in rows if row['operation'] == 'build_writer_selection_response_settlement']
-    assert captures[-1]['end_offset_ms'] <= response['start_offset_ms'] <= response['end_offset_ms']
-    previous_end = response['end_offset_ms']
+    previous_end = max(row['sdk_result_offset_ms'] for row in trace['jev_transport'])
     for operation in ('writer_packet_composition', 'writer_client_setup', 'writer_sdk_preparation',
                       'writer_wire_validation', 'writer_pre_app_authorization'):
         interval, = [row for row in rows if row['operation'] == operation]
@@ -3640,9 +3614,6 @@ def test_ordinary_build_retains_writer_selection_intervals_at_the_actual_attempt
         assert intervals[parent]['start_offset_ms'] <= intervals[child]['start_offset_ms']
         assert intervals[child]['end_offset_ms'] <= intervals[parent]['end_offset_ms']
     assert len(case.writer.calls) == 1
-    catalogs = [row for row in rows if row['operation'] == 'build_writer_selection_catalog']
-    assert len(catalogs) == 4
-    assert sum(row['operation'] == 'build_writer_selection_material' for row in rows) == 5
 
 
 def test_pending_build_retains_opening_capture_when_source_scope_transport_times_out(lane, tmp_path, monkeypatch):
@@ -4386,101 +4357,8 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
         assert sha256(opened.json()["content"].encode()).hexdigest() == citation.excerpt_sha256
 
 
-def test_ordinary_native_body_selector_rejects_substituted_input_before_dispatch(lane,tmp_path,monkeypatch):
-    _fresh_case(lane,tmp_path,monkeypatch,'selection_text',False,False,False,native_body='direct_support')
-
-
-@pytest.mark.parametrize('copies', [3200, 6200])
-def test_native_writer_selector_uses_its_verified_long_context_at_app_boundary(lane,tmp_path,monkeypatch,copies):
-    from dungeonmind.application.vnext import publish_native_text_source_evidence
-    from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
-    from graph_memory.vnext.domain_runtime import dungeonbuddy_world_domain_contract,dungeonbuddy_dnd5e_custom_predicate_profile
-    from tests.test_source_statements import NOW
-    from application_state.agent_conversation.build_decision_context import LONG_LIMIT
-    # A real acquired body exceeds the initial64k envelope; the larger case also
-    # exceeds the retired256KB request limit while fitting frozen token admission.
-    text='# Retained source\n\n'+'An unrelated source-local episode was recorded.\n'*copies
-    raw=text.encode()
-    publish_native_text_source_evidence(repository=lane.repo,
-        domain_contract=dungeonbuddy_world_domain_contract(),
-        semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
-        request=NativeTextSourceAdmissionV1(space_id=lane.world.world_id,admission_id='large-selector-source',
-            expected_parent_revision_id=lane.repo.get_head(lane.world.world_id).head_revision_id,
-            created_at=NOW,body_text=text,expected_body_sha256=sha256(raw).hexdigest(),
-            source_classification='dungeonbuddy.source:session_recap',authority='primary',
-            visibility={'kind':'labels_any','labels':['dungeonbuddy.visibility:gm']},
-            spans=[dict(client_ref='context',evidence_role='context',start_byte=0,end_byte=len(raw),
-                        expected_slice_sha256=sha256(raw).hexdigest())]))
-    from application_state.agent_conversation import writer_evidence_selection as selection
-    from application_state.errors import ApplicationStateValidationError
-    append=AgentConversationService.record_build_writer_evidence_selection
-    checked=[]
-
-    def check_append(self,world,conversation,turn_id,**kwargs):
-        before=self.inspect_turn(world_id=world,turn_id=turn_id)
-        proof=kwargs['producer_proof']
-        vote=kwargs['selection']
-        auth=next(e for e in before.graph_context_execution.events
-                  if isinstance(e,t.ProviderAttemptAuthorizedEventV3)
-                  and e.provider_attempt_id==vote.controller_attempt_id)
-        assert sha256(proof['request_json'].encode()).hexdigest()==auth.envelope_sha256
-        assert (len(proof['request_json'].encode())>256000)==(copies==6200)
-        assert before.graph_context_execution.policy.controller_continuation_accounting.raw_wire_limit_bytes is None
-        for kind in ('request','response','oversized_response'):
-            changed=dict(proof)
-            event=vote
-            if kind=='oversized_response':
-                changed['response_json']+=' '*256001
-                event=vote.model_copy(update={'controller_response_sha256':sha256(changed['response_json'].encode()).hexdigest()})
-            else:
-                changed[kind+'_json']+=' '
-            with pytest.raises(ApplicationStateValidationError,match='Selection producer bytes differ'):
-                append(self,world,conversation,turn_id,**{**kwargs,'selection':event,'producer_proof':changed})
-            assert self.inspect_turn(world_id=world,turn_id=turn_id)==before
-        if copies==6200:
-            # Frozen historical requests retain their bound, independently of the
-            # current producer. No retained row or historical policy is rewritten.
-            execution=before.graph_context_execution
-            old=t.BuildControllerContinuationAccountingV3.model_validate({
-                **execution.policy.controller_continuation_accounting.model_dump(),
-                'policy':'o200k_double_plus_4096_adaptive_context_v3','raw_wire_limit_bytes':256000})
-            historical=before.model_copy(update={'graph_context_execution':execution.model_copy(update={
-                'policy':execution.policy.model_copy(update={'controller_continuation_accounting':old})})})
-            trace,=self.list_context_trace_attempts(world_id=world,turn_id=turn_id)
-            with pytest.raises(ValueError,match='Selection producer bytes differ'):
-                selection.validate_selection_proof(historical,vote,trace.model_dump(mode='json',by_alias=True),proof)
-        result=append(self,world,conversation,turn_id,**kwargs)
-        checked.append(True)
-        return result
-
-    monkeypatch.setattr(AgentConversationService,'record_build_writer_evidence_selection',check_append)
-    case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body='irrelevant')
-    assert checked==[True]
-    record=case.turn.graph_context_execution
-    event,=[e for e in record.events if type(e) is t.ProviderAttemptAuthorizedEventV5
-            and e.context_phase=='writer_selection']
-    assembled=case.turn.graph_context_receipt.assembled_input
-    assert assembled.context_window_limit==64000
-    assert assembled.context_window_limit < event.input_tokens <= LONG_LIMIT
-    assert event.context_mode=='long_context'
-    prefix=record.model_copy(update={'events':record.events[:event.sequence]})
-    t.validate_provider_envelope_accounting(assembled,prefix,event)
-    request,=[json.loads(req.content) for req in case.decisions.calls
-              if json.loads(req.content)['questions'] and all(k.startswith('s') and k[1:].isdigit() for k in json.loads(req.content)['questions'])]
-    assert any(row['text']==text for row in request['state']['sources'].values())
-    assert len(case.writer.calls)==1 and text not in case.writer.calls[0].content.decode()
-    # A mode declaration alone cannot relax scope, phase or accounting. These
-    # are rejected by the same owner used for actual APP authorization above.
-    for update in ({'context_mode':'default'},{'context_phase':'select'},
-                   {'input_tokens':LONG_LIMIT+1},{'output_token_reserve':LONG_LIMIT},
-                   {'dispatch_identity_sha256':'f'*64},{'model':'another-model'}):
-        with pytest.raises(ValueError):
-            t.validate_provider_envelope_accounting(assembled,prefix,event.model_copy(update=update))
-    fields={k:v for k,v in event.model_dump().items() if k in t.ProviderAttemptAuthorizedEventV3.model_fields}
-    fields['kind']='provider_attempt_authorized_v3'
-    unbound=t.ProviderAttemptAuthorizedEventV3.model_validate(fields)
-    with pytest.raises(ValueError,match='frozen context window'):
-        t.validate_provider_envelope_accounting(assembled,prefix,unbound)
+def test_shared_build_writer_refuses_changed_protected_request_before_dispatch(lane, tmp_path, monkeypatch):
+    _fresh_case(lane, tmp_path, monkeypatch, 'writer_bytes', False, False, False, native_body='direct_support')
 
 
 @pytest.mark.parametrize('selection',['section','full_document','source_only','published_recap'])
@@ -4752,68 +4630,6 @@ def test_fresh_build_rejects_changed_initial_parent_before_provider(lane,tmp_pat
         return driver._pending
     monkeypatch.setattr(BuildJevDriver,'stage',changed)
     _fresh_case(lane,tmp_path,monkeypatch,'initial_context',False,False,False)
-
-
-def test_native_selection_semantic_sdk_wire_and_exact_legacy_v2_reader(lane,tmp_path,monkeypatch):
-    from copy import deepcopy
-    from application_state.agent_conversation import writer_evidence_selection as selection
-    append = AgentConversationService.record_build_writer_evidence_selection
-    checked=[]
-    def inspect(self,world,conversation,turn_id,**kwargs):
-        before=self.inspect_turn(world_id=world,turn_id=turn_id)
-        execution=before.graph_context_execution
-        assert before.graph_context_receipt.assembled_input.assembler_version=='native_build_semantic_initial_v2'
-        vote,proof=kwargs['selection'],kwargs['producer_proof']
-        auth=next(e for e in execution.events if isinstance(e,t.ProviderAttemptAuthorizedEventV5)
-                  and e.provider_attempt_id==vote.controller_attempt_id)
-        trace,=self.list_context_trace_attempts(world_id=world,turn_id=turn_id)
-        trace=trace.model_dump(mode='json',by_alias=True)
-        request,catalog=selection.validate_prepared_selection(before,auth,proof['request_json'],trace)
-        assert set(request['state'])=={'user_question','sources','rules'}
-        assert list(request['state']['sources'])==list(request['questions'])
-        host=selection.selection_state(before,catalog,vote.terminal_disposition,selection.selection_history(before,auth))
-        for key in ('catalog_sha256','basis_sha256','native_query_sha256','source_basis','historical_initial','context_accounting','phase'):
-            assert key not in request['state']
-        for key in catalog:
-            assert key not in proof['request_json']
-        for unit in catalog.values():
-            for key in ('source_artifact_id','source_revision_id'):
-                assert unit['passage'][key] not in proof['request_json']
-            assert any(row['text']==unit['passage']['text'] for row in request['state']['sources'].values())
-        legacy=dict(model=auth.model,state=host,questions=selection.questions(catalog))
-        legacy_raw=selection.canonical(legacy)
-        old_auth=auth.model_copy(update={'envelope_sha256':sha256(legacy_raw.encode()).hexdigest()})
-        selection.validate_prepared_selection(before,old_auth,legacy_raw,trace)
-        # A retained V2 initial receipt with legacy final-selection bytes still
-        # reconstructs the exact old host commitment and response closure.
-        old_execution=execution.model_copy(update={'events':[old_auth if e is auth else e for e in execution.events]})
-        old_before=before.model_copy(update={'graph_context_execution':old_execution})
-        old_vote=vote.model_copy(update={'controller_envelope_sha256':old_auth.envelope_sha256,
-            'basis_sha256':host['basis_sha256']})
-        selection.validate_selection_proof(old_before,old_vote,trace,{**proof,'request_json':legacy_raw})
-        selection.validate_selection_proof(before,vote,trace,proof)
-        for mutation in ('hybrid','unknown','text','question','source_id'):
-            changed=deepcopy(request)
-            if mutation=='hybrid':changed['state']['phase']='writer_selection'
-            elif mutation=='unknown':changed['state']['unexpected']='ignored?'
-            elif mutation=='text':next(iter(changed['state']['sources'].values()))['text']='Different evidence'
-            elif mutation=='question':changed['questions']['s0']['instructions']='Classify another source'
-            else:next(iter(changed['state']['sources'].values()))['source_artifact_id']='not allowed'
-            raw=selection.canonical(changed)
-            changed_auth=auth.model_copy(update={'envelope_sha256':sha256(raw.encode()).hexdigest()})
-            with pytest.raises(ValueError):selection.validate_prepared_selection(before,changed_auth,raw,trace)
-        for field in ('catalog_sha256','basis_sha256'):
-            bad_vote=vote.model_copy(update={field:'0'*64})
-            with pytest.raises(ValueError,match='basis'):
-                selection.validate_selection_proof(before,bad_vote,trace,proof)
-        bad_terminal=vote.model_copy(update={'terminal_disposition':{'status':'ready','reason':'invented'}})
-        with pytest.raises(ValueError,match='terminal'):
-            selection.validate_selection_proof(before,bad_terminal,trace,proof)
-        checked.append(True)
-        return append(self,world,conversation,turn_id,**kwargs)
-    monkeypatch.setattr(AgentConversationService,'record_build_writer_evidence_selection',inspect)
-    case=_fresh_case(lane,tmp_path,monkeypatch,None,False,False,False,native_body='direct_support')
-    assert checked==[True] and case.turn.completion.native_body_citations
 
 
 def test_low_score_valid_image_selection_prepares_review_through_ordinary_http(lane,tmp_path,monkeypatch):
@@ -5233,35 +5049,49 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
 
 
 @pytest.mark.parametrize("attachment", ["object", "source_with_graph_available"])
-@pytest.mark.parametrize("outcome", ["resume", "revoked", "stale", "ambiguous"])
+@pytest.mark.parametrize("outcome", ["resume", "authorized", "revoked", "stale", "ambiguous"])
 def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_path, monkeypatch, outcome, attachment):
     import psycopg
     from application_state.agent_conversation.build_app_access import PendingBuildWorldAccess
     from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
     from apps.live_control_server.services import native_authored_references, plan_source_turn
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
-
     retained = []
+
+    class HandoffInterrupted(BaseException):
+        pass
+
+    def stop_ambiguous_transport(adapter, provider):
+        if outcome == 'ambiguous' and provider == 'openai':
+            retained.append(adapter.fence.turn)
+            raise HandoffInterrupted()
 
     def send(client, world, request, decisions):
         with monkeypatch.context() as patch:
-            if outcome == "ambiguous":
+            if outcome == 'authorized':
                 authorize = PlanJevWriter.authorize
+                record = PlanJevWriter.record
 
                 def crash_after_authorization(writer, prepared):
                     assert authorize(writer, prepared)
                     retained.append(writer.adapter.fence.turn)
-                    raise SystemExit("synthetic lost writer dispatch")
+                    raise HandoffInterrupted()
+
+                def crash_before_sdk_ack(writer, event):
+                    if event.outcome == 'known_not_sent':
+                        raise HandoffInterrupted()
+                    return record(writer, event)
 
                 patch.setattr(PlanJevWriter, "authorize", crash_after_authorization)
-            else:
+                patch.setattr(PlanJevWriter, 'record', crash_before_sdk_ack)
+            elif outcome != 'ambiguous':
                 def crash_before_writer(writer, adapter, *_args, **_kwargs):
                     assert anchored_reference_terminal(adapter.fence.turn.graph_context_execution)
                     retained.append(adapter.fence.turn)
-                    raise SystemExit("synthetic crash after evidence")
+                    raise HandoffInterrupted()
 
                 patch.setattr(PlanJevWriter, "__init__", crash_before_writer)
-            with pytest.raises(SystemExit, match="synthetic"):
+            with pytest.RaisesGroup(HandoffInterrupted, allow_unwrapped=True):
                 client.post("/api/live/agent/turn", json=request)
         prior, = retained
         assert prior.status == "running"
@@ -5291,17 +5121,26 @@ def test_explicit_reference_anchored_recovery(lane, application_state_dsn, tmp_p
         requested_work="discuss", source_need="anchored", capture_pending=True, dispatch=send,
         authored_source=None if attachment == "object" else "source_only",
         source_only_graph_available=attachment == "source_with_graph_available",
+        before_provider=stop_ambiguous_transport,
     )
     prior, = retained
     assert len(case.decisions.calls) == 1
     assert case.turn.attempt == prior.attempt
     assert case.turn.graph_context_execution.events[:len(prior.graph_context_execution.events)] == prior.graph_context_execution.events
-    if outcome == "resume":
+    if outcome in {"resume", "authorized"}:
         assert case.response.status_code == 200, case.response.text
         assert case.turn.status == "completed" and len(case.writer.calls) == 1
+        from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+
+        writers = [event for event in case.turn.graph_context_execution.events if type(event) in NATIVE_WRITER_TYPES]
+        assert len(writers) == 1
+        if outcome == 'authorized':
+            assert writers[0] == prior.graph_context_execution.events[-1]
+        replay = case.client.post('/api/live/agent/turn', json=case.request)
+        assert replay.status_code == 200 and len(case.writer.calls) == 1
     else:
         assert case.response.status_code >= 400, case.response.text
-        assert not case.writer.calls
+        assert len(case.writer.calls) == int(outcome == 'ambiguous')
 
 
 @pytest.mark.parametrize("source_state", [

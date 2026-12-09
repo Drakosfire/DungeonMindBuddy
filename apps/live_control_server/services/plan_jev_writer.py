@@ -1,7 +1,6 @@
 """One exact Plan writer dispatch; no retrieval tools, retries or repair loop."""
 from contextlib import ExitStack, nullcontext
-from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from hashlib import sha256
 import json
 from time import perf_counter
@@ -212,7 +211,6 @@ def _estimate_native_writer_input(adapter, policy, budget, expected):
 
 def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
                             composed_build_work: _ComposedBuildWork | None = None,
-                            input_estimate=None,
                             compact_plan_editor_prose=None, compact_plan_graph_qualifications=None,
                             deduplicate_plan_recap_prose=None):
     """One native admission for the exact SDK input; output schemas stay owned."""
@@ -236,16 +234,22 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             raise ValueError('Native writer actual request differs from its staged owner request')
         from application_state.agent_conversation.native_writer import validate_output_request
         validate_output_request(expected,reserve)
-        from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1
+        from application_state.agent_conversation.native_execution import NativeWriterEstimatedBudgetV1, uses_build_source_observation
+        pending = uses_build_source_observation(adapter._broker_execution())
         with measure("writer_input_accounting"):
             if isinstance(budget, NativeWriterEstimatedBudgetV1):
-                estimate = (input_estimate if input_estimate is not None
-                            else _estimate_native_writer_input(adapter, policy, budget, expected))
+                estimate = _estimate_native_writer_input(adapter, policy, budget, expected)
                 input_kind, estimator = 'estimated_token_count', budget.estimator
             else:
                 estimate=len(prepared.body)+64*(1+_json_node_count(expected))
                 input_kind, estimator = 'conservative_upper_bound', adapter.budget['estimator']
-        if limit is not None and estimate+reserve>limit:
+        if pending:
+            from application_state.agent_conversation.build_source_free import pending_passage_packet_fits
+
+            fits = pending_passage_packet_fits(budget, estimate)
+        else:
+            fits = limit is None or estimate + reserve <= limit
+        if not fits:
             raise WriterCapacityError('Native writer exceeds the existing provider context allowance. The request is retained; the writing provider was not called. Narrow the requested context before retrying.',
                 code='build_writer_context_over_budget', actual=estimate+reserve, limit=limit)
         from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativeBuildWriterAuthorizedV2
@@ -281,8 +285,6 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
             compact_plan_editor_prose=compact_plan_editor_prose,
             compact_plan_graph_qualifications=compact_plan_graph_qualifications,
             deduplicate_plan_recap_prose=deduplicate_plan_recap_prose, **work_commitment)
-        from application_state.agent_conversation.native_execution import uses_build_source_observation
-        pending = uses_build_source_observation(adapter._broker_execution())
     from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
 
     anchored_access = ({'anchored_reference_access': adapter.build_intent_access}
@@ -428,6 +430,14 @@ def _discussion_reasoning_effort(default, *, shared, provider_work, rules_active
 
 
 class PlanJevWriter:
+    @classmethod
+    def reclaim(cls, adapter, rules, *, dialogue):
+        from .plan_source_turn import native_writer_work_proof
+
+        adapter._claim_initial(None, resume_writer_handoff=True)
+        rules.restore_committed_lookup()
+        return cls(adapter, native_writer_work_proof(adapter, dialogue), rules)
+
     def __init__(self, adapter, proof, rules, *, dialogue=()):
         measure = getattr(getattr(adapter, "trace", None), "measure_host_work", nullcontext)
         with measure("writer_packet_composition"):
@@ -448,16 +458,27 @@ class PlanJevWriter:
         rule_frame = model_rules_frame(rules.frame())
         self.projection = None
         self._composed_build_work = None
+        self._resumed_writer = None
         if self.shared:
             from application_state.agent_conversation.native_writer import (
                 _model_frame_from_validated_prefix, _model_work_frame_from_validated_prefix, _validate_writer_binding,
+                recoverable_writer_handoff,
             )
             from application_state.agent_conversation.native_evidence_view import semantic_frame,output_frame
             from application_state.agent_conversation.plan_writer_output_schema import (
                 has_native_citable_evidence, native_output_format,
             )
             turn=adapter.fence.turn
-            from application_state.agent_conversation.native_execution import NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3
+            from application_state.agent_conversation.native_execution import (
+                NativeBuildActionV1, NativePlanActionV2, NativePlanActionV3, NATIVE_WRITER_TYPES,
+            )
+            execution = turn.graph_context_execution
+            if execution.events and type(execution.events[-1]) in NATIVE_WRITER_TYPES:
+                if not recoverable_writer_handoff(turn):
+                    raise ValueError('Writer packet recovery requires its unstarted admitted handoff')
+                self._resumed_writer = execution.events[-1]
+                execution = execution.model_copy(update={'events': execution.events[:-1]})
+                turn = turn.model_copy(update={'graph_context_execution': execution})
             plan_prose = (type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
                           and getattr(rules, 'authoring', None) is None)
             with measure("writer_evidence_frame"):
@@ -679,8 +700,7 @@ class PlanJevWriter:
                     'claiming a new search or inventing citations.'
                 )
         self.model = adapter._broker_execution().policy.provider_roles.writer.model
-        self.prepared = self.authorization = self.call = self.received_event = None
-        self._passage_input = None
+        self.prepared = self.authorization = self.call = self.received_event = self._sdk_prepared = None
         self._usage_recorded = False
         self._draft_capture_attempted = False
         self.output_limit_exceeded = False
@@ -705,20 +725,6 @@ class PlanJevWriter:
             'tools': [], 'stream': self._reply_sink is not None,
             'reasoning': {'effort': self.reasoning_effort}, 'service_tier': 'fast'}
 
-    def accepts_forwarded_passages(self):
-        from application_state.agent_conversation.build_source_free import pending_passage_packet_fits
-
-        policy = self.adapter._broker_execution().policy
-        budget = policy.writer_context_budget
-        request = self._expected_request()
-        measure = getattr(getattr(self.adapter, 'trace', None), 'measure_host_work', nullcontext)
-        with measure('writer_input_accounting'):
-            estimate = _estimate_native_writer_input(self.adapter, policy, budget, request)
-        if not pending_passage_packet_fits(budget, estimate):
-            return False
-        self._passage_input = (deepcopy(request), estimate)
-        return True
-
     def authorize(self, prepared):
         from generationengine.text_dispatch import PreparedTextDispatch
         from .agent_turn_service import _json_node_count, _require_fresh_execution_append
@@ -737,11 +743,6 @@ class PlanJevWriter:
             expected = self._expected_request()
             if strict_json(prepared.body.decode()) != expected:
                 raise ValueError('Plan writer actual request differs from staged evidence/instructions')
-            input_estimate = None
-            if self._passage_input is not None:
-                accounted_request, input_estimate = self._passage_input
-                if expected != accounted_request:
-                    raise ValueError('Forwarded passage packet changed after writer accounting')
         projection = self.projection
         estimate = 0 if self.shared else len(prepared.body) + 64 * (1 + _json_node_count(expected))
         if not self.shared and self.context_limit is not None and estimate + self.output_reserve > self.context_limit:
@@ -750,16 +751,21 @@ class PlanJevWriter:
         if self.shared:
             from application_state.errors import ApplicationStateConflictError
             try:
-                event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
-                    composed_build_work=self._composed_build_work,
-                    input_estimate=input_estimate,
-                    compact_plan_editor_prose=self.compact_plan_editor_prose,
-                    compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,
-                    deduplicate_plan_recap_prose=self.deduplicate_plan_recap_prose)
+                if self._resumed_writer is None:
+                    event=authorize_native_writer(a,self.rules,self.proof,prepared,expected,self.provider_frame,
+                        composed_build_work=self._composed_build_work,
+                        compact_plan_editor_prose=self.compact_plan_editor_prose,
+                        compact_plan_graph_qualifications=self.compact_plan_graph_qualifications,
+                        deduplicate_plan_recap_prose=self.deduplicate_plan_recap_prose)
+                    admitted = prepared
+                else:
+                    event = self._resumed_writer
+                    admitted = replace(prepared, attempt_id=str(event.provider_attempt_id))
+                    self._revalidate_unstarted_writer(admitted, event)
             except ApplicationStateConflictError:
                 self.target_changed=self.rules.authoring is not None
                 raise
-            self.prepared,self.authorization=prepared,event
+            self.prepared, self.authorization, self._sdk_prepared = admitted, event, prepared
             self._composed_build_work = None
             self._note_timing("ready")
             return True
@@ -816,11 +822,44 @@ class PlanJevWriter:
             producing_sections(a.turn,event,view["payloadJson"]), producing_bodies(a.turn,event,view["payloadJson"]),
             producing_reads(a.turn,event,view["payloadJson"]),
             native_assertions=assertion_reads(a.turn,event,view["payloadJson"]))
-        self.prepared, self.authorization = prepared, event
+        self.prepared, self.authorization, self._sdk_prepared = prepared, event, prepared
         return True
 
+    def _revalidate_unstarted_writer(self, prepared, event):
+        from application_state.errors import ApplicationStateConflictError
+        from application_state.agent_conversation.native_execution import uses_build_source_observation
+        from application_state.agent_conversation.writer_evidence_selection import anchored_reference_terminal
+
+        adapter = self.adapter
+        execution = adapter._broker_execution()
+        if execution.events[-1] != event or prepared.body_sha256 != event.envelope_sha256:
+            raise ApplicationStateConflictError('Reclaimed writer differs from its exact unstarted request')
+        view = dict(provider=prepared.provider, model=prepared.model, apiMode=prepared.api_mode,
+            payloadJson=prepared.body.decode(), payloadSha256=prepared.body_sha256, payloadUtf8Bytes=prepared.body_size)
+        pending = uses_build_source_observation(execution)
+        authority = ({'authorize_current_access': adapter.pending_build_access, 'resume_unstarted': True} if pending
+                     else {'anchored_reference_access': adapter.build_intent_access}
+                     if anchored_reference_terminal(execution) is not None else {})
+        turn, fresh = adapter.fence.append(
+            'authorize_pending_build_writer' if pending else 'authorize_native_writer', 'authorization', event,
+            expected_rules_revision=self.rules.native.record.revision, prepared_request_json=view['payloadJson'],
+            work_proof=self.proof, **authority)
+        if fresh is not False:
+            raise ApplicationStateConflictError('Reclaimed writer unexpectedly created a second authorization')
+        adapter.turn = turn
+        adapter.last_provider_attempt_id = event.provider_attempt_id
+        if pending:
+            adapter._prepared_build_writer = prepared
+        self.rules.authorize(view)
+        prompts = [row for row in adapter.context_capture.trace.observations
+                   if row.kind == 'prompt_reference' and row.provider_attempt_id == event.provider_attempt_id]
+        if not prompts:
+            adapter._capture_prepared_prompt(view, event)
+        elif len(prompts) != 1 or prompts[0].payload_sha256 != event.envelope_sha256:
+            raise ValueError('Reclaimed writer has a different protected prompt')
+
     def record(self, event):
-        if self.prepared is None or event.request != self.prepared: return False
+        if self.prepared is None or event.request != self._sdk_prepared: return False
         transition = {'sending':'sdk_entered','response_received':'response_received',
             'known_not_sent':'known_not_sent','outcome_unknown':'outcome_unknown'}.get(event.outcome)
         if self.shared and transition == 'response_received':

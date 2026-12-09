@@ -258,6 +258,14 @@ class BuildJevHarness:
                 (UUID(item["turn_id"]), item["assistant"])
                 for item in history
             )
+            from application_state.agent_conversation.native_writer import recoverable_writer_handoff
+            if adapter.turn is not None and recoverable_writer_handoff(adapter.turn):
+                from application_state.agent_conversation.build_intentional_response import selected_action
+
+                adapter._claim_initial(None, resume_writer_handoff=True)
+                driver.selection = selected_action(adapter._broker_execution())
+                driver.operation = driver.selection.operation
+                return self._native_completion(adapter, driver, recovering=True)
             from application_state.agent_conversation.writer_evidence_selection import safe_reclaimable_anchored_references
             if adapter.turn is not None and safe_reclaimable_anchored_references(adapter.turn):
                 from application_state.agent_conversation.build_source_free import shared_explicit_anchored_work
@@ -607,7 +615,7 @@ class BuildJevHarness:
             phase,
         )
 
-    def _native_completion(self, adapter, work_driver):
+    def _native_completion(self, adapter, work_driver, *, recovering=False):
         """Continue real Build work through the shared native read and writer owners."""
         from application_state.agent_conversation.build_intentional_response import placement_question
 
@@ -630,7 +638,8 @@ class BuildJevHarness:
         from application_state.agent_conversation.native_execution import uses_build_source_observation
         from .native_retrieval_runtime import prepare_retrieval_start
 
-        terminal = prepare_retrieval_start(adapter, placement_unresolved=question is not None)
+        needs_retrieval = (not recovering
+            and prepare_retrieval_start(adapter, placement_unresolved=question is not None) is None)
         pending = uses_build_source_observation(adapter._broker_execution())
         trace = getattr(adapter, "trace", None)
         with trace.measure_host_work("build_retrieval_setup") if trace is not None else nullcontext():
@@ -652,35 +661,20 @@ class BuildJevHarness:
                 if (is_anchored_discussion(work_driver.selection)
                         and adapter.request.build_draft_context is None):
                     proof = {'saved_page_markdown': adapter.work.build_source.markdown}
+            if pending or recovering:
                 with trace.measure_host_work("pending_rules_restore") if trace is not None else nullcontext():
-                    rules.restore_pending()
-            if terminal is None:
+                    rules.restore_committed_lookup()
+            if needs_retrieval:
                 retrieval = PlanJevDriver(adapter, dialogue=dialogue, rules=rules, settled_build=pending)
                 proof = asyncio.run(retrieval.run(transport=self.decision_transport,
                     observe_round=self._observe_settled_retrieval_round if pending else None))
-                terminal = {'status':'ready','reason':'native_retrieval_finished'}
-            from application_state.agent_conversation.build_source_free import can_forward_pending_passages
-            self.failure_stage = "writer_prepare"
-            if question is None and can_forward_pending_passages(adapter._broker_execution()):
-                candidate = PlanJevWriter(adapter,proof,rules,dialogue=dialogue)
-                if candidate.accepts_forwarded_passages():
-                    writer = candidate
-            if writer is None and not any(isinstance(event, ledger.BuildWriterEvidenceSelectionV1)
-                    for event in adapter._broker_execution().events):
-                from .build_jev_writer_selection import WriterSelectionDriver
-                selector = WriterSelectionDriver(adapter,work_driver,terminal)
-                if selector.catalog:
-                    asyncio.run(self._decide(adapter,selector))
-                else:
-                    selector.settle_empty()
             if work_driver.operation=='propose_build_insertion' and question is None:
                 return self._proposal(adapter,work_driver,native_rules=rules,native_proof=proof)
             if work_driver.operation=='prepare_build_image':
                 from .build_image_writer import prepare_image
                 return prepare_image(self,adapter,work_driver,native_rules=rules,native_proof=proof)
             self.failure_stage = "writer_prepare"
-            if writer is None:
-                writer = PlanJevWriter(adapter,proof,rules,dialogue=dialogue)
+            writer = PlanJevWriter(adapter,proof,rules,dialogue=dialogue)
             if question is not None:
                 writer.instructions += (
                     "\nPlacement is unresolved. Return only the inline questions review. "
