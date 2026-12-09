@@ -1158,6 +1158,7 @@ def test_native_graph_objects_survive_source_scope_and_share_exact_expansion_bat
     from tests.test_surface_native_context import seal
     from application_state.agent_conversation.native_corpus import NativeBodyReadObservedV1
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
+    from apps.live_control_server.integrations.dungeonmind.native_recap_source_admission import _recap_source_spans
     from apps.live_control_server.services import native_source_display
     from dungeonmind.application.vnext import publish_native_text_source_evidence
     from dungeonmind.contracts.vnext.native_source import NativeTextSourceAdmissionV1
@@ -1168,17 +1169,19 @@ def test_native_graph_objects_survive_source_scope_and_share_exact_expansion_bat
     view_type = type(published_lane.repo.open_native_source_view(world))
     install_recap_passage_reader(monkeypatch, view_type, [])
     for name in ('session-8','session-9'):
-        body = '# Recap\n\nB fled.\n'
+        body = ('---\ntitle: Fixture recap\n---\n\nB fled through the garden gate.\n\n'
+                'Later the village watch found an unrelated shipment by the river.\n')
+        raw = body.encode()
+        digest = sha256(raw).hexdigest()
         publish_native_text_source_evidence(repository=published_lane.repo,
             domain_contract=dungeonbuddy_world_domain_contract(), semantic_profile=dungeonbuddy_dnd5e_custom_predicate_profile(),
             request=NativeTextSourceAdmissionV1(space_id=world,admission_id=name,
                 expected_parent_revision_id=published_lane.repo.get_head(world).head_revision_id,
-                created_at=NOW,body_text=body,expected_body_sha256=sha256(body.encode()).hexdigest(),
+                created_at=NOW,body_text=body,expected_body_sha256=digest,
                 source_classification='dungeonbuddy.source:session_recap',authority='primary',
                 visibility={'kind':'labels_any','labels':[GM_LABEL]},
                 origin={'namespace':'test.scope','object_id':name,'revision_id':'1'},
-                spans=[dict(client_ref='support',evidence_role='support',start_byte=0,end_byte=len(body.encode()),
-                    expected_slice_sha256=sha256(body.encode()).hexdigest())]))
+                spans=_recap_source_spans(body, raw, digest)))
     binding = SimpleNamespace(managed_world_id=world,native_world_id=world,binding_version=1,provisioning_id='scope-fixture')
     source_context = prepare_native_source_context(managed_world_id=world,principal=GM,
         repository=published_lane.repo,resolve_identity=lambda _:binding)
