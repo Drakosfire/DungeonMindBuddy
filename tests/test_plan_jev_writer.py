@@ -17,7 +17,7 @@ from tests.test_plan_jev_driver import Decisions, fixture_reads
 from tests.test_rules_lookup_broker import args
 
 
-def interrupt_unstarted_writer(monkeypatch, dsn, send):
+def interrupt_unstarted_writer(monkeypatch, dsn, send, *, lose_commit_ack=False):
     import psycopg
 
     class WorkerLost(BaseException):
@@ -25,6 +25,12 @@ def interrupt_unstarted_writer(monkeypatch, dsn, send):
 
     authorize, record = PlanJevWriter.authorize, PlanJevWriter.record
     retained = []
+
+    def stop_after_commit(service, *args, **kwargs):
+        turn, fresh, _ = admit(service, *args, **kwargs)
+        assert fresh is True
+        retained.append(turn)
+        raise WorkerLost()
 
     def stop_after_authorization(writer, prepared):
         assert authorize(writer, prepared)
@@ -42,7 +48,11 @@ def interrupt_unstarted_writer(monkeypatch, dsn, send):
         raise WorkerLost()
 
     with monkeypatch.context() as patch:
-        patch.setattr(PlanJevWriter, 'authorize', stop_after_authorization)
+        if lose_commit_ack:
+            admit = AgentConversationService.authorize_native_writer
+            patch.setattr(AgentConversationService, 'authorize_native_writer', stop_after_commit)
+        else:
+            patch.setattr(PlanJevWriter, 'authorize', stop_after_authorization)
         patch.setattr(PlanJevWriter, 'record', stop_before_acknowledgement)
         patch.setattr(owner, '_interrupt_policy_delivery', stop_before_failure_handler)
         with pytest.RaisesGroup(WorkerLost, allow_unwrapped=True):

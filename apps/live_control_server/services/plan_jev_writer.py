@@ -219,7 +219,6 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
     from application_state.agent_conversation.native_execution import NativeWriterAuthorizedV1, native_read_event_ids
     trace = getattr(adapter, "trace", None)
     measure = getattr(trace, "measure_host_work", nullcontext)
-    measure_storage = getattr(trace, "measure_app_storage", nullcontext)
     with measure("writer_pre_app_authorization"):
         policy=adapter._broker_execution().policy
         model=policy.provider_roles.writer.model
@@ -289,21 +288,21 @@ def authorize_native_writer(adapter, rules, proof, prepared, expected, frame, *,
 
     anchored_access = ({'anchored_reference_access': adapter.build_intent_access}
                        if anchored_reference_terminal(adapter._broker_execution()) is not None else {})
-    adapter.turn=_require_fresh_execution_append(adapter.fence.append(
+    turn, fresh, committed_rules = adapter.fence.append(
         'authorize_pending_build_writer' if pending else 'authorize_native_writer','authorization',event,
         expected_rules_revision=rules.native.record.revision,prepared_request_json=prepared.body.decode(),work_proof=proof,
         **({'authorize_current_access': adapter.pending_build_access} if pending else {}),
         **anchored_access,
         **({'authoring_reservation':{'action_id':rules.authoring[0].action_id,'capture':rules.authoring[1]}}
-            if rules.authoring is not None else {})))
+            if rules.authoring is not None else {}))
+    adapter.turn = _require_fresh_execution_append((turn, fresh))
     with measure("writer_post_app_authorization"):
         adapter.last_provider_attempt_id=event.provider_attempt_id
         if pending:
             adapter._prepared_build_writer = prepared
         view=dict(provider='openai',model=model,apiMode='responses',payloadJson=prepared.body.decode(),
             payloadSha256=prepared.body_sha256,payloadUtf8Bytes=prepared.body_size)
-        with measure_storage("writer_rules_authorization"):
-            rules.authorize(view)
+        rules.authorize(view, committed_rules=committed_rules)
     adapter._capture_prepared_prompt(view,event)
     return event
 
@@ -840,7 +839,7 @@ class PlanJevWriter:
         authority = ({'authorize_current_access': adapter.pending_build_access, 'resume_unstarted': True} if pending
                      else {'anchored_reference_access': adapter.build_intent_access}
                      if anchored_reference_terminal(execution) is not None else {})
-        turn, fresh = adapter.fence.append(
+        turn, fresh, committed_rules = adapter.fence.append(
             'authorize_pending_build_writer' if pending else 'authorize_native_writer', 'authorization', event,
             expected_rules_revision=self.rules.native.record.revision, prepared_request_json=view['payloadJson'],
             work_proof=self.proof, **authority)
@@ -850,7 +849,7 @@ class PlanJevWriter:
         adapter.last_provider_attempt_id = event.provider_attempt_id
         if pending:
             adapter._prepared_build_writer = prepared
-        self.rules.authorize(view)
+        self.rules.authorize(view, committed_rules=committed_rules)
         prompts = [row for row in adapter.context_capture.trace.observations
                    if row.kind == 'prompt_reference' and row.provider_attempt_id == event.provider_attempt_id]
         if not prompts:

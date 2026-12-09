@@ -96,7 +96,7 @@ class PlanRulesRuntime:
     def outcome(self, transition):
         if self.native is not None: self.native.outcome(transition)
 
-    def authorize(self, view):
+    def authorize(self, view, *, committed_rules=None):
         from uuid import uuid4
         from application_state.agent_conversation.rules_authority_plan_packet import verify_plan_rules_packet_input
         from application_state.agent_conversation.rules_authority_events import (
@@ -109,15 +109,19 @@ class PlanRulesRuntime:
                 turn = native._bind()
             from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1
             if type(turn.graph_context_receipt) in (SurfaceNativeContextReceiptV1, BuildPendingContextReceiptV1):
-                # The owning APP append already admitted writer + Rules input in
-                # one transaction. Read that same ledger, without a second grant.
-                with measure("writer_rules_ledger_reload"):
-                    native.record = a.service.begin_rules_execution(
-                        native.record.execution.scope, expected_turn_revision=turn.revision)
+                from application_state.agent_conversation.rules_authority_store import RulesLedgerRecordV1
                 from application_state.agent_conversation.rules_authority_events import RulesProviderIncludedV1
-                if not any(type(e) is RulesProviderIncludedV1 and e.provider_attempt_id==a.last_provider_attempt_id
-                        and e.request_envelope_sha256==view['payloadSha256'] for e in native.record.execution.events):
-                    raise ValueError('Shared writer has no atomically admitted Rules input')
+
+                with measure("writer_rules_committed_input"):
+                    if (type(committed_rules) is not RulesLedgerRecordV1
+                            or committed_rules.execution.scope != native.record.execution.scope
+                            or committed_rules.execution.state != "active"
+                            or not any(type(event) is RulesProviderIncludedV1
+                                and event.provider_attempt_id == a.last_provider_attempt_id
+                                and event.request_envelope_sha256 == view["payloadSha256"]
+                                for event in committed_rules.execution.events)):
+                        raise ValueError("Shared writer has no atomically admitted Rules input")
+                    native.record = committed_rules
                 native.last_provider={**view,'providerAttemptId':str(a.last_provider_attempt_id)}
                 native.last_prepared_json,native.last_reply=view['payloadJson'],None
                 return True

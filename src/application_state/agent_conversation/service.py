@@ -2255,7 +2255,7 @@ class AgentConversationService:
         _measure=None,
         _checkpoint_handoff=None,
         _runtime_view=None,
-    ) -> tuple[Turn, bool]:
+    ) -> tuple[Turn, bool] | tuple[Turn, bool, RulesLedgerRecordV1]:
         # Reader-first rollout: no generic APP append may produce the new Plan
         # Graph decision or query events until their trusted producer exists.
         from .native_retrieval import NativePlanGraphNeedAuthorizedV1
@@ -2431,20 +2431,20 @@ class AgentConversationService:
                     prospective = execution if prior else execution.model_copy(
                         update={'events': [*execution.events, event]})
                     from .rules_authority_store import admit_native_writer_input_locked
-                    prospective,fresh = admit_native_writer_input_locked(conn,turn,prospective,event,
+                    prospective,fresh,rules_record = admit_native_writer_input_locked(conn,turn,prospective,event,
                         expected_revision=native_writer_proof["expected_rules_revision"],
                         prepared_request_json=native_writer_proof["prepared_request_json"],
                         work_proof=native_writer_proof["work_proof"], admitted_prefix=execution)
                 except (ValueError,KeyError,TypeError,AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 if not fresh:
-                    return turn,False
+                    return turn,False,rules_record
                 with storage_phase("native_writer_turn_persist"):
                     updated = self._persist_execution_append(conn, world_id=world_id, turn_id=turn_id,
                         expected_revision=expected_revision, execution=prospective, locked_turn=turn)
                 if updated is None:
                     raise ApplicationStateConflictError("Native writer claim expired during atomic admission")
-                return updated,True
+                return updated,True,rules_record
             from .build_related_pages import RelatedPagesSelection, RelatedPageRead, RelatedPageInclusion, validate_inclusion as validate_related_inclusion, validate_selection as validate_related_selection
             try:
                 if isinstance(event,RelatedPageInclusion):
@@ -3030,8 +3030,9 @@ class AgentConversationService:
 
     def authorize_native_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
-            prepared_request_json, work_proof, authoring_reservation=None, anchored_reference_access=None):
-        """A fresh shared writer plus its Rules input are one dispatch admission."""
+            prepared_request_json, work_proof, authoring_reservation=None,
+            anchored_reference_access=None) -> tuple[Turn, bool, RulesLedgerRecordV1]:
+        """Return the shared writer and its Rules input after atomic admission commits."""
         from .native_execution import NativeWriterAuthorizedV1, NATIVE_WRITER_TYPES
         if type(authorization) not in NATIVE_WRITER_TYPES:
             raise ApplicationStateValidationError("The concrete shared writer authorization is required")
@@ -3229,8 +3230,8 @@ class AgentConversationService:
     def authorize_pending_build_writer(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, expected_rules_revision, authorization,
             prepared_request_json, work_proof, authorize_current_access, checkpoint_handoff=None,
-            resume_unstarted=False):
-        """Atomically admit pending writer input and its existing Rules proof."""
+            resume_unstarted=False) -> tuple[Turn, bool, RulesLedgerRecordV1]:
+        """Return pending writer input and its Rules record after atomic admission."""
         from .native_execution import NativeBuildWriterAuthorizedV2
         from .rules_authority_store import admit_native_writer_input_locked
         if (type(authorization) is not NativeBuildWriterAuthorizedV2
@@ -3277,7 +3278,7 @@ class AgentConversationService:
             try:
                 prospective = (execution if resume_unstarted else
                     execution.model_copy(update={'events': [*execution.events, authorization]}))
-                prospective, fresh = admit_native_writer_input_locked(conn, turn, prospective, authorization,
+                prospective, fresh, rules_record = admit_native_writer_input_locked(conn, turn, prospective, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
                     work_proof=work_proof, admitted_prefix=execution if locked_turn is not None else None)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
@@ -3289,7 +3290,7 @@ class AgentConversationService:
             if turn.claim_expires_at <= repo.database_clock(conn):
                 raise ApplicationStateConflictError('Pending writer claim expired during input verification')
             if resume_unstarted:
-                return turn, False
+                return turn, False, rules_record
             with storage_phase("native_writer_turn_persist"):
                 if guarded_prefix is not None:
                     updated, _ = repo.append_retrieval_checkpoint_with_image(
@@ -3300,7 +3301,7 @@ class AgentConversationService:
                         locked_turn=locked_turn)
             if updated is None:
                 raise ApplicationStateConflictError('Pending writer lost its claim before atomic admission')
-            return updated, True
+            return updated, True, rules_record
 
     def record_pending_build_writer_lifecycle(self, world_id, conversation_id, turn_id, *,
             expected_revision, expected_attempt, outcome, prepared_request_json=None,

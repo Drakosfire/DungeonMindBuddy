@@ -3697,32 +3697,46 @@ def test_pending_writer_rules_cas_failure_never_admits_or_dispatches_writer(monk
         assert writer.prepared is None and state.materialized == 0
 
 
-def test_pending_writer_rules_reload_failure_is_traced_and_blocks_dispatch(monkeypatch):
-    from application_state.errors import ApplicationStateConflictError
+@pytest.mark.parametrize('committed_input', ['valid', 'missing', 'wrong'])
+def test_pending_writer_uses_committed_rules_without_reread(monkeypatch, committed_input):
     from apps.live_control_server.services import agent_turn_trace as trace_module
 
     logs = []
     monkeypatch.setattr(trace_module, "emit_baseline_trace_log", logs.append)
     with pending_writer_dispatch_case(monkeypatch) as (state, adapter, rules, writer, prepared):
-        def reject_reload(scope, *, expected_turn_revision):
-            raise ApplicationStateConflictError("Rules ledger changed")
+        monkeypatch.setattr(state.service, 'begin_rules_execution',
+            lambda *args, **kwargs: pytest.fail('Rules ledger reread after admission'))
+        append = adapter.fence.append
 
-        monkeypatch.setattr(state.service, "begin_rules_execution", reject_reload)
+        def alter_committed(*args, **kwargs):
+            turn, fresh, record = append(*args, **kwargs)
+            if committed_input == 'missing':
+                record = None
+            elif committed_input == 'wrong':
+                execution = record.execution
+                changed = execution.events[-1].model_copy(update={'request_envelope_sha256': '0' * 64})
+                execution = execution.model_copy(update={'events': (*execution.events[:-1], changed)})
+                record = record.model_copy(update={'execution': execution})
+            return turn, fresh, record
+        monkeypatch.setattr(adapter.fence, 'append', alter_committed)
         adapter.trace = trace_module.AgentTurnTraceBuilder(agent_thread_id=None, turn_id="test",
             runtime="test", backend="test", mode="graph")
-        with pytest.raises(ApplicationStateConflictError, match="Rules ledger changed"):
-            writer.authorize(prepared)
-        assert writer.prepared is None and writer.authorization is None
-        adapter.trace.finalize_and_log(status="error")
+        if committed_input == 'valid':
+            assert writer.authorize(prepared)
+        else:
+            with pytest.raises(ValueError, match='no atomically admitted Rules input'):
+                writer.authorize(prepared)
+            assert writer.prepared is None and writer.authorization is None
+        adapter.trace.finalize_and_log(status='ok' if committed_input == 'valid' else 'error')
 
     [logged] = logs
     trace = trace_module.retained_trace_payload(logged)
-    assert "writer_timing" not in trace
-    [rules] = trace["app_storage"]
-    assert rules["operation"] == "writer_rules_authorization" and rules["failed"]
+    assert not any(row['operation'] == 'writer_rules_authorization' for row in trace.get('app_storage', ()))
     failed = {row["operation"]: row["failed"] for row in trace["retrieval_work"]}
     assert not failed["writer_rules_owner_binding"]
-    assert failed["writer_rules_ledger_reload"] and failed["writer_post_app_authorization"]
+    assert 'writer_rules_ledger_reload' not in failed
+    assert failed['writer_rules_committed_input'] == (committed_input != 'valid')
+    assert failed['writer_post_app_authorization'] == (committed_input != 'valid')
 
 
 def test_pending_writer_actual_serialized_request_omits_host_bindings_and_preserves_all_dialogue(monkeypatch):
