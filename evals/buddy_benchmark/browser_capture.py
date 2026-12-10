@@ -1,5 +1,5 @@
 """Loopback browser driver for an isolated retained ordinary Plan benchmark."""
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from hashlib import sha256
 from unittest.mock import patch
 from contextvars import ContextVar, copy_context
@@ -19,6 +19,54 @@ import uvicorn
 
 from evals.buddy_benchmark import artifacts, workflow
 from evals.buddy_benchmark.context_capture import ContextCapture
+
+
+@contextmanager
+def observe_response_tasks(*, should_record):
+    """Observe the host's selected Writer task without exposing its input."""
+    from apps.live_control_server.services import plan_jev_writer
+
+    select_task = plan_jev_writer._conversation_response_task
+    tasks = []
+
+    @wraps(select_task)
+    def observe(execution):
+        selected = select_task(execution)
+        if should_record():
+            tasks.append("clarify" if selected == "clarify" else "other" if selected else None)
+        return selected
+
+    with patch.object(plan_jev_writer, "_conversation_response_task", observe):
+        yield tasks
+
+
+@contextmanager
+def capture_clarification_owners(directory):
+    from evals.negative_retrieval.native_graph_probe import observe_native_graph_owners
+    from evals.negative_retrieval.related_page_probe import observe_related_page_owners
+
+    active = ContextVar("clarification_probe_request", default=False)
+    with (observe_related_page_owners(should_record=active.get) as related,
+          observe_native_graph_owners(should_record=active.get) as graph,
+          observe_response_tasks(should_record=active.get) as tasks):
+        token = active.set(True)
+        failure = None
+        try:
+            yield
+        except BaseException as error:
+            failure = error
+            raise
+        finally:
+            active.reset(token)
+            try:
+                artifacts.immutable_save(directory, "clarification-owner-probes", {
+                    "coverage": "partial", "related": related, "graph": graph,
+                    "response_tasks": tasks,
+                })
+            except Exception as error:
+                if failure is None:
+                    raise
+                failure.add_note(f"Could not retain owner probes: {type(error).__name__}")
 
 
 def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
@@ -639,6 +687,9 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                 await send(frame)
 
             try:
+                if clarification:
+                    with capture_clarification_owners(directory):
+                        return await application(scope, deliver_body, retain_build_response)
                 if lore_page is None and not image_flow:
                     return await application(scope, deliver_body, retain_build_response)
                 from evals.negative_retrieval.native_graph_probe import observe_native_graph_owners
@@ -690,7 +741,6 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
     server = uvicorn.Server(uvicorn.Config(with_startup_gc(serve), log_level="warning",
                                            access_log=False, timeout_graceful_shutdown=10))
     route = "/api/live/agent/worlds/" + world + "/conversation"
-    from contextlib import nullcontext
     jev_guard = (nullcontext() if live else
                  patch.object(plan_jev_dispatch._ObservedJevTransport, "handle_async_request", replay))
     if recover_step:
@@ -1233,6 +1283,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                                        if timing_path.is_file() else None)
                             attempts = trace.json().get("attempts", []) if trace.is_success else []
                             bound = [attempt for attempt in attempts if attempt.get("turn_id") == durable_id]
+                            probes_path = directory / "clarification-owner-probes.json"
                             artifacts.immutable_save(directory, "clarification-observation", {
                                 "schema": "dmb_clarification_observation_v1",
                                 "fixture_sha256": sha256(clarification_fixture).hexdigest(),
@@ -1241,6 +1292,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                                 "page_unchanged": page_before["body"] == page_after["body"],
                                 "acquisition": [observed_acquisitions(attempt) for attempt in bound],
                                 "controller": [controller_observations(attempt) for attempt in bound],
+                                "owner_probes": json.loads(probes_path.read_bytes()) if probes_path.is_file() else None,
                                 "journal_complete": None,
                             })
                         if lore_page is not None:
