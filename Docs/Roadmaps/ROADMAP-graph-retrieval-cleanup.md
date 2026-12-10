@@ -62,3 +62,19 @@ The remaining catalog work includes intermediate record construction and the cat
 The candidate diagnostic on `41dcd6f4de6` reached writer-ready for nine registered Build questions before the run stopped. The retained request template matched the case list and Build route, but the Q02 authority receipt showed Graph `rev:5293c1b237a0064bd16fffd080bfa6b1` and acquisition epoch 194. These captures do not qualify the release. Their disposable App database was removed, and the read-only Core inventory matched before and after.
 
 The registered run requires Graph `rev:5c052d7d5bd8e97bfa06fcf161278905` and source epoch 388. The prior run removed both disposable database fixtures. A read-only production lookup also reported that the requested revision was missing. Recover a retained source fixture or reproduce the exact derived revision and source epoch, then verify both from the candidate's mounted authority before dispatch. [Qualified release pins and cleanup receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6330#issuecomment-7575628043)
+
+### Fresh-snapshot qualification result
+
+The epoch-388 fixture remains the historical comparison. A fresh disposable restore pinned Elderwyld Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912` at source epoch 1441 before dispatch. Buddy `41dcd6f4de6` ran the registered 15 Build cases once at the writer-off transport boundary.
+
+| Gate | Result |
+| --- | --- |
+| Writer-ready packets | 15/15 |
+| Required evidence | 71/72 |
+| Exact citation reopens | 3,509, all offered citations |
+| Whole or over-cap recaps | Zero violations across 4,534 captured recap ranges, including the per-range and substantive-union checks |
+| Median and slowest writer-ready | 5.003 s median versus 5.016 s historically. Q09 was slowest at 12.012 s versus 10.617 s historically. The median met the 6.54 s gate. |
+
+The epoch changed, so the historical times are context for the gate, rather than a matched estimate of the code change. All 75 Jev calls were metered (888,128 input and 203,483 output tokens). Writer provider calls were zero. The disposable App database was verified absent. The private candidate manifest digest is `a5fe9d4c744a2e281fe4048001db1ef86e3a9ed3b04068a5e147175ad86c1eed` and the scored receipt digest is `65baba7ecf90efb9d6a66f732ec39ddb7fa16861497cd17b717aacaa43fe9b69`.
+
+Q08 covered 4/5 items. The exact 130-byte witness has eight covering references and 48 supporting assertions in the pinned Graph. Witness-bearing subjects appeared among the offered labels, but none of the covering assertions was authorized. All 306 offered Q08 citations reopened exactly. The bounded search and direct-source catalogs omitted a section containing that witness. The evidence gate remains open. [Historical qualification receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6330#issuecomment-7575628043)
