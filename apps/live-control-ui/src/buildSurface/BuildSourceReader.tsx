@@ -27,6 +27,7 @@ export interface BuildSourceReaderProps {
   showOutline?: boolean;
   showTitle?: boolean;
   showSavedMedia?: boolean;
+  statblockWorldId?: string;
   /** Keep section navigation inside an overlay without changing the workspace URL. */
   localOutline?: boolean;
   /** Exact saved `snapshot.markdown` — never TipTap serialization. */
@@ -62,6 +63,7 @@ export function BuildSourceReader({
   showOutline = true,
   showTitle = true,
   showSavedMedia = false,
+  statblockWorldId,
   localOutline = false,
   markdown,
   dirty,
@@ -152,7 +154,7 @@ export function BuildSourceReader({
         </details>
       ) : null}
       <MarkdownDocumentReader markdown={markdown} parsedBody={parsedBody} sourceLineTarget={sourceLineTarget}
-        showSavedMedia={showSavedMedia} />
+        showSavedMedia={showSavedMedia} statblockWorldId={statblockWorldId} />
     </article>
   );
 }

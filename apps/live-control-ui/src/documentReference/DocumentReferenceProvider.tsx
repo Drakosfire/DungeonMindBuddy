@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
-import { getNativeGraphAccessGeneration } from '../api/liveApi';
+import { getNativeGraphAccessGeneration, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from '../api/liveApi';
 import { createDocumentInspectionCache } from './documentInspectionCache';
 import { SurfaceWorldPicker } from '../shared/SurfaceWorldPicker';
+import { DocumentImageContext, type DocumentImage } from './documentImageContext';
+import { DocumentImageInspector } from './DocumentImageInspector';
 import { DocumentTitleSearch } from './DocumentTitleSearch';
 import { deferredComponent } from '../ui/deferredComponent';
 import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
@@ -25,6 +27,8 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const effectiveWorldId = worldId ?? searchWorld?.id ?? null;
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<Entry[]>([]);
+  const [media, setMedia] = useState<{ entry: Entry; image: DocumentImage; trigger: HTMLElement; scroll: number; accessGeneration: number; failed?: boolean }>();
+  const mediaReturn = useRef<{ trigger: HTMLElement; scroll: number } | null>(null);
   const [missingPassage, setMissingPassage] = useState<Entry | null>(null);
   const [outcome, setOutcome] = useState<{ entry: Entry; data?: DocumentInspection; error?: string } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
@@ -53,15 +57,46 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     window.addEventListener('buddy:document-saved', invalidate);
     return () => window.removeEventListener('buddy:document-saved', invalidate);
   }, [cache, active]);
+  const inspected = media?.entry === active && media?.accessGeneration === getNativeGraphAccessGeneration()
+    && outcome?.entry === active && outcome?.data ? media : undefined;
+  useEffect(() => {
+    const retire = () => {
+      generation.current += 1;
+      setMedia(undefined);
+      setOutcome(null);
+      setRefresh(value => value + 1);
+    };
+    window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, retire);
+    return () => window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, retire);
+  }, []);
+  const openMedia = useCallback((image: DocumentImage, trigger: HTMLElement) => {
+    if (!active) return;
+    setMedia({ entry: active, image, trigger, scroll: pane.current?.scrollTop ?? 0,
+      accessGeneration: getNativeGraphAccessGeneration() });
+    closeButton.current?.focus({ preventScroll: true });
+  }, [active]);
+  const backFromMedia = () => {
+    if (!inspected) return;
+    mediaReturn.current = inspected;
+    setMedia(undefined);
+  };
+  useLayoutEffect(() => {
+    if (inspected && pane.current) pane.current.scrollTop = 0;
+    if (inspected || !mediaReturn.current || !pane.current) return;
+    const { trigger, scroll } = mediaReturn.current;
+    mediaReturn.current = null;
+    pane.current.scrollTop = scroll;
+    (trigger.isConnected ? trigger : closeButton.current)?.focus({ preventScroll: true });
+  }, [inspected]);
   const close = useCallback(() => {
     generation.current += 1;
     opening.current = null;
     restoreOnClose.current = true;
-    setHistory([]); setOutcome(null); setSearchWorld(undefined);
+    setHistory([]); setOutcome(null); setSearchWorld(undefined); setMedia(undefined);
     dialog.current?.close?.();
   }, []);
   useLayoutEffect(() => {
-    generation.current += 1; setHistory([]); setOutcome(null); setSearchWorld(undefined); trigger.current = null;
+    generation.current += 1; setHistory([]); setOutcome(null); setSearchWorld(undefined); setMedia(undefined); trigger.current = null;
     sourceScroll.current = []; restoreOnClose.current = false;
   }, [worldId, sourceIdentity, enabled]);
   useLayoutEffect(() => {
@@ -212,14 +247,19 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
           setHistory([{ kind: "search", scroll: null }]);
         }}><span aria-hidden="true">📖</span></button>, toolbar)}
     {active && createPortal(
-      <dialog ref={dialog} className="document-reference-window" aria-label={active.kind === 'search' ? 'Open document' : data?.title ?? 'Document reference'}
-        onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
+      <dialog ref={dialog} className="document-reference-window" aria-label={inspected?.image.alt || (active.kind === 'search' ? 'Open document' : data?.title ?? 'Document reference')}
+        onCancel={event => { event.preventDefault(); event.stopPropagation(); if (inspected) backFromMedia(); else close(); }}
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <section ref={pane} className="document-reference" aria-label="Document reference">
         <header>
-          {history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
+          {inspected && <button type="button" onClick={backFromMedia}>← Back to document</button>}
+          {!inspected && history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
           <button ref={closeButton} type="button" onClick={close}>Close reference</button>
         </header>
+        {inspected && (inspected.failed
+          ? <p role="alert">This image is unavailable. <button type="button" onClick={backFromMedia}>Return to document</button></p>
+          : <DocumentImageInspector {...inspected.image} onUnavailable={() => setMedia({ ...inspected, failed: true })} />)}
+        <div hidden={Boolean(inspected)}>
         {history[0]?.kind === 'search' && effectiveWorldId && <>
           {searchWorld && active.kind === 'search' && <p>Searching {searchWorld.name}</p>}
           <DocumentTitleSearch worldId={effectiveWorldId} query={query} visible={active.kind === 'search'}
@@ -229,12 +269,15 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
           : <SurfaceWorldPicker onSelect={world => setSearchWorld({ id: world.world_id, name: world.name })} /> : error ? <p role="alert">{error}</p> : data ? <>
           <h2>{data.title}</h2><p>{data.revisionLabel}. Read only; local drafts are not shown.</p>
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
-          <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll}
-            buildTitle={active.kind === 'document' && active.target.surface === 'build' ? data.title : undefined} />
+          <DocumentImageContext.Provider value={openMedia}>
+            <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll} worldId={effectiveWorldId ?? undefined}
+              buildTitle={active.kind === 'document' && active.target.surface === 'build' ? data.title : undefined} />
+          </DocumentImageContext.Provider>
           <details><summary>Source details</summary><p>SHA-256: {data.digest}</p></details>
           {active?.kind === 'document' && active.target.registryRevision === undefined && active.target.revisionN === undefined && !active.target.digest
             && <a href={owningDocumentHref(active.target)} target="_blank" rel="noopener noreferrer">Open owning surface in a new tab</a>}
         </> : <p role="status">Opening saved document…</p>}
+        </div>
       </section>
       </dialog>, document.body)}
   </div>;

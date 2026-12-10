@@ -1,3 +1,5 @@
+import { InlineSavedStatblock } from "../statblocks/InlineSavedStatblock";
+import { admittedSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import { useEffect, useMemo, useRef, type ReactNode } from "react";
 import type {
   Content,
@@ -49,6 +51,7 @@ export interface MarkdownDocumentReaderProps {
   sourceLineTarget?: MarkdownSourceLineTarget | null;
   /** Resolve Buddy media handles from a verified saved page. */
   showSavedMedia?: boolean;
+  statblockWorldId?: string;
 }
 
 type DefinitionMap = Map<string, Definition>;
@@ -60,6 +63,7 @@ type RenderContext = {
   headingIds: HeadingIdRegistry;
   highlightKeys: ReadonlySet<string> | null;
   showSavedMedia: boolean;
+  statblockWorldId?: string;
 };
 
 function countNewlines(text: string): number {
@@ -451,6 +455,12 @@ function renderNode(node: RootContent | Content | PhrasingContent, ctx: RenderCo
     case "text":
       return <span key={key}>{node.value}</span>;
     case "paragraph": {
+      const first = node.children[0];
+      if (ctx.statblockWorldId && node.children.length === 1 && first?.type === "link") {
+        const target = admittedSavedStatblockTarget(first.url);
+        if (target) return <InlineSavedStatblock key={`${key}:${first.url}`} target={target} worldId={ctx.statblockWorldId}
+          label={first.children.map(child => "value" in child ? child.value : "").join("") || "Saved statblock"} />;
+      }
       const highlight = highlightClass(key, ctx);
       return (
         <p key={key} className={highlight} data-source-block={highlight ? "true" : undefined}>
@@ -553,6 +563,7 @@ export function MarkdownDocumentReader({
   sourceLineTarget = null,
   hidePlayableMarkers = false,
   showSavedMedia = false,
+  statblockWorldId,
 }: MarkdownDocumentReaderProps) {
   const containerRef = useRef<HTMLDivElement | null>(null);
   const scrolledTargetKeyRef = useRef<string | null>(null);
@@ -588,6 +599,7 @@ export function MarkdownDocumentReader({
     headingIds: createHeadingIdRegistry(),
     highlightKeys,
     showSavedMedia,
+    statblockWorldId,
   };
 
   return (

@@ -1,0 +1,33 @@
+.document-image-inspector {
+  display: grid;
+  gap: .625rem;
+  min-width: 0;
+}
+
+.document-image-inspector__controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .5rem;
+}
+
+.document-image-inspector__viewport {
+  overflow: auto;
+  max-block-size: 65dvh;
+  overscroll-behavior: contain;
+}
+
+.document-image-inspector__viewport[data-zoomed="true"] {
+  cursor: grab;
+}
+
+.document-image-inspector__viewport[data-zoomed="true"]:active {
+  cursor: grabbing;
+}
+
+.document-image-inspector__viewport > img {
+  display: block;
+  max-inline-size: none;
+  block-size: auto;
+  object-fit: contain;
+}
