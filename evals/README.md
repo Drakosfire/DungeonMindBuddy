@@ -17,7 +17,7 @@ Start with the suite that owns the question you are testing.
   pairs chat grounded in the current scene with an allowed external lookup and
   checks the resulting source and Graph work.
 - [Right Action at the Right Time coverage matrix](right-action-coverage.md):
-  fixture specifications for direct, contrast and multi-step workflow cases.
+  fixture specifications for direct, contrast and multi-step workflow cases. The [harness roadmap](../Docs/Roadmaps/ROADMAP-right-action-benchmark-harness.md) defines the execution and baseline upgrades.
 - [Adventure-to-follow-up benchmark](adventure-to-follow-up-benchmark.md):
   the joined intake, Plan, Play, Combat, recap and cited follow-up journey.
 
