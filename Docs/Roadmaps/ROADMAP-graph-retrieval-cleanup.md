@@ -43,3 +43,16 @@ On the pinned Elderwyld revision, production-image probes matched baseline statu
 ### Adventure Prep timing decision
 
 Closed without a reader change. The matched Wave 1 replay preserved the selected work, exact source revision and excerpt, and successful citation reopen. Host time outside Jev fell from 8.944 s to 6.118 s. The largest historical source materialization fell from 2.156 s to 0.729 s, and the turn acquired no Graph evidence. The replay did not reproduce the original delay at its recorded magnitude or isolate a persistent cost owned by a Wave 2 reader. The integrated qualification still includes Adventure Prep. [Matched replay and span accounting](../Reports/REPORT-retrieval-rebuilds.md#wave-1-adventure-prep-replay)
+
+### Explorer catalog measurement
+
+Retain the intermediate catalog. The signed-in managed Elderwyld Graph rendered 3,012 objects. An isolated worker using the production image timed four reads of `rev:131d7f948ea7d8b88dec0b7a27fbc912` through the Explorer graph-envelope service. Timings exclude browser rendering and network transport.
+
+| Read | Envelope (ms) | Catalog incl. admission (ms) | Pin and Core listing (ms) | Remaining catalog work (ms) | Presentation projection (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First | 4439.93 | 3650.73 | 3586.85 | 63.88 | 70.01 |
+| Repeat 1 | 1883.12 | 1772.51 | 1709.84 | 62.67 | 82.56 |
+| Repeat 2 | 1296.75 | 1184.35 | 1116.22 | 68.13 | 87.81 |
+| Repeat 3 | 1482.19 | 1380.94 | 1309.29 | 71.65 | 74.25 |
+
+The remaining catalog work includes intermediate record construction and the catalog response binding check. Even eliminating the entire remainder would save at most 5.3% of the measured envelope time. Revision resolution and Core admission account for most of the cost and are required with either projection. Allocation was not measured.
