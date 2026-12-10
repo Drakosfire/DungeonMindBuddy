@@ -46,6 +46,8 @@ Backward compatibility is opt-in. Allow breaking changes to internal APIs, schem
 
 Prove the changed behavior and failure cases at their owning boundary. Use the real user action for product claims. Derive corpus behavior from source material. Keep gold evaluation-only and test generalization on unseen cases.
 
+Use the browser for every in-app check on local and hosted Buddy. Start from the normal entry point, exercise the user-facing controls, and verify the outcome in the rendered app. Use API, database, and component checks as supporting evidence.
+
 Assigned work and goals that require independent blind audits authorize spawning fresh Codex subagents for those audits without separate approval. Give each reviewer only the assigned source material and review instructions. Withhold candidate outputs, gold, expected answers, and prior findings until the independent review is recorded. Keep the audit within the assigned scope.
 
 ## Buddy design patterns
