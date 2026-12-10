@@ -358,7 +358,7 @@ def install_passage_reader(monkeypatch, view_type, requested):
     from types import SimpleNamespace
     from dungeonmind.application.vnext.ports import StoredNativeSpanTerms, StoredNativeTextSpan
 
-    def load(view, keys, allow, reserve_transfer=None):
+    def load(view, keys, allow, reserve_transfer=None, reuse_transfer=None):
         passages = []
         complete = True
         for key in keys:
@@ -376,20 +376,22 @@ def install_passage_reader(monkeypatch, view_type, requested):
             if proof.start_byte == 0 and proof.end_byte == len(body):
                 complete = False
                 continue
-            if reserve_transfer is not None and not reserve_transfer(
+            retained = reuse_transfer(source.source_artifact, source.source_revision, proof, len(body)) if reuse_transfer else None
+            if retained is None and reserve_transfer is not None and not reserve_transfer(
                     source.source_artifact, source.source_revision, proof, len(body)):
                 complete = False
                 continue
             passages.append(StoredNativeTextSpan(
-                source.source_revision.content_sha256, body[proof.start_byte:proof.end_byte],
+                source.source_revision.content_sha256,
+                retained if retained is not None else body[proof.start_byte:proof.end_byte],
                 proof, source.authority_epoch, len(body),
             ))
         return tuple(passages), complete
 
-    def batch(view, keys, *, allow, transfer_waves, reserve_transfer=None):
+    def batch(view, keys, *, allow, transfer_waves, reserve_transfer=None, reuse_transfer=None):
         assert transfer_waves == 4
         requested.append(keys)
-        return load(view, keys, allow, reserve_transfer)
+        return load(view, keys, allow, reserve_transfer, reuse_transfer)
 
     def match_terms(view, keys, *, allow, terms, transfer_waves):
         assert transfer_waves in (1, 4)

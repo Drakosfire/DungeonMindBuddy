@@ -23,6 +23,8 @@ Buddy owns the loop. MIND owns source authority and published Graph projections.
 
 A named recap establishes scope. Offer, open and forward exact passages only. For each artifact, revision and digest, charge the union of substantive byte intervals across all rounds, direct passages and Graph support against the smaller of 4,096 bytes and 80% of substantive content. Keep the independent physical transfer and packet limits. Overlap counts once for coverage. Adjacent ranges cannot evade the cap. Preserve section boundaries, played versus planned scope and exact byte reopens.
 
+An admitted Graph assertion can reuse bytes wholly contained in one verified lexical passage already charged in the same attempt. Core still checks current access, the stored-body digest, the target slice proof and result limits. Count the reused span as evidence and charge only additional physical transfers. Historical reopening uses the durable citation and its own current proof.
+
 Keep ordinary offers when an Event result truncates. Admit only individually verified rows. Omitted rows remain unexplored. Truncation alone earns no extra call. Invalid or unavailable reads supply no evidence.
 
 <a id="bind-the-lexical-source-owner-once-per-app-transaction"></a>

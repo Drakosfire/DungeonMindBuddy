@@ -1,6 +1,7 @@
 """Trusted, read-only native corpus composition through existing Core access."""
 from __future__ import annotations
 
+from collections import defaultdict
 from contextlib import ExitStack, nullcontext
 from dataclasses import dataclass, replace
 from functools import cached_property
@@ -674,6 +675,7 @@ class NativeRecapTransferBudget:
         self._access_for_recaps = access_for_recaps
         self._charged = {}
         self._covered = {}
+        self._captured_ranges = {}
         self._lock = Lock()
 
     @cached_property
@@ -729,6 +731,30 @@ class NativeRecapTransferBudget:
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
         with self._lock:
             return any(low <= pin.start_byte < pin.end_byte <= high for low, high in self._covered.get(key, ()))
+
+    def remember_captured_passages(self, passages):
+        """Keep verified, charged lexical passages for this retrieval attempt."""
+        captured = defaultdict(list)
+        for catalog, excerpt in passages:
+            pin = catalog.span_pin
+            if self.covers_pin(pin):
+                key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256
+                captured[key].append((pin.start_byte, pin.end_byte, catalog.body_bytes, excerpt.text.encode("utf-8")))
+        self._captured_ranges = captured
+
+    @property
+    def reuse_transfer(self):
+        return self._reuse_captured_span if self._captured_ranges else None
+
+    def _reuse_captured_span(self, artifact, revision, proof, body_size):
+        """Core supplies and verifies the independently authorized target proof."""
+        if not is_recap_artifact(artifact):
+            return None
+        key = artifact.source_artifact_id, revision.source_revision_id, revision.content_sha256
+        for start, end, size, body in self._captured_ranges.get(key, ()):
+            if size == body_size and start <= proof.start_byte < proof.end_byte <= end:
+                return body[proof.start_byte - start:proof.end_byte - start]
+        return None
 
     def coverage_relation(self, pin):
         key = pin.source_artifact_id, pin.source_revision_id, pin.content_sha256

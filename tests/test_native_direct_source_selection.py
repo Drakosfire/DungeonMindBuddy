@@ -20,10 +20,11 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     from tests.test_native_plan_assertions import install_passage_reader
     install_passage_reader(monkeypatch, view_type, requested)
     batch = view_type.read_native_evidence_spans
-    def read_passages(view, keys, *, allow, transfer_waves, reserve_transfer=None):
+    def read_passages(view, keys, *, allow, transfer_waves, reserve_transfer=None, reuse_transfer=None):
         assert transfer_waves in (1, 4)
         # The memory fixture loads verified source records to simulate bounded reads.
-        return batch(view, keys, allow=allow, transfer_waves=4, reserve_transfer=reserve_transfer)
+        return batch(view, keys, allow=allow, transfer_waves=4, reserve_transfer=reserve_transfer,
+                     reuse_transfer=reuse_transfer)
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', read_passages)
     def reopen(view, pin, *, allow):
         from dungeonmind.application.vnext.ports import StoredNativeTextSpan
@@ -35,6 +36,33 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
             source.body_bytes[pin.start_byte:pin.end_byte], source.span_proof,
             source.authority_epoch, len(source.body_bytes))
     monkeypatch.setattr(view_type, 'get_native_text_span', reopen, raising=False)
+
+
+def test_captured_recap_reuse_stays_with_the_charged_source_and_byte_extent():
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 100, 0)}
+    text = 'a🌿z'
+    captured = NativeTextSpanPin(evidence_ref_id='lexical', span_id='lexical', source_artifact_id='artifact',
+        source_revision_id='revision', content_sha256=revision.content_sha256,
+        start_byte=10, end_byte=16, slice_sha256='b' * 64)
+    passages = ((SimpleNamespace(span_pin=captured, body_bytes=100), SimpleNamespace(text=text)),)
+    budget.remember_captured_passages(passages)
+    assert budget.reuse_transfer is None
+
+    assert budget.reserve(artifact, revision, captured, 100)
+    budget.remember_captured_passages(passages)
+    reuse = budget.reuse_transfer
+    support = captured.model_copy(update={'evidence_ref_id': 'graph', 'span_id': 'graph', 'start_byte': 11, 'end_byte': 15})
+    assert reuse(artifact, revision, support, 100) == '🌿'.encode('utf-8')
+    assert reuse(artifact, revision, support.model_copy(update={'start_byte': 9}), 100) is None
+    assert reuse(artifact, revision, support, 101) is None
+    wrong_revision = SimpleNamespace(source_revision_id='revision', content_sha256='c' * 64)
+    assert reuse(artifact, wrong_revision, support, 100) is None
+    assert budget._charged == {('artifact', 'revision', revision.content_sha256): 6}
 
 
 @pytest.mark.parametrize('mode', ['fallback', 'no-pending', 'parent-fits', 'geometry-mismatch', 'unavailable'])
