@@ -28,7 +28,6 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
  const [bulkResult,setBulkResult]=useState<BulkConversationResult|null>(null);
  const [bulkError,setBulkError]=useState('');
  const [bulkOperation,setBulkOperation]=useState<BulkConversationOperation|null>(null);
- const [deletePlan,setDeletePlan]=useState<BulkConversationPlan|null>(null);
  const [bulkBusy,setBulkBusy]=useState(false);
  const bulkInFlight=useRef(false);
  const bulkRetry=bulkResult?.retry??null;
@@ -86,7 +85,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   finally{if(listRequest.current===request)listRequest.current=null;if(alive(owner)&&epoch===listEpoch.current){setListing(false);pageBusy.current=false;}}
  }
  useEffect(()=>{detailEpoch.current++;setLifecycleNotice('');setItems([]);
-  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setDeletePlan(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setSelected(null);setDetail(null);setTurns([]);setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
+  setBulkSelection(new Map());setBulkResult(null);setBulkError('');setBulkOperation(null);setTitleFilter('');setBulkBusy(false);bulkInFlight.current=false;setSelected(null);setDetail(null);setTurns([]);setNext(null);void loadList();return()=>{listEpoch.current++;detailEpoch.current++;listRequest.current?.abort();detailRequest.current?.abort();};},[worldId,filter]);
  async function olderTurns(){
   if(!selected||before===null||loading)return;
   const owner=scope.current,epoch=detailEpoch.current,id=selected,cursor=before;setLoading(true);setError('');
@@ -180,7 +179,6 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   if(!onBulkLifecycle||!plan||plan.worldId!==worldId||!pointer||bulkInFlight.current||
    continueInFlight.current||(plan.operation==='delete'?deleteDisabledReason:lifecycleDisabledReason)||pendingResume.current)return;
   const owner=scope.current;
-  setDeletePlan(null);
   if(!bulkRetry)setBulkResult(null);
   bulkInFlight.current=true;setBulkBusy(true);setBulkOperation(plan.operation);setBulkError('');setLifecycleNotice('');
   try{
@@ -215,10 +213,10 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
  const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
  const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
+ const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
  const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
- const confirmPlan=deletePlan?.worldId===worldId?deletePlan:null;
  return createPortal(<dialog ref={dialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
-  if(!confirmPlan&&event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
+  if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
  }} onCancel={event=>{event.preventDefault();if(!bulkBusy&&!bulkRetry)onClose();}}>
   <header className="conversation-library__shell-header"><h2>Conversations</h2><button type="button" className="conversation-library__close" aria-label="Close conversations" disabled={bulkBusy||Boolean(bulkRetry)} onClick={onClose}>×</button></header>
   <div className="conversation-library__panes"><nav aria-label="Saved conversations">
@@ -233,9 +231,9 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
     </button>
     {onBulkLifecycle&&<button type="button" className="conversation-library__toolbar-icon" aria-label="Delete selected permanently"
-     title="Delete selected permanently" disabled={deleteDisabled||!bulkSelection.size||Boolean(bulkRetry)}
-     aria-describedby={batchBlocker&&bulkSelection.size&&!bulkBusy?"conversation-library-batch-blocker":undefined}
-     onClick={()=>setDeletePlan(makePlan('delete',bulkSelection))}>
+     title="Delete selected permanently" disabled={deleteDisabled||!bulkSelection.size||hiddenSelectionCount>0||Boolean(bulkRetry)}
+     aria-describedby={bulkDeleteBlocker&&bulkSelection.size&&!bulkBusy?"conversation-library-batch-blocker":undefined}
+     onClick={()=>void applyBulk(makePlan('delete',bulkSelection))}>
      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg>
     </button>}
     <button ref={trashViewControl} type="button" aria-pressed={filter==='trashed'} disabled={libraryBusy||Boolean(bulkRetry)}
@@ -264,7 +262,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     </div>
     {bulkSelection.size>0&&<>
      <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}{hiddenSelectionCount>0&&` (${hiddenSelectionCount} outside this view)`}</p>
-     {batchBlocker&&!bulkBusy&&<p role="status" id="conversation-library-batch-blocker">Deletion unavailable. {batchBlocker}</p>}
+     {bulkDeleteBlocker&&!bulkBusy&&<p role="status" id="conversation-library-batch-blocker">Deletion unavailable. {bulkDeleteBlocker}</p>}
      {filter==='trashed'&&!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
       onClick={()=>void applyBulk(makePlan('restore',bulkSelection))}>Restore selected</button>}
     </>}
@@ -306,7 +304,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
       <button type="button" disabled={loading||libraryBusy} onClick={()=>{setRenaming(true);if(actionMenu.current)actionMenu.current.open=false;}}>Rename conversation</button>
       {onBulkLifecycle&&<button type="button"
        disabled={loading||deleteDisabled||Boolean(bulkRetry)} onClick={()=>
-        setDeletePlan(makePlan('delete',new Map([[ownDetail.conversation_id,ownDetail.title]])))}>
+        void applyBulk(makePlan('delete',new Map([[ownDetail.conversation_id,ownDetail.title]])))}>
        Delete permanently
       </button>}
       <fieldset className="conversation-library__exports" disabled={loading||libraryBusy}><ConversationExport key={`${worldId}:${ownDetail.conversation_id}`} worldId={worldId} conversationId={ownDetail.conversation_id}/></fieldset>
@@ -335,37 +333,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
    </article>;return historical?<details key={turn.turn_id}><summary>Earlier attempt of a request with a later response</summary>{content}</details>:content;})}
    {ownDetail&&!loading&&!turns.length&&<p>No messages in this conversation yet.</p>}
   </div></section></div>
-  {confirmPlan&&<ConfirmConversationDeletion plan={confirmPlan} disabled={deleteDisabled}
-   onDismiss={()=>setDeletePlan(null)} onConfirm={()=>void applyBulk(confirmPlan)}/>}
  </dialog>,document.body);
-}
-
-function ConfirmConversationDeletion({plan,disabled,onDismiss,onConfirm}:{
- plan:BulkConversationPlan;disabled:boolean;onDismiss:()=>void;onConfirm:()=>void;
-}){
- const dialog=useRef<HTMLDialogElement>(null);
- useLayoutEffect(()=>{
-  const element=dialog.current;
-  element?.showModal();
-  return ()=>{if(element?.open)element.close();};
- },[]);
- const count=plan.targets.length;
- return <dialog ref={dialog} className="conversation-library__delete-confirm"
-  aria-labelledby="conversation-delete-title" aria-describedby="conversation-delete-impact"
-  onCancel={event=>{event.preventDefault();event.stopPropagation();onDismiss();}}>
-  <h3 id="conversation-delete-title">Permanently delete {count===1?'this conversation':count+' conversations'}?</h3>
-  <ul aria-label="Conversations to delete">
-   {plan.targets.map(target=><li key={target.conversationId}>{target.title}</li>)}
-  </ul>
-  <p id="conversation-delete-impact">
-   Messages, drafts, and traces will be removed from Buddy. Saved World work stays available.
-   Recovery backups may retain copies. You can’t undo this.
-  </p>
-  <div className="conversation-library__delete-actions">
-   <button type="button" onClick={onDismiss}>Cancel</button>
-   <button type="button" className="conversation-library__delete-submit" disabled={disabled} onClick={onConfirm}>Delete permanently</button>
-  </div>
- </dialog>;
 }
 
 function SavedTurnTrace({worldId,conversationId,turnId,status}:{worldId:string;conversationId:string;turnId:string;status:string}){
