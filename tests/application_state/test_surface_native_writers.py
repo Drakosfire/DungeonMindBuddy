@@ -25,6 +25,7 @@ from application_state.agent_conversation.plan_writer_output_schema import (
     native_output_format,
 )
 from application_state.agent_conversation.rules_authority_events import (
+    RulesExecutionV1,
     RulesProviderAuthorizedV1,
     RulesProviderIncludedV1,
 )
@@ -388,8 +389,11 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
     from application_state.storage_observation import StorageIntervals, observe_storage
 
     case = prepared_case(application_state_dsn, used=used)
+    prefix_length = len(case.rules.execution.events)
     bindings = []
     proofs = []
+    ledger_validations = []
+    validate_ledger = RulesExecutionV1.model_validate_json
     prove = rules_authority_plan_packet.packet_input_records
     verify = rules_authority_plan_packet._verify_bound_native_rules_packet_input
     bind = native_writer._validate_writer_binding
@@ -409,11 +413,17 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
         proofs.append(raw.encode())
         return prove(execution, raw, **kwargs)
 
+    def record_ledger_validation(raw, **kwargs):
+        ledger = validate_ledger(raw, **kwargs)
+        ledger_validations.append(len(ledger.events))
+        return ledger
+
     def record_locked_admission(*args, **kwargs):
         with monkeypatch.context() as patch:
             patch.setattr(native_writer, "_validate_writer_binding", record_binding)
             patch.setattr(rules_authority_plan_packet, "_verify_bound_native_rules_packet_input", verify_prefix)
             patch.setattr(rules_authority_plan_packet, "packet_input_records", record_proof)
+            patch.setattr(RulesExecutionV1, "model_validate_json", staticmethod(record_ledger_validation))
             return admit_locked(*args, **kwargs)
 
     monkeypatch.setattr(rules_authority_store, "admit_native_writer_input_locked", record_locked_admission)
@@ -422,6 +432,7 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
         run_writer(case)
     assert bindings == ([True] if prefix_matches else [True, False])
     assert proofs == [case.prepared.body]
+    assert ledger_validations == [prefix_length, prefix_length + 2]
     writer_phases = [(name, failed) for name, _, _, failed in intervals.rows
                      if name.startswith("native_writer_")]
     assert writer_phases == [(name, False) for name in (
@@ -454,9 +465,11 @@ def test_actual_sdk_shared_writer_atomically_seals_rules_and_replay_cannot_send(
     before = snapshot(case)
     bindings.clear()
     proofs.clear()
+    ledger_validations.clear()
     assert not admit(case, case.prepared.body.decode(), case.auth)
     assert bindings == [True, False]
     assert proofs == [case.prepared.body]
+    assert ledger_validations == [prefix_length + 2, prefix_length + 2]
     assert snapshot(case) == before and len(case.writer_calls) == 1
     assert (
         AgentConversationService().inspect_turn(
@@ -497,6 +510,41 @@ def test_actual_sdk_refuses_tampered_rules_writer_input(application_state_dsn, m
 
     with pytest.raises(GenerationEngineError):
         run_writer(case, change_input=change_input)
+    assert not case.writer_calls
+    assert snapshot(case) == before
+
+
+def test_actual_sdk_refuses_writer_with_unsettled_rules_work(application_state_dsn, monkeypatch):
+    from tests.test_rules_lookup_broker import args
+
+    case = prepared_case(application_state_dsn)
+    event = broker.prepare_authorization(case.rules.execution, "pending:rules", args())
+    data = case.rules.execution.model_dump(mode="json", by_alias=True)
+    data["events"].append(event.model_dump(mode="json", by_alias=True))
+    data["budget_use"].update(calls=1, distinct_questions=1)
+    pending = RulesExecutionV1.model_validate_json(json.dumps(data))
+    # Load a valid but unfinished ledger at the writer boundary. The ordinary
+    # scheduler also checks settlement before it gets this far.
+    with psycopg.connect(case.dsn) as conn:
+        conn.execute(
+            "UPDATE agent.turn_rules_execution SET payload=%s WHERE turn_id=%s AND product_attempt=%s",
+            (Jsonb(pending.model_dump(mode="json", by_alias=True)), case.turn.turn_id, case.turn.attempt),
+        )
+    before = snapshot(case)
+    authorize = case.service.authorize_native_writer
+    rejections = []
+
+    def record_rejection(*args, **kwargs):
+        try:
+            return authorize(*args, **kwargs)
+        except ApplicationStateValidationError as error:
+            rejections.append(str(error))
+            raise
+
+    monkeypatch.setattr(case.service, "authorize_native_writer", record_rejection)
+    with pytest.raises(GenerationEngineError):
+        run_writer(case)
+    assert rejections == ["Shared Rules writer requires all prior operations to settle"]
     assert not case.writer_calls
     assert snapshot(case) == before
 

@@ -174,6 +174,8 @@ The shared writer uses the Rules record returned by the same transaction that ad
 
 Fresh writer admission proves the exact Rules packet once under the App lock. The admission appends the authorization and inclusion to the same sealed Rules ledger and uses that transaction's proof to verify their binding and output schema. Recovery and readback prove the original request against committed state. Fixed writer-off Q06 must retain exact requests, ordered evidence, source batches and durable writes with one packet proof per fresh admission. A real Rules lookup exercises excerpt, support and digest binding, including rejection of substituted evidence before SDK entry. [Qualification and release evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6318)
 
+After appending writer authorization and inclusion, App strictly validates the updated Rules ledger once. The same transaction uses that ledger to verify settled lookups, exact writer binding and output schema. Count the initial locked load separately in fixed Q06. Recovery and independent readers validate committed state before checking its writer binding.
+
 #### Remaining delivery order
 
 These are serial steps from `main`. Land each runtime responsibility with its own focused verification. Reuse existing fixed inputs and release evidence. Reserve the full cohort for the integrated candidate.

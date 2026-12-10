@@ -652,12 +652,13 @@ class RulesExecutionV1(ClosedRulesModel):
 
 
 def validate_native_packet_writer(execution, provider_attempt_id, *, require_reply=False):
-    """Close the generic ledger around the shared tool-free final writer.
-
-    The shared caller supplies its actual native producer identity. No second
-    stored event family or synthetic surface carrier is needed for this phase.
-    """
+    """Validate an independent ledger before checking its shared writer."""
     execution = RulesExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True))
+    return _validate_bound_native_packet_writer(execution, provider_attempt_id, require_reply=require_reply)
+
+
+def _validate_bound_native_packet_writer(execution, provider_attempt_id, *, require_reply=False):
+    """Check the shared writer's binding in a strictly validated ledger."""
     auths = [e for e in execution.events if type(e) is RulesProviderAuthorizedV1
         and e.provider_attempt_id == provider_attempt_id]
     if len(auths) != 1:

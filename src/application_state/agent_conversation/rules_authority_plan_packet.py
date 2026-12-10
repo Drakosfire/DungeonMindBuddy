@@ -308,11 +308,13 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
     from . import types as t
     from .native_execution import NativeWriterAuthorizedV1, NativeBuildActionV1, NATIVE_WRITER_TYPES
     from .native_writer import _verify_bound_input_records
-    from .rules_authority_events import validate_native_packet_writer
+    from .rules_authority_events import _validate_bound_native_packet_writer, ref_map
     from .rules_authority_policy import rules_capability, rules_submission_authorization_id
-    from .rules_authority_events import ref_map
     from .plan_writer_output_schema import has_native_citable_evidence, native_output_format
-    execution = RulesExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True))
+    # The App append owner strictly validated the updated ledger in this
+    # transaction. Recovery and readback must validate the committed ledger.
+    if fresh_packet_proof is None:
+        execution = RulesExecutionV1.model_validate_json(execution.model_dump_json(by_alias=True))
     writers = [e for e in graph_execution.events if type(e) in NATIVE_WRITER_TYPES
         and e.provider_attempt_id == provider_attempt_id]
     if len(writers) != 1:
@@ -336,7 +338,7 @@ def _verify_bound_native_rules_packet_input(execution, receipt, graph_execution,
                 submitted_intent_sha256=submitted_intent_fingerprint,capability=capability)
             or expected_envelope_sha256 != writer.envelope_sha256):
         raise ValueError('Shared Rules scope differs from its actual native submission')
-    auth, included = validate_native_packet_writer(execution,provider_attempt_id)
+    auth, included = _validate_bound_native_packet_writer(execution,provider_attempt_id)
     # Fresh locked admission only appends the writer declarations after proving
     # the exact request. Recovery and readback prove it against committed state.
     if fresh_packet_proof is None:
