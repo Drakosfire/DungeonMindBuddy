@@ -758,25 +758,27 @@ _SOURCE_ONLY_READ_EVENTS = (
 )
 
 
-def _append_owned_pending_read_events(turn, events):
-    """Join a closed read suffix to the freshly decoded, locked storage Turn."""
+def _append_owned_native_events(turn, events):
+    """Join a closed suffix to its verified and exclusively owned Turn."""
     from .build_source_free import _join_pending_source, build_observations
 
     receipt, prior = turn.graph_context_receipt, turn.graph_context_execution
-    if not uses_build_source_observation(prior):
-        raise ValueError('Build read append requires its locked source observation')
-    build_observations(receipt)
+    if uses_build_source_observation(prior):
+        build_observations(receipt)
+    elif type(prior) is not SurfaceNativeExecutionV1:
+        raise ValueError('Owned native append requires its exact execution type')
     prefix_count = len(prior.events)
     if len(events) + prefix_count > NATIVE_EXECUTION_EVENT_LIMIT:
-        raise ValueError('Build execution exceeds its event bound')
+        raise ValueError('Native execution exceeds its event bound')
     shared = type(prior) is SurfaceNativeExecutionV1
     codec = _SHARED_READ_SUFFIX if shared else _PENDING_READ_SUFFIX
     suffix = codec.validate_json('[' + ','.join(event.model_dump_json(by_alias=True) for event in events) + ']')
     candidate = prior.model_copy(update={'events': [*prior.events, *suffix]})
     if shared:
-        # These source events make no transition in the selected Graph record
+        # Source events and writer admission make no transition in the selected Graph record
         # fold. The locked prefix already proved that fold on readback or commit.
-        replay_graph_records = not suffix or any(type(event) not in _SOURCE_ONLY_READ_EVENTS for event in suffix)
+        replay_graph_records = not suffix or any(
+            type(event) not in (*_SOURCE_ONLY_READ_EVENTS, *NATIVE_WRITER_TYPES) for event in suffix)
         candidate._validate_actual_records(replay_graph_records=replay_graph_records)
         _join_context_binding(receipt, candidate, verified_prefix_count=prefix_count)
     else:
@@ -1228,7 +1230,7 @@ def _validate_owned_context_binding(context, execution, *, record_prefix=None, v
     current storage equality and strictly decode any new events. Retained
     completion checking uses an exact slice of its already validated parent.
     Both callers preserve nonescaping ownership of the typed components.
-    Initial admission, recovery and the actual writer frontier use the full codec.
+    Initial admission and recovery use the full codec.
     """
     if type(context) is not SurfaceNativeContextReceiptV1 or type(execution) is not SurfaceNativeExecutionV1:
         raise ValueError('Owned native binding requires its concrete complete components')

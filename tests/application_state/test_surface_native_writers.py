@@ -856,6 +856,11 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
             def unexpected_reopen(*args, **kwargs):
                 pytest.fail("Writer settlement decoded the Turn again")
 
+            def unexpected_full_binding(*args, **kwargs):
+                pytest.fail("Writer authorization decoded the already guarded execution again")
+
+            from application_state.agent_conversation import native_writer
+
             lock_image = repository._lock_plan_session_image
             compact_sizes = []
 
@@ -867,6 +872,7 @@ def test_readonly_plan_writer_settles_checkpoint_with_rules_authorization(
 
             patch.setattr(repository, "lock_turn", unexpected_reopen)
             patch.setattr(repository, "_lock_plan_session_image", observe_compact_image)
+            patch.setattr(native_writer, "_validate_writer_binding", unexpected_full_binding)
             updated, fresh, record = session.execute(PlanSessionCommand.WRITER, **fields)
             assert fresh
             assert compact_sizes == [32, 32, 32]

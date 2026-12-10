@@ -2062,6 +2062,9 @@ class AgentConversationService:
     def _lock_execution_append_turn(self, conn, world_id, turn_id):
         return repo.lock_turn(conn, world_id, turn_id)
 
+    def _owns_native_writer_prefix(self, turn, anchored_reference_access):
+        return False
+
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
                                   locked_turn=None):
         """Reuse a locked Turn only while it remains private to admission."""
@@ -2428,13 +2431,12 @@ class AgentConversationService:
                 if not prior and event.sequence != len(execution.events):
                     raise ApplicationStateConflictError("Native writer execution sequence is stale")
                 try:
-                    prospective = execution if prior else execution.model_copy(
-                        update={'events': [*execution.events, event]})
                     from .rules_authority_store import admit_native_writer_input_locked
-                    prospective,fresh,rules_record = admit_native_writer_input_locked(conn,turn,prospective,event,
+                    prospective,fresh,rules_record = admit_native_writer_input_locked(conn,turn,event,
                         expected_revision=native_writer_proof["expected_rules_revision"],
                         prepared_request_json=native_writer_proof["prepared_request_json"],
-                        work_proof=native_writer_proof["work_proof"], admitted_prefix=execution)
+                        work_proof=native_writer_proof["work_proof"], admitted_prefix=execution,
+                        owned_prefix=self._owns_native_writer_prefix(turn, anchored_reference_access))
                 except (ValueError,KeyError,TypeError,AttributeError) as exc:
                     raise ApplicationStateValidationError(str(exc)) from exc
                 if not fresh:
@@ -3276,11 +3278,10 @@ class AgentConversationService:
                 raise ApplicationStateConflictError('Pending writer authorization has a stale sequence')
             locked_turn = _locked_pending_append_input(turn, authorize_current_access)
             try:
-                prospective = (execution if resume_unstarted else
-                    execution.model_copy(update={'events': [*execution.events, authorization]}))
-                prospective, fresh, rules_record = admit_native_writer_input_locked(conn, turn, prospective, authorization,
+                prospective, fresh, rules_record = admit_native_writer_input_locked(conn, turn, authorization,
                     expected_revision=expected_rules_revision, prepared_request_json=prepared_request_json,
-                    work_proof=work_proof, admitted_prefix=execution if locked_turn is not None else None)
+                    work_proof=work_proof, admitted_prefix=execution if locked_turn is not None else None,
+                    owned_prefix=locked_turn is not None)
             except (ValueError, KeyError, TypeError, AttributeError) as exc:
                 raise ApplicationStateValidationError(str(exc)) from exc
             if fresh != (not resume_unstarted):
@@ -4598,11 +4599,13 @@ class AgentConversationService:
 
     @staticmethod
     def _validate_pending_retrieval_suffix(conn, turn, events):
-        from .native_execution import _append_owned_pending_read_events
+        from .native_execution import _append_owned_native_events, uses_build_source_observation
 
         try:
             with storage_phase("execution_validation"):
-                execution = _append_owned_pending_read_events(turn, events)
+                if not uses_build_source_observation(turn.graph_context_execution):
+                    raise ValueError('Build read append requires its locked source observation')
+                execution = _append_owned_native_events(turn, events)
         except (ValueError, TypeError, KeyError, AttributeError) as exc:
             raise ApplicationStateValidationError(str(exc)) from exc
         if turn.claim_expires_at <= repo.database_clock(conn):

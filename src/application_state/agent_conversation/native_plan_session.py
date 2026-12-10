@@ -22,7 +22,7 @@ from application_state.storage_observation import storage_phase
 from application_state.unit_of_work import unit_of_work
 from . import repository as repo
 from .native_execution import (
-    NativePlanActionV2, NativePlanActionV3, NATIVE_PLAN_WORK_SELECTION_TYPES, NativeWriterAuthorizedV1, SurfaceNativeEvent,
+    NativePlanActionV2, NativePlanActionV3, NATIVE_PLAN_WORK_SELECTION_TYPES, SurfaceNativeEvent,
     SurfaceNativeExecutionV1, _join_turn_fields, _join_turn_lifecycle,
     _locked_plan_read_turn, _validate_owned_context_binding,
 )
@@ -188,6 +188,13 @@ class _SessionAdmission(AgentConversationService):
             raise ApplicationStateIntegrityError('Session append crossed its claimed Turn')
         return turn
 
+    def _owns_native_writer_prefix(self, turn, anchored_reference_access):
+        from .build_app_access import PendingBuildWorldAccess
+
+        return (turn is self._owner._committed
+                and (anchored_reference_access is None
+                     or type(anchored_reference_access) is PendingBuildWorldAccess))
+
     def _append_pending_retrieval_suffix(self, conn, turn, events, *, guarded_image=None, retain_checkpoint=False):
         owner = self._owner
         if (not owner.build_ballot or guarded_image is not None or retain_checkpoint
@@ -236,10 +243,9 @@ class _SessionAdmission(AgentConversationService):
         # actual complete prefix, including source, role and record invariants.
         candidate = execution.model_copy(update={'events': [*prior.events,
             *(_owned_event(event) for event in execution.events[count:])]})
-        verified_count = 0 if type(candidate.events[-1]) is NativeWriterAuthorizedV1 else count
         with self._owner._measure("plan_append_binding"):
             return _validate_owned_context_binding(
-                context, candidate, record_prefix=self._owner._record_prefix, verified_prefix_count=verified_count)
+                context, candidate, record_prefix=self._owner._record_prefix, verified_prefix_count=count)
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
                                   locked_turn=None):
