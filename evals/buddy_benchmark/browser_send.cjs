@@ -557,6 +557,9 @@ async function run() {
     if (delivered.headers()["x-benchmark-placement-rejected"] === "1") {
       throw new Error("Plan placement failed benchmark preflight; rejected request retained");
     }
+    if (delivered.headers()["x-benchmark-build-fixture-rejected"] === "1") {
+      throw new Error("Build request rejected before dispatch; request retained");
+    }
     let buildCheckpoint;
     if (process.env.DMB_BENCHMARK_LIVE_BROWSER === "1") {
       // Keep the page alive while its ordinary client consumes the terminal event.
