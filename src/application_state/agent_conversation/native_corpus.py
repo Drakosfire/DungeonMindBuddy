@@ -1234,23 +1234,19 @@ def _is_writer_passage(read, catalog):
             and (excerpt.section.byte_start, excerpt.section.byte_end) != (0, catalog.body_bytes))
 
 
-def writer_passage_reads(execution):
-    """Keep exploration-only whole recaps out of the citation catalogue."""
-    catalogs = acquired_body_catalogs(execution)
-    return tuple(
-        read for read in selected_body_reads(execution)
-        if _is_writer_passage(read, catalogs[read.excerpt.catalog_sha256])
-    )
-
-
-def writer_passage_supports(execution, selector):
+def writer_passage_supports(execution, selector, *, catalogs=None):
     """Bind ordinary section votes to exact acquired text, including covering reads."""
     from .native_retrieval import native_selection_types
 
-    catalogs = acquired_body_catalogs(execution)
-    reads = {read.event_id: read for read in selected_body_reads(execution)}
-    supports = [NativeBodySupport(selector(read), read, catalogs[read.excerpt.catalog_sha256])
-                for read in writer_passage_reads(execution)]
+    if catalogs is None:
+        catalogs = acquired_body_catalogs(execution)
+    selected = selected_body_reads(execution)
+    reads = {read.event_id: read for read in selected}
+    supports = []
+    for read in selected:
+        catalog = catalogs[read.excerpt.catalog_sha256]
+        if _is_writer_passage(read, catalog):
+            supports.append(NativeBodySupport(selector(read), read, catalog))
     exact = {support.handle for support in supports}
     sections = {native_body_handle(catalog.catalog_sha256, section.section_id): section
                 for catalog in catalogs.values() for section in catalog.sections}
@@ -1297,22 +1293,31 @@ def model_body_frame(turn):
 
 def model_body_frame_records(source_authority, execution, selector, *, passages_only=False):
     """Expose only selected body extents; producing-prefix admission is caller-owned."""
+    return body_frame_and_supports(source_authority, execution, selector, passages_only=passages_only)[0]
+
+
+def body_frame_and_supports(source_authority, execution, selector, *, passages_only=False, catalogs=None):
+    """Project the writer frame and the exact supports used to render it."""
     searches = [event for event in execution.events if isinstance(event, NativeBodySearchObservedV1)]
     search = searches[0] if searches else None
-    catalogs = acquired_body_catalogs(execution)
-    pairs = []
-    reads = writer_passage_reads(execution) if passages_only else selected_body_reads(execution)
-    for read in reads:
-        catalog = catalogs.get(read.excerpt.catalog_sha256)
-        if catalog is None:
-            raise ValueError('Native body writer read lacks its exact observed catalog')
-        pairs.append((read, catalog))
+    if catalogs is None:
+        catalogs = acquired_body_catalogs(execution)
     catalog_count = len(catalogs)
     if search is not None and any(isinstance(c, NativePublishedRecapCatalogV1) for c in search.catalogs):
         catalog_count = len({(c.source.artifact_json, c.source.revision_json) for c in catalogs.values()})
-    return model_body_frame_rows(source_authority, pairs, selector,
-        search=search, catalog_count=catalog_count,
-        passage_supports=writer_passage_supports(execution, selector) if passages_only else None)
+    if passages_only:
+        supports = writer_passage_supports(execution, selector, catalogs=catalogs)
+    else:
+        result = []
+        for read in selected_body_reads(execution):
+            catalog = catalogs.get(read.excerpt.catalog_sha256)
+            if catalog is None:
+                raise ValueError('Native body writer read lacks its exact observed catalog')
+            result.append(NativeBodySupport(selector(read), read, catalog))
+        supports = tuple(result)
+    frame = model_body_frame_rows(source_authority, (), selector,
+        search=search, catalog_count=catalog_count, passage_supports=supports)
+    return frame, supports
 
 
 def body_source_name(catalog):

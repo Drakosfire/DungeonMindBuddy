@@ -178,6 +178,8 @@ After appending writer authorization and inclusion, App strictly validates the u
 
 The native writer verifies evidence and work from one strictly decoded SDK envelope. Its evidence, work, and retained text readers use that same envelope. Embedded messages retain their own validation, and the exact request bytes still bind the authorization and Rules proof. Fixed writer-off Q06 and the explicit-reference anchor verify byte parity and unchanged recovery facts. [Qualification](https://github.com/Drakosfire/DungeonMindBuddy/pull/6320)
 
+The native writer builds one acquired body catalog within packet verification and uses it for passage forwarding, prompt evidence, and the exact support join. The same selected support records render the frame and bind citations. This keeps ordered extents, covering-read checks, and whole-recap exclusion at the existing owner.
+
 #### Remaining delivery order
 
 These are serial steps from `main`. Land each runtime responsibility with its own focused verification. Reuse existing fixed inputs and release evidence. Reserve the full cohort for the integrated candidate.
