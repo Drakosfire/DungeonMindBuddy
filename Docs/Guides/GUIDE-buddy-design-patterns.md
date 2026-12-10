@@ -255,3 +255,13 @@ The Play triangle starts a session directly from the saved Plan. Keep editing
 on the surface where the content is used, and offer fixes beside the relevant
 content. Show save failures, conflicts, and unavailable material where they
 occur. Starting Play still verifies and captures the exact saved revision.
+
+## Signed-in Home
+
+Lead with the woodland inn illustration and the actions **Continue [World
+name]**, **New** and **Load World**. Continue remembers the workspace on this
+browser for the signed-in account. Keep it above New and Load World. The two
+secondary actions open one panel beneath them. New opens the naming form and
+Load World opens the World list. Both start closed on Home. Escape returns focus
+to the trigger. At narrow widths keep the actions together below the focal
+point of the artwork and keep long lists scrollable.

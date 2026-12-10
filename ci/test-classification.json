@@ -18,6 +18,7 @@
       "apps/live-control-ui/src/App.guestHome.test.tsx",
       "apps/live-control-ui/src/App.guestRelease.test.tsx",
       "apps/live-control-ui/src/App.guestEntry.test.tsx",
+      "apps/live-control-ui/src/home/homeContinuation.test.ts",
       "apps/live-control-ui/src/App.guestBuild.test.tsx",
       "apps/live-control-ui/src/App.guestPlan.test.tsx",
       "apps/live-control-ui/src/App.guestPlay.test.tsx",
