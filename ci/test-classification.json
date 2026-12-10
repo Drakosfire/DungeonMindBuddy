@@ -972,6 +972,8 @@
       "tests/test_agent_context_trace_types.py",
       "tests/test_agent_conversation_context.py",
       "tests/test_agent_conversation_world_retry.py",
+      "tests/test_saved_outcome_projection.py",
+      "tests/test_saved_turn_recovery.py",
       "tests/test_agent_graph_local_session.py",
       "tests/test_agent_graph_policy.py",
       "tests/test_agent_historical_passage_route.py",

@@ -219,16 +219,13 @@ def approval_handoff(conn, *, world_id, conversation_id, prior_to, accepted_at, 
 
 def requested_approval(turn):
     """Recognize only the durable, explicit Build review action."""
-    from .rules_authority_reads import MixedCompletedTurnV1
+    from .plan_authoring import turn_parts
     from .types import BuildRequestedWorkResolutionV1
 
-    record = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
+    record, evidence = turn_parts(turn)
     if record.status != "completed" or record.provenance.surface_id != "build":
         return False
-    execution = (
-        turn.base_projection.graph_context_execution
-        if isinstance(turn, MixedCompletedTurnV1) else getattr(turn, "graph_context_execution", None)
-    )
+    execution = getattr(evidence, "graph_context_execution", None)
     choices = [
         event for event in execution.events if isinstance(event, BuildRequestedWorkResolutionV1)
     ] if execution is not None else []

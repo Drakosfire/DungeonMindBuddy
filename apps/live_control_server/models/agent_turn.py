@@ -55,7 +55,7 @@ from application_state.agent_conversation.types import (
     SubmittedPlanPlayableTargetV1,
     SubmittedPlayTargetV1,
     TurnProvenance,
-    CommandResolutionRecordV1,
+    CommandResolutionRecordV1, ConversationBaseline,
 )
 
 
@@ -263,6 +263,7 @@ class AgentTurnRequest(BaseModel):
     schema_: Literal["dmb_agent_turn_request_v1"] = Field(alias="schema")
     client_thread_id: str = Field(min_length=1, max_length=128)
     turn_id: str = Field(min_length=1, max_length=128)
+    conversation_baseline: ConversationBaseline | None = Field(default=None, exclude=True)
     surface: AgentTurnSurface
     owner_scope: AgentTurnOwner | None
     primary_work: AgentTurnPrimaryWork | None

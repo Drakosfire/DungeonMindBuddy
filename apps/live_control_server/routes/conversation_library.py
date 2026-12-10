@@ -37,6 +37,13 @@ def scope(request, world, allowed):
     return _verified_world_id(world)
 
 
+def _saved_turn_scope(request, world, allowed):
+    verified_world = scope(request, world, allowed)
+    if getattr(request.state, "guest_conversation_world", None) is not None:
+        raise HTTPException(403, detail="Saved turn inspection requires a signed-in World")
+    return verified_world
+
+
 def call(function, *args, **kwargs):
     try:
         return function(*args, **kwargs)
@@ -102,6 +109,30 @@ def _warm_build_dialogue_snapshot(service, world, conversation, pointer_revision
         _dialogue_warmup_lock.release()
 
 
+@router.get("/turn-outcome")
+def turn_outcome(
+    world_id: str,
+    request: Request,
+    response: Response,
+    client_turn_id: str = Query(),
+    expected_conversation_id: UUID | None = Query(None),
+):
+    from application_state.agent_conversation.types import world_turn_key
+
+    world = _saved_turn_scope(request, world_id, {"client_turn_id", "expected_conversation_id"})
+    client_turn_id = client_turn_id.strip()
+    if not 1 <= len(client_turn_id) <= 128:
+        raise HTTPException(422, detail="Invalid client turn identity")
+    outcome = call(
+        library.read_saved_outcome, world, world_turn_key(world, client_turn_id),
+        expected_conversation_id=expected_conversation_id,
+    )
+    response.headers["Cache-Control"] = "no-store"
+    if outcome is None:
+        return {"status": "unseen"}
+    return {"status": "found", "saved_turn": outcome}
+
+
 @router.get("/active/messages")
 def active_messages(
     world_id: str,
@@ -162,11 +193,17 @@ def turns(
     world_id: str,
     conversation_id: UUID,
     request: Request,
+    response: Response,
     limit: int = Query(50, ge=1, le=100),
     before_sequence: int | None = Query(None, gt=0),
-    view: Literal["full", "digest"] | None = Query(None),
+    view: Literal["full", "digest", "saved"] | None = Query(None),
 ):
-    world = scope(request, world_id, {"limit", "before_sequence", "view"})
+    selectors = {"limit", "before_sequence", "view"}
+    if view == "saved":
+        world = _saved_turn_scope(request, world_id, selectors)
+        response.headers["Cache-Control"] = "no-store"
+        return call(library.read_saved_turns, world, conversation_id, limit=limit, before_sequence=before_sequence)
+    world = scope(request, world_id, selectors)
     page = call(
         library.read_turns,
         world,

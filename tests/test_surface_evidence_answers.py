@@ -252,3 +252,69 @@ def test_gap_derivation_does_not_relax_validation(plan_adapter, bad):
     assert len(wire.calls) == 1
     assert plan_adapter.service.inspect_turn(world_id=plan_adapter.world_id,
         turn_id=plan_adapter.turn.turn_id).completion is None
+
+
+def test_saved_mixed_answer_reopens_exact_rules_passage(plan_adapter):
+    from application_state.agent_conversation import library
+    from application_state.agent_conversation.rules_authority_passages import (
+        RulesHistoricalPassageRequestV1,
+    )
+    from application_state.agent_conversation.rules_authority_plan_packet import model_rules_frame
+    from application_state.agent_conversation.rules_authority_policy import rules_capability
+    from apps.live_control_server.services.agent_turn_service import _submitted_turn_intent
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+    from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+    from tests.test_plan_jev_driver import Decisions
+    from tests.test_rules_lookup_broker import args
+
+    adapter = plan_adapter
+    adapter.request = adapter.request.model_copy(update={"message": args().question})
+    adapter.submitted_intent = _submitted_turn_intent(adapter.request, world_id=adapter.world_id)
+    rules = PlanRulesRuntime(adapter, rules_capability(graph=True))
+    proof = asyncio.run(PlanJevDriver(adapter, rules=rules).run(
+        transport=Decisions(), api_key="synthetic-not-secret",
+    ))
+    writer = PlanJevWriter(adapter, proof, rules)
+    capsule, = rules.frame().supports
+    model_support, = model_rules_frame(rules.frame()).supports
+    block = writer.projection.frame["committed_plan_blocks"][0]
+    payload = {
+        "kind": "rules_answer",
+        "base_output": wire_answer([{"kind": "authored_excerpt", "selection_id": block["selection_id"]}]),
+        "rules_segments": [{
+            "kind": "rules_claim", "text": model_support.excerpt_text,
+            "support_ids": [model_support.support_id],
+        }],
+        "ordered_refs": [
+            {"domain": "base", "segment_index": None},
+            {"domain": "rules", "segment_index": 0},
+        ],
+    }
+    wire = WriterWire(adapter, json.dumps(payload))
+    completed = asyncio.run(writer.run(transport=wire, api_key="synthetic-not-secret"))
+    envelope = completed.envelope
+    assert envelope.status == "completed"
+    assert len(wire.calls) == 1
+
+    saved = library.read_saved_outcome(adapter.world_id, envelope.idempotency_key)
+    history = library.read_saved_turns(adapter.world_id, envelope.conversation_id)["turns"]
+    assert saved in history
+    ranges = next(item["ranges"] for item in saved["attachments"] if item["kind"] == "answer_ranges")
+    base_range, claim = ranges
+    assert base_range["base_segment_index"] == 0
+    assert saved["assistant_text"][base_range["text_start"]:base_range["text_end"]] == block["text"]
+    assert claim["domain"] == "rules_claim"
+    assert saved["assistant_text"][claim["text_start"]:claim["text_end"]] == capsule.excerpt_text
+    assert claim["support_ids"] == [str(capsule.support_id)]
+
+    source = next(item for item in saved["attachments"] if item.get("family") == "rules_support")
+    request = RulesHistoricalPassageRequestV1.model_validate_json(json.dumps({
+        "world_id": saved["world_id"], "conversation_id": saved["conversation_id"],
+        "turn_id": source["turn_id"], "attempt": source["attempt"],
+        "support_id": source["support_id"], "support_sha256": source["support_sha256"],
+    }))
+    passage = adapter.service.inspect_rules_passage(request)
+    assert passage.support.excerpt_text == capsule.excerpt_text
+    assert passage.accepted_attempt == source["attempt"]
+    assert passage.support_sha256 == source["support_sha256"]

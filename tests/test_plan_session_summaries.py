@@ -77,6 +77,13 @@ def test_summary_preserves_exact_two_entry_support_history_and_page_links(plan_a
     assert [s.text for s in summary.supports]==[s["text"] for s in packet["sources"]]
     assert [s.source_ordinal for s in summary.supports]==[0,1]
     assert all(s.owner_sha256==packet["sha256"] and s.checkpoint_content_sha256=="c"*64 for s in summary.supports)
+    from application_state.agent_conversation import library
+    saved = library.read_saved_outcome(result.world_id, result.idempotency_key)
+    page = library.read_saved_turns(result.world_id, result.conversation_id)
+    assert saved in page["turns"]
+    anchors = [item["source"] for item in saved["attachments"] if item.get("family") == "session_summary"]
+    assert [item["entry_identity"] for item in anchors] == [support.entry_identity for support in summary.supports]
+    assert all(item["object_id"] == packet["run_id"] and item["revision"] == "4" for item in anchors)
     assert summary.supports[0].body_sha256!=summary.supports[1].body_sha256
     reopened=AgentConversationService().inspect_turn(world_id=result.world_id,turn_id=result.turn_id)
     assert reopened.completion==result.completion

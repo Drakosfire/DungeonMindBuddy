@@ -131,8 +131,11 @@ def test_fingerprint_deterministic_on_empty_head(application_state_dsn: str) -> 
         "media.storage",
         "agent.conversation",
         "agent.turn",
+        "agent.turn_client_identity",
         "agent.turn_reference",
         "agent.turn_rules_execution",
+        "agent.recovery_episode",
+        "agent.recovery_attempt",
     }
     assert all(d.row_count == 0 for d in first.domains)
 

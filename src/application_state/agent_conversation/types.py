@@ -17,7 +17,7 @@ from collections.abc import Sequence, Mapping
 from datetime import datetime
 from enum import Enum
 from typing import Annotated, ClassVar, Literal, NoReturn, Protocol, Union
-from uuid import UUID, uuid4
+from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from .neighborhood_replay import NeighborhoodReplay, RetrievalExclusionReplay
 
@@ -6681,10 +6681,32 @@ class ConversationCommandReceipt(StrictModel):
     recorded_at: datetime
 
 
+def world_turn_key(world_id: str, client_turn_id: str) -> UUID:
+    """Derive the durable lookup key from the admitted World and client identity."""
+    return uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world_id}:{client_turn_id}")
+
+
+class ConversationBaseline(StrictModel):
+    """Host-only pointer observed when a user submitted a World turn."""
+
+    expected_active_conversation_id: UUID | None
+    expected_pointer_revision: int = Field(strict=True, ge=0)
+
+    def first_send_command(self, world_id: str, client_turn_id: str) -> ConversationCommand:
+        return ConversationCommand(
+            world_id=world_id,
+            command_id=uuid5(NAMESPACE_URL, f"dmb-agent-new:{world_id}:{client_turn_id}"),
+            expected_pointer_revision=self.expected_pointer_revision,
+            expected_active_conversation_id=None,
+        )
+
+
 class TurnSubmission(StrictModel):
     world_id: str
     conversation_id: UUID
     idempotency_key: UUID
+    client_turn_id: str | None = Field(default=None, min_length=1, max_length=128, exclude_if=lambda value: value is None)
+    conversation_baseline: ConversationBaseline | None = Field(default=None, exclude_if=lambda value: value is None)
     expected_conversation_revision: int = Field(ge=1)
     user_text: str
     provenance: TurnProvenance
@@ -6696,6 +6718,10 @@ class TurnSubmission(StrictModel):
 
     @model_validator(mode="after")
     def validate_submission(self) -> "TurnSubmission":
+        if self.client_turn_id is not None and world_turn_key(self.world_id, self.client_turn_id) != self.idempotency_key:
+            raise ValueError("Client turn identity differs from its World-scoped key")
+        if self.conversation_baseline is not None and self.client_turn_id is None:
+            raise ValueError("A conversation baseline requires its client turn identity")
         if not self.world_id.strip():
             raise ValueError("world_id is required")
         if not self.user_text.strip():

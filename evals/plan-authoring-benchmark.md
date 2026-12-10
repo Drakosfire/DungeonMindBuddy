@@ -7,6 +7,8 @@ assessment local.
 
 ## Action catalog
 
+To check whether a signed-in World send was saved after its first acknowledgement was lost, read its outcome by original client turn key. Verify the recovered origin, one durable row and one provider dispatch. The check reads across an active-conversation switch. [Saved-turn recovery checks](../tests/test_saved_turn_recovery.py)
+
 In a focused Plan card, use Scene context to add a reviewed graph reference under its role and open it in the existing World viewer. Verify the same reference projects in Play from the saved scene and that removing an explicit scene reference preserves the other scenes. Reject a cross-World choice or a stale active scene. [Focused scene authoring checks](../apps/live-control-ui/src/planSurface/planPlayableAuthoring.test.ts)
 
 In Cards, use Rename card to change the active scene heading. Verify that the title remains linked to the same scene on save and that the scene body and adjacent source bytes are preserved. [Focused card editing checks](../apps/live-control-ui/src/planSurface/planCardEditing.test.ts)

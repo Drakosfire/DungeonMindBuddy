@@ -2617,6 +2617,17 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
 
         from apps.live_control_server.services.hosted_native_graph_access import require_conversation_access
 
+        prefer_saved_turn = any(
+            preference.strip().lower() == "return=saved-turn"
+            for preference in request.headers.get("prefer", "").split(",")
+        )
+        if prefer_saved_turn and (body.owner_scope is None or body.owner_scope.kind != "world"
+                or getattr(request.state, "guest_conversation_world", None) is not None):
+            raise HTTPException(403, detail="Saved turn inspection requires a signed-in World")
+
+        if prefer_saved_turn and body.conversation_baseline is None:
+            raise HTTPException(422, detail="Saved turn submission requires its captured World conversation baseline")
+
         result = execute_agent_turn(
             body,
             root=repo_root(),
@@ -2651,7 +2662,21 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
             require_conversation_access(request, body.owner_scope.world_id, authorize_local=enforce_native_graph_gm)
         _finalize_unlogged_agent_trace(trace, status="ok")
         with timing.phase("route_response_dump") if timing is not None else nullcontext():
-            return result.model_dump(mode="json", by_alias=True)
+            payload = result.model_dump(mode="json", by_alias=True)
+        if prefer_saved_turn:
+            from application_state.agent_conversation import library
+            from application_state.agent_conversation.types import world_turn_key
+
+            world = body.owner_scope.world_id
+            require_conversation_access(request, world, authorize_local=enforce_native_graph_gm)
+            saved = library.read_saved_outcome(
+                world, world_turn_key(world, body.turn_id),
+                expected_conversation_id=result.conversation.conversation_id,
+            )
+            if saved is None:
+                raise HTTPException(503, detail="Saved outcome unavailable; check the original turn")
+            payload["saved_turn"] = saved
+        return payload
     except AgentTurnServiceError as exc:
         _finalize_unlogged_agent_trace(trace, status="error")
         if body.plan_context_policy is not None and exc.provider_dispatched is False:
