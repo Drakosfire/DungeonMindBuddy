@@ -448,6 +448,31 @@ Review the cutover in this order:
    is missing or mismatched, have the production operator reconcile the
    installation with the reviewed release before retrying.
 
+   If Actions reports `FileNotFoundError` before `BUDDY_STAGED`, the
+   dispatcher reports the exception type without the missing path. Ask the
+   production operator to use approved root access on the host. Ordinary
+   SSH access can reach the host, but `/etc/buddy-deploy` is root-owned with
+   mode `0700`. A permission error from that account does not show whether a
+   file exists.
+
+   Using the reviewed manifest's `files["operator.py"]` digest, check the
+   directory and each expected file from a root shell:
+
+   ```bash
+   program_dir="/etc/buddy-deploy/app-fence-programs/<operator-sha256>"
+   stat -c '%F %a %U %n' "$program_dir" \
+     "$program_dir/operator.py" "$program_dir/dogfood_engine_transport.py" \
+     "$program_dir/policy.json"
+   sha256sum "$program_dir/operator.py" "$program_dir/dogfood_engine_transport.py"
+   ```
+
+   Compare the code hashes with the manifest and verify the installed policy
+   privately against the packet. If a required file is missing, restore the
+   reviewed installation through the installer above. If all three files
+   match, continue checking the dispatcher's other host prerequisites. Before
+   rerunning, confirm the sealed packet still names the healthy serving
+   predecessor.
+
    Actions invokes the installed operator under the production lock.
    The operator captures a production backup while the
    predecessor serves. It restores the backup in isolation, verifies its
