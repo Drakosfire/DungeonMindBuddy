@@ -26,6 +26,32 @@ evidence and open boundaries; component or scripted proof does not establish an
 ordinary live workflow. The [ordinary benchmark workflow](../Docs/Guides/ordinary-benchmark-workflow.md)
 explains capture, offline reporting and independent assessment.
 
+## Corpus retrieval question sets
+
+Run `python -m evals.buddy_benchmark.corpus_questions` to list the sets and counts.
+Provide a suite name to emit the ID and question pairs for the ordinary benchmark
+manifest's `cases` field. Mixed-action and mixed-audience suites are inventory
+only until they have capture routing that respects those distinctions. Use
+`--source-ids SUITE` for the offline join to the original scoring keys. Keep
+the mapping, expected answers and scoring out of the capture manifest.
+
+| Suite | Cases | Source or action boundary for a comparable run |
+| --- | ---: | --- |
+| Longmont C1 QA | 16 | Campaign 1 recaps through Session 10, with published recap and GM planning authority separated. Use each question's authored session cutoff. |
+| Mirathorn council | 15 | Council-room source and supporting corpus from the evidence retrieval benchmark. |
+| Mirathorn worldbuilding | 10 | Worldbuilding graph and source revisions, with the assigned audience for each case. |
+| Breadcrumbs C1 Sessions 1–3 and 13, and C2 Session 20 | 81 | Compare against the individual recap windows. The old breadcrumb rankings are diagnostic baselines. |
+| C1S4 Prep | 37 | Campaign 1 Sessions 1–3 and permitted support. Keep Session 4 and evaluator-only controls out of model context. Preserve the three support modes when comparing old results. |
+| C2S23 Hub World | 10 | Recreate the Hub World authority and scope. |
+| C2S23 Prep | 22 | Mixed ingestion, read and authoring workflows. Route read-only cases through ordinary retrieval and run mutation controls on disposable state. |
+| C2S24 projection | 27 | Rebind older manual projection evidence identifiers to current exact source or Graph proofs before scoring. |
+
+Question export verifies manifest shape. Live qualification requires the
+[ordinary capture workflow](../Docs/Guides/ordinary-benchmark-workflow.md#ordinary-capture),
+a pinned source fixture, and a scorer appropriate to that suite. An unrestricted
+current World cannot establish historical cutoff, held-out session, or audience
+behavior. The registered 15-question Wave 3 cohort remains separately comparable.
+
 ## Registered experiments
 
 | ID | Status | Protocol |
