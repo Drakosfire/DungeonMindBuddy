@@ -31,13 +31,16 @@ export function deferredComponent<T extends ComponentType<any>>(
     };
   }
   let current = createAttempt();
+  const selectChild = (key: number) => ({
+    key,
+    active: current,
+    Child: current.resolved() ?? current.Child,
+  });
   function DeferredComponent(props: ComponentProps<T>) {
-    const [attempt, setAttempt] = useState(0);
-    const active = current;
-    const Child = active.resolved() ?? active.Child;
-    return <ComponentLoadBoundary key={attempt} label={label} retry={() => {
+    const [{ key, active, Child }, setChild] = useState(() => selectChild(0));
+    return <ComponentLoadBoundary key={key} label={label} retry={() => {
       if (current === active) current = createAttempt();
-      setAttempt(value => value + 1);
+      setChild(selectChild(key + 1));
     }}>
       <Suspense fallback={<p role="status">Loading {label}…</p>}>
         {createElement(Child as ComponentType<ComponentProps<T>>, props)}
