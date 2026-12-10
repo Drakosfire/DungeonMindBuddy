@@ -4180,7 +4180,7 @@ class _PolicyExecutionAdapter:
                 effective_request = WorldGraphSearchRequest.model_validate({
                     **common, "schema": "dmb_world_graph_search_request_v1",
                     "queryText": request.query_text or session.question,
-                    "seedNodeIds": target_ids[:8],
+                    "seedNodeIds": target_ids,
                 })
                 if native_subject_search:
                     from .native_graph_inspection import plan_subject_search

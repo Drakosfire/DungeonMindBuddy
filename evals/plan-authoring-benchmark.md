@@ -15,6 +15,8 @@ For an unstructured saved Plan, open Outline, review the proposed cards, and set
 
 The [action and retrieval decision](../Docs/Design/DECISION-action-and-retrieval.md) governs acquisition and the direct paths to these actions.
 
+Seeded Graph searches admit at most the requested node budget in distinct seeds. Repeated seeds retain first-occurrence order. Verify empty discovery, missing seeds, exact-budget success, and rejection before a Graph read through the [direct API](../tests/test_native_graph_inspection.py) and [parent broker](../tests/test_graph_search_seed_resolution.py).
+
 The [bounded recap geometry check](../tests/test_native_corpus_source_access.py) exercises the shared lexical producer. Verify that recap frontmatter has no match, heading-free passages reopen by exact UTF-8 extent, and a played passage following planning prose has its own handle. Score a citation against the selector on its producing catalog.
 
 The [attached recap check](../tests/test_native_authored_source_references.py) verifies the exact published span selected by the person. Refuse a whole recap and a changed selector before text transfer, charge the attempt allowance, and reopen the committed span in its original revision.

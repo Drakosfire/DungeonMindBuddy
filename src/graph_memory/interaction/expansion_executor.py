@@ -8,7 +8,7 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
+from pydantic import BaseModel, ConfigDict, Field, ValidationError, ValidationInfo, field_validator, model_validator
 
 from apps.live_control_server.config import artifact_data_root
 from apps.live_control_server.services import world_graph_retrieval as retrieval_service
@@ -28,6 +28,8 @@ from graph_memory.interaction.session import (
 )
 from graph_memory.interaction.session_store import get_session, replace_session
 from graph_memory.retrieval.models import (
+    DEFAULT_MAX_NODES,
+    bounded_search_seeds,
     RETRIEVAL_EVIDENCE_REQUEST_SCHEMA,
     RETRIEVAL_NEIGHBORHOOD_REQUEST_SCHEMA,
     RETRIEVAL_OBJECT_REQUEST_SCHEMA,
@@ -83,10 +85,19 @@ class ExpandGraphRetrievalRequest(BaseModel):
     )
     retrieval_session_id: str = Field(min_length=1, alias="retrievalSessionId")
     operation: ExpansionOperation
-    targets: list[ExpandTarget] = Field(
-        default_factory=list,
-        max_length=_MAX_EXPAND_TARGETS,
-    )
+    targets: list[ExpandTarget] = Field(default_factory=list)
+
+    @field_validator("targets")
+    @classmethod
+    def _bound_targets(cls, targets: list[ExpandTarget], info: ValidationInfo) -> list[ExpandTarget]:
+        if info.data.get("operation") == "search":
+            by_id = {target.id: target for target in targets}
+            seeds = bounded_search_seeds(list(by_id), DEFAULT_MAX_NODES)
+            return [by_id[seed] for seed in seeds]
+        if len(targets) > _MAX_EXPAND_TARGETS:
+            raise ValueError("too many expansion targets")
+        return targets
+
     query_text: str | None = Field(default=None, alias="queryText")
     observation_ids: list[str] = Field(
         default_factory=list, alias="observationIds", max_length=8,

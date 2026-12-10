@@ -101,11 +101,15 @@ def test_direct_native_search_receives_exact_empty_or_explicit_seeds(
 
 
 @pytest.mark.parametrize("selected", [[], ["node:selected"]])
-@pytest.mark.parametrize("explicit", [[], [{"kind": "node", "id": "node:keeper"}]])
+@pytest.mark.parametrize("ids", [
+    [], ["node:keeper"], PREFLIGHT, [*PREFLIGHT, PREFLIGHT[0]],
+    [*PREFLIGHT, "node:ninth"],
+])
 def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
-    monkeypatch, selected, explicit
+    monkeypatch, selected, ids
 ):
     """Exercise parent request dispatch; stop before unrelated APP persistence."""
+    explicit = [{"kind": "node", "id": node} for node in ids]
     session = SimpleNamespace(
         id="session:one",
         selected_referent_ids=lambda: selected,
@@ -124,7 +128,7 @@ def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
         world_scope=SimpleNamespace(world_id="native:world", revision_id="rev:frozen"),
     )
     adapter._denied_tool_result = lambda *args, **kwargs: {
-        "test_stopped_at_native_boundary": True
+        "code": args[1]
     }
     services = object()
     calls = []
@@ -142,7 +146,7 @@ def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
         raise RuntimeError("test stops after observing the native request")
 
     monkeypatch.setattr(direct, "search_world_graph_direct", native_search)
-    adapter.broker_graph_operation(
+    result = adapter.broker_graph_operation(
         {
             "toolName": "expand_graph_retrieval",
             "arguments": {
@@ -155,7 +159,11 @@ def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
             },
         }
     )
+    if len(set(ids)) > 8:
+        assert result["code"] == "invalid_arguments"
+        assert not calls
+        return
     assert len(calls) == 1
-    assert calls[0].seed_node_ids == [row["id"] for row in explicit]
+    assert calls[0].seed_node_ids == list(dict.fromkeys(ids))
     assert calls[0].revision_pin == "rev:frozen" and calls[0].world_id == "native:world"
     assert execution.events == []
