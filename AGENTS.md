@@ -71,9 +71,11 @@ Use [focused checks](Docs/Guides/GUIDE-development-verification.md). Never run f
 
 Create a dedicated conversation for chat tests and hosted dogfood. Prefix its visible title with `[TEST]` and include the workstream or fixture name. Keep a list of the exact conversation IDs created by the run. Use a disposable World when it can exercise the required behavior.
 
-Save the evidence needed for review or replay, then permanently delete the test conversations you created for the run. You have standing approval to delete those exact conversation IDs. Prefer Buddy’s authenticated deletion API when available. Otherwise use the conversation controls and click the final Delete confirmation button once any required tool approval is in place. Verify each ID is gone before marking the work complete.
+Save the evidence needed for review or replay, then permanently delete the exact test conversation IDs you created for this run. The user has already authorized this cleanup. Proceed without asking for permission again. Prefer Buddy’s authenticated deletion API when available.
 
-If the tool requires its own confirmation, stage the exact batch and ask once. Carry the pending request across turns and report only changes to the action required from the user. When confirmation arrives, finish deletion and verification yourself.
+**When using the browser, you must click Delete yourself.** Select the owned conversations, open Buddy’s deletion dialog, check the selection against the run inventory, and click the final **Delete permanently** button yourself. Buddy’s confirmation dialog is an action for the agent. Never hand the browser to the user to perform that click. Verify that every recorded ID is gone before marking cleanup complete.
+
+If the browser tool independently enforces action-time user confirmation, stage the exact batch and request only that required approval once. Carry it across turns. As soon as it arrives, click Buddy’s final button yourself and verify deletion.
 
 If testing Trash, restore, or permanent deletion, complete the required checks before cleanup. If a failed run needs its chat for debugging, keep its test label and record the reason and cleanup trigger. Leave user conversations and shared fixtures outside the run alone.
 
