@@ -59,6 +59,8 @@ The remaining catalog work includes intermediate record construction and the cat
 
 A follow-up allocation measurement superseded the retention decision. In one isolated production-image worker, the shipped and direct implementations returned identical canonical graph bytes for the same pinned revision (3,012 nodes and 5,456 edges). Peak traced Python allocation after Core listing fell from 22,119,554 to 15,389,495 bytes, a 30.4% reduction. The direct implementation consumes admitted typed records and streams assertions into presentation projection. The explicit inspection catalog still serializes its API response. The private graph response SHA-256 for both arms was `27f7a5607d56b238e15a7716c9822f920d991643ed3a40af661297d14b8c4438`.
 
+Buddy deployed direct projection from merge `e83feb98549`. In the signed-in production browser, Elderwyld Explorer reported 3,012 loaded objects. Selecting “Laughing” Yorrik Grent through Find opened the selected-object details and showed two objects and one relationship. This browser check covers Explorer. The Build, Prep, and Run Send checks are separate. [Projection PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/6362) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48664063001)
+
 ### Integrated qualification fixture
 
 The candidate diagnostic on `41dcd6f4de6` reached writer-ready for nine registered Build questions before the run stopped. The retained request template matched the case list and Build route, but the Q02 authority receipt showed Graph `rev:5293c1b237a0064bd16fffd080bfa6b1` and acquisition epoch 194. These captures do not qualify the release. Their disposable App database was removed, and the read-only Core inventory matched before and after.
