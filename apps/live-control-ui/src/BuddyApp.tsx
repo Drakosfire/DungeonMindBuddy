@@ -48,6 +48,17 @@ const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurface
 const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest");
 const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home");
 
+const workspaceSurfaceModules = {
+  build: BuildSurfacePage,
+  combat: CombatSurfacePage,
+  graph: NativeGraphDemo,
+  ingest: MemoryIngestPage,
+  plan: AdventureWorkspace,
+  play: AdventureWorkspace,
+  statblock: StatblockPage,
+  surface: LiveControlApp,
+} satisfies Record<Exclude<AppRouteKey, "index">, { preload: () => void }>;
+
 function BuddyLandingPage() {
   const auth = useHostedAuthStatus();
   return (
@@ -220,6 +231,13 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   }, [admission, auth.status, auth.subject, guestBuild, locationSnapshot]);
   const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
     .some(param => routeParams.has(param));
+  const canOpenWorkspace = selectedWorld.kind === "managed" || buildDraftWithoutWorld
+    || (auth.status !== "authenticated" && selectedWorld.kind === "legacy");
+  useEffect(() => {
+    if (route === "index" || !canOpenWorkspace) return;
+    if (route !== "graph" || selectedWorld.kind !== "legacy") LocalWorkspace.preload();
+    workspaceSurfaceModules[route].preload();
+  }, [route, canOpenWorkspace, selectedWorld.kind]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar}>

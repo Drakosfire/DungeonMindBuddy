@@ -1,4 +1,4 @@
-import { Component, Suspense, createElement, lazy, useMemo, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
+import { Component, Suspense, createElement, lazy, useState, type ComponentProps, type ComponentType, type ReactNode } from "react";
 
 export class ComponentLoadBoundary extends Component<{ label: string; retry: () => void; children: ReactNode }, { failed: boolean }> {
   state = { failed: false };
@@ -15,14 +15,34 @@ export class ComponentLoadBoundary extends Component<{ label: string; retry: () 
 /** Declare at module scope. Only an explicit failed-load retry replaces the child type. */
 export function deferredComponent<T extends ComponentType<any>>(
   load: () => Promise<{ default: T }>, label: string,
-): ComponentType<ComponentProps<T>> {
-  return function DeferredComponent(props: ComponentProps<T>) {
+): ComponentType<ComponentProps<T>> & { preload: () => void } {
+  function createAttempt() {
+    let pending: Promise<{ default: T }> | undefined;
+    let resolved: T | undefined;
+    const request = () => pending ??= (async () => {
+      const module = await load();
+      resolved = module.default;
+      return module;
+    })();
+    return {
+      Child: lazy(request),
+      preload: () => { void request().catch(() => undefined); },
+      resolved: () => resolved,
+    };
+  }
+  let current = createAttempt();
+  function DeferredComponent(props: ComponentProps<T>) {
     const [attempt, setAttempt] = useState(0);
-    const Child = useMemo(() => lazy(load), [attempt]);
-    return <ComponentLoadBoundary key={attempt} label={label} retry={() => setAttempt(value => value + 1)}>
+    const active = current;
+    const Child = active.resolved() ?? active.Child;
+    return <ComponentLoadBoundary key={attempt} label={label} retry={() => {
+      if (current === active) current = createAttempt();
+      setAttempt(value => value + 1);
+    }}>
       <Suspense fallback={<p role="status">Loading {label}…</p>}>
         {createElement(Child as ComponentType<ComponentProps<T>>, props)}
       </Suspense>
     </ComponentLoadBoundary>;
-  };
+  }
+  return Object.assign(DeferredComponent, { preload: () => current.preload() });
 }
