@@ -61,6 +61,8 @@ A follow-up allocation measurement superseded the retention decision. In one iso
 
 Buddy deployed direct projection from merge `e83feb98549`. In the signed-in production browser, Elderwyld Explorer reported 3,012 loaded objects. Selecting “Laughing” Yorrik Grent through Find opened the selected-object details and showed two objects and one relationship. This browser check covers Explorer. The Build, Prep, and Run Send checks are separate. [Projection PR](https://github.com/Drakosfire/DungeonMindBuddy/pull/6362) · [Production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48664063001)
 
+A follow-up browser check on the subsequent Home release let the revision-bound entity read finish. Yorrik’s details showed the Overview, one connection, and the Campaign 2 source summary while the Explorer view remained marked partial. **Read supporting source** opened the exact Campaign 2 excerpt that identifies Yorrik as a member of the Steel Fangs. [Serving deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48664890616)
+
 ### Integrated qualification fixture
 
 The candidate diagnostic on `41dcd6f4de6` reached writer-ready for nine registered Build questions before the run stopped. The retained request template matched the case list and Build route, but the Q02 authority receipt showed Graph `rev:5293c1b237a0064bd16fffd080bfa6b1` and acquisition epoch 194. These captures do not qualify the release. Their disposable App database was removed, and the read-only Core inventory matched before and after.
