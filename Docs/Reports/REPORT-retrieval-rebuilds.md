@@ -196,7 +196,11 @@ All 12 host trace records and six POST timings joined by exact Turn ID. No App s
 
 Private receipt digests pin the before and after timing summaries and reload requests. Baseline timing SHA-256 `bc28d5ecf2e3a853a11f2561d1765a7c04161ce33746e377857f28a103463a2c`, deployed timing SHA-256 `684f236634accc5d7c897ddc654a19223225ccf10963951251c4a6991a1b949d`, and reload citation SHA-256 `2aa67d7cc082b412af485e0adf5449f21d65c9439a9b3d48a314cabfa809f9a6`.
 
-**Hosted cleanup pending.** Six owned `[TEST]` conversations and their 14 Turns were inventoried and staged using the normal Buddy controls. The exact-ID deletion receipt remains pending.
+#### Hosted cleanup receipt
+
+On December 10, 2026, Buddy permanently deleted all six owned `[TEST] #6320` conversations after batch confirmation. The Build library reported two deletions and Adventure reported four, with zero failures or skips. An exact App readback compared the same six conversation IDs and 14 Turn IDs before and after deletion. All 20 IDs were present before deletion and absent afterward.
+
+The exact inventory and readback remain local. Inventory SHA-256 `a52bc3c65fed1d3e120bda4b2ff3ae1274d0e472e773b795e2e343a2385375ff`. Post-deletion readback SHA-256 `1b409979de70bc55244db384d0dfe34090a8175fe40cdd8da9ea769033abc469`.
 
 ## Regression ledger
 
