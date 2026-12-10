@@ -7,7 +7,7 @@ import { AppChrome } from "./chrome/AppChrome";
 import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
 import {
-  appRouteFromLocationSnapshot, interceptPrimaryNavigationClick,
+  appRouteFromLocationSnapshot,
 } from "./chrome/appNavigation";
 import { deferredComponent } from "./ui/deferredComponent";
 import { isWorkspaceStartRoute, WorkspaceStart, type WorkspaceStartRoute } from "./ui/WorkspaceStart";
@@ -19,6 +19,8 @@ import {
   useSelectedWorld,
 } from "./selectedWorld/SelectedWorldContext";
 import { CREATE_WORLD_HOME, worldScopedSurfaceHref } from "./selectedWorld/worldSelectionNavigation";
+import { SignedInHome } from "./home/SignedInHome";
+import { homeDestination, rememberHomeContinuation } from "./home/homeContinuation";
 import { WorldSelector } from "./selectedWorld/WorldSelector";
 import { GuestReleaseDrawer } from "./guestRelease/GuestReleaseDrawer";
 
@@ -43,37 +45,6 @@ const StatblockPage = deferredComponent(() => import("./statblocks/StatblockPage
 const CombatSurfacePage = deferredComponent(() => import("./combat/CombatSurfacePage").then(module => ({ default: module.CombatSurfacePage })), "Combat");
 const MemoryIngestPage = deferredComponent(() => import("./ingestSurface/MemoryIngestPage").then(module => ({ default: module.MemoryIngestPage })), "Ingest");
 const BuddyHome = deferredComponent(() => import("./home/BuddyHome").then(module => ({ default: module.BuddyHome })), "Buddy Home");
-
-function SignedInHome({ createWorld }: { createWorld: boolean }) {
-  const world = useSelectedWorld();
-  const retryWorld = useRetrySelectedWorld();
-  if (createWorld || world.kind === "legacy") return (
-    <AppChrome activeRoute="index" workspaceLayout="bounded">
-      <main className="workspace-start workspace-start--world" aria-labelledby="world-start-title">
-        <h1 id="world-start-title">{createWorld ? "Create a World" : "Where does your next story begin?"}</h1>
-        {!createWorld && <p>Open a World to pick up your adventure, or give a new setting a name.</p>}
-        <WorldSelector inline selectionPath="/build" creationPath="/build" openForCreation={createWorld} />
-        {!createWorld && <a className="world-start__direct-build" href="/build" onClick={interceptPrimaryNavigationClick}>Start writing in Build</a>}
-      </main>
-    </AppChrome>
-  );
-  return (
-    <AppChrome activeRoute="index" workspaceLayout="bounded">
-      <main className="app-status">
-        {world.kind === "loading" ? <p role="status">Opening workspace…</p>
-          : world.kind === "error" ? <>
-            <h1>World selection unavailable</h1>
-            <p role="alert">{world.message}</p>
-            <button type="button" onClick={retryWorld}>Retry selection</button>
-            <WorldSelector creationPath="/" />
-          </> : <>
-            <h1>{world.name}</h1>
-            <a href={worldScopedSurfaceHref("/build", world.worldId)} onClick={interceptPrimaryNavigationClick}>Open Build workspace</a>
-          </>}
-      </main>
-    </AppChrome>
-  );
-}
 
 function BuddyLandingPage() {
   const auth = useHostedAuthStatus();
@@ -239,6 +210,11 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   const retrySelectedWorld = useRetrySelectedWorld();
   const admission = useSelectedWorldAdmission();
   const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
+  useEffect(() => {
+    if (guestBuild || auth.status !== "authenticated" || !auth.subject || selectedWorld.kind !== "managed") return;
+    const href = homeDestination(locationSnapshot, selectedWorld.worldId);
+    if (href) rememberHomeContinuation(auth.subject, selectedWorld.name, href);
+  }, [auth.status, auth.subject, guestBuild, locationSnapshot, selectedWorld]);
   const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
     .some(param => routeParams.has(param));
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"

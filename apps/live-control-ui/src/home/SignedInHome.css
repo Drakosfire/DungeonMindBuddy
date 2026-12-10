@@ -1,0 +1,76 @@
+.app-wrap:has(> .signed-in-home) { max-width: none; padding: 0; }
+.signed-in-home {
+  position: relative;
+  isolation: isolate;
+  display: grid;
+  align-items: center;
+  min-height: min(52rem, calc(100svh - 4rem));
+  background: #101918;
+  color: #fff2d8;
+}
+.signed-in-home__art,
+.signed-in-home::after {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.signed-in-home__art { object-fit: cover; object-position: 65% center; z-index: -2; }
+.signed-in-home::after {
+  content: "";
+  z-index: -1;
+  background: linear-gradient(90deg, #0d1413f5 0%, #0d1413c9 32%, #0d141300 71%);
+}
+.signed-in-home__welcome {
+  display: grid;
+  gap: 1.15rem;
+  padding: clamp(1.25rem, 5vw, 5rem);
+  width: min(100%, 37rem);
+  box-sizing: border-box;
+}
+.signed-in-home h1 {
+  margin: 0 0 .5rem;
+  font: 600 clamp(2rem, 5vw, 4.4rem)/1.08 var(--ui-font-document, Georgia, serif);
+}
+.signed-in-home__continue,
+.app-world-selector.signed-in-home__world-actions > button {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: .7rem;
+  min-height: 3rem;
+  padding: .65rem 1rem;
+  border: 1px solid #e1bd76;
+  border-radius: .55rem;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: none;
+  text-align: center;
+}
+.signed-in-home__continue { background: #efc475; color: #241a10; overflow-wrap: anywhere; }
+.signed-in-home__continue:hover { background: #ffdb97; color: #241a10; }
+.signed-in-home__world-actions {
+  display: grid;
+  grid-template-columns: 1fr 1.3fr;
+  gap: .7rem;
+}
+.app-world-selector.signed-in-home__world-actions > button { background: #17201fee; color: #fff2d8; }
+.app-world-selector.signed-in-home__world-actions > button:hover { background: #27332f; }
+.signed-in-home__continue:focus-visible,
+.signed-in-home__world-actions button:focus-visible {
+  outline: 2px solid #fff2d8;
+  outline-offset: 3px;
+}
+.signed-in-home__world-actions > .app-world-selector__menu {
+  position: static;
+  grid-column: 1 / -1;
+  width: auto;
+  max-height: min(25rem, 45vh);
+  overflow: auto;
+}
+@media (max-width: 650px) {
+  .signed-in-home { align-items: end; min-height: max(30rem, calc(100svh - 8rem)); }
+  .signed-in-home__art { object-position: 76% center; }
+  .signed-in-home::after { background: linear-gradient(0deg, #0d1413 0%, #0d1413fa 22%, #0d141333 70%); }
+}

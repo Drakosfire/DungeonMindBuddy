@@ -681,8 +681,8 @@ describe("canonical local guest entry", () => {
     }));
     window.history.replaceState({}, "", "/?world=world-a");
     render(<App />);
-    expect(await screen.findByRole("heading", {name: "Owned World"})).toBeInTheDocument();
-    expect(screen.getByRole("link", {name: "Open Build workspace"})).toHaveAttribute("href", "/build?world=world-a");
+    expect(await screen.findByRole("heading", {name: "Welcome back"})).toBeInTheDocument();
+    expect(await screen.findByRole("link", {name: "Continue Owned World"})).toHaveAttribute("href", "/build?world=world-a");
     expect(screen.queryByRole("heading", {name: "Your world, ready for the table."})).not.toBeInTheDocument();
     expect(screen.queryByRole("img", {name: /lamplit watermill/i})).not.toBeInTheDocument();
   });
@@ -721,55 +721,19 @@ describe("canonical local guest entry", () => {
     },
   );
 
-  it("offers verified World entry on authenticated Home", async () => {
+  it("continues the last World workspace after returning Home", async () => {
     vi.stubEnv("PROD", true);
-    window.history.replaceState({}, "", "/?world=world-a");
+    window.history.replaceState({}, "", "/build?world=world-a");
     vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
     render(<App />);
-    expect(await screen.findByRole("link", { name: "Open your World" })).toHaveAttribute("href", "/graph?world=world-a");
-    expect(screen.getByRole("link", { name: "DungeonMind Buddy" })).toHaveAttribute("href", "/?world=world-a");
-    expect(screen.queryByRole("link", { name: "Sign in with DungeonMind" })).not.toBeInTheDocument();
-    expect(screen.getByText("Continue in World A.")).toBeInTheDocument();
-  });
-
-  it("offers Build while a new World's graph is provisioning", async () => {
-    vi.stubEnv("PROD", true);
-    window.history.replaceState({}, "", "/?world=world-a");
-    const fallback = managedServerFetch({ authStatus: "authenticated" });
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input) === "/api/live/world-containers/lookup?managed_world_id=world-a"
-        ? Promise.resolve(Response.json({ ...managedWorldRecord("world-a", "World A"),
-          native_graph_binding: { status: "provisioning", binding_version: 1 } }))
-        : fallback(input, init)));
-    render(<App />);
-    expect(await screen.findByRole("link", { name: "Open in Build" })).toHaveAttribute("href", "/build?world=world-a");
-    expect(screen.getByText("Start with a source in World A. Your graph isn’t ready yet.")).toBeInTheDocument();
-    expect(screen.queryByRole("link", { name: "Open your World" })).not.toBeInTheDocument();
-  });
-
-  it("refreshes graph readiness when returning Home after publication", async () => {
-    vi.stubEnv("PROD", true);
-    window.history.replaceState({}, "", "/?world=world-a");
-    const fallback = managedServerFetch({ authStatus: "authenticated" });
-    let status: "provisioning" | "active" = "provisioning";
-    vi.stubGlobal("fetch", vi.fn((input: RequestInfo | URL, init?: RequestInit) =>
-      String(input) === "/api/live/world-containers/lookup?managed_world_id=world-a"
-        ? Promise.resolve(Response.json({ ...managedWorldRecord("world-a", "World A"),
-          native_graph_binding: { status, binding_version: 1 } }))
-        : fallback(input, init)));
-    render(<App />);
-    expect(await screen.findByRole("link", { name: "Open in Build" })).toBeInTheDocument();
-    act(() => {
-      window.history.pushState({}, "", "/build?world=world-a");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    status = "active";
-    act(() => {
-      window.history.pushState({}, "", "/?world=world-a");
-      window.dispatchEvent(new PopStateEvent("popstate"));
-    });
-    expect(await screen.findByRole("link", { name: "Open your World" })).toHaveAttribute("href", "/graph?world=world-a");
-    expect(screen.queryByText(/Your graph isn’t ready yet/)).not.toBeInTheDocument();
+    const user = userEvent.setup();
+    const navigation = within(await screen.findByRole("navigation", { name: "Command board navigation" }));
+    await user.click(navigation.getByRole("link", { name: "Home", exact: true }));
+    const home = within(await screen.findByRole("main", { name: "Welcome back" }));
+    const continuation = await home.findByRole("link", { name: "Continue World A" });
+    expect(continuation).toHaveAttribute("href", "/build?world=world-a");
+    await user.click(continuation);
+    expect(window.location.pathname + window.location.search).toBe("/build?world=world-a");
   });
 
   it("opens a World directly in Build from signed-in Home", async () => {
@@ -777,8 +741,9 @@ describe("canonical local guest entry", () => {
     window.history.replaceState({}, "", "/");
     vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
     render(<App />);
-    const main = await screen.findByRole("main", { name: "Where does your next story begin?" });
-    expect(within(main).getByRole("link", { name: "Start writing in Build" })).toHaveAttribute("href", "/build");
+    const main = await screen.findByRole("main", { name: "Welcome back" });
+    expect(within(main).queryByRole("button", { name: "World A", exact: true })).not.toBeInTheDocument();
+    await userEvent.setup().click(within(main).getByRole("button", { name: "Load World" }));
     const world = await within(main).findByRole("button", { name: "World A", exact: true });
     expect(within(main).queryByLabelText("New World name")).not.toBeInTheDocument();
     await userEvent.setup().click(world);
@@ -828,7 +793,7 @@ describe("canonical local guest entry", () => {
 
   it.each([
     ["Graph", "/graph", "Start with a connection"],
-    ["Home", "/", "Where does your next story begin?"],
+    ["Home", "/", "Welcome back"],
   ])("shows a newly created World if the user changes tabs during creation to %s", async (tab, path, heading) => {
     window.history.replaceState({}, "", "/plan");
     const fallback = managedServerFetch({ authStatus: "authenticated" });
@@ -850,8 +815,35 @@ describe("canonical local guest entry", () => {
     await user.click(nav.getByRole("link", { name: tab, exact: true }));
     const newStart = within(await screen.findByRole("main", { name: heading }));
     await act(async () => { created = true; completeCreation(Response.json(world)); });
+    if (tab === "Home") await user.click(newStart.getByRole("button", { name: "Load World" }));
     expect(await newStart.findByRole("button", { name: world.name })).toBeInTheDocument();
     expect(window.location.pathname + window.location.search).toBe(path);
+  });
+
+  it("opens the signed-in Home New form on demand and creates a World in Build", async () => {
+    vi.stubEnv("PROD", true);
+    window.history.replaceState({}, "", "/");
+    const fallback = managedServerFetch({ authStatus: "authenticated" });
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input) !== "/api/live/world-containers") return fallback(input, init);
+      return init?.method === "POST"
+        ? Response.json(managedWorldRecord("world-a", "World A"))
+        : Response.json({ schema_version: "dmb_world_container_registry_v1", records: [], creation_available: true });
+    }));
+    const user = userEvent.setup();
+    render(<App />);
+    const home = within(await screen.findByRole("main", { name: "Welcome back" }));
+    expect(home.queryByLabelText("New World name")).not.toBeInTheDocument();
+    const trigger = home.getByRole("button", { name: "New", exact: true });
+    await user.click(trigger);
+    const name = await home.findByLabelText("New World name");
+    expect(name).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(trigger).toHaveFocus();
+    await user.click(trigger);
+    await user.type(await home.findByLabelText("New World name"), "World A");
+    await user.click(home.getByRole("button", { name: "Create World and open Build" }));
+    await waitFor(() => expect(window.location.pathname + window.location.search).toBe("/build?world=world-a"));
   });
 
   it.each(["/", "/graph", "/build"])("opens a newly created World in Build from the header on %s", async (startingPath) => {
@@ -888,7 +880,7 @@ describe("canonical local guest entry", () => {
     const user = userEvent.setup();
     render(<App />);
 
-    expect(await screen.findByRole("heading", { name: "Create a World" })).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { name: "Welcome back" })).toBeInTheDocument();
     if (!allowed) {
       expect(await screen.findByText("World creation is not available for this account on this deployment.")).toBeInTheDocument();
       expect(screen.queryByLabelText("New World name")).not.toBeInTheDocument();
