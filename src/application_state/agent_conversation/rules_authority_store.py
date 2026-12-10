@@ -449,27 +449,35 @@ def _persist_provider_execution_locked(conn, current, updated):
     return RulesLedgerRecordV1(revision=current.revision + 1, execution=updated)
 
 
-def admit_native_writer_input_locked(conn, turn, graph_execution, authorization, *,
-                                      expected_revision, prepared_request_json, work_proof, admitted_prefix=None):
+def admit_native_writer_input_locked(conn, turn, authorization, *,
+                                      expected_revision, prepared_request_json, work_proof, admitted_prefix=None,
+                                      owned_prefix=False):
     """Join and seal existing generic Rules events in the caller's Turn UOW.
 
     This grants no independent SDK dispatch. The service commits the shared
     provider event in the same transaction; only that fresh commit grants a send.
     """
-    from .native_execution import NativeBuildActionV1, NATIVE_WRITER_TYPES
+    from .native_execution import NativeBuildActionV1, NATIVE_WRITER_TYPES, _append_owned_native_events
     from .native_writer import _validate_writer_binding
     from .rules_authority_plan_packet import packet_input_records, _verify_bound_native_rules_packet_input
+    prior = turn.graph_context_execution
+    stored = [event for event in prior.events if type(event) in NATIVE_WRITER_TYPES]
+    replay = bool(stored)
+    if replay and stored != [authorization]:
+        raise ApplicationStateConflictError("Native writer authorization changed on replay")
     with storage_phase("native_writer_execution_binding"):
-        receipt, graph_execution = _validate_writer_binding(turn.graph_context_receipt, graph_execution)
+        receipt = turn.graph_context_receipt
+        if owned_prefix and not replay:
+            if admitted_prefix is not prior or type(authorization) not in NATIVE_WRITER_TYPES:
+                raise ApplicationStateValidationError("Native writer requires the exact owned execution prefix")
+            graph_execution = _append_owned_native_events(turn, (authorization,))
+        else:
+            candidate = prior if replay else prior.model_copy(update={'events': [*prior.events, authorization]})
+            receipt, graph_execution = _validate_writer_binding(receipt, candidate)
     with storage_phase("native_writer_rules_load"):
         current = load_turn_rules_locked(conn, turn)
     if current is None or current.revision != expected_revision:
         raise ApplicationStateConflictError("Native writer differs from its current Rules ledger")
-    stored = [event for event in turn.graph_context_execution.events
-        if type(event) in NATIVE_WRITER_TYPES]
-    replay = bool(stored)
-    if replay and stored != [authorization]:
-        raise ApplicationStateConflictError("Native writer authorization changed on replay")
     fresh_packet_proof = None
     if replay:
         updated = current.execution

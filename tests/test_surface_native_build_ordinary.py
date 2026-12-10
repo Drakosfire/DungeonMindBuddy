@@ -3750,7 +3750,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
     monkeypatch.setattr(native_corpus_source.DirectNativeSourceBatch, "read", read_without_app_lock)
     from application_state.agent_conversation import native_execution, native_plan_statements
 
-    validate_suffix = native_execution._append_owned_pending_read_events
+    validate_suffix = native_execution._append_owned_native_events
     compared_suffixes = []
     writer_selection_suffix = []
 
@@ -3783,7 +3783,7 @@ def test_pending_build_checkpoints_native_sources_and_settles_before_writer(
             or type(event) is t.BuildWriterEvidenceSelectionV2)
         return candidate
 
-    monkeypatch.setattr(native_execution, "_append_owned_pending_read_events", compare_with_original_codec)
+    monkeypatch.setattr(native_execution, "_append_owned_native_events", compare_with_original_codec)
 
     appended = []
     guarded_selections, guarded_writers, guarded_sources, guarded_dispatch = [], [], [], []
@@ -5019,8 +5019,30 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
 
 @pytest.mark.parametrize("attachment", ["object", "source", "source_with_graph_available"])
 def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, monkeypatch, attachment):
+    from application_state.agent_conversation import native_execution
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from apps.live_control_server.services import build_related_pages, native_graph_reads
+
+    writer_suffixes = []
+    append = native_execution._append_owned_native_events
+
+    def verify_writer_suffix(turn, events):
+        result = append(turn, events)
+        if type(events[-1]) in native_execution.NATIVE_WRITER_TYPES:
+            writer, = events
+            writer_suffixes.append(writer)
+            prior = turn.graph_context_execution
+            assert all(saved is admitted for saved, admitted in zip(prior.events, result.events))
+            assert native_execution.validate_context_binding(turn.graph_context_receipt, result) == result
+            for changes in (
+                    {"model": "a-different-writer"},
+                    {"event_id": prior.events[-1].event_id},
+                    {"native_read_event_ids": (uuid4(),)}):
+                with pytest.raises(ValueError):
+                    append(turn, (writer.model_copy(update=changes),))
+        return result
+
+    monkeypatch.setattr(native_execution, "_append_owned_native_events", verify_writer_suffix)
 
     def forbidden(*_args, **_kwargs):
         pytest.fail("Anchored Build attempted optional discovery")
@@ -5049,6 +5071,7 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
     assert case.response.status_code == 200, case.response.text
     if attachment in {"object", "source_with_graph_available"}:
         assert checkpoints == [case.turn.turn_id]
+        assert len(writer_suffixes) == 1
     assert len(case.decisions.calls) == 1
     events = case.turn.graph_context_execution.events
     assert not any(event.kind.startswith(("native_retrieval_", "build_section_read_")) for event in events)
