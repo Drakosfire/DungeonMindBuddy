@@ -202,6 +202,23 @@ On December 10, 2026, Buddy permanently deleted all six owned `[TEST] #6320` con
 
 The exact inventory and readback remain local. Inventory SHA-256 `a52bc3c65fed1d3e120bda4b2ff3ae1274d0e472e773b795e2e343a2385375ff`. Post-deletion readback SHA-256 `1b409979de70bc55244db384d0dfe34090a8175fe40cdd8da9ea769033abc469`.
 
+### Wave 1 Adventure Prep replay
+
+On December 10, before the [seeded-search change](https://github.com/Drakosfire/DungeonMindBuddy/pull/6336) merged, the healthy serving image was still `1ab882dd906`. The signed-in replay opened the same Elderwyld Adventure document and opening scene, started a fresh test conversation, and submitted the original anchored request followed by the original source-required request. The anchor quoted the committed opening scene. The second Turn made three Jev calls, settled Graph need without Graph acquisition, selected the direct source, closed one batch and authorized the writer. Its single citation reopened through the UI. It matched the historical index-zero recap extent (1,404–2,043 bytes), source revision `srev:47e40eb0769734401a6e00a8b3bfb1d1554b768e2338c4cc8308dfe6e9af95f8`, and excerpt SHA-256 `1ef2a3d9bb7cfa778277e60bd93240ae3f8089e2053884b0e805ecfb152df455`. A preliminary source-only turn lacked the preceding anchor and was excluded.
+
+Times below are milliseconds from the first Jev dispatch to writer-ready. Both columns use the detailed production trace joined by durable Turn ID. Each App storage span and Jev dispatch-to-response-body interval was clipped to this window. The final row subtracts their union once.
+
+| Measure | Historical deployed turn | Paired replay |
+| --- | ---: | ---: |
+| First Jev to writer-ready | 10,501 | 7,618 |
+| Jev wait union | 1,557 | 1,500 |
+| App storage union | 5,043 | 3,619 |
+| App and Jev overlap | 477 | 414 |
+| Outside Jev wait | 8,944 | 6,118 |
+| Outside both App and Jev | 4,378 | 2,912 |
+
+The recorded 8.944-second host delay did not reproduce at that magnitude. Host time outside Jev was 2.826 seconds lower on the matched replay. The first native source materialization took 2.156 seconds historically and 0.729 seconds on replay; the second took 0.154 and 0.197 seconds. These spans may overlap storage. One matched pair supports neither a stable latency estimate nor a change to a particular reader. The earlier production table measures App time across a wider interval. Keep those figures separate.
+
 ## Regression ledger
 
 Detection dates below are bounded by the first retained comparison identified. An intervening unsampled commit cannot be blamed from a pair of endpoint captures.
