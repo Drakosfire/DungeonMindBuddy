@@ -72,13 +72,17 @@ def configure_jev(credential_file):
 
 
 async def require_decision_smoke(case, actions, decide, output):
-    row, = await evaluate_suite([case], actions, decide, concurrency=1)
-    status = row["status"]
-    result = {"case": row["id"], "elapsed_ms": row["elapsed_ms"],
-              "status": status if status in {"provider_error", "invalid_output"} else "valid_decision"}
-    if status == "provider_error":
-        result["error"] = row["response"]["error"]
-    with output.open("x") as handle:
+    try:
+        handle = output.open("x")
+    except FileExistsError:
+        raise SystemExit("Smoke receipt already exists. Choose a new output path.") from None
+    with handle:
+        row, = await evaluate_suite([case], actions, decide, concurrency=1)
+        status = row["status"]
+        result = {"case": row["id"], "elapsed_ms": row["elapsed_ms"],
+                  "status": status if status in {"provider_error", "invalid_output"} else "valid_decision"}
+        if status == "provider_error":
+            result["error"] = row["response"]["error"]
         json.dump(result, handle, indent=2)
         handle.write("\n")
     if result["status"] != "valid_decision":

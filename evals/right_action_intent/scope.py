@@ -492,6 +492,7 @@ async def main():
             for arm, report in prior_report[surface].items():
                 retained[surface][arm] = {
                     row["id"]: (by_id[row["id"]], row) for row in report["rows"]
+                    if row["status"] != "provider_error"
                 }
     client = GenerationClient.from_env()
 

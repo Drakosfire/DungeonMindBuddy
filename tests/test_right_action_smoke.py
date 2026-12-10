@@ -41,3 +41,14 @@ def test_missing_credential_is_configuration_failure(monkeypatch):
     monkeypatch.delenv("TYPESAFE_JEV_API_KEY", raising=False)
     with pytest.raises(SystemExit, match="Smoke configuration failure"):
         configure_jev(None)
+
+
+def test_existing_smoke_receipt_prevents_provider_call(tmp_path):
+    async def decide(_):
+        pytest.fail("Provider should not be called")
+
+    output = tmp_path / "smoke.json"
+    output.write_text("retained evidence")
+    with pytest.raises(SystemExit, match="Choose a new output path"):
+        asyncio.run(require_decision_smoke(CASE, ACTIONS, decide, output))
+    assert output.read_text() == "retained evidence"
