@@ -1,3 +1,5 @@
+import { DocumentReferenceProvider } from "./documentReference/DocumentReferenceProvider";
+import { useWorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
 import "./statblocks/render/statblockCampaignTheme.css";
 import "./selectedWorld/WorldStart.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
@@ -208,6 +210,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   const auth = useHostedAuthStatus();
   const selectedWorld = useSelectedWorld();
   const retrySelectedWorld = useRetrySelectedWorld();
+  const toolbar = useWorkspacePrimaryNavigation()?.toolbarHost;
   const admission = useSelectedWorldAdmission();
   const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
   useEffect(() => {
@@ -218,7 +221,10 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
     .some(param => routeParams.has(param));
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
-    ? <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} /> : <BuddyLandingPage />}</IsolatedEntry>;
+    ? <DocumentReferenceProvider worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
+      sourceIdentity={auth.subject ?? ""} toolbar={toolbar}>
+      <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} />
+    </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (selectedWorld.kind === "loading") {
     const loading = <main className="app-status" role="status">Verifying World selection…</main>;
     return loading;
@@ -241,6 +247,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   }
   if (auth.status === "authenticated" && selectedWorld.kind !== "managed" && !buildDraftWithoutWorld) {
     return <IsolatedEntry>
+      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} toolbar={toolbar}>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
         {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}>
           <WorldSelector inline creationPath="/build" />
@@ -249,6 +256,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
           <WorldSelector inline creationPath="/build" />
         </main>}
       </AppChrome>
+      </DocumentReferenceProvider>
     </IsolatedEntry>;
   }
   if (route === "graph" && selectedWorld.kind === "legacy") {

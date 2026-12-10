@@ -254,6 +254,7 @@ def list_plans(
     status: str | None = "active",
     limit: int | None = None,
     before: tuple[datetime, UUID] | None = None,
+    title_query: str | None = None,
 ) -> list[WorkObject]:
     if campaign_id is not None and world_id is not None:
         raise ApplicationStateValidationError(
@@ -264,7 +265,8 @@ def list_plans(
         assert_connection_at_head(conn)
         return repo.list_work_objects(
             conn, kind="plan", campaign_id=campaign_id, world_id=world_id, status=status,
-            limit=limit, before=before
+            limit=limit, before=before,
+            **({"title_query": title_query} if title_query else {}),
         )
 
 

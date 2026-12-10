@@ -483,6 +483,7 @@ def page_inventory(
     status: str | None = "active",
     limit: int | None = None,
     before: tuple[datetime, UUID] | None = None,
+    title_query: str | None = None,
 ) -> list[PageState]:
     """Workspace inventory over the same Page owner; campaign is only a tag."""
     if status not in {None, "active", "discarded"}:
@@ -499,6 +500,9 @@ def page_inventory(
         if status is not None:
             clauses.append("w.status=%s")
             params.append(status)
+        if title_query:
+            clauses.extend(["strpos(lower(w.title), lower(%s)) > 0", "w.current_revision_id IS NOT NULL"])
+            params.append(title_query)
         if before is not None:
             clauses.append("(w.updated_at, w.work_object_id) < (%s, %s)")
             params.extend(before)

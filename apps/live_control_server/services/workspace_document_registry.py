@@ -402,6 +402,7 @@ def list_workspace_documents(
     status: Literal["active", "discarded"] | None = "active",
     limit: int | None = None,
     before: tuple[datetime, UUID] | None = None,
+    title_query: str | None = None,
 ) -> list[WorkspaceDocumentRecord]:
     from application_state.content import pages
     from application_state.content.service import list_plans, list_runbooks
@@ -426,6 +427,7 @@ def list_workspace_documents(
                     campaign_id=campaign_id,
                     status=status,
                     **({"limit": limit, "before": before} if paged else {}),
+                    **({"title_query": title_query} if title_query else {}),
                 )
             )
         if kind in (None, "plan"):
@@ -689,6 +691,7 @@ def list_world_owned_plans_v2(
     status: str | None = "active",
     limit: int | None = None,
     before: tuple[datetime, UUID] | None = None,
+    title_query: str | None = None,
 ) -> WorldOwnedPlansResponseV2:
     cleaned_world = _validate_world_id(world_id)
     from apps.live_control_server.services.world_container_registry import (
@@ -708,7 +711,8 @@ def list_world_owned_plans_v2(
         records = [
             _record_from_work_object(obj)
             for obj in list_plans(
-                world_id=cleaned_world, status=status, limit=limit, before=before
+                world_id=cleaned_world, status=status, limit=limit, before=before,
+                **({"title_query": title_query} if title_query else {}),
             )
         ]
     except WorldContainerRegistryError as exc:

@@ -1,0 +1,78 @@
+import { fireEvent, render, screen, within } from '@testing-library/react';
+import { expect, it, vi } from 'vitest';
+import { DocumentReferenceProvider } from './DocumentReferenceProvider';
+import { listWorldContainers, listWorkspacePageInventory, listWorldPlanInventoryPage } from '../api/liveApi';
+
+vi.mock('../api/liveApi', async original => ({
+  ...await original<typeof import('../api/liveApi')>(),
+  listWorldContainers: vi.fn(),
+  listWorkspacePageInventory: vi.fn(),
+  listWorldPlanInventoryPage: vi.fn(),
+}));
+
+const worldId = 'edge';
+const id = 'ee682c2b-90d2-4b7a-aae5-944cf1ef6062';
+const title = 'Exchange Warehouse Map';
+
+it('opens an unattached result and returns to its search without changing the workspace', async () => {
+  vi.mocked(listWorkspacePageInventory).mockResolvedValue({
+    schema_version: 'dmb_workspace_document_registry_v1',
+    records: [{ document_id: id, title, world_id: worldId, kind: 'worldbuilding_source',
+      content_status: 'committed', updated_at: '2026-12-10T00:00:00Z' } as Awaited<ReturnType<typeof listWorkspacePageInventory>>['records'][number]],
+    campaign_tags: null, next_before_document_id: null, next_before_updated_at: null,
+  });
+  vi.mocked(listWorldPlanInventoryPage).mockResolvedValue({
+    schema_version: 'dmb_workspace_document_registry_v2', scope_mode: 'world', world_id: worldId, records: [],
+    next_before_document_id: null, next_before_updated_at: null,
+  });
+  const toolbar = document.createElement('div');
+  document.body.append(toolbar);
+  const load = vi.fn().mockResolvedValue({
+    title, markdown: '## Warehouse', digest: 'fixture', revisionLabel: 'Saved page',
+  });
+  const view = render(<DocumentReferenceProvider worldId={worldId} sourceIdentity="graph" toolbar={toolbar} load={load}>
+    <input aria-label="Workspace draft" defaultValue="unsaved work" />
+  </DocumentReferenceProvider>);
+  try {
+    fireEvent.click(within(toolbar).getByRole('button', { name: 'Open document' }));
+    const search = screen.getByRole('searchbox', { name: 'Document title' });
+    fireEvent.change(search, { target: { value: 'warehouse' } });
+    fireEvent.click(await screen.findByRole('link', { name: title }));
+    expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ worldId, documentId: id }), worldId);
+    fireEvent.click(screen.getByRole('button', { name: /Previous reference/ }));
+    expect(screen.getByRole('searchbox', { name: 'Document title' })).toHaveValue('warehouse');
+    const result = await screen.findByRole('link', { name: title });
+    expect(result).toHaveFocus();
+    fireEvent.click(screen.getByRole('button', { name: 'Close reference' }));
+    expect(within(toolbar).getByRole('button', { name: 'Open document' })).toHaveFocus();
+    expect(screen.getByRole('textbox', { name: 'Workspace draft' })).toHaveValue('unsaved work');
+  } finally {
+    view.unmount();
+    toolbar.remove();
+  }
+});
+
+it('chooses a World inside the Home dialog using the toolbar shortcut', async () => {
+  vi.mocked(listWorldContainers).mockResolvedValue({
+    records: [{ world_id: worldId, name: 'Edge' }],
+  } as Awaited<ReturnType<typeof listWorldContainers>>);
+  const toolbar = document.createElement('div');
+  document.body.append(toolbar);
+  const view = render(<DocumentReferenceProvider worldId={null} sourceIdentity="home" toolbar={toolbar}>
+    <h1>Welcome back</h1>
+  </DocumentReferenceProvider>);
+  try {
+    fireEvent.keyDown(window, { code: 'KeyO', altKey: true, shiftKey: true });
+    const dialog = screen.getByRole('dialog', { name: 'Open document' });
+    fireEvent.click(await within(dialog).findByRole('button', { name: 'Edge' }));
+    expect(within(dialog).getByRole('searchbox')).toHaveFocus();
+    expect(within(dialog).getByText('Searching Edge')).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Close reference' }));
+    expect(screen.getByRole('heading', { name: 'Welcome back' })).toBeInTheDocument();
+    expect(within(toolbar).getByRole('button', { name: 'Open document' })).toHaveFocus();
+  } finally {
+    view.unmount();
+    toolbar.remove();
+  }
+});

@@ -3579,7 +3579,7 @@ export type WorkspacePageInventoryResponse = WorkspaceDocumentsListResponse & {
 };
 
 export function listWorkspacePageInventory(
-  filters: { worldId?: string; campaignId?: string; status?: "active" | "discarded" },
+  filters: { worldId?: string; campaignId?: string; status?: "active" | "discarded"; titleQuery?: string; limit?: number },
   before?: { updatedAt: string; documentId: string },
   signal?: AbortSignal,
 ): Promise<WorkspacePageInventoryResponse> {
@@ -3587,6 +3587,8 @@ export function listWorkspacePageInventory(
   if (filters.worldId) query.set("world_id", filters.worldId);
   if (filters.campaignId) query.set("campaign_id", filters.campaignId);
   if (filters.status) query.set("status", filters.status);
+  if (filters.titleQuery) query.set("title_query", filters.titleQuery);
+  if (filters.limit !== undefined) query.set("limit", String(filters.limit));
   if (before) {
     query.set("before_updated_at", before.updatedAt);
     query.set("before_document_id", before.documentId);
@@ -3640,8 +3642,13 @@ export function listWorldPlanInventoryPage(
   worldId: string,
   before?: { updatedAt: string; documentId: string },
   signal?: AbortSignal,
+  search?: { titleQuery: string; limit: number },
 ): Promise<WorldPlanInventoryPage> {
   const query = new URLSearchParams({ world_id: worldId });
+  if (search) {
+    query.set("title_query", search.titleQuery);
+    query.set("limit", String(search.limit));
+  }
   if (before) {
     query.set("before_updated_at", before.updatedAt);
     query.set("before_document_id", before.documentId);
