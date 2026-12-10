@@ -10,6 +10,8 @@ The serial runtime changes are **seed bounds → batched entity reads → eviden
 2. **Enforce the seeded-search budget.** Deduplicate seeds and reject a request whose distinct seeds exceed its node budget before Graph I/O. Preserve accepted ordering and missing-seed reporting. Apply the same contract at direct API and broker boundaries. Cover zero seeds, duplicates, exactly at budget, one over budget, and missing seeds. Verify zero Graph reads on rejection and at most the requested node count on success.
 3. **Attribute the Prep delay.** Before reader changes land, replay the pinned source turn with matching selected work and evidence pins. Use the existing trace from first Jev dispatch to writer-ready, counting overlapping App and provider spans once. Record the expensive operation, its owner, and its elapsed contribution if reproducible. Otherwise record the result and close the investigation. Add timing only when it distinguishes remaining causes.
 
+The [reader map](../Design/DECISION-action-and-retrieval.md#graph-reader-map) records the fresh and historical paths. [PR #6336](https://github.com/Drakosfire/DungeonMindBuddy/pull/6336) implements the seeded-search admission contract and records its focused verification.
+
 ## Wave 2 — Remove repeated work
 
 4. **Batch selected-entity reads** after slice 2. Use Core's existing batch APIs, preserving the distinction between subject-only and complete reads with incoming relationships. Delete the superseded loops. On fixed multi-entity search inputs, compare individual and batch calls, ordered nodes, incoming edges, visibility, misses, and exact source pins.
