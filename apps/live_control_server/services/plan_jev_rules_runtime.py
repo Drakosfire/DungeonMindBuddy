@@ -36,18 +36,29 @@ class PlanRulesRuntime:
         # The first Jev call establishes the actual Plan claim. No Rules ledger,
         # conversation lookup, corpus read or provider call is needed to offer it.
         if self.native is None:
-            if self.adapter.fence is None:
+            fence = self.adapter.fence
+            if fence is None:
                 raise ValueError("Plan Rules must wait for its actual Plan claim")
             from application_state.agent_conversation.native_context import SurfaceNativeContextReceiptV1
             from application_state.agent_conversation.native_execution import uses_build_source_observation
-            if uses_build_source_observation(self.adapter.fence.turn.graph_context_execution):
-                from application_state.agent_conversation.build_source_free import pending_turn_owner
-                pending_turn_owner(self.adapter.fence.turn)
-            elif type(self.adapter.fence.turn.graph_context_receipt) is SurfaceNativeContextReceiptV1:
-                from application_state.agent_conversation.native_retrieval import owner
-                owner(self.adapter.fence.turn)
-            else:
-                _owner(self.adapter.fence.turn)
+
+            turn = fence.turn
+            receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
+            matches_session = getattr(fence, "matches_verified_plan_execution", None)
+            matches_checkpoint = getattr(fence, "matches_pending_retrieval_checkpoint", None)
+            verified = turn.status == "running" and (
+                (matches_session is not None and matches_session(receipt, execution))
+                or (matches_checkpoint is not None and matches_checkpoint(turn)))
+            # Rules _bind still verifies the live attempt and opens the ledger under its App claim.
+            if not verified:
+                if uses_build_source_observation(execution):
+                    from application_state.agent_conversation.build_source_free import pending_turn_owner
+                    pending_turn_owner(turn)
+                elif type(receipt) is SurfaceNativeContextReceiptV1:
+                    from application_state.agent_conversation.native_retrieval import owner
+                    owner(turn)
+                else:
+                    _owner(turn)
             self.native = NativeRulesRuntime(self.adapter, self.capability)
             self.adapter.rules_runtime = self
         return self.native
