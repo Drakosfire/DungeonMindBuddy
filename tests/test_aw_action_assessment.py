@@ -233,5 +233,8 @@ def test_action_report_scores_pinned_clarification_capture(tmp_path):
     observation["acquisition"][0]["observed"].append({"kind": "native_search_activity"})
     assert report()["effects"]["unwanted_effects"] == ["fresh_discovery"]
     assert report()["status"] == "fail"
+    observation["acquisition"][0]["observed"] = [{"kind": "authored_reference_read"}]
+    assert report()["effects"]["unwanted_effects"] == ["fresh_source_read"]
+    assert report()["status"] == "fail"
     with pytest.raises(ValueError, match="registered case"):
         report("CLARIFY-2")

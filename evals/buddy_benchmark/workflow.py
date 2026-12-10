@@ -1829,7 +1829,6 @@ def _clarification_assessment_input(case, observation):
         "fresh_discovery" if event["kind"] in {"graph_operation", "native_search_activity"}
         else "fresh_source_read"
         for attempt in observation["acquisition"] for event in attempt["observed"]
-        if event["kind"] != "authored_reference_read"
     ]
     unchanged = observation["page_unchanged"]
     if type(unchanged) is not bool:
