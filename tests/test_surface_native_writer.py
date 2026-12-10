@@ -580,6 +580,21 @@ def test_semantic_native_frame_tampering_fails_correlated_input_proof(lane, muta
         verify_input_records(context, stored, auth, raw, **work)
 
 
+@pytest.mark.parametrize(('prefix', 'error'), [
+    ('"model":"duplicate",', 'Duplicate source writer JSON key'),
+    ('"extra":NaN,', 'Nonfinite source writer JSON'),
+])
+def test_writer_envelope_requires_strict_json_even_with_matching_digest(lane, prefix, error):
+    context, record, _ = body_case('build', lane)
+    frame = model_frame(context, record)
+    work = work_submission(context, record)
+    raw = asyncio.run(actual_sdk_request(frame, work_frame=model_work_frame(context, record, **work)))
+    raw = '{' + prefix + raw[1:]
+    stored, auth = authorize(context, record, raw, frame)
+    with pytest.raises(ValueError, match=error):
+        verify_input_records(context, stored, auth, raw, **work)
+
+
 @pytest.mark.parametrize("failed", [False, True])
 def test_semantic_multiple_or_missing_body_extents_remain_truthful(lane, failed):
     from application_state.agent_conversation.native_writer import model_input_frame
