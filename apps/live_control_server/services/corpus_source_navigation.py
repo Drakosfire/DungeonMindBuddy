@@ -610,12 +610,13 @@ class NativeBodyNavigation:
         request_owned = request_source_discovery_enabled(turn.graph_context_receipt, turn.graph_context_execution)
         execution = turn.graph_context_execution
         build_owned = build_initial_source_settlement(execution) is not None
+        required_initial = request_owned or initial_source_discovery_enabled(execution)
         if build_owned:
             from application_state.agent_conversation.native_retrieval import NativeRetrievalAuthorizedV1
 
             if any(type(event) is NativeRetrievalAuthorizedV1 for event in execution.events):
                 return
-        if not (request_owned or build_owned or initial_source_discovery_enabled(execution)):
+        if not (required_initial or build_owned):
             return
         view = _navigation_view(turn, fence=self.adapter.fence)
         if not isinstance(view.authority, NativeCorpusAuthorityV1):
@@ -637,7 +638,7 @@ class NativeBodyNavigation:
             from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
 
             query = view.query
-            if (not request_owned and isinstance(query, NativeGraphQueryV4) and query.object_matches
+            if (build_owned and not required_initial and isinstance(query, NativeGraphQueryV4) and query.object_matches
                     and (query.matches or query.assertion_matches)):
                 # Keep the first mixed ballot available to acquire Graph support
                 # before direct passage nomination charges the shared recap cap.
