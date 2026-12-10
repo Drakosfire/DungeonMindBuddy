@@ -251,3 +251,34 @@ def test_action_report_scores_pinned_clarification_capture(tmp_path):
     assert report()["status"] == "fail"
     with pytest.raises(ValueError, match="registered case"):
         report("CLARIFY-2")
+
+
+def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path, monkeypatch):
+    from contextvars import Context
+    import json
+
+    import pytest
+
+    from apps.live_control_server.services import build_related_pages, plan_jev_writer
+    from evals.buddy_benchmark.browser_capture import capture_clarification_owners
+
+    def discover():
+        raise LookupError("source unavailable")
+
+    monkeypatch.setattr(build_related_pages, "discover", discover)
+    monkeypatch.setattr(plan_jev_writer, "_conversation_response_task", lambda _: "clarify")
+
+    with pytest.raises(RuntimeError, match="original application failure"):
+        with capture_clarification_owners(tmp_path):
+            with pytest.raises(LookupError):
+                Context().run(build_related_pages.discover)
+            assert Context().run(plan_jev_writer._conversation_response_task, None) == "clarify"
+            assert plan_jev_writer._conversation_response_task(None) == "clarify"
+            with pytest.raises(LookupError):
+                build_related_pages.discover()
+            raise RuntimeError("original application failure")
+
+    record = json.loads((tmp_path / "clarification-owner-probes.json").read_bytes())
+    assert record["coverage"] == "partial"
+    assert record["related"] == [{"owner": "related_catalog_discovery", "state": "raised"}]
+    assert record["response_tasks"] == ["clarify"]

@@ -58,7 +58,7 @@ def summarize_records(records):
 
 
 @contextmanager
-def observe_native_graph_owners():
+def observe_native_graph_owners(*, should_record=None):
     """Observe direct calls to these owner functions within one serial process."""
     if not _lock.acquire(blocking=False):
         raise RuntimeError("Native Graph observation requires a serial process")
@@ -72,6 +72,8 @@ def observe_native_graph_owners():
         def watch(owner, function):
             @wraps(function)
             def wrapped(*args, **kwargs):
+                if should_record is not None and not should_record():
+                    return function(*args, **kwargs)
                 # The Core batch owner does no source lookup for an empty
                 # list/tuple. Preserve its behavior without inventing a read.
                 if owner == "native_graph_body_open_batch":
@@ -122,7 +124,12 @@ def observe_native_graph_owners():
             for name, owner in _OWNERS.items():
                 stack.enter_context(patch.object(native_graph_reads, name, watch(owner, getattr(native_graph_reads, name))))
             for name, owner in _GRAPH_BODY_OWNERS.items():
-                stack.enter_context(patch.object(native_graph_reads, name, watch(owner, getattr(native_graph_reads, name))))
+                reader = getattr(native_graph_reads, name, None)
+                # The batch facade is absent on some server revisions. The
+                # report already treats an unobserved optional hook as unknown.
+                if reader is None and name == "open_admitted_native_text_batch":
+                    continue
+                stack.enter_context(patch.object(native_graph_reads, name, watch(owner, reader)))
             for name, owner in _PREPARATION_OWNERS.items():
                 stack.enter_context(patch.object(plan_source_turn, name, watch(owner, getattr(plan_source_turn, name))))
             for name, owner in _APP_SOURCE_OWNERS.items():

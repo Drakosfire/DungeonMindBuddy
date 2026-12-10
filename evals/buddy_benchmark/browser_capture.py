@@ -22,7 +22,7 @@ from evals.buddy_benchmark.context_capture import ContextCapture
 
 
 @contextmanager
-def observe_response_tasks():
+def observe_response_tasks(*, should_record):
     """Observe the host's selected Writer task without exposing its input."""
     from apps.live_control_server.services import plan_jev_writer
 
@@ -32,11 +32,41 @@ def observe_response_tasks():
     @wraps(select_task)
     def observe(execution):
         selected = select_task(execution)
-        tasks.append("clarify" if selected == "clarify" else "other" if selected else None)
+        if should_record():
+            tasks.append("clarify" if selected == "clarify" else "other" if selected else None)
         return selected
 
     with patch.object(plan_jev_writer, "_conversation_response_task", observe):
         yield tasks
+
+
+@contextmanager
+def capture_clarification_owners(directory):
+    from evals.negative_retrieval.native_graph_probe import observe_native_graph_owners
+    from evals.negative_retrieval.related_page_probe import observe_related_page_owners
+
+    active = ContextVar("clarification_probe_request", default=False)
+    with (observe_related_page_owners(should_record=active.get) as related,
+          observe_native_graph_owners(should_record=active.get) as graph,
+          observe_response_tasks(should_record=active.get) as tasks):
+        token = active.set(True)
+        failure = None
+        try:
+            yield
+        except BaseException as error:
+            failure = error
+            raise
+        finally:
+            active.reset(token)
+            try:
+                artifacts.immutable_save(directory, "clarification-owner-probes", {
+                    "coverage": "partial", "related": related, "graph": graph,
+                    "response_tasks": tasks,
+                })
+            except Exception as error:
+                if failure is None:
+                    raise
+                failure.add_note(f"Could not retain owner probes: {type(error).__name__}")
 
 
 def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
@@ -657,18 +687,18 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                 await send(frame)
 
             try:
-                if lore_page is None and not image_flow and not clarification:
+                if clarification:
+                    with capture_clarification_owners(directory):
+                        return await application(scope, deliver_body, retain_build_response)
+                if lore_page is None and not image_flow:
                     return await application(scope, deliver_body, retain_build_response)
                 from evals.negative_retrieval.native_graph_probe import observe_native_graph_owners
                 from evals.negative_retrieval.related_page_probe import observe_related_page_owners
-                observe_tasks = observe_response_tasks() if clarification else nullcontext(None)
-                with observe_related_page_owners() as related, observe_native_graph_owners() as graph, observe_tasks as tasks:
+                with observe_related_page_owners() as related, observe_native_graph_owners() as graph:
                     await application(scope, deliver_body, retain_build_response)
                 artifacts.immutable_save(directory, ("image-placement-owner-probes" if placement_turn else
-                    "image-direction-owner-probes" if image_flow else "clarification-owner-probes" if clarification
-                    else "long-chat-page-owner-probes"), {
+                    "image-direction-owner-probes" if image_flow else "long-chat-page-owner-probes"), {
                     "coverage": "partial", "related": related, "graph": graph,
-                    **({"response_tasks": tasks} if clarification else {}),
                 })
 
             finally:

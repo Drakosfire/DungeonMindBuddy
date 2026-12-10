@@ -544,7 +544,7 @@ def test_native_graph_body_aliases_observe_attempts_without_payload(monkeypatch)
             return sentinel
         raise ValueError("private failure")
     monkeypatch.setattr(native_graph_reads, "open_admitted_native_text", single)
-    monkeypatch.setattr(native_graph_reads, "open_admitted_native_text_batch", batch)
+    monkeypatch.setattr(native_graph_reads, "open_admitted_native_text_batch", batch, raising=False)
     with observe_native_graph_owners() as records:
         assert native_graph_reads.open_admitted_native_text_batch("private", ()) is sentinel
         assert native_graph_reads.open_admitted_native_text_batch("private", evidence_ref_ids=[]) is sentinel
