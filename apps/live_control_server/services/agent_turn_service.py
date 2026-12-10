@@ -28,6 +28,7 @@ from application_state.agent_conversation.native_writer import json_container_co
 from application_state.agent_conversation.surface_source_answer import SOURCE_ATTRIBUTION_INSTRUCTIONS
 from application_state.agent_conversation.rules_authority_reads import MixedCompletedTurnV1
 from application_state.agent_conversation.rules_authority_store import RulesLedgerRecordV1
+from application_state.agent_conversation.types import world_turn_key as _turn_idempotency_key
 from application_state.agent_conversation.types import (
     Conversation,
     ConversationCommand,
@@ -6023,10 +6024,6 @@ def _submitted_turn_intent(
     return SubmittedTurnIntentV1(**common, selected_knowledge=request.selected_knowledge, native_statement_selection=request.native_statement_selection)
 
 
-def _turn_idempotency_key(world_id: str, turn_id: str) -> UUID:
-    return uuid5(NAMESPACE_URL, f"dmb-agent-turn:{world_id}:{turn_id}")
-
-
 def _stored_graph_reference(provenance: TurnProvenance) -> HistoricalReference | None:
     references = [
         reference
@@ -7376,31 +7373,43 @@ def _active_or_create_conversation(
     *,
     world_id: str,
     turn_id: str,
+    expected_conversation_id: UUID | None = None,
 ) -> Conversation:
     active = service.get_active_conversation(world_id)
-    if active is not None:
+    if active is not None and (
+        expected_conversation_id is None or active.conversation_id == expected_conversation_id
+    ):
         return active
+    if active is not None or expected_conversation_id is not None:
+        raise AgentTurnServiceError(
+            "The World conversation changed before provider admission.",
+            code="conversation_changed", status_code=409, provider_dispatched=False,
+        )
+
     pointer = service.get_world_pointer(world_id)
     command = ConversationCommand(
         world_id=world_id,
         command_id=uuid5(NAMESPACE_URL, f"dmb-agent-new:{world_id}:{turn_id}"),
-        expected_pointer_revision=pointer.revision,
-        expected_active_conversation_id=pointer.active_conversation_id,
+        expected_pointer_revision=(
+            pointer.revision if pointer.active_conversation_id is None else pointer.revision - 1
+        ),
+        expected_active_conversation_id=None,
     )
     try:
-        service.new_conversation(command)
-    except ApplicationStateConflictError:
-        # Another turn may have won the empty-pointer race. Use its server
-        # conversation; do not manufacture a second active conversation.
-        pass
-    active = service.get_active_conversation(world_id)
-    if active is None:
+        if pointer.active_conversation_id is None:
+            receipt = service.new_conversation(command)
+        else:
+            # A first send won between the active and pointer reads. Only our
+            # own idempotent creation receipt can bind us to that conversation.
+            receipt = service.get_new_conversation_receipt(command)
+            if receipt is None or receipt.conversation_id != pointer.active_conversation_id:
+                raise ApplicationStateConflictError("World conversation pointer changed")
+    except ApplicationStateConflictError as exc:
         raise AgentTurnServiceError(
             "The World conversation pointer changed before a conversation could be opened.",
-            code="conversation_changed",
-            status_code=409,
-        )
-    return active
+            code="conversation_changed", status_code=409, provider_dispatched=False,
+        ) from exc
+    return service.get_conversation(world_id, receipt.conversation_id)
 
 
 def _accept_world_turn(
@@ -7424,20 +7433,17 @@ def _accept_world_turn(
     if isinstance(submitted_intent, PlayRulesIntentV1):
         _require_play_run_receipt_matches_request(request, provenance, play_context_receipt)
     idempotency_key = _turn_idempotency_key(world_id, request.turn_id)
+    active = _active_or_create_conversation(
+        service, world_id=world_id, turn_id=request.turn_id,
+        expected_conversation_id=expected_conversation_id,
+    )
+    conversation_id = active.conversation_id
     for _attempt in range(3):
-        active = _active_or_create_conversation(
-            service, world_id=world_id, turn_id=request.turn_id
-        )
-        if expected_conversation_id is not None and active.conversation_id != expected_conversation_id:
-            raise AgentTurnServiceError(
-                "The World conversation changed before provider admission.",
-                code="conversation_changed", status_code=409,
-                provider_dispatched=False,
-            )
         submission = TurnSubmission(
             world_id=world_id,
             conversation_id=active.conversation_id,
             idempotency_key=idempotency_key,
+            client_turn_id=request.turn_id,
             expected_conversation_revision=active.revision,
             user_text=request.message,
             provenance=provenance,
@@ -7477,12 +7483,14 @@ def _accept_world_turn(
                     message, code=code, status_code=409
                 ) from exc
             latest = service.get_active_conversation(world_id)
-            if latest is None:
+            if latest is None or latest.conversation_id != conversation_id:
                 raise AgentTurnServiceError(
-                    str(exc), code="conversation_conflict", status_code=409
+                    "The World conversation changed before provider admission.",
+                    code="conversation_changed", status_code=409, provider_dispatched=False,
                 ) from exc
             # A neighboring turn may have advanced the conversation CAS while
             # keeping the same active conversation; retry against its revision.
+            active = latest
     raise AgentTurnServiceError(
         "The World conversation changed repeatedly while accepting this turn.",
         code="conversation_conflict",

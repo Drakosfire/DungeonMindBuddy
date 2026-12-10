@@ -1,0 +1,312 @@
+"""Saved-turn delivery, history and exact recovery over the real APP store."""
+
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
+from types import SimpleNamespace
+from uuid import uuid4
+
+import psycopg
+import pytest
+from alembic import command
+from fastapi import FastAPI
+from fastapi.testclient import TestClient
+
+from application_state.agent_conversation import AgentConversationService
+from application_state.agent_conversation.types import ConversationCommand
+from apps.live_control_server.routes import agent, conversation_library
+from tests.test_agent_turn_route import FakeRuntime, _payload
+
+
+TURN_URL = "/api/live/agent/turn"
+PREFER_SAVED = {"Prefer": "return=saved-turn"}
+
+
+def _conversation_url(world_id):
+    return f"/api/live/agent/worlds/{world_id}/conversations"
+
+
+def _outcome(client, world_id, client_turn_id, *, expected_conversation_id=None):
+    params = {"client_turn_id": client_turn_id}
+    if expected_conversation_id is not None:
+        params["expected_conversation_id"] = str(expected_conversation_id)
+    return client.get(f"{_conversation_url(world_id)}/turn-outcome", params=params)
+
+
+def _saved_history(client, world_id, conversation_id):
+    response = client.get(
+        f"{_conversation_url(world_id)}/{conversation_id}/turns", params={"view": "saved"},
+    )
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert result["schema"] == "dmb_saved_conversation_turns_v1"
+    assert result["world_id"] == world_id
+    assert result["conversation_id"] == str(conversation_id)
+    return result["turns"]
+
+
+@pytest.fixture
+def world_chat(monkeypatch, tmp_path, application_state_dsn):
+    world = f"test-saved-turn-{uuid4().hex}"
+    token = "synthetic-saved-turn-test-operator-token"
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", token)
+    monkeypatch.setattr(agent, "repo_root", lambda: tmp_path)
+    monkeypatch.setattr(agent, "_managed_world_root", lambda: tmp_path)
+    monkeypatch.setattr(agent, "session_dir", lambda: tmp_path / "sessions")
+    monkeypatch.setattr(agent, "get_world_container", lambda world_id: SimpleNamespace(
+        world_id=world_id, name="[TEST] Saved Turn Recovery",
+    ))
+    service = AgentConversationService()
+    runtime = FakeRuntime()
+    app = FastAPI()
+    app.include_router(agent.router, prefix="/api/live")
+    app.include_router(conversation_library.router)
+    app.state.agent_conversation_service = service
+    app.state.agent_turn_runtime = runtime
+    client = TestClient(app, client=("127.0.0.1", 54000),
+                        headers={"Authorization": f"Bearer {token}"})
+    payload = {
+        **_payload(),
+        "turn_id": f"client-turn-{uuid4().hex}",
+        "owner_scope": {"kind": "world", "world_id": world},
+    }
+    return SimpleNamespace(app=app, client=client, world=world, payload=payload,
+                           service=service, runtime=runtime)
+
+
+def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_switch(world_chat):
+    chat = world_chat
+    key = chat.payload["turn_id"]
+    assert chat.service.get_active_conversation(chat.world) is None
+    unseen = _outcome(chat.client, chat.world, key)
+    assert unseen.status_code == 200, unseen.text
+    assert unseen.json()["status"] == "unseen"
+    assert chat.service.get_active_conversation(chat.world) is None
+
+    # Drop the terminal POST body as a client would after losing the response.
+    assert chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED).status_code == 200
+    original = chat.service.get_world_pointer(chat.world)
+    later = chat.service.new_conversation(ConversationCommand(
+        world_id=chat.world, command_id=uuid4(),
+        expected_pointer_revision=original.revision,
+        expected_active_conversation_id=original.active_conversation_id,
+    ))
+    found = _outcome(chat.client, chat.world, f"  {key}  ")
+    assert found.status_code == 200, found.text
+    assert found.json()["status"] == "found"
+    saved = found.json()["saved_turn"]
+    assert saved["schema"] == "dmb_saved_turn_v1"
+    assert saved["status"] == "completed"
+    assert saved["world_id"] == chat.world
+    assert saved["conversation_id"] == str(original.active_conversation_id)
+    assert saved["client_turn_id"] == key
+    assert saved["user_text"] == chat.payload["message"]
+    assert saved["assistant_text"] == "A simple answer."
+    assert _saved_history(chat.client, chat.world, original.active_conversation_id) == [saved]
+
+    mismatch = _outcome(chat.client, chat.world, key,
+                        expected_conversation_id=later.conversation_id)
+    assert mismatch.status_code == 409, mismatch.text
+    assert "A simple answer." not in mismatch.text
+    assert chat.service.get_world_pointer(chat.world).active_conversation_id == later.conversation_id
+    assert chat.service.list_turns(chat.world, later.conversation_id) == []
+
+    replay = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+    assert replay.status_code == 200, replay.text
+    assert replay.json()["saved_turn"] == saved
+    ordinary = chat.client.post(TURN_URL, json=chat.payload)
+    assert ordinary.status_code == 200, ordinary.text
+    assert "saved_turn" not in ordinary.json()
+    assert len(chat.runtime.invocations) == 1
+
+
+def test_concurrent_same_key_and_changed_intent_keep_one_saved_turn(world_chat, monkeypatch):
+    chat = world_chat
+    entered = Event()
+    release = Event()
+    runtime_run = chat.runtime.run
+
+    def hold_provider(invocation):
+        entered.set()
+        assert release.wait(timeout=15)
+        return runtime_run(invocation)
+
+    monkeypatch.setattr(chat.runtime, "run", hold_provider)
+    with ThreadPoolExecutor(max_workers=1) as pool:
+        original = pool.submit(chat.client.post, TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+        try:
+            assert entered.wait(timeout=15), "Initial send did not reach the fake provider"
+            pending = _outcome(chat.client, chat.world, chat.payload["turn_id"])
+            assert pending.status_code == 200, pending.text
+            assert pending.json()["status"] == "found"
+            assert pending.json()["saved_turn"]["status"] == "running"
+            duplicate = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+            assert duplicate.status_code == 409, duplicate.text
+            changed = chat.client.post(TURN_URL, json={**chat.payload, "message": "A different question."},
+                                       headers=PREFER_SAVED)
+            assert changed.status_code == 409, changed.text
+            assert changed.json()["detail"]["code"] == "turn_idempotency_conflict"
+        finally:
+            release.set()
+        first = original.result(timeout=15)
+
+    assert first.status_code == 200, first.text
+    saved = first.json()["saved_turn"]
+    assert saved["turn_id"] == pending.json()["saved_turn"]["turn_id"]
+    assert _saved_history(chat.client, chat.world, saved["conversation_id"]) == [saved]
+    assert len(chat.runtime.invocations) == 1
+
+
+def test_outcome_checks_current_world_access_and_does_not_cross_worlds(world_chat, monkeypatch):
+    from apps.live_control_server.services import hosted_native_graph_access as access
+
+    chat = world_chat
+    response = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
+    assert response.status_code == 200, response.text
+    saved = response.json()["saved_turn"]
+    key = chat.payload["turn_id"]
+    other_world = f"test-saved-turn-{uuid4().hex}"
+    elsewhere = _outcome(chat.client, other_world, key,
+                         expected_conversation_id=saved["conversation_id"])
+    assert elsewhere.status_code == 200, elsewhere.text
+    assert elsewhere.json()["status"] == "unseen"
+    assert "A simple answer." not in elsewhere.text
+
+    # Simulate a previously admitted request, then exercise the current-owner check.
+    owner = "current-world-owner"
+    monkeypatch.setattr(access.hosted_auth, "deployment_environment",
+                        lambda: access.hosted_auth.PRODUCTION_ENVIRONMENT)
+    monkeypatch.setattr(access, "_hosted_subject", lambda request: owner)
+    monkeypatch.setattr(access.hosted_auth, "authorize_world_access", lambda *args, **kwargs: None)
+    monkeypatch.setattr(access.hosted_auth, "hosted_world_access", lambda: None)
+    owners = {chat.world: owner}
+    monkeypatch.setattr(access.catalog, "get_world_owner", owners.get)
+
+    hosted_app = FastAPI()
+
+    @hosted_app.middleware("http")
+    async def authenticated_world_scope(request, call_next):
+        request.state.hosted_conversation_world = chat.world
+        return await call_next(request)
+
+    hosted_app.include_router(agent.router, prefix="/api/live")
+    hosted_app.include_router(conversation_library.router)
+    hosted_app.state.agent_conversation_service = chat.service
+    hosted = TestClient(hosted_app)
+    readable = _outcome(hosted, chat.world, key)
+    assert readable.status_code == 200, readable.text
+    assert readable.json()["saved_turn"] == saved
+
+    wrong_world = _outcome(hosted, other_world, key)
+    assert wrong_world.status_code == 403, wrong_world.text
+    owners[chat.world] = "new-world-owner"
+    revoked = _outcome(hosted, chat.world, key)
+    assert revoked.status_code == 403, revoked.text
+    assert "A simple answer." not in revoked.text
+    assert len(chat.runtime.invocations) == 1
+
+
+def test_historical_turn_preserves_fingerprint_and_reads_without_raw_client_id(
+    world_chat, application_state_database,
+):
+    from application_state.agent_conversation.types import world_turn_key
+    from application_state.authority import _fingerprint_table
+    from application_state.cli import alembic_config
+    from tests.application_state.database_fixture import empty_app_state
+    from tests.test_agent_conversation_world_retry import _insert_v10_turns
+
+    chat = world_chat
+    key = "saved-before-raw-client-id"
+    with empty_app_state(application_state_database) as dsn:
+        command.upgrade(alembic_config(), "20261001_0010")
+        (conversation_id, turn_id), = _insert_v10_turns(
+            dsn, world_id=chat.world, keys=[world_turn_key(chat.world, key)],
+            user_texts=["A historically saved question."],
+        )
+        command.upgrade(alembic_config(), "20261205_0227")
+
+        def turn_fingerprint():
+            with psycopg.connect(dsn) as conn:
+                return _fingerprint_table(conn, "agent.turn", "agent.turn", "turn_id")
+
+        old = turn_fingerprint()
+        assert old.row_count == 1
+        command.upgrade(alembic_config(), "head")
+        assert turn_fingerprint() == old
+
+        saved, = _saved_history(chat.client, chat.world, conversation_id)
+        assert saved["client_turn_id"] is None
+        assert saved["turn_id"] == str(turn_id)
+        assert saved["user_text"] == "A historically saved question."
+        assert saved["failure_code"] == "legacy_unanswered"
+        assert saved["provenance"]["primary_work"]["object_id"] == "plan:main"
+        exact = _outcome(chat.client, chat.world, key)
+        assert exact.status_code == 200, exact.text
+        assert exact.json()["saved_turn"] == saved
+        assert chat.runtime.invocations == []
+
+
+def test_saved_history_and_outcome_preserve_physical_retry_lineage(world_chat, application_state_dsn):
+    from application_state.agent_conversation import retry
+    from application_state.agent_conversation.types import TurnFailure, TurnResult, TurnSubmission, world_turn_key
+    from tests.application_state.test_agent_conversation_service import _provenance, _ref, _submitted_intent
+    from tests.test_agent_conversation_world_retry import _new_conversation
+
+    chat = world_chat
+    service, world = chat.service, chat.world
+    conversation = _new_conversation(service, world).conversation_id
+    def accept(key=None):
+        message = "Question"
+        return service.accept_turn(TurnSubmission(
+            world_id=world, conversation_id=conversation,
+            idempotency_key=world_turn_key(world, key) if key else uuid4(), client_turn_id=key,
+            expected_conversation_revision=service.get_conversation(world, conversation).revision,
+            user_text=message, submitted_intent_v1=_submitted_intent(world, message, surface_id="build"),
+            provenance=_provenance(world).model_copy(update={
+                "surface_id": "build", "primary_work": _ref("build", "page", "r1"),
+            }),
+        ))
+
+    parent = accept()
+    running = service.begin_turn(world, conversation, parent.turn_id, expected_revision=parent.revision)
+    parent = service.fail_turn(TurnFailure(
+        world_id=world, conversation_id=conversation, turn_id=parent.turn_id,
+        expected_revision=running.revision, failure_code="synthetic_before_dispatch",
+    ), interrupted=True)
+    key = "physical-retry-client-turn"
+    child = accept(key)
+    with psycopg.connect(application_state_dsn) as conn:
+        retry.retain_edge(conn, child, (parent, None))
+    running = service.begin_turn(world, conversation, child.turn_id, expected_revision=child.revision)
+    service.complete_turn(TurnResult(
+        world_id=world, conversation_id=conversation, turn_id=child.turn_id,
+        expected_revision=running.revision, assistant_text="The retried reply.",
+    ))
+
+    original, saved_child = _saved_history(chat.client, world, conversation)
+    assert original["turn_id"] == str(parent.turn_id)
+    assert original["status"] == "interrupted"
+    assert original["retry_lineage"] == {
+        "root_id": original["turn_id"], "predecessor_id": None,
+        "successor_id": str(child.turn_id), "ordinal": 0,
+    }
+    assert saved_child["turn_id"] == str(child.turn_id)
+    assert saved_child["status"] == "completed"
+    assert saved_child["retry_lineage"] == {
+        "root_id": original["turn_id"], "predecessor_id": original["turn_id"],
+        "successor_id": None, "ordinal": 1,
+    }
+    assert saved_child["client_turn_id"] == key
+    exact = _outcome(chat.client, world, key)
+    assert exact.status_code == 200, exact.text
+    assert exact.json()["saved_turn"] == saved_child
+    assert chat.runtime.invocations == []
+
+
+def test_saved_turn_outcome_is_registered_as_a_hosted_world_read():
+    from apps.live_control_server.main import HOSTED_WORLD_SCOPE_RESOLVERS
+    from apps.live_control_server.services.hosted_native_graph_access import resolve_hosted_conversation_world
+
+    url = "/api/live/agent/worlds/{world_id}/conversations/turn-outcome"
+    assert HOSTED_WORLD_SCOPE_RESOLVERS[("GET", url)] is resolve_hosted_conversation_world

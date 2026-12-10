@@ -1915,6 +1915,11 @@ def insert_turn(
             ),
         )
         row = cur.fetchone()
+    if (client_turn_id := getattr(submission, "client_turn_id", None)) is not None:
+        conn.execute(
+            "INSERT INTO agent.turn_client_identity (turn_id, client_turn_id) VALUES (%s, %s)",
+            (turn_id, client_turn_id),
+        )
     _insert_turn_reference(conn, turn_id, "primary", 0, provenance.primary_work)
     for ordinal, reference in enumerate(provenance.supporting_work):
         _insert_turn_reference(conn, turn_id, "supporting", ordinal, reference)

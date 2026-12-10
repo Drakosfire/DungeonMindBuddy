@@ -61,6 +61,8 @@ Page history by saved sequence, batch hydration, cancel retired reads and keep o
 
 ## Build and cut over
 
+Use the [cutover inventory](DESIGN-world-conversation-cutover-inventory.md) to trace current entry points, saved results, recovery commands, action owners and verification.
+
 Use serial PRs based on fetched main after the previous slice lands. Slices 1–3 prepare one implementation behind tests. Slice 4 switches every in-scope production entry point together and removes the displaced controller. There is one production cutover, with no per-surface routing flags, shadow provider calls or dual writes.
 
 | Slice | Independently reviewable outcome and boundaries | Dependencies and exit evidence |

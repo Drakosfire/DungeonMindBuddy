@@ -485,7 +485,7 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
         async with httpx.AsyncClient(
             transport=httpx.ASGITransport(app=app), base_url="http://test"
         ) as client:
-            return await client.post("/api/live/agent/turn", json=value)
+            return await client.post("/api/live/agent/turn", json=value, headers={"Prefer": "return=saved-turn"})
 
     with (
         patch("apps.live_control_server.services.world_container_registry.get_world_container",
@@ -507,6 +507,7 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
         again = asyncio.run(request_turn(payload))
         assert again.status_code == 200, again.text
         assert again.json()["answer"]["text"] == first.json()["answer"]["text"]
+        assert again.json()["saved_turn"] == first.json()["saved_turn"]
         assert len(runtime.invocations) == 1
         assert get_run.call_count == 2
         altered = asyncio.run(request_turn({**payload, "message": "Changed question"}))
@@ -543,6 +544,27 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
         assert persisted_turns[0].play_context_receipt.schema_ == "dmb_play_run_turn_context_receipt_v2"
         assert persisted_turns[0].play_context_receipt.scene_note == "Keep the eastern gate clear."
         assert turns[1]["provenance"]["primary_work"]["resolution"] == "absent"
+
+        async def get_saved_turns():
+            base = "/api/live/agent/worlds/world-a/conversations"
+            async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+                page = await client.get(
+                    f"{base}/{history.json()['conversation_id']}/turns", params={"view": "saved"},
+                )
+                play_outcome = await client.get(
+                    f"{base}/turn-outcome", params={"client_turn_id": payload["turn_id"]},
+                )
+                return page, play_outcome
+
+        page, play_outcome = asyncio.run(get_saved_turns())
+        assert page.status_code == 200, page.text
+        assert play_outcome.status_code == 200, play_outcome.text
+        saved_play = first.json()["saved_turn"]
+        assert page.json()["turns"] == [saved_play, plan.json()["saved_turn"]]
+        assert play_outcome.json()["saved_turn"] == saved_play
+        play_context = next(item["value"] for item in saved_play["attachments"] if item["kind"] == "play_context")
+        assert play_context["beat_id"] == "beat:hold-the-gate"
+
 
 
 @pytest.mark.usefixtures("_mock_atomic_play_context_snapshot")

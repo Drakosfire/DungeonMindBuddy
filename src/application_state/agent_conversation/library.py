@@ -540,6 +540,100 @@ def read_turns(
     }
 
 
+def _project_saved_turns(conn, world, owner, turns):
+    from . import repository
+    from .retry import saved_turn_retries
+    from .saved_outcome import plan_authoring_action_id, project_saved_turn
+    from .types import world_turn_key
+
+    if not turns:
+        return []
+    conversation = owner.conversation_id
+    pointer = repository.get_world_state(conn, world)
+    active = (
+        owner.status == "active"
+        and pointer is not None
+        and pointer.active_conversation_id == conversation
+    )
+    metadata = [getattr(turn, "envelope", turn) for turn in turns]
+    client_turn_ids = dict(conn.execute(
+        """SELECT turn_id, client_turn_id FROM agent.turn_client_identity WHERE turn_id = ANY(%s)""",
+        ([turn.turn_id for turn in metadata],),
+    ).fetchall())
+    for meta in metadata:
+        client_key = client_turn_ids.get(meta.turn_id)
+        if client_key is not None and world_turn_key(world, client_key) != meta.idempotency_key:
+            raise ApplicationStateIntegrityError("Stored client identity differs from its World turn")
+    draft_candidates = [
+        turn.turn_id for turn in metadata
+        if turn.status == "completed" and turn.provenance.surface_id == "build"
+    ]
+    draft_turn_ids = set()
+    if draft_candidates:
+        draft_turn_ids = {
+            turn_id for (turn_id,) in conn.execute(
+                """SELECT turn_id FROM agent.conversation_draft_revision
+                WHERE world_id = %s AND conversation_id = %s AND turn_id = ANY(%s)
+                  AND revision = 1""",
+                (world, conversation, draft_candidates),
+            ).fetchall()
+        }
+    retries = saved_turn_retries(conn, world, conversation, turns, active=active)
+    return [
+        project_saved_turn(
+            turn,
+            client_turn_id=client_turn_ids.get(meta.turn_id),
+            retry_context=retry_context,
+            retry_lineage=lineage,
+            plan_action_id=plan_authoring_action_id(conn, turn),
+            draft_available=meta.turn_id in draft_turn_ids,
+        )
+        for turn, meta, (retry_context, lineage) in zip(turns, metadata, retries, strict=True)
+    ]
+
+
+def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversation_id: UUID | None = None):
+    """Read an exact turn by World key without a pointer requirement or dispatch."""
+    from . import repository
+
+    with unit_of_work(_ready_dsn()) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        saved = repository.get_turn_by_world_key(conn, world, idempotency_key)
+        if saved is None:
+            return None
+        turn = saved[0]
+        meta = getattr(turn, "envelope", turn)
+        if expected_conversation_id is not None and meta.conversation_id != expected_conversation_id:
+            raise ApplicationStateConflictError("The saved turn belongs to another conversation")
+        owner = repository.get_conversation(conn, world, meta.conversation_id)
+        if owner is None:
+            raise ApplicationStateIntegrityError("The saved turn has no matching conversation")
+        return _project_saved_turns(conn, world, owner, [turn])[0]
+
+
+def read_saved_turns(world: str, conversation: UUID, *, limit: int = 50, before_sequence: int | None = None):
+    """Read canonical outcomes newest page first, ordered by saved sequence."""
+    from . import repository
+
+    _message_selector(limit, before_sequence)
+    with unit_of_work(_ready_dsn()) as conn:
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        owner = repository.get_conversation(conn, world, conversation)
+        if owner is None:
+            raise ApplicationStateNotFoundError("Conversation not found in this World")
+        turns, more = repository.list_turn_page(
+            conn, world, conversation, limit=limit, before_sequence=before_sequence, lookahead=True,
+        )
+        rows = _project_saved_turns(conn, world, owner, turns)
+    return {
+        "schema": "dmb_saved_conversation_turns_v1",
+        "world_id": world,
+        "conversation_id": str(conversation),
+        "turns": rows,
+        "next_before_sequence": rows[0]["sequence"] if more else None,
+    }
+
+
 def read_retry_attempts(
     world, conversation, turn_id, *, limit=50, before_sequence=None
 ):

@@ -383,33 +383,58 @@ def _supports_context(meta):
     return meta.provenance.surface_id == "build" and meta.provenance.primary_work.kind == "build"
 
 
+def _page_edges(conn, world, conversation, ids):
+    if not ids:
+        return {}
+    return {
+        turn_id: (
+            (root, predecessor, ordinal) if root is not None else None,
+            (successor,) if successor is not None else None,
+        )
+        for turn_id, root, predecessor, ordinal, successor in conn.execute(
+            """
+            SELECT page.id, i.root_id, i.predecessor_id, i.ordinal, o.successor_id
+            FROM unnest(%s::uuid[]) AS page(id)
+            LEFT JOIN agent.turn_retry i
+              ON i.successor_id = page.id AND i.world_id = %s AND i.conversation_id = %s
+            LEFT JOIN agent.turn_retry o
+              ON o.predecessor_id = page.id AND o.world_id = %s AND o.conversation_id = %s
+            """,
+            (ids, world, conversation, world, conversation),
+        ).fetchall()
+    }
+
+
 def library_contexts(conn, world, conversation, turns):
     metadata = [getattr(turn, "envelope", turn) for turn in turns]
     ids = [meta.turn_id for meta in metadata if _supports_context(meta)]
-    edges = {}
-    if ids:
-        edges = {
-            turn_id: (
-                (root, predecessor, ordinal) if root is not None else None,
-                (successor,) if successor is not None else None,
-            )
-            for turn_id, root, predecessor, ordinal, successor in conn.execute(
-                """
-                SELECT page.id, i.root_id, i.predecessor_id, i.ordinal, o.successor_id
-                FROM unnest(%s::uuid[]) AS page(id)
-                LEFT JOIN agent.turn_retry i
-                  ON i.successor_id = page.id AND i.world_id = %s AND i.conversation_id = %s
-                LEFT JOIN agent.turn_retry o
-                  ON o.predecessor_id = page.id AND o.world_id = %s AND o.conversation_id = %s
-                """,
-                (ids, world, conversation, world, conversation),
-            ).fetchall()
-        }
+    edges = _page_edges(conn, world, conversation, ids)
     return [
         _context(conn, turn, meta, *edges[meta.turn_id], active=False)
         if meta.turn_id in edges else None
         for turn, meta in zip(turns, metadata, strict=True)
     ]
+
+
+def saved_turn_retries(conn, world, conversation, turns, *, active):
+    """Read lineage and saved retry options in the turn snapshot."""
+    metadata = [getattr(turn, "envelope", turn) for turn in turns]
+    edges = _page_edges(conn, world, conversation, [meta.turn_id for meta in metadata])
+    for turn, meta in zip(turns, metadata, strict=True):
+        incoming, outgoing = edges[meta.turn_id]
+        retry_context = (
+            _context(conn, turn, meta, incoming, outgoing, active=active)
+            if _supports_context(meta) else None
+        )
+        lineage = None
+        if incoming or outgoing:
+            lineage = {
+                "root_id": str(incoming[0] if incoming else meta.turn_id),
+                "predecessor_id": str(incoming[1]) if incoming else None,
+                "successor_id": str(outgoing[0]) if outgoing else None,
+                "ordinal": incoming[2] if incoming else 0,
+            }
+        yield retry_context, lineage
 
 
 def context(conn, turn, *, active):

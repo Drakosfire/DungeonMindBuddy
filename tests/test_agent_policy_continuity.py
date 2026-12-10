@@ -1,9 +1,11 @@
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import Mock
 from uuid import uuid4
 
 import pytest
 
+from application_state.errors import ApplicationStateConflictError
 from apps.live_control_server.models.agent_turn import AgentTurnRequest
 from apps.live_control_server.services.agent_turn_service import (
     AgentTurnResolvedWork, AgentTurnServiceError, _accept_world_turn,
@@ -65,6 +67,92 @@ def test_conversation_switch_is_rejected_before_acceptance_or_provider():
             submitted_intent=_submitted_turn_intent(req, world_id='world:one'), expected_conversation_id=expected)
     assert failure.value.code == 'conversation_changed'
     assert failure.value.provider_dispatched is False
+
+
+def _accept_discussion(service, **kwargs):
+    req = request()
+    return _accept_world_turn(
+        service, req, world_id="world:one",
+        provenance=_conversation_provenance(req, world_id="world:one", work=work()),
+        submitted_intent=_submitted_turn_intent(req, world_id="world:one"),
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize("same_command", [False, True])
+def test_first_send_uses_only_its_own_racing_creation_receipt(same_command):
+    active = SimpleNamespace(conversation_id=uuid4(), revision=1)
+    service = SimpleNamespace(
+        get_active_conversation=Mock(return_value=None),
+        get_world_pointer=Mock(return_value=SimpleNamespace(
+            active_conversation_id=active.conversation_id, revision=7)),
+        new_conversation=Mock(),
+        get_new_conversation_receipt=Mock(return_value=active if same_command else None),
+        get_conversation=Mock(return_value=active),
+        accept_turn=Mock(),
+    )
+    if same_command:
+        assert _accept_discussion(service) is service.accept_turn.return_value
+        assert service.accept_turn.call_args.args[0].conversation_id == active.conversation_id
+    else:
+        with pytest.raises(AgentTurnServiceError) as caught:
+            _accept_discussion(service)
+        assert caught.value.code == "conversation_changed"
+        assert caught.value.provider_dispatched is False
+        service.accept_turn.assert_not_called()
+    service.new_conversation.assert_not_called()
+    command = service.get_new_conversation_receipt.call_args.args[0]
+    assert command.expected_pointer_revision == 6
+    assert command.expected_active_conversation_id is None
+
+
+def test_first_send_rejects_a_creation_cas_loss_instead_of_adopting_winner():
+    service = SimpleNamespace(
+        get_active_conversation=Mock(return_value=None),
+        get_world_pointer=Mock(return_value=SimpleNamespace(
+            active_conversation_id=None, revision=6)),
+        new_conversation=Mock(side_effect=ApplicationStateConflictError("pointer revision mismatch")),
+        accept_turn=Mock(),
+    )
+    with pytest.raises(AgentTurnServiceError) as caught:
+        _accept_discussion(service)
+    assert caught.value.code == "conversation_changed"
+    assert caught.value.provider_dispatched is False
+    service.accept_turn.assert_not_called()
+    assert service.new_conversation.call_args.args[0].expected_active_conversation_id is None
+
+
+def test_missing_expected_conversation_does_not_create_another_conversation():
+    service = SimpleNamespace(get_active_conversation=Mock(return_value=None))
+    with pytest.raises(AgentTurnServiceError) as caught:
+        _accept_discussion(service, expected_conversation_id=uuid4())
+    assert caught.value.code == "conversation_changed"
+    assert caught.value.provider_dispatched is False
+
+
+@pytest.mark.parametrize("same_conversation", [False, True])
+def test_admission_cas_retries_the_same_conversation_only(same_conversation):
+    original = SimpleNamespace(conversation_id=uuid4(), revision=7)
+    latest = SimpleNamespace(
+        conversation_id=original.conversation_id if same_conversation else uuid4(), revision=8,
+    )
+    saved_turn = object()
+    service = SimpleNamespace(
+        get_active_conversation=Mock(side_effect=[original, latest]),
+        accept_turn=Mock(side_effect=[ApplicationStateConflictError("conversation revision mismatch"), saved_turn]),
+    )
+    if same_conversation:
+        assert _accept_discussion(service) is saved_turn
+        submissions = [call.args[0] for call in service.accept_turn.call_args_list]
+        assert [item.expected_conversation_revision for item in submissions] == [7, 8]
+        assert {item.idempotency_key for item in submissions} == {submissions[0].idempotency_key}
+        assert {item.conversation_id for item in submissions} == {original.conversation_id}
+    else:
+        with pytest.raises(AgentTurnServiceError) as caught:
+            _accept_discussion(service)
+        assert caught.value.code == "conversation_changed"
+        assert caught.value.provider_dispatched is False
+        service.accept_turn.assert_called_once()
 
 
 @pytest.mark.parametrize('outcome', ['present', 'absent', 'read_failure', 'binding_failure'])

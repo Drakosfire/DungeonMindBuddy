@@ -1,0 +1,188 @@
+"""Public display projection of validated World conversation records."""
+
+from . import types
+from .authored_graph_references import reference_input
+from .native_plan_graph_need import NativePlanGraphClarificationCompletionV1
+from .plan_authoring import turn_parts
+from .rules_authority_reads import MixedCompletedTurnV1
+
+_CITATION_FAMILIES = {
+    "source_citations": "source_passage",
+    "native_source_citations": "native_source_section",
+    "native_body_citations": "native_body_excerpt",
+    "native_clause_citations": "native_source_clause",
+    "native_assertion_citations": "native_assertion_source",
+}
+
+
+def _attachments(turn, meta, base, plan_action_id, draft_available):
+    from .library import _reply_object
+
+    context = {"turn_id": str(meta.turn_id)}
+    completion = getattr(base, "completion", None)
+    if completion is not None:
+        yield {
+            "kind": "completion",
+            "schema": completion.schema_,
+            "answer_basis": getattr(completion, "answer_basis", None),
+            "answer_context_status": getattr(completion, "answer_context_status", None),
+        }
+    if isinstance(completion, NativePlanGraphClarificationCompletionV1):
+        yield {
+            "kind": "clarification",
+            "family": "plan_graph_scope",
+            "question": completion.answer_segments[0].text,
+            **context,
+        }
+    for index, segment in enumerate(getattr(completion, "answer_segments", ())):
+        if isinstance(segment, types.RelatedPageClaim):
+            yield {
+                "kind": "citation",
+                "family": "related_page",
+                "segment_index": index,
+                "read_id": str(segment.read_id),
+                "title": segment.page.title,
+                **context,
+            }
+        if isinstance(segment, types.PlayContextClaimV1):
+            yield {
+                "kind": "citation",
+                "family": "play_source",
+                "segment_index": index,
+                "source_ids": segment.source_ids,
+                **context,
+            }
+    for field, family in _CITATION_FAMILIES.items():
+        for index, citation in enumerate(getattr(completion, field, ())):
+            yield {
+                "kind": "citation",
+                "family": family,
+                "citation_index": index,
+                "segment_index": citation.segment_index,
+                **context,
+            }
+    for binding in getattr(completion, "saved_source_citations", ()):
+        yield {
+            "kind": "citation",
+            "family": "saved_section",
+            "segment_index": binding.segment_index,
+            "section_event_ids": [str(event_id) for event_id in binding.section_event_ids],
+            **context,
+        }
+    for citation in getattr(getattr(completion, "citation_map", None), "entries", ()):
+        yield {
+            "kind": "citation",
+            "family": "graph_evidence",
+            "claim_id": citation.claim_id,
+            "evidence_ref_ids": citation.evidence_ref_ids,
+            **context,
+        }
+    if isinstance(turn, MixedCompletedTurnV1):
+        for support in turn.accepted_binding.support_table:
+            yield {
+                "kind": "citation",
+                "family": "rules_support",
+                "support_id": str(support.support_id),
+                "source_label": support.source_label,
+                **context,
+            }
+    if (play := meta.play_context_receipt) is not None:
+        yield {
+            "kind": "play_context",
+            "value": play.model_dump(mode="json", include={
+                "run_id", "run_revision", "runbook_object_id", "runbook_object_revision",
+                "runbook_work_revision_id", "runbook_revision_n", "edition_revision",
+                "edition_revision_id", "beat_id", "scene_id", "inspected_scene_id",
+            }),
+        }
+
+    reply_object = _reply_object(turn, meta.world_id, meta.conversation_id)
+    if reply_object is not None:
+        yield {"kind": "reply_object", "value": reply_object}
+        if reply_object.get("object_kind") == "connected_page":
+            yield {"kind": "citation", "family": "connected_page_origin", **context}
+    references = reference_input(turn)
+    if references is not None:
+        yield {"kind": "authored_references", "value": references.model_dump(mode="json", by_alias=True)}
+    if draft_available:
+        yield {"kind": "action", "family": "conversation_draft", **context}
+    if meta.status == "completed" and meta.provenance.surface_id == "build":
+        from .conversation_variant_save import requested_approval
+
+        if requested_approval(turn):
+            yield {"kind": "action", "family": "variant_approval", **context}
+    if plan_action_id is not None:
+        yield {"kind": "action", "family": "plan_authoring", "action_id": str(plan_action_id), **context}
+    if isinstance(completion, types.BuildAuthoringCompletionV1):
+        yield {"kind": "action", "family": "build_authoring", "action_id": str(completion.action_id), **context}
+    if isinstance(completion, types.BuildImagePreparationCompletionV1):
+        yield {"kind": "action", "family": "build_image_preparation", "action_id": str(completion.action_id), **context}
+    if isinstance(completion, types.BuildGeneratedImageCompletionV1) and completion.placement is not None:
+        placement = completion.placement
+        yield {
+            "kind": "action",
+            "family": "build_generated_image",
+            "asset_id": str(placement.asset_id),
+            "document_id": placement.basis.document_id,
+            "registry_revision": placement.basis.registry_revision,
+            "pointer_revision": placement.pointer_revision,
+            **context,
+        }
+    if isinstance(completion, types.LoreSaveReviewReference):
+        yield {
+            "kind": "action",
+            "family": "lore_save_review",
+            "conversation_id": str(completion.conversation_id),
+            "turn_id": str(completion.turn_id),
+            "review_sha256": completion.review_sha256,
+            "title": completion.title,
+        }
+
+
+def project_saved_turn(
+    turn, *, client_turn_id, retry_context, retry_lineage,
+    plan_action_id=None, draft_available=False,
+):
+    """Keep execution, prompts and current write authority at their owning reads."""
+    meta, base = turn_parts(turn)
+    return {
+        "schema": "dmb_saved_turn_v1",
+        "world_id": meta.world_id,
+        "conversation_id": str(meta.conversation_id),
+        "turn_id": str(meta.turn_id),
+        "idempotency_key": str(meta.idempotency_key),
+        "client_turn_id": client_turn_id,
+        "sequence": meta.sequence,
+        "revision": meta.revision,
+        "status": meta.status,
+        "user_text": meta.user_text,
+        "assistant_text": turn.assistant_text,
+        "failure_code": meta.failure_code,
+        "provenance": meta.provenance.model_dump(mode="json"),
+        "attachments": list(_attachments(turn, meta, base, plan_action_id, draft_available)),
+        "trace_ref": {"turn_id": str(meta.turn_id)},
+        "retry_context": retry_context,
+        "retry_lineage": retry_lineage,
+    }
+
+
+def plan_authoring_action_id(conn, turn):
+    from application_state.errors import ApplicationStateIntegrityError
+    from application_state.plan_action_dialogue import repository as actions
+    from .plan_authoring import validate_stored_authoring_result
+
+    meta, base = turn_parts(turn)
+    execution = getattr(base, "graph_context_execution", None)
+    selected = next((
+        event for event in reversed(execution.events)
+        if isinstance(event, types.PlanRequestedWorkSelectedV1)
+    ), None) if execution else None
+    if meta.status != "completed" or selected is None or selected.requested_work != "write_current_page":
+        return None
+    action = actions.get_authoring_for_turn(
+        conn, world_id=meta.world_id, turn_id=meta.turn_id, attempt=meta.attempt,
+    )
+    if action is None:
+        raise ApplicationStateIntegrityError("Completed Plan writing has no paired Plan proposal")
+    validate_stored_authoring_result(action, turn)
+    return action.action_id
