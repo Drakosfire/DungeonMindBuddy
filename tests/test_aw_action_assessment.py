@@ -190,3 +190,48 @@ def test_clarification_distinguishes_partial_journal_and_observed_read():
     assert report["status"] == "fail"
     assert report["checks"]["question_count"] is True
     assert report["checks"]["message_appropriate"] is False
+
+
+def test_action_report_scores_pinned_clarification_capture(tmp_path):
+    from hashlib import sha256
+    import json
+    from pathlib import Path
+
+    import pytest
+
+    from evals.buddy_benchmark import workflow
+
+    fixture = Path(workflow.__file__).with_name("fixtures") / "clarification.json"
+    observation = {
+        "schema": "dmb_clarification_observation_v1",
+        "fixture_sha256": sha256(fixture.read_bytes()).hexdigest(),
+        "case_id": "CLARIFY-1",
+        "mounted": {"questions": ["Which tone?", "Which conflict?"], "no_answer_message": False},
+        "acquisition": [{"observed": []}],
+        "controller": [],
+        "turn_posts": 1,
+        "lifecycle_status": "completed",
+        "page_unchanged": True,
+        "journal_complete": None,
+    }
+    capture = tmp_path / "capture.json"
+    manifest = tmp_path / "manifest.json"
+
+    def report(case_id="CLARIFY-1"):
+        capture.write_text(json.dumps(observation))
+        manifest.write_text(json.dumps({
+            "schema": "dmb_aw_assessment_v1",
+            "cases": [{
+                "id": case_id, "kind": "clarification",
+                "observation": {"path": capture.name, "sha256": sha256(capture.read_bytes()).hexdigest()},
+                "review": {"questions_relevant": True, "message_appropriate": True},
+            }],
+        }))
+        return workflow.action_report(manifest)["cases"][0]
+
+    assert report()["status"] == "unproven"
+    observation["acquisition"][0]["observed"].append({"kind": "native_search_activity"})
+    assert report()["effects"]["unwanted_effects"] == ["fresh_discovery"]
+    assert report()["status"] == "fail"
+    with pytest.raises(ValueError, match="registered case"):
+        report("CLARIFY-2")

@@ -1812,6 +1812,50 @@ def retained_action_report(ledger, base):
     }
 
 
+def _clarification_assessment_input(case, observation):
+    fixture_path = Path(__file__).with_name("fixtures") / "clarification.json"
+    fixture_bytes = fixture_path.read_bytes()
+    fixture = next((row for row in json.loads(fixture_bytes)["cases"]
+                    if row["id"] == case["id"]), None)
+    if (fixture is None or observation.get("schema") != "dmb_clarification_observation_v1"
+            or observation.get("fixture_sha256") != sha256(fixture_bytes).hexdigest()
+            or observation.get("case_id") != fixture["id"]):
+        raise ValueError("Clarification observation differs from the registered case")
+    mounted = observation["mounted"]
+    review = case.get("review", {})
+    if set(review) - {"questions_relevant", "message_appropriate"}:
+        raise ValueError("Clarification review may only assess mounted delivery")
+    events = [
+        "fresh_discovery" if event["kind"] in {"graph_operation", "native_search_activity"}
+        else "fresh_source_read"
+        for attempt in observation["acquisition"] for event in attempt["observed"]
+        if event["kind"] != "authored_reference_read"
+    ]
+    unchanged = observation["page_unchanged"]
+    if type(unchanged) is not bool:
+        raise ValueError("Clarification capture requires a protected page comparison")
+    if not unchanged:
+        events.append("page_mutated")
+    if observation["turn_posts"] > 1:
+        events.append("duplicate_turn")
+    if observation["turn_posts"] != 1 or observation["lifecycle_status"] != "completed":
+        mounted = None
+    return {
+        "expected_count": fixture["expected_count"],
+        # Controller snapshots expose unvalidated votes, not the host's final choice.
+        "selected_action": None,
+        "rendered_questions": None if mounted is None else mounted["questions"],
+        "questions_relevant": None if mounted is None else review.get("questions_relevant"),
+        "message_appropriate": (None if mounted is None else
+                                False if mounted["no_answer_message"] else review.get("message_appropriate")),
+        "events": events,
+        # A partial trace and a page comparison cannot prove all owners were quiet.
+        "journal_complete": None,
+        "before": True,
+        "after": unchanged,
+    }
+
+
 def action_report(manifest_path):
     """Score retained action observations without starting an ordinary turn."""
     from .action_assessment import (
@@ -1841,7 +1885,10 @@ def action_report(manifest_path):
     results = []
     for case in cases:
         observation = json.loads(read_pin(case["observation"], path.parent))
-        assessment = assess[case.get("kind", "conversation_only")](**observation)
+        kind = case.get("kind", "conversation_only")
+        if kind == "clarification":
+            observation = _clarification_assessment_input(case, observation)
+        assessment = assess[kind](**observation)
         row = {"id": case["id"], "observation": case["observation"], **assessment}
         if "turn_capture" in case:
             pin = case["turn_capture"]

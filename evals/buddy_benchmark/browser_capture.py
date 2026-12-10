@@ -257,7 +257,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
         raise ValueError("Browser capture requires explicit local operator auth")
     clarification = manifest["browser_capture"].get("clarification", False)
     if clarification:
-        fixtures = json.loads(Path(__file__).with_name("fixtures").joinpath("clarification.json").read_bytes())
+        clarification_fixture = Path(__file__).with_name("fixtures").joinpath("clarification.json").read_bytes()
+        fixtures = json.loads(clarification_fixture)
         if not live_build or not any(
                 (item["id"], item["question"]) == (case["id"], case["question"])
                 for item in fixtures["cases"]):
@@ -1229,6 +1230,8 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                             attempts = trace.json().get("attempts", []) if trace.is_success else []
                             bound = [attempt for attempt in attempts if attempt.get("turn_id") == durable_id]
                             artifacts.immutable_save(directory, "clarification-observation", {
+                                "schema": "dmb_clarification_observation_v1",
+                                "fixture_sha256": sha256(clarification_fixture).hexdigest(),
                                 "case_id": case["id"], "turn_id": durable_id, "mounted": mounted,
                                 "turn_posts": turn_posts, "lifecycle_status": lifecycle,
                                 "page_unchanged": page_before["body"] == page_after["body"],

@@ -550,6 +550,7 @@ interventions remain unknown until observed separately.
 
 [CLARIFY-1 and CLARIFY-2](buddy_benchmark/fixtures/clarification.json) freeze
 the direct two-topic request and the contrast with tone already decided.
+Both require open-ended questions.
 Run each case with its exact first message in a separate owned App clone.
 Use the ordinary live Build capture manifest with a pinned UI bundle,
 provider policy, World and opening page. Set `browser_capture.clarification`
