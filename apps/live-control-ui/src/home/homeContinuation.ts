@@ -1,11 +1,12 @@
 type HomeContinuation = { worldName: string; href: string };
 
 const destinationParameters = {
-  "/build": ["documentId", "nativeDocument", "draft", "revision", "pdf", "pdfReview"],
+  "/build": ["documentId", "nativeDocument", "draft", "revision", "sourceReview", "pdf", "pdfReview"],
   "/adventure": ["mode", "documentId", "run", "card"],
   "/graph": [],
-  "/ingest": [],
-  "/combat": [],
+  "/ingest": ["extractionRunId", "sourceArtifactId", "documentId", "revision"],
+  "/combat": ["encounter"],
+  "/statblock": ["draft", "revision", "sourceReview", "conversation", "turn", "variantReview", "variantPortrait"],
 } as const;
 
 export function homeDestination(location: string, worldId: string): string | null {

@@ -211,10 +211,10 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   const admission = useSelectedWorldAdmission();
   const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
   useEffect(() => {
-    if (guestBuild || auth.status !== "authenticated" || !auth.subject || selectedWorld.kind !== "managed") return;
-    const href = homeDestination(locationSnapshot, selectedWorld.worldId);
-    if (href) rememberHomeContinuation(auth.subject, selectedWorld.name, href);
-  }, [auth.status, auth.subject, guestBuild, locationSnapshot, selectedWorld]);
+    if (guestBuild || auth.status !== "authenticated" || !auth.subject || admission.kind !== "managed") return;
+    const href = homeDestination(locationSnapshot, admission.worldId);
+    if (href) rememberHomeContinuation(auth.subject, admission.name, href);
+  }, [admission, auth.status, auth.subject, guestBuild, locationSnapshot]);
   const buildDraftWithoutWorld = route === "build" && !["documentId", "nativeDocument", "pdf", "pdfReview", "world"]
     .some(param => routeParams.has(param));
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"

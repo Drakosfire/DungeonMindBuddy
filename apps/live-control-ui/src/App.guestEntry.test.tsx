@@ -736,6 +736,35 @@ describe("canonical local guest entry", () => {
     expect(window.location.pathname + window.location.search).toBe("/build?world=world-a");
   });
 
+  it("keeps Continue on the previous workspace after a denied same-World document", async () => {
+    vi.stubEnv("PROD", true);
+    window.history.replaceState({}, "", "/build?world=world-a");
+    const fallback = managedServerFetch({ authStatus: "authenticated" });
+    let denyDocument!: () => void;
+    vi.stubGlobal("fetch", vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+      if (String(input).includes("/workspace-documents/11111111-1111-4111-8111-111111111111/snapshot")) {
+        return new Promise<Response>(resolve => {
+          denyDocument = () => resolve(Response.json({ detail: "Plan unavailable" }, { status: 404 }));
+        });
+      }
+      return fallback(input, init);
+    }));
+    render(<App />);
+    await waitFor(() => expect(localStorage.getItem("buddy:home-continuation:owner-a")).toContain("/build?world=world-a"));
+    act(() => {
+      window.history.pushState({}, "", "/adventure?world=world-a&documentId=11111111-1111-4111-8111-111111111111");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    await waitFor(() => expect(denyDocument).toBeDefined());
+    expect(localStorage.getItem("buddy:home-continuation:owner-a")).not.toContain("11111111-1111-4111-8111-111111111111");
+    await act(async () => { denyDocument(); });
+    act(() => {
+      window.history.pushState({}, "", "/");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/build?world=world-a");
+  });
+
   it("opens a World directly in Build from signed-in Home", async () => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", "/");

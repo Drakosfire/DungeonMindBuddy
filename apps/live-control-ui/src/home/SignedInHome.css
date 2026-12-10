@@ -74,3 +74,18 @@
   .signed-in-home__art { object-position: 76% center; }
   .signed-in-home::after { background: linear-gradient(0deg, #0d1413 0%, #0d1413fa 22%, #0d141333 70%); }
 }
+.signed-in-home__world-actions .app-world-selector__menu :is(form, label) {
+  display: grid;
+  gap: .45rem;
+  min-width: 0;
+}
+.signed-in-home__world-actions .app-world-selector__menu :is(input, button) {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.signed-in-home__world-actions .app-world-selector__menu input {
+  box-sizing: border-box;
+  width: 100%;
+  padding: .55rem;
+  font: inherit;
+}

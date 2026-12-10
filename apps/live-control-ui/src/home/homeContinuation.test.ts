@@ -19,3 +19,11 @@ it("keeps exact Build documents and ignores Home, review links and foreign desti
   expect(homeDestination("/build?world=another-world", "elderwyld")).toBeNull();
   expect(homeDestination("//example.com/build", "elderwyld")).toBeNull();
 });
+
+it.each([
+  "/combat?world=elderwyld&encounter=encounter-a",
+  "/ingest?world=elderwyld&extractionRunId=review-a&sourceArtifactId=source-a",
+  "/statblock?world=elderwyld&draft=creature-a&revision=rev-a",
+])("keeps the workspace target in %s", location => {
+  expect(homeDestination(location, "elderwyld")).toBe(location);
+});
