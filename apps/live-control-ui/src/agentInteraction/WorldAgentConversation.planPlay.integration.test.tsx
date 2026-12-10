@@ -4906,8 +4906,6 @@ describe("one App-level World conversation host across Plan and Play", () => {
       const deleteSelected=screen.getByRole("button",{name:"Delete selected permanently"});
       expect(deleteSelected).toBeEnabled();
       fireEvent.click(deleteSelected);
-      const confirmation=screen.getByRole("dialog",{name:"Permanently delete this conversation?"});
-      fireEvent.click(within(confirmation).getByRole("button",{name:"Delete permanently"}));
       await waitFor(()=>expect(changeConversationLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
         world_id:WORLD, conversation_id:"33333333-3333-4333-8333-333333333333",
         expected_pointer_revision:pointer.pointer_revision, expected_active_conversation_id:pointer.active_conversation_id,

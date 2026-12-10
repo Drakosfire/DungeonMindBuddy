@@ -1,4 +1,4 @@
-import {act,cleanup,fireEvent,render,screen,waitFor,within} from '@testing-library/react';
+import {act,cleanup,fireEvent,render,screen,waitFor} from '@testing-library/react';
 import {afterEach,beforeAll,beforeEach,expect,it,vi} from 'vitest';
 import {ConversationLibrary} from './ConversationLibrary';
 import {LiveApiError} from '../api/liveApi';
@@ -172,7 +172,6 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  expect(screen.getByRole('button',{name:'Search conversations'})).toHaveFocus();
  expect(screen.getByRole('checkbox',{name:'Select Current piece'})).toBeChecked();
  fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
- fireEvent.click(within(screen.getByRole('dialog',{name:'Permanently delete 2 conversations?'})).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('1 permanently deleted. 1 failed. 0 skipped.');
  expect(onBulkLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
   worldId:'world-one',operation:'delete',pointer:{revision:8,activeId:current},
@@ -188,7 +187,7 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
 });
 
 it('explains why a checked conversation cannot be deleted while history loads',async()=>{
- const onBulkLifecycle=vi.fn(),onRefreshHistory=vi.fn();
+ const onBulkLifecycle=vi.fn().mockResolvedValue({applied:[],failed:[],stopped:[],retry:null}),onRefreshHistory=vi.fn();
  const props={worldId:'world-one',onClose:()=>{},onBulkLifecycle,onRefreshHistory};
  const viewer=render(<ConversationLibrary {...props} continueDisabledReason="Conversation history is still loading."/>);
  fireEvent.click(await screen.findByRole('checkbox',{name:'Select Current piece'}));
@@ -205,8 +204,9 @@ it('explains why a checked conversation cannot be deleted while history loads',a
  expect(deleteSelected).toBeEnabled();
  expect(await screen.findByRole('checkbox',{name:'Select Renamed piece'})).toBeChecked();
  fireEvent.click(deleteSelected);
- expect(within(screen.getByRole('dialog',{name:'Permanently delete this conversation?'})).getByText('Renamed piece')).toBeVisible();
- expect(onBulkLifecycle).not.toHaveBeenCalled();
+ expect(onBulkLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+  targets:[expect.objectContaining({conversationId:current,title:'Renamed piece'})],
+ }),expect.any(Function));
 });
 
 const batch:BulkConversationPlan={
@@ -342,7 +342,7 @@ it('waits for the pending rename before allowing a view change',async()=>{
  expect(screen.getByRole('button',{name:/Updated name/})).toBeInTheDocument();
 });
 
-it('confirms direct deletion from Recent and preserves the active composer',async()=>{
+it('deletes directly from Recent and preserves the active composer',async()=>{
  let deleted=false;
  const onClose=vi.fn(),onContinue=vi.fn(),onLifecycle=vi.fn();
  const onBulkLifecycle=vi.fn(async(plan:BulkConversationPlan)=>{
@@ -360,14 +360,6 @@ it('confirms direct deletion from Recent and preserves the active composer',asyn
  fireEvent.click(screen.getByText('•••'));
  const trigger=screen.getByRole('button',{name:'Delete permanently'});
  fireEvent.click(trigger);
- const confirm=screen.getByRole('dialog',{name:'Permanently delete this conversation?'});
- expect(within(confirm).getByText('Current piece')).toBeVisible();
- expect(within(confirm).getByText(/Saved World work stays available/)).toBeVisible();
- fireEvent.click(within(confirm).getByRole('button',{name:'Cancel'}));
- expect(confirm).not.toBeInTheDocument();
- expect(onBulkLifecycle).not.toHaveBeenCalled();
- fireEvent.click(trigger);
- fireEvent.click(within(screen.getByRole('dialog',{name:'Permanently delete this conversation?'})).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('No recent conversations.');
  expect(onBulkLifecycle).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
   worldId:'world-one',operation:'delete',pointer:{revision:8,activeId:current},
@@ -381,7 +373,7 @@ it('confirms direct deletion from Recent and preserves the active composer',asyn
  expect(onLifecycle).not.toHaveBeenCalled();
 });
 
-it('confirms cross-page Trash targets and retries unconfirmed deletion with the original command',async()=>{
+it('deletes selected cross-page Trash targets and retries unconfirmed deletion with the original command',async()=>{
  vi.mocked(api.listConversations).mockImplementation(async(world,status,before)=>({
   schema:'dmb_conversation_library_v1',world_id:world,status,
   items:status==='trashed'?[{...meta(before?old:current,world),status:'trashed'}]:[],
@@ -399,10 +391,6 @@ it('confirms cross-page Trash targets and retries unconfirmed deletion with the 
  fireEvent.click(screen.getByRole('button',{name:'More conversations'}));
  fireEvent.click(await screen.findByRole('checkbox',{name:'Select Archived piece'}));
  fireEvent.click(screen.getByRole('button',{name:'Delete selected permanently'}));
- const confirm=screen.getByRole('dialog',{name:'Permanently delete 2 conversations?'});
- expect(within(confirm).getAllByRole('listitem').map(item=>item.textContent)).toEqual(['Current piece','Archived piece']);
- expect(change).not.toHaveBeenCalled();
- fireEvent.click(within(confirm).getByRole('button',{name:'Delete permanently'}));
  await screen.findByText('1 permanently deleted. 0 failed. 1 unconfirmed or waiting.');
  expect(screen.getByRole('checkbox',{name:'Show archived'})).toBeDisabled();
  fireEvent.click(screen.getByRole('button',{name:'Retry unconfirmed action'}));
