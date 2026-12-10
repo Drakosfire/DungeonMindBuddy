@@ -213,6 +213,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
   :deleteDisabledReason??(!pointer?'Conversation history is loading.':null);
  const visibleItems=(listOwner===worldId?items:[]).filter(item=>item.title.toLocaleLowerCase().includes(titleFilter.trim().toLocaleLowerCase()));
  const hiddenSelectionCount=bulkSelection.size-visibleItems.filter(item=>bulkSelection.has(item.conversation_id)).length;
+ const bulkDeleteBlocker=batchBlocker??(hiddenSelectionCount>0?'Show all selected conversations or clear the selection.':null);
  const allShownSelected=visibleItems.length>0&&visibleItems.every(item=>bulkSelection.has(item.conversation_id));
  return createPortal(<dialog ref={dialog} className="conversation-library" aria-label="Conversations" onKeyDown={event=>{
   if(event.key==='Escape'&&actionMenu.current?.open){event.preventDefault();event.stopPropagation();actionMenu.current.open=false;actionMenu.current.querySelector('summary')?.focus();}
@@ -230,8 +231,8 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
      <svg aria-hidden="true" viewBox="0 0 24 24"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></svg>
     </button>
     {onBulkLifecycle&&<button type="button" className="conversation-library__toolbar-icon" aria-label="Delete selected permanently"
-     title="Delete selected permanently" disabled={deleteDisabled||!bulkSelection.size||Boolean(bulkRetry)}
-     aria-describedby={batchBlocker&&bulkSelection.size&&!bulkBusy?"conversation-library-batch-blocker":undefined}
+     title="Delete selected permanently" disabled={deleteDisabled||!bulkSelection.size||hiddenSelectionCount>0||Boolean(bulkRetry)}
+     aria-describedby={bulkDeleteBlocker&&bulkSelection.size&&!bulkBusy?"conversation-library-batch-blocker":undefined}
      onClick={()=>void applyBulk(makePlan('delete',bulkSelection))}>
      <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 6h18M9 6V4h6v2M5 6l1 14h12l1-14M10 10v6M14 10v6"/></svg>
     </button>}
@@ -261,7 +262,7 @@ export function ConversationLibrary({worldId,onClose,pointer,onContinue,onLifecy
     </div>
     {bulkSelection.size>0&&<>
      <p role="status">{bulkSelection.size} selected in {filter==='trashed'?'Trash':filter==='explicitly_archived'?'Archived':'Recent'}{hiddenSelectionCount>0&&` (${hiddenSelectionCount} outside this view)`}</p>
-     {batchBlocker&&!bulkBusy&&<p role="status" id="conversation-library-batch-blocker">Deletion unavailable. {batchBlocker}</p>}
+     {bulkDeleteBlocker&&!bulkBusy&&<p role="status" id="conversation-library-batch-blocker">Deletion unavailable. {bulkDeleteBlocker}</p>}
      {filter==='trashed'&&!bulkRetry&&<button type="button" disabled={batchDisabled||!bulkSelection.size}
       onClick={()=>void applyBulk(makePlan('restore',bulkSelection))}>Restore selected</button>}
     </>}

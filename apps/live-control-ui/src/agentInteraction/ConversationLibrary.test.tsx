@@ -167,6 +167,11 @@ it('keeps multi-select across pages, reports partial outcomes, and clears the sc
  fireEvent.click(screen.getByRole('button',{name:'Select shown'}));
  expect(screen.queryByRole('checkbox',{name:'Select Current piece'})).not.toBeInTheDocument();
  expect(screen.getByText('2 selected in Recent (1 outside this view)')).toBeVisible();
+ const deleteButton=screen.getByRole('button',{name:'Delete selected permanently'});
+ expect(deleteButton).toBeDisabled();
+ expect(deleteButton).toHaveAccessibleDescription('Deletion unavailable. Show all selected conversations or clear the selection.');
+ fireEvent.click(deleteButton);
+ expect(onBulkLifecycle).not.toHaveBeenCalled();
  fireEvent.keyDown(search,{key:'Escape'});
  expect(screen.queryByRole('searchbox')).not.toBeInTheDocument();
  expect(screen.getByRole('button',{name:'Search conversations'})).toHaveFocus();
