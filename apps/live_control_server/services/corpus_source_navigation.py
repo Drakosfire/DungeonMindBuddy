@@ -617,8 +617,8 @@ class NativeBodyNavigation:
                 return
         if not (request_owned or build_owned or initial_source_discovery_enabled(execution)):
             return
-        authority = _navigation_view(turn, fence=self.adapter.fence).authority
-        if not isinstance(authority, NativeCorpusAuthorityV1):
+        view = _navigation_view(turn, fence=self.adapter.fence)
+        if not isinstance(view.authority, NativeCorpusAuthorityV1):
             return
         grant_type = NativePlanRequestSearchAuthorizedV1 if request_owned else NativeInitialSourceSearchAuthorizedV1
         method = 'authorize_native_plan_request_search' if request_owned else 'authorize_initial_native_source_search'
@@ -633,6 +633,14 @@ class NativeBodyNavigation:
                 grant, search, _, _ = self._events()
                 if (search is None or search.authorization_event_id != grant.event_id):
                     raise ValueError("Initial source discovery was interrupted; explicit recovery is required")
+                return
+            from application_state.agent_conversation.native_plan_assertions import NativeGraphQueryV4
+
+            query = view.query
+            if (not request_owned and isinstance(query, NativeGraphQueryV4) and query.object_matches
+                    and (query.matches or query.assertion_matches)):
+                # Keep the first mixed ballot available to acquire Graph support
+                # before direct passage nomination charges the shared recap cap.
                 return
             context = a.native_corpus_context
             grant = self._commit(method, event_id=uuid4())
