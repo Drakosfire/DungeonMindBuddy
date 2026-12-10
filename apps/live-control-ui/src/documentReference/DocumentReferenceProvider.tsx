@@ -1,6 +1,7 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
+import { createDocumentInspectionCache } from './documentInspectionCache';
 import { SurfaceWorldPicker } from '../shared/SurfaceWorldPicker';
 import { DocumentTitleSearch } from './DocumentTitleSearch';
 import { deferredComponent } from '../ui/deferredComponent';
@@ -8,7 +9,7 @@ import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from 
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
 import './documentReference.css';
 
-const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content');
+const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content', true);
 
 type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search' }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
 export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, toolbar, load = resolveDocumentReference }: {
@@ -16,6 +17,8 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   toolbar?: HTMLElement | null;
   load?: typeof resolveDocumentReference;
 }) {
+  const cache = useMemo(() => load === resolveDocumentReference ? createDocumentInspectionCache(load) : null,
+    [load, sourceIdentity, worldId, enabled]);
   const [searchWorld, setSearchWorld] = useState<{ id: string; name: string }>();
   const effectiveWorldId = worldId ?? searchWorld?.id ?? null;
   const [query, setQuery] = useState("");
@@ -24,6 +27,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const [outcome, setOutcome] = useState<{ entry: Entry; data?: DocumentInspection; error?: string } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const opening = useRef<{ started: number; recorded: boolean; cached: boolean } | null>(null);
   const restoredSearch = useRef<Entry | null>(null);
   const pane = useRef<HTMLElement | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
@@ -32,8 +36,23 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const sourceScroll = useRef<{ element: HTMLElement; top: number; left: number }[]>([]);
   const restoreOnClose = useRef(false);
   const active = history.at(-1);
+  const [refresh, setRefresh] = useState(0);
+  useEffect(() => {
+    if (!cache) return;
+    const invalidate = (event: Event) => {
+      if (!(event instanceof CustomEvent) || typeof event.detail !== 'string') return;
+      cache.invalidate(event.detail);
+      if (active?.kind === 'document' && active.target.documentId === event.detail) {
+        generation.current += 1;
+        setRefresh(value => value + 1);
+      }
+    };
+    window.addEventListener('buddy:document-saved', invalidate);
+    return () => window.removeEventListener('buddy:document-saved', invalidate);
+  }, [cache, active]);
   const close = useCallback(() => {
     generation.current += 1;
+    opening.current = null;
     restoreOnClose.current = true;
     setHistory([]); setOutcome(null); setSearchWorld(undefined);
     dialog.current?.close?.();
@@ -57,13 +76,20 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     setOutcome(null);
     if (active.kind === 'invalid') { setOutcome({ entry: active, error: active.message }); return; }
     if (!effectiveWorldId) { setOutcome({ entry: active, error: 'Select a World to inspect this reference.' }); return; }
-    void load(active.target, effectiveWorldId).then(data => {
-      if (generation.current === current) setOutcome({ entry: active, data });
+    const reused = cache?.peek(active.target, effectiveWorldId);
+    if (opening.current && !opening.current.recorded) opening.current.cached = Boolean(reused);
+    if (reused) setOutcome({ entry: active, data: reused });
+    void (cache?.read(active.target, effectiveWorldId) ?? load(active.target, effectiveWorldId)).then(data => {
+      if (generation.current === current) {
+        if (data.digest !== reused?.digest || data.title !== reused.title || data.revisionLabel !== reused.revisionLabel) {
+          setOutcome({ entry: active, data });
+        }
+      }
     }).catch(error => {
       if (generation.current === current) setOutcome({ entry: active, error: error instanceof Error ? error.message : 'Saved document unavailable.' });
     });
     return () => { generation.current += 1; };
-  }, [active, effectiveWorldId, load]);
+  }, [active, cache, effectiveWorldId, load, refresh]);
   const open = Boolean(active);
   useLayoutEffect(() => {
     const element = dialog.current;
@@ -100,6 +126,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     const parsed = parseDocumentReference(element.getAttribute('href') ?? '', window.location.origin);
     if (parsed.kind === 'other') return;
     event.preventDefault(); event.stopPropagation();
+    opening.current = { started: performance.now(), recorded: false, cached: false };
     generation.current += 1;
     if (!active) rememberOrigin(element);
     if (active) closeButton.current?.focus({ preventScroll: true });
@@ -127,17 +154,38 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
       links[occurrence]?.focus({ preventScroll: true });
     }
     const hint = active.kind === 'document' ? active.target.heading : undefined;
-    if (!hint) return;
-    let id = hint;
-    try { id = decodeURIComponent(hint); } catch { /* An invalid escape cannot match a generated heading. */ }
-    const heading = Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
-      .find(element => (element.id || slugifyHeading(element.textContent ?? '')) === id);
-    setMissingPassage(heading ? null : active);
-    if (!heading || active.scroll !== null) return;
-    body.scrollTop = heading.getBoundingClientRect().top - body.getBoundingClientRect().top
-      - (body.querySelector('header')?.offsetHeight ?? 0);
-    heading.setAttribute('data-reference-target', '');
-    return () => heading.removeAttribute('data-reference-target');
+    if (active.kind !== 'document') return;
+    let id = hint ?? "";
+    try { id = decodeURIComponent(id); } catch { /* An invalid escape cannot match a generated heading. */ }
+    const heading = id ? Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
+      .find(element => (element.id || slugifyHeading(element.textContent ?? '')) === id) : undefined;
+    setMissingPassage(hint && !heading ? active : null);
+    if (heading && active.scroll === null) {
+      body.scrollTop = heading.getBoundingClientRect().top - body.getBoundingClientRect().top
+        - (body.querySelector('header')?.offsetHeight ?? 0);
+      heading.setAttribute('data-reference-target', '');
+    }
+    const sample = opening.current;
+    let painted = 0;
+    const frame = requestAnimationFrame(() => {
+      painted = requestAnimationFrame(() => {
+        if (!sample || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
+        if (heading) {
+          const bounds = heading.getBoundingClientRect();
+          const viewport = body.getBoundingClientRect();
+          if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
+        }
+        sample.recorded = true;
+        const name = sample.cached ? 'buddy-document-warm-passage' : 'buddy-document-cold-passage';
+        performance.clearMeasures(name);
+        performance.measure(name, { start: sample.started, end: performance.now() });
+      });
+    });
+    return () => {
+      cancelAnimationFrame(frame);
+      cancelAnimationFrame(painted);
+      heading?.removeAttribute('data-reference-target');
+    };
   }, [outcome, active]);
   return <div className="document-reference-capability" onClickCapture={activate} onKeyDownCapture={activate}>
     {children}

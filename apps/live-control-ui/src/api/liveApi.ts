@@ -4066,9 +4066,15 @@ export async function commitTiptapMarkdownWrite(
   },
 ): Promise<TiptapMarkdownWriteCommitResponse> {
   const body = JSON.stringify(request);
-  const commit = () => apiFetch<TiptapMarkdownWriteCommitResponse>(
-    "/api/live/tiptap/markdown-write/commit", { method: "POST", body },
-  );
+  const commit = async () => {
+    const result = await apiFetch<TiptapMarkdownWriteCommitResponse>(
+      "/api/live/tiptap/markdown-write/commit", { method: "POST", body },
+    );
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
+    }
+    return result;
+  };
   const accessGeneration = nativeGraphSessionEpoch;
   const origin = baseUrl;
   try {
@@ -4089,10 +4095,14 @@ export async function commitWorldOwnedPlanMarkdownWrite(
     world_id: string;
   },
 ): Promise<WorldOwnedPlanMarkdownWriteCommitResponseV2> {
-  return apiFetch<WorldOwnedPlanMarkdownWriteCommitResponseV2>(
+  const result = await apiFetch<WorldOwnedPlanMarkdownWriteCommitResponseV2>(
     "/api/live/tiptap/markdown-write/commit",
     { method: "POST", body: JSON.stringify(request) },
   );
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
+  }
+  return result;
 }
 
 export async function launchExtractionRun(
