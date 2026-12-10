@@ -877,6 +877,11 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       expected.set("before_updated_at", beforeUpdatedAt);
       expected.set("before_document_id", beforeDocumentId);
     }
+    const titleQuery = query.get("title_query");
+    if (titleQuery !== null) {
+      if (!titleQuery.trim() || titleQuery.length > 120) return false;
+      expected.set("title_query", titleQuery);
+    }
     const limit = query.get("limit");
     if (limit) expected.set("limit", limit);
     return path === planInventoryPage + expected;
@@ -3645,13 +3650,13 @@ export function listWorldPlanInventoryPage(
   search?: { titleQuery: string; limit: number },
 ): Promise<WorldPlanInventoryPage> {
   const query = new URLSearchParams({ world_id: worldId });
-  if (search) {
-    query.set("title_query", search.titleQuery);
-    query.set("limit", String(search.limit));
-  }
   if (before) {
     query.set("before_updated_at", before.updatedAt);
     query.set("before_document_id", before.documentId);
+  }
+  if (search) {
+    query.set("title_query", search.titleQuery);
+    query.set("limit", String(search.limit));
   }
   return apiFetch<WorldPlanInventoryPage>(
     `/api/live/workspace-documents/world-plans/page?${query}`,
@@ -4066,9 +4071,15 @@ export async function commitTiptapMarkdownWrite(
   },
 ): Promise<TiptapMarkdownWriteCommitResponse> {
   const body = JSON.stringify(request);
-  const commit = () => apiFetch<TiptapMarkdownWriteCommitResponse>(
-    "/api/live/tiptap/markdown-write/commit", { method: "POST", body },
-  );
+  const commit = async () => {
+    const result = await apiFetch<TiptapMarkdownWriteCommitResponse>(
+      "/api/live/tiptap/markdown-write/commit", { method: "POST", body },
+    );
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
+    }
+    return result;
+  };
   const accessGeneration = nativeGraphSessionEpoch;
   const origin = baseUrl;
   try {
@@ -4089,10 +4100,14 @@ export async function commitWorldOwnedPlanMarkdownWrite(
     world_id: string;
   },
 ): Promise<WorldOwnedPlanMarkdownWriteCommitResponseV2> {
-  return apiFetch<WorldOwnedPlanMarkdownWriteCommitResponseV2>(
+  const result = await apiFetch<WorldOwnedPlanMarkdownWriteCommitResponseV2>(
     "/api/live/tiptap/markdown-write/commit",
     { method: "POST", body: JSON.stringify(request) },
   );
+  if (typeof window !== "undefined") {
+    window.dispatchEvent(new CustomEvent("buddy:document-saved", { detail: request.document_id }));
+  }
+  return result;
 }
 
 export async function launchExtractionRun(

@@ -23,12 +23,16 @@ export function deferredComponent<T extends ComponentType<any>>(
       const module = await load();
       resolved = module.default;
       return module;
-    })();
-    return {
+    })().catch(error => {
+      if (current === attempt) current = createAttempt();
+      throw error;
+    });
+    const attempt = {
       Child: lazy(request),
       preload: () => { void request().catch(() => undefined); },
       resolved: () => resolved,
     };
+    return attempt;
   }
   let current = createAttempt();
   const selectChild = (key: number) => ({

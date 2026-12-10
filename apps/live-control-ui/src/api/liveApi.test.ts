@@ -3544,3 +3544,23 @@ it("refuses unbound related-recap discovery without network IO", async () => {
   })).rejects.toMatchObject({ name: "LiveApiError", status: 410, code: "recap_context_retired" });
   expect(fetch).not.toHaveBeenCalled();
 });
+
+it("admits exact hosted Plan title search and rejects duplicate search selectors", async () => {
+  const api = await importLiveApiForBaseUrl("");
+  const browser = window;
+  vi.stubGlobal("window", { location: new URL("https://buddy.example/"), document: browser.document });
+  const fetchMock = vi.spyOn(globalThis, "fetch")
+    .mockResolvedValueOnce(Response.json({ records: [] }));
+  try {
+    const before = { updatedAt: "2026-01-01T00:00:00.123456Z", documentId: "cursor-id" };
+    await api.listWorldPlanInventoryPage("elderwyld", before, undefined, { titleQuery: "Warehouse map", limit: 24 });
+    const path = String(fetchMock.mock.calls.at(-1)?.[0]);
+    expect(new URLSearchParams(path.split("?")[1]).get("title_query")).toBe("Warehouse map");
+    await expect(api.authenticatedApiFetch(path + "&title_query=duplicate")).rejects.toThrow();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  } finally {
+    vi.restoreAllMocks();
+    vi.unstubAllEnvs();
+    vi.unstubAllGlobals();
+  }
+});

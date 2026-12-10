@@ -1,3 +1,5 @@
+import { createDocumentInspectionCache } from './documentInspectionCache';
+import type { DocumentInspection } from './resolveDocumentReference';
 import { describe, expect, it, vi } from 'vitest';
 import { webcrypto } from 'node:crypto';
 import { parseDocumentReference, admittedDocumentHref } from './documentReference';
@@ -72,5 +74,49 @@ describe('owner-backed saved document reads', () => {
     await expect(resolveDocumentReference(target,'foreign',api)).rejects.toThrow('another World');
     await expect(resolveDocumentReference({...target,revisionN:8},'elderwyld',api)).rejects.toThrow('not available');
     expect(api.build).not.toHaveBeenCalled(); expect(api.plan).not.toHaveBeenCalled();
+  });
+});
+
+describe('scoped document reuse', () => {
+  it('coalesces reads without mixing revision selectors or crossing Worlds', async () => {
+    const result = { title: 'Exchange', markdown: 'Safe directions', digest: 'fixture', revisionLabel: 'Saved' };
+    const load = vi.fn().mockResolvedValue(result);
+    const cache = createDocumentInspectionCache(load);
+    const first = cache.read(target, target.worldId);
+    expect(cache.read({ ...target, heading: 'inventory' }, target.worldId)).toBe(first);
+    await first;
+    expect(cache.peek(target, target.worldId)).toBe(result);
+    expect(cache.peek({ ...target, registryRevision: 8 }, target.worldId)).toBeUndefined();
+    await expect(cache.read(target, 'foreign')).rejects.toThrow('another World');
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps simultaneous reads from different access generations distinct', async () => {
+    const result = { title: 'Exchange', markdown: 'Safe directions', digest: 'fixture', revisionLabel: 'Saved' };
+    const load = vi.fn().mockResolvedValue(result);
+    const cache = createDocumentInspectionCache(load);
+    const before = cache.read(target, target.worldId, 1);
+    const after = cache.read(target, target.worldId, 2);
+    expect(before).not.toBe(after);
+    await before;
+    expect(cache.peek(target, target.worldId, 3)).toBeUndefined();
+    await after;
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
+  it('keeps an invalidated in-flight result out of the cache and rechecks on reopen', async () => {
+    const pending: ((data: DocumentInspection) => void)[] = [];
+    const load = vi.fn(() => new Promise<DocumentInspection>(resolve => pending.push(resolve)));
+    const cache = createDocumentInspectionCache(load);
+    const stale = cache.read(target, target.worldId);
+    cache.invalidate(target.documentId);
+    const fresh = cache.read(target, target.worldId);
+    const result = { title: 'Exchange', markdown: 'Fresh directions', digest: 'fresh', revisionLabel: 'Saved' };
+    pending[1](result);
+    await fresh;
+    pending[0]({ ...result, markdown: 'Stale directions', digest: 'stale' });
+    await stale;
+    expect(cache.peek(target, target.worldId)).toBe(result);
+    expect(load).toHaveBeenCalledTimes(2);
   });
 });
