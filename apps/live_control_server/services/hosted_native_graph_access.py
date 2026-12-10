@@ -1217,7 +1217,7 @@ async def resolve_hosted_plan_inventory_page(request: Request) -> str:
     world_id = request.query_params.get("world_id")
     cursor = {"before_updated_at", "before_document_id"}
     if (not world_id or len(keys) != len(selectors)
-            or not keys <= {"world_id", "limit"} | cursor
+            or not keys <= {"world_id", "limit", "title_query"} | cursor
             or (keys & cursor and not cursor <= keys) or await request.body()):
         raise _denied()
     world = await run_in_threadpool(_owned_world, _hosted_subject(request), world_id)

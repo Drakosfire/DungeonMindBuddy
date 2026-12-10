@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { expect, it, vi } from 'vitest';
 import { DocumentReferenceProvider } from './DocumentReferenceProvider';
 import { listWorldContainers, listWorkspacePageInventory, listWorldPlanInventoryPage } from '../api/liveApi';
@@ -15,12 +15,16 @@ const id = 'ee682c2b-90d2-4b7a-aae5-944cf1ef6062';
 const title = 'Exchange Warehouse Map';
 
 it('opens an unattached result and returns to its search without changing the workspace', async () => {
-  vi.mocked(listWorkspacePageInventory).mockResolvedValue({
+  const first = {
     schema_version: 'dmb_workspace_document_registry_v1',
     records: [{ document_id: id, title, world_id: worldId, kind: 'worldbuilding_source',
-      content_status: 'committed', updated_at: '2026-12-10T00:00:00Z' } as Awaited<ReturnType<typeof listWorkspacePageInventory>>['records'][number]],
+      content_status: 'committed', status: 'active', updated_at: '2026-12-10T00:00:00Z' } as Awaited<ReturnType<typeof listWorkspacePageInventory>>['records'][number]],
     campaign_tags: null, next_before_document_id: null, next_before_updated_at: null,
-  });
+  } as Awaited<ReturnType<typeof listWorkspacePageInventory>>;
+  const olderId = 'ed282c2b-90d2-4b7a-aae5-944cf1ef6062';
+  vi.mocked(listWorkspacePageInventory)
+    .mockResolvedValueOnce({ ...first, next_before_document_id: id, next_before_updated_at: first.records[0].updated_at })
+    .mockResolvedValue({ ...first, records: [{ ...first.records[0], document_id: olderId }] });
   vi.mocked(listWorldPlanInventoryPage).mockResolvedValue({
     schema_version: 'dmb_workspace_document_registry_v2', scope_mode: 'world', world_id: worldId, records: [],
     next_before_document_id: null, next_before_updated_at: null,
@@ -37,13 +41,18 @@ it('opens an unattached result and returns to its search without changing the wo
     fireEvent.click(within(toolbar).getByRole('button', { name: 'Open document' }));
     const search = screen.getByRole('searchbox', { name: 'Document title' });
     fireEvent.change(search, { target: { value: 'warehouse' } });
-    fireEvent.click(await screen.findByRole('link', { name: title }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Load more documents' }));
+    await waitFor(() => expect(screen.getAllByRole('link', { name: title })).toHaveLength(2));
+    const matches = await screen.findAllByRole('link', { name: title });
+    expect(matches).toHaveLength(2);
+    const older = matches.find(link => link.getAttribute('href')?.includes(olderId))!;
+    fireEvent.click(older);
     expect(await screen.findByRole('dialog', { name: title })).toBeInTheDocument();
-    expect(load).toHaveBeenCalledWith(expect.objectContaining({ worldId, documentId: id }), worldId);
+    expect(load).toHaveBeenCalledWith(expect.objectContaining({ worldId, documentId: olderId }), worldId);
     fireEvent.click(screen.getByRole('button', { name: /Previous reference/ }));
     expect(screen.getByRole('searchbox', { name: 'Document title' })).toHaveValue('warehouse');
-    const result = await screen.findByRole('link', { name: title });
-    expect(result).toHaveFocus();
+    expect(older).toHaveFocus();
+    expect(listWorkspacePageInventory).toHaveBeenCalledTimes(2);
     fireEvent.click(screen.getByRole('button', { name: 'Close reference' }));
     expect(within(toolbar).getByRole('button', { name: 'Open document' })).toHaveFocus();
     expect(screen.getByRole('textbox', { name: 'Workspace draft' })).toHaveValue('unsaved work');

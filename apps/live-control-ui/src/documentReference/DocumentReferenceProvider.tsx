@@ -104,7 +104,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     if (active) closeButton.current?.focus({ preventScroll: true });
     const scroll = pane.current?.scrollTop ?? 0;
     const href = element.getAttribute('href');
-    const occurrence = href && pane.current ? Array.from(pane.current.querySelectorAll('a'))
+    const occurrence = href && pane.current ? Array.from(pane.current.querySelectorAll('a:not([hidden] a)'))
       .filter(link => link.getAttribute('href') === href).indexOf(element) : -1;
     const returnLink = href && occurrence >= 0 ? { href, occurrence } : undefined;
     setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll, returnLink } : item), { ...parsed, scroll: null }]);
@@ -114,10 +114,11 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const restoreBodyScroll = useCallback(() => {
     const body = pane.current;
     if (!body || !active || (active.kind !== 'search' && outcome?.entry !== active)) return;
+    if (active.kind === 'search' && active.scroll === null) return;
     body.scrollTop = active.scroll ?? 0;
     if (active.returnLink) {
       const { href, occurrence } = active.returnLink;
-      const links = Array.from(body.querySelectorAll<HTMLAnchorElement>('a')).filter(link =>
+      const links = Array.from(body.querySelectorAll<HTMLAnchorElement>('a:not([hidden] a)')).filter(link =>
         link.getAttribute('href') === href);
       links[occurrence]?.focus({ preventScroll: true });
     }
@@ -153,11 +154,13 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
           {history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
           <button ref={closeButton} type="button" onClick={close}>Close reference</button>
         </header>
-        {active.kind === 'search' ? effectiveWorldId ? <>
-          {searchWorld && <p>Searching {searchWorld.name}</p>}
-          <DocumentTitleSearch worldId={effectiveWorldId} query={query}
+        {history[0]?.kind === 'search' && effectiveWorldId && <>
+          {searchWorld && active.kind === 'search' && <p>Searching {searchWorld.name}</p>}
+          <DocumentTitleSearch worldId={effectiveWorldId} query={query} visible={active.kind === 'search'}
             onQueryChange={setQuery} onResultsReady={restoreBodyScroll} />
-        </> : <SurfaceWorldPicker onSelect={world => setSearchWorld({ id: world.world_id, name: world.name })} /> : error ? <p role="alert">{error}</p> : data ? <>
+        </>}
+        {active.kind === 'search' ? effectiveWorldId ? null
+          : <SurfaceWorldPicker onSelect={world => setSearchWorld({ id: world.world_id, name: world.name })} /> : error ? <p role="alert">{error}</p> : data ? <>
           <h2>{data.title}</h2><p>{data.revisionLabel}. Read only; local drafts are not shown.</p>
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
           <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll}
