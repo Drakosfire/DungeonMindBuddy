@@ -59,6 +59,9 @@ class PlanSessionCommand(str, Enum):
     AUTHORED_GRANT = 'authorize_native_authored_reference'
     AUTHORED_OBSERVATION = 'observe_native_authored_reference'
     AUTHORED_SOURCE = 'observe_native_authored_source'
+    BUILD_OPENING = 'authorize_build_opening_with_prompt'
+    BUILD_QUERY_SETTLED = 'settle_build_native_query'
+    BUILD_WORK = 'record_build_requested_work_resolution'
     RELATED_PAGE = 'record_build_related_pages'
     RELATED_PAGES_WITH_PASSAGES = 'read_plan_saved_pages_with_passages'
     BUILD_BALLOT = 'authorize_pending_native_retrieval'
@@ -78,6 +81,13 @@ _OPENING_COMMANDS = frozenset({
 _PLAY_OPENING_COMMANDS = frozenset({
     PlanSessionCommand.CONTROLLER, PlanSessionCommand.OUTCOME, PlanSessionCommand.SELECTION,
     PlanSessionCommand.PLAY_PREPARATION,
+})
+_BUILD_REFERENCE_OPENING_COMMANDS = frozenset({
+    PlanSessionCommand.AUTHORED_CAPTURE, PlanSessionCommand.BUILD_DRAFT,
+    PlanSessionCommand.BUILD_OPENING, PlanSessionCommand.OUTCOME,
+    PlanSessionCommand.BUILD_QUERY_SETTLED, PlanSessionCommand.BUILD_WORK,
+    PlanSessionCommand.AUTHORED_GRANT, PlanSessionCommand.AUTHORED_OBSERVATION,
+    PlanSessionCommand.AUTHORED_SOURCE,
 })
 
 BUILD_BALLOT_COMMANDS = frozenset({
@@ -132,7 +142,7 @@ def eligible_opening(turn):
 
 def eligible_fresh_opening(turn):
     from .authored_graph_references import native_references
-    from .native_context import NativeBuildRequestQueryV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
+    from .native_context import NativeBuildQueryPendingV1, NativeBuildRequestQueryV1, NativePlanGraphQueryPendingV1, NativePlayWorldPendingV1
     from .native_execution import NativeBuildActionV1, NativePlayActionV1
     from .types import BuildDraftContextCapturedV1
 
@@ -141,6 +151,10 @@ def eligible_fresh_opening(turn):
             or type(execution) is not SurfaceNativeExecutionV1):
         return False
     action, query = execution.policy.action, turn.graph_context_receipt.native_query
+    references = native_references(execution)
+    if (type(action) is NativeBuildActionV1 and type(query) is NativeBuildQueryPendingV1
+            and not execution.events and action.intent.reviewed_step is None):
+        return references is not None and bool(references.references)
     if not (
         type(action) in (NativePlanActionV2, NativePlanActionV3) and type(query) is NativePlanGraphQueryPendingV1
             and not execution.events
@@ -150,7 +164,6 @@ def eligible_fresh_opening(turn):
             and tuple(map(type, execution.events)) in ((), (BuildDraftContextCapturedV1,))
     ):
         return False
-    references = native_references(execution)
     return references is None or not references.references
 
 
@@ -230,12 +243,14 @@ class _SessionAdmission(AgentConversationService):
 
     def _persist_execution_append(self, conn, *, world_id, turn_id, expected_revision, execution,
                                   locked_turn=None):
+        from .native_execution import NATIVE_WRITER_TYPES
+
         owner = self._owner
         if locked_turn is not owner._committed or (world_id, turn_id) != (locked_turn.world_id, locked_turn.turn_id):
             raise ApplicationStateIntegrityError('Session append differs from its guarded Turn')
         if expected_revision != owner._committed.revision:
             raise ApplicationStateConflictError('Session append has a stale revision')
-        if type(execution.events[-1]) is NativeWriterAuthorizedV1:
+        if type(execution.events[-1]) in NATIVE_WRITER_TYPES:
             settled = repo._persist_plan_writer_frontier(conn, owner._committed, execution, owner._image,
                 guarded_checkpoint=owner._opening_checkpoint)
             if settled is not None:
@@ -388,6 +403,14 @@ class NativePlanSession:
         return self._execute(command, expected_revision=expected_revision,
             expected_attempt=expected_attempt, fields=fields)
 
+    @property
+    def explicit_build_opening(self):
+        return (self.opening and self._committed is not None
+                and self._committed.graph_context_execution.policy.action.surface_id == 'build')
+
+    def accepts_explicit_build_command(self, method_name):
+        return method_name in _BUILD_REFERENCE_OPENING_COMMANDS or method_name == PlanSessionCommand.WRITER
+
     def matches_verified_execution(self, receipt, execution) -> bool:
         """Recognize an exact detached snapshot of the committed Plan execution."""
         with self._lock:
@@ -464,7 +487,9 @@ class NativePlanSession:
                 self._enter()
                 if type(command) is not PlanSessionCommand:
                     raise ApplicationStateIntegrityError('Session requires a closed native command')
-                if self.build_ballot != (command in BUILD_BALLOT_COMMANDS):
+                build_opening = self.explicit_build_opening
+                if (self.build_ballot != (command in BUILD_BALLOT_COMMANDS)
+                        and not (build_opening and command is PlanSessionCommand.BUILD_DRAFT)):
                     raise ApplicationStateIntegrityError('Session command crossed its action family')
                 if self.build_ballot and command is not PlanSessionCommand.BUILD_DRAFT:
                     from .build_app_access import PendingBuildWorldAccess
@@ -483,10 +508,19 @@ class NativePlanSession:
                     execution = self._committed.graph_context_execution
                     play = execution.policy.action.surface_id == 'play'
                     last = execution.events[-1] if execution.events else None
-                    opening_commands = _PLAY_OPENING_COMMANDS if play else _OPENING_COMMANDS
-                    anchored_writer = (command is PlanSessionCommand.WRITER
-                        and (type(last) is NativePlayIntentSelectedV1 and last.operation == 'finish_retrieval'
-                             if play else anchored_discussion(execution) is not None))
+                    if build_opening:
+                        from .build_app_access import PendingBuildWorldAccess
+                        from .writer_evidence_selection import anchored_reference_terminal
+
+                        opening_commands = _BUILD_REFERENCE_OPENING_COMMANDS
+                        anchored_writer = (command is PlanSessionCommand.WRITER
+                            and type(fields.get('anchored_reference_access')) is PendingBuildWorldAccess
+                            and anchored_reference_terminal(execution) is not None)
+                    else:
+                        opening_commands = _PLAY_OPENING_COMMANDS if play else _OPENING_COMMANDS
+                        anchored_writer = (command is PlanSessionCommand.WRITER
+                            and (type(last) is NativePlayIntentSelectedV1 and last.operation == 'finish_retrieval'
+                                 if play else anchored_discussion(execution) is not None))
                     if command not in opening_commands and not anchored_writer:
                         raise ApplicationStateConflictError("Native opening cannot execute this command")
                     if command is PlanSessionCommand.SELECTION and type(fields.get('selection')) is not NativePlayIntentSelectedV1:
@@ -533,10 +567,13 @@ class NativePlanSession:
                     expected_attempt=expected_attempt, **owned)
                 combined_page_read = command is PlanSessionCommand.RELATED_PAGES_WITH_PASSAGES
                 writing = command is PlanSessionCommand.WRITER
+                build_prompt = command is PlanSessionCommand.BUILD_OPENING
                 if combined_page_read:
                     updated, fresh, page_failure = result
                 elif writing:
                     updated, fresh, rules_record = result
+                elif build_prompt:
+                    updated, fresh, trace = result
                 else:
                     updated, fresh = result
                 if type(fresh) is not bool:
@@ -569,6 +606,8 @@ class NativePlanSession:
                         self._opening_view = _detach_retrieval_suffix(updated, self._opening_view)
                     if combined_page_read:
                         return self._opening_view, fresh, page_failure
+                    if build_prompt:
+                        return self._opening_view, fresh, trace
                     return self._opening_view, fresh
                 if export_ids is not None:
                     committed = self._committed

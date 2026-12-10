@@ -1977,6 +1977,13 @@ class _ClaimFence:
                                and self.trace is not None and host_work_observer.get() is not None)
             measure = self.trace.measure_host_work if detailed_writer else lambda _: nullcontext()
             try:
+                if (session is not None and session.explicit_build_opening
+                        and not session.accepts_explicit_build_command(method_name)):
+                    try:
+                        self.renewer._turn = current = session.finish()
+                    finally:
+                        self.renewer._session = None
+                    session_owned = False
                 method = getattr(self.service, method_name, None)
                 if not callable(method):
                     raise ApplicationStateError(
@@ -2009,7 +2016,7 @@ class _ClaimFence:
                         if method_name == PlanSessionCommand.RELATED_PAGES_WITH_PASSAGES:
                             self.renewer._turn = result[0]
                             return result
-                        updated, fresh = result
+                        updated, fresh, *extra = result
                         if (method_name == "record_plan_requested_work_selection"
                                 and self.renewer._session.opening):
                             # The append is already durable. Materialize its exact
@@ -2017,6 +2024,13 @@ class _ClaimFence:
                             # to the ordinary Turn owner.
                             updated = self.renewer._session.finish()
                             self.renewer._session = None
+                        elif (method_name == 'record_build_requested_work_resolution'
+                              and self.renewer._session.explicit_build_opening):
+                            from application_state.agent_conversation.build_intentional_response import is_anchored_discussion
+
+                            if not is_anchored_discussion(fields['selection']):
+                                updated = self.renewer._session.finish()
+                                self.renewer._session = None
                         elif self.renewer._session.build_ballot and (
                             method_name == PlanSessionCommand.BUILD_SELECTION
                             or (method_name == PlanSessionCommand.BUILD_OUTCOME
@@ -2028,7 +2042,7 @@ class _ClaimFence:
                                 self.renewer._session.abort()
                             self.renewer._session = None
                         self.renewer._turn = updated
-                        return updated, fresh
+                        return (updated, fresh, *extra)
                 else:
                     if self._checkpoint_handoff is not None and type(self.service) is AgentConversationService:
                         if method_name in {
@@ -2712,6 +2726,8 @@ class _PolicyExecutionAdapter:
             elif (type(self.service) is AgentConversationService and (
                     plan_request_dialogue is not None
                     or type(self.native_source_authority) is NativePlayWorldPendingV1
+                    or (self._is_build_turn() and self.request.build_authored_references is not None
+                        and type(self.build_intent_access) is PendingBuildWorldAccess)
                     or (self.pending_build_source_observation is not None
                         and type(self.pending_build_access) is PendingBuildWorldAccess))):
                 claim, opening_checkpoint = self.service.claim_shared_opening(self.turn, lease_seconds=120)

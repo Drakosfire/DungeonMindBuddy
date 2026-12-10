@@ -5005,6 +5005,16 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
 
     monkeypatch.setattr(build_related_pages, "discover", forbidden)
     monkeypatch.setattr(native_graph_reads.SearchReadService, "search_entities", forbidden)
+    checkpoints = []
+    claim_shared = AgentConversationService.claim_shared_opening
+
+    def record_shared_claim(service, *args, **kwargs):
+        claim, checkpoint = claim_shared(service, *args, **kwargs)
+        if checkpoint is not None:
+            checkpoints.append(claim.turn.turn_id)
+        return claim, checkpoint
+
+    monkeypatch.setattr(AgentConversationService, "claim_shared_opening", record_shared_claim)
     if attachment == "source_with_graph_available":
         monkeypatch.setattr(native_graph_reads, "prepare_query", forbidden)
     case = _fresh_case(
@@ -5015,6 +5025,8 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
         message="Discuss the attached reference using only this draft and the attached evidence.",
     )
     assert case.response.status_code == 200, case.response.text
+    if attachment in {"object", "source_with_graph_available"}:
+        assert checkpoints == [case.turn.turn_id]
     assert len(case.decisions.calls) == 1
     events = case.turn.graph_context_execution.events
     assert not any(event.kind.startswith(("native_retrieval_", "build_section_read_")) for event in events)
