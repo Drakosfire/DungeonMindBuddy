@@ -25,6 +25,7 @@ export interface BuildSourceReaderProps {
   /** Exact accepted workspace-document title. */
   title: string;
   showOutline?: boolean;
+  showTitle?: boolean;
   showSavedMedia?: boolean;
   /** Keep section navigation inside an overlay without changing the workspace URL. */
   localOutline?: boolean;
@@ -59,6 +60,7 @@ function navigationStatusMessage(target: BuildSourceNavigationTarget): string | 
 export function BuildSourceReader({
   title,
   showOutline = true,
+  showTitle = true,
   showSavedMedia = false,
   localOutline = false,
   markdown,
@@ -88,7 +90,7 @@ export function BuildSourceReader({
   return (
     <article ref={readerRef} className="build-source-reader" data-testid="build-source-reader">
       <header className="build-source-reader__header">
-        <h1 className="build-source-reader__title">{title}</h1>
+        {showTitle && <h1 className="build-source-reader__title">{title}</h1>}
         {dirty ? (
           <p
             className="build-source-reader__dirty-warning"

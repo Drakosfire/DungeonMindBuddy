@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
-import { PeekClaim } from '../surfaceInteraction/peekHost';
+import { createPortal } from 'react-dom';
+import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
 import { deferredComponent } from '../ui/deferredComponent';
 import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
@@ -7,14 +8,16 @@ import './documentReference.css';
 
 const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content');
 
-type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number };
+type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number | null };
 export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, load = resolveDocumentReference }: {
   children: ReactNode; worldId: string | null; sourceIdentity: string; enabled?: boolean;
   load?: typeof resolveDocumentReference;
 }) {
   const [history, setHistory] = useState<Entry[]>([]);
+  const [missingPassage, setMissingPassage] = useState<Entry | null>(null);
   const [outcome, setOutcome] = useState<{ entry: Entry; data?: DocumentInspection; error?: string } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
   const pane = useRef<HTMLElement | null>(null);
   const closeButton = useRef<HTMLButtonElement | null>(null);
   const generation = useRef(0);
@@ -25,8 +28,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     generation.current += 1;
     restoreOnClose.current = true;
     setHistory([]); setOutcome(null);
-    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
-    trigger.current = null;
+    dialog.current?.close?.();
   }, []);
   useLayoutEffect(() => {
     generation.current += 1; setHistory([]); setOutcome(null); trigger.current = null;
@@ -38,6 +40,8 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
       if (saved.element.isConnected) { saved.element.scrollTop = saved.top; saved.element.scrollLeft = saved.left; }
     }
     sourceScroll.current = []; restoreOnClose.current = false;
+    if (trigger.current?.isConnected) trigger.current.focus({ preventScroll: true });
+    trigger.current = null;
   }, [active]);
   useEffect(() => {
     if (!active) return;
@@ -52,15 +56,15 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     });
     return () => { generation.current += 1; };
   }, [active, worldId, load]);
-  useEffect(() => {
-    if (!active) return;
-    const escape = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); close(); }
-    };
-    document.addEventListener('keydown', escape, true);
-    return () => document.removeEventListener('keydown', escape, true);
-  }, [active, close]);
-  useLayoutEffect(() => { if (pane.current && outcome?.entry === active) pane.current.scrollTop = active?.scroll ?? 0; }, [outcome, active]);
+  const open = Boolean(active);
+  useLayoutEffect(() => {
+    const element = dialog.current;
+    if (!open || !element) return;
+    if (element.showModal) element.showModal();
+    else element.setAttribute("open", "");
+    closeButton.current?.focus({ preventScroll: true });
+    return () => { if (element.open) element.close?.(); };
+  }, [open]);
   const activate = (event: MouseEvent<HTMLDivElement> | KeyboardEvent<HTMLDivElement>) => {
     if (!enabled || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey
       || ('button' in event && event.button !== 0) || ('key' in event && event.key !== 'Enter')) return;
@@ -78,18 +82,33 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
       }
     }
     const scroll = pane.current?.scrollTop ?? 0;
-    setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll } : item), { ...parsed, scroll: 0 }]);
-    // Focus only on explicit activation, never on asynchronous response arrival.
-    requestAnimationFrame(() => closeButton.current?.focus({ preventScroll: true }));
+    setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll } : item), { ...parsed, scroll: null }]);
   };
   const data = outcome && outcome.entry === active ? outcome.data : undefined;
   const error = outcome && outcome.entry === active ? outcome.error : undefined;
   const restoreBodyScroll = useCallback(() => {
-    if (pane.current && outcome?.entry === active) pane.current.scrollTop = active?.scroll ?? 0;
+    const body = pane.current;
+    if (!body || !active || outcome?.entry !== active) return;
+    body.scrollTop = active.scroll ?? 0;
+    const hint = active.kind === 'document' ? active.target.heading : undefined;
+    if (!hint) return;
+    let id = hint;
+    try { id = decodeURIComponent(hint); } catch { /* An invalid escape cannot match a generated heading. */ }
+    const heading = Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
+      .find(element => (element.id || slugifyHeading(element.textContent ?? '')) === id);
+    setMissingPassage(heading ? null : active);
+    if (!heading || active.scroll !== null) return;
+    body.scrollTop = heading.getBoundingClientRect().top - body.getBoundingClientRect().top
+      - (body.querySelector('header')?.offsetHeight ?? 0);
+    heading.setAttribute('data-reference-target', '');
+    return () => heading.removeAttribute('data-reference-target');
   }, [outcome, active]);
   return <div className="document-reference-capability" onClickCapture={activate} onKeyDownCapture={activate}>
     {children}
-    <PeekClaim kind="document-reference" active={!!active} label="Document reference" onDismiss={close}>
+    {active && createPortal(
+      <dialog ref={dialog} className="document-reference-window" aria-label={data?.title ?? 'Document reference'}
+        onCancel={event => { event.preventDefault(); event.stopPropagation(); close(); }}
+        onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <section ref={pane} className="document-reference" aria-label="Document reference">
         <header>
           {history.length > 1 && <button type="button" onClick={() => { generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
@@ -97,13 +116,14 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
         </header>
         {error ? <p role="alert">{error}</p> : data ? <>
           <h2>{data.title}</h2><p>{data.revisionLabel}. Read only; local drafts are not shown.</p>
-          {active?.kind === 'document' && active.target.heading && <p role="status">Showing the saved document. The link’s section hint is not resolved.</p>}
-          <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll} />
+          {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
+          <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll}
+            buildTitle={active.kind === 'document' && active.target.surface === 'build' ? data.title : undefined} />
           <details><summary>Source details</summary><p>SHA-256: {data.digest}</p></details>
           {active?.kind === 'document' && active.target.registryRevision === undefined && active.target.revisionN === undefined && !active.target.digest
             && <a href={owningDocumentHref(active.target)} target="_blank" rel="noopener noreferrer">Open owning surface in a new tab</a>}
         </> : <p role="status">Opening saved document…</p>}
       </section>
-    </PeekClaim>
+      </dialog>, document.body)}
   </div>;
 }

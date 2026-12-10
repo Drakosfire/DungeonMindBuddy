@@ -48,7 +48,7 @@ describe('one surface document inspection capability',()=>{
       {kind==='markdown'?<MarkdownDocumentReader markdown={source}/>:<ReadOnlyBodyContent content={markdownToTiptapDoc(source).doc.content}/>}
     </DocumentReferenceProvider>));
     const link=screen.getByRole('link',{name:'Edge'});link.focus();fireEvent.keyDown(link,{key:'Enter'});
-    await screen.findByRole('heading',{name:'Saved Edge'}); fireEvent.keyDown(document,{key:'Escape'});
+    await screen.findByRole('heading',{name:'Saved Edge'}); fireEvent(screen.getByRole('dialog'), new Event('cancel', { cancelable: true }));
     expect(link).toHaveFocus();expect(screen.queryByRole('region',{name:'Document reference'})).not.toBeInTheDocument();
   });
   it('keeps nested inspector history without changing source position or projection ownership',async()=>{
@@ -79,6 +79,16 @@ describe('one surface document inspection capability',()=>{
     fireEvent.click(screen.getByRole('link',{name:'Edge'}));await waitFor(()=>expect(load).toHaveBeenCalledTimes(3));
     fireEvent.click(screen.getByRole('button',{name:'Close reference'}));await act(async()=>pending[2](saved));
     expect(screen.queryByRole('heading',{name:'Saved Edge'})).not.toBeInTheDocument();
+  });
+  it('highlights a linked heading in the saved document window', async () => {
+    const load = vi.fn().mockResolvedValue({ ...saved, markdown: '## Safe directions\n\nRead aloud.' });
+    render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="play-run" load={load}>
+      <a data-document-reference href={href() + '#safe-directions'}>Read safe directions</a>
+    </DocumentReferenceProvider>));
+    fireEvent.click(screen.getByRole('link', { name: 'Read safe directions' }));
+    const passage = await within(screen.getByRole('dialog')).findByRole('heading', { name: 'Safe directions' });
+    expect(passage).toHaveAttribute('data-reference-target');
+    expect(screen.queryByText('The linked passage could not be found')).not.toBeInTheDocument();
   });
   it('shows invalid local references instead of falling through to new-tab navigation',async()=>{
     const load=vi.fn();const open=vi.spyOn(window,'open').mockReturnValue(null);

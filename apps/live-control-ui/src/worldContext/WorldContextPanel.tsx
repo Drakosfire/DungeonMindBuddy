@@ -3,7 +3,7 @@ import type { JSONContent } from "@tiptap/core";
 import { SurfaceContextAction } from "../surfaceInteraction/contextHost";
 import { ReadOnlyBodyContent } from "../markdownReader/ReadOnlyBodyContent";
 import { buildPageTitleKey, loadMatchingBuildPages, type MatchingBuildPage } from "../graphLens/matchingBuildPages";
-import { SavedBuildReferenceDialog } from "./SavedBuildReferenceDialog";
+import { owningDocumentHref } from "../documentReference/documentReference";
 import { worldContextMaterial } from "./worldContextMedia";
 import { WORLD_CONTEXT_ROLES, type WorldContextReference } from "./worldContextReferences";
 import "./worldContextPanel.css";
@@ -26,11 +26,6 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     scope: string;
     matches: ReadonlyMap<string, MatchingBuildPage | null>;
   }>();
-  const [pagePreview, setPagePreview] = useState<{
-    scope: string;
-    page: MatchingBuildPage;
-    trigger: HTMLButtonElement;
-  }>();
   const inventoryScope = worldId && matchingPageScope && references.length > 0
     ? JSON.stringify([worldId, matchingPageScope])
     : null;
@@ -45,9 +40,6 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
     }).catch(() => undefined);
     return () => abort.abort();
   }, [inventoryScope, worldId]);
-  useEffect(() => {
-    setPagePreview(preview => preview?.scope === inventoryScope ? preview : undefined);
-  }, [inventoryScope]);
   const { maps, sources } = worldContextMaterial(content ?? []);
   return (
     <aside className="world-context-panel" aria-label={title}>
@@ -66,11 +58,12 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
               return <li key={entry.nodeId}>
                 <SurfaceContextAction aria-label={`Open ${entry.label} in the World viewer`}
                   onClick={event => onOpen(entry.nodeId, event.currentTarget)}>{entry.label}</SurfaceContextAction>
-                {page && inventoryScope && <SurfaceContextAction aria-label={`Read matching Build page: ${page.title}`}
-                  title={`Read matching Build page: ${page.title}`}
-                  onClick={event => setPagePreview({ scope: inventoryScope, page, trigger: event.currentTarget })}>
+                {page && worldId && <a data-document-reference className="world-context-panel__document"
+                  href={owningDocumentHref({ surface: "build", worldId, documentId: page.id })}
+                  aria-label={`Read matching Build page: ${page.title}`}
+                  title={`Read matching Build page: ${page.title}`}>
                   <span aria-hidden="true">📖</span>
-                </SurfaceContextAction>}
+                </a>}
                 {onRemove && entry.explicit && <SurfaceContextAction aria-label={`Remove ${entry.label} from ${role.toLowerCase()}`}
                   onClick={() => onRemove(entry)}>×</SurfaceContextAction>}
               </li>;
@@ -90,12 +83,6 @@ export function WorldContextPanel({ title, references, onOpen, onRemove, control
       </details>}
       {!references.length && !maps.length && !sources.length && <p>No World references yet.</p>}
       {children}
-      {pagePreview && worldId && pagePreview.scope === inventoryScope &&
-        <SavedBuildReferenceDialog key={pagePreview.page.id} page={pagePreview.page} worldId={worldId}
-          onClose={() => {
-            pagePreview.trigger.focus({ preventScroll: true });
-            setPagePreview(undefined);
-          }} />}
     </aside>
   );
 }

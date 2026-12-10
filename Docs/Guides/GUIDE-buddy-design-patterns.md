@@ -109,9 +109,11 @@ resolve it before implementing the shared interaction.
   object from its own row in one dialog that stays open as it loads. Use a
   document link for a confirmed page target. Label a same-title match as a
   matching page and offer it only when it is unique in the active World.
-  In Play's scene context, give the matching page its own book button beside the
-  Graph reference. Read the committed Build page in a dialog so closing it
-  returns focus to the scene's reference.
+  In Adventure's scene context, put the matching page's book link beside the
+  Graph reference. Open the committed page in the shared document dialog. Keep
+  the scene mounted underneath and return focus and scroll on close. Use the
+  full viewport at narrow widths. Scroll to a linked heading once its body has
+  rendered, and report a missing heading in the dialog.
   Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.
