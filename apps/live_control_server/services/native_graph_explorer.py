@@ -293,27 +293,23 @@ def _node_kind(terms: set[str]) -> str:
     return "object"
 
 
-def _safe_graph_from_catalogue(
-    bound: dict[str, Any], catalogue: dict[str, Any], profile: Any
+def _project_graph(
+    bound: dict[str, Any], scope: InspectionPin, listing, assertions, profile: Any
 ) -> dict[str, Any]:
     try:
-        scope = catalogue["scope"]
-        listing = catalogue["catalogue"]
-        assertions = catalogue["assertions"]
-        revision_id = scope["revision_id"]
-        native_world_id = scope["native_world_id"]
-        digest = listing["identity"]["graph_payload_sha256"]
-        listed_entities = listing["entities"]
-        complete = listing["completeness"]["status"] == "complete"
+        revision_id = scope.revision_id
+        native_world_id = scope.native_world_id
+        digest = listing.identity.graph_payload_sha256
+        complete = listing.completeness.status == "complete"
         if (
-            scope["managed_world_id"] != bound["managed_world_id"]
+            scope.managed_world_id != bound["managed_world_id"]
             or native_world_id != bound["native_world_id"]
-            or scope["binding_version"] != bound["binding_version"]
-            or listing["identity"]["space_id"] != native_world_id
-            or listing["identity"]["revision_id"] != revision_id
+            or scope.binding_version != bound["binding_version"]
+            or listing.identity.space_id != native_world_id
+            or listing.identity.revision_id != revision_id
         ):
             raise ValueError("catalogue identity changed")
-    except (KeyError, TypeError, ValueError):
+    except (KeyError, TypeError, ValueError, AttributeError):
         raise NativeGraphExplorerError(
             "native_graph_integrity_failure",
             "The native Graph catalogue could not be verified at its pinned revision.",
@@ -326,31 +322,31 @@ def _safe_graph_from_catalogue(
         edge_rows: list[dict[str, str]] = []
         all_assertion_ids: set[str] = set()
         represented_assertion_ids: set[str] = set()
-        entity_ids = {row["entity_id"] for row in listed_entities}
+        entity_ids = {row.entity_id for row in listing.entities}
         for row in assertions:
-            assertion_id = row["assertion_id"]
-            subject = row["subject_entity_id"]
-            predicate = row["predicate"]
-            value = row["value"]
+            assertion_id = row.assertion_id
+            subject = row.subject_entity_id
+            predicate = row.predicate
+            value = row.value
             if not isinstance(assertion_id, str) or not isinstance(subject, str):
                 raise ValueError("invalid admitted assertion")
             all_assertion_ids.add(assertion_id)
-            if predicate == "dnd5e:name" and value.get("kind") == "literal":
-                literal = value.get("value")
+            if predicate == "dnd5e:name" and value.kind == "literal":
+                literal = value.value
                 if isinstance(literal, str):
                     name_values.setdefault(subject, {}).setdefault(
                         assertion_id, set()
                     ).add(literal)
             elif (
-                predicate == "dnd5e:classification" and value.get("kind") == "term_ref"
+                predicate == "dnd5e:classification" and value.kind == "term_ref"
             ):
-                term = value.get("term")
+                term = value.term
                 if isinstance(term, str):
                     class_terms.setdefault(subject, {}).setdefault(
                         assertion_id, set()
                     ).add(term)
-            elif value.get("kind") == "entity_ref":
-                target = value.get("entity_id")
+            elif value.kind == "entity_ref":
+                target = value.entity_id
                 if (
                     subject in entity_ids
                     and target in entity_ids
@@ -494,8 +490,11 @@ def _graph_envelope(
                 revision_id=revision_id,
             )
         )
-        catalogue, profile = native_graph_inspection.presentation_catalog(scope, principal)
-        graph = _safe_graph_from_catalogue(bound, catalogue, profile)
+        admitted_bound, pin, listing, parsed, profile = native_graph_inspection.presentation_records(scope, principal)
+        if native.binding(pin.managed_world_id) != admitted_bound:
+            raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
+        assertions = (parsed.get_assertion(identity) for identity in listing.admitted_assertion_ids)
+        graph = _project_graph(bound, pin, listing, assertions, profile)
     except NativeGraphExplorerError:
         raise
     except Exception:
