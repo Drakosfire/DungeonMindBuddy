@@ -58,7 +58,7 @@ describe('source publication lifecycle',()=>{
     const original=editor! as Editor;original.setOptions({editorProps:{handleScrollToSelection:()=>true}});
     act(()=>{original.commands.insertContent('unsaved ');});const before=original.getJSON();
     fireEvent.click(screen.getByRole('link',{name:'Source'}));await waitFor(()=>expect(load).toHaveBeenCalledTimes(1));
-    expect(screen.getByTestId('app-peek-region')).not.toHaveAttribute('hidden');
+    expect(screen.getByRole('dialog')).toHaveAttribute('open');
     expect(screen.getByRole('region',{name:'Document reference'})).toBeInTheDocument();
     expect(screen.getByTestId('app-chrome-center')).toContainElement(original.view.dom);
     expect(screen.getByTestId('app-chrome-center')).not.toContainElement(screen.getByTestId('app-chrome-header'));

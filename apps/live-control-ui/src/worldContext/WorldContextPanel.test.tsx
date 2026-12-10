@@ -1,3 +1,5 @@
+import { createHash } from "node:crypto";
+import { DocumentReferenceProvider } from "../documentReference/DocumentReferenceProvider";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { getCommittedPageSnapshot, listWorkspacePageInventory } from "../api/liveApi";
@@ -12,7 +14,7 @@ vi.mock("../media/useSavedMediaImage", () => ({
   useSavedMediaImage: () => ({ url: "https://example.test/warehouse-map.png" }),
 }));
 
-it.each([false, true])("reads only an unambiguous committed page after reopening the match check (duplicate: %s)", async duplicate => {
+it.each([false, true])("reads only an unambiguous committed page without fetching inventory again (duplicate: %s)", async duplicate => {
   const dialogPrototype = HTMLDialogElement.prototype;
   const methods = {
     showModal(this: HTMLDialogElement) { this.setAttribute("open", ""); },
@@ -28,46 +30,47 @@ it.each([false, true])("reads only an unambiguous committed page after reopening
   }
   try {
     const record = {
-      document_id: "exchange-page", title: "Tower Salvage Exchange", world_id: "edge",
+      document_id: "11111111-1111-4111-8111-111111111112", revision: 1, title: "Tower Salvage Exchange", world_id: "edge",
       kind: "worldbuilding_source", status: "active", content_status: "committed",
     } as Awaited<ReturnType<typeof getCommittedPageSnapshot>>["record"];
     const inventory = {
       schema_version: "dmb_workspace_document_registry_v1" as const,
-      records: [record, { ...record, document_id: "exchange-draft", content_status: "draft" }],
+      records: [record, { ...record, document_id: "exchange-other", content_status: duplicate ? "committed" : "draft" }],
       campaign_tags: null,
       next_before_updated_at: null,
       next_before_document_id: null,
     } satisfies Awaited<ReturnType<typeof listWorkspacePageInventory>>;
+    vi.clearAllMocks();
     vi.mocked(listWorkspacePageInventory).mockResolvedValue(inventory);
+    const markdown = "## Entrance\n\n## Inventory\n\nSaved prism.\n\n![Warehouse map](dmb-media:11111111-1111-4111-8111-111111111111)\n\n## Warehouse";
     vi.mocked(getCommittedPageSnapshot).mockResolvedValue({
       schema_version: "dmb_workspace_document_snapshot_v1",
       record,
-      committed_markdown: "## Entrance\n\n## Inventory\n\nSaved prism.\n\n![Warehouse map](dmb-media:11111111-1111-4111-8111-111111111111)\n\n## Warehouse",
-      markdown: "Unsaved workshop notes.",
-      content_sha256: "a".repeat(64),
+      committed_markdown: markdown,
+      markdown,
+      content_sha256: createHash("sha256").update(markdown).digest("hex"),
       file_fingerprint: "present",
       file_exists: true,
       loaded_revision: 1,
     });
     const openGraph = vi.fn();
-    const sceneView = (sceneId: string) => <main aria-label="Current scene">
+    const sceneView = (sceneId: string) => <DocumentReferenceProvider worldId="edge" sourceIdentity={sceneId}><main aria-label="Current scene">
       <WorldContextPanel title="Scene context" worldId="edge" matchingPageScope={sceneId} onOpen={openGraph}
         references={[{ label: record.title, nodeId: "exchange-node", role: "Location", explicit: true }]} />
-    </main>;
+    </main></DocumentReferenceProvider>;
     const { rerender } = render(sceneView("exchange-scene"));
     const scene = screen.getByRole("main");
-    const readPage = await within(scene).findByRole("button", { name: /Read matching Build page/ });
     if (duplicate) {
-      vi.mocked(listWorkspacePageInventory).mockResolvedValueOnce({ ...inventory,
-        records: [record, { ...record, document_id: "duplicate-exchange" }],
-      });
+      await act(async () => {});
+      expect(within(scene).queryByRole("link", { name: /Read matching Build page/ })).not.toBeInTheDocument();
+      expect(getCommittedPageSnapshot).not.toHaveBeenCalled();
+      return;
     }
+    const readPage = await within(scene).findByRole("link", { name: /Read matching Build page/ });
     fireEvent.click(readPage);
     const dialog = await screen.findByRole("dialog", { name: record.title });
-    if (duplicate) {
-      expect(await within(dialog).findByRole("alert")).toHaveTextContent("could not be opened");
-      expect(within(dialog).queryByText("Saved prism.")).not.toBeInTheDocument();
-    } else {
+    expect(listWorkspacePageInventory).toHaveBeenCalledTimes(1);
+    {
       expect(await within(dialog).findByText("Saved prism.")).toBeVisible();
       expect(within(dialog).getByRole("img", { name: "Warehouse map" })).toBeVisible();
       const url = window.location.href;
@@ -79,11 +82,11 @@ it.each([false, true])("reads only an unambiguous committed page after reopening
     expect(within(dialog).queryByText("Unsaved workshop notes.")).not.toBeInTheDocument();
     expect(getCommittedPageSnapshot).toHaveBeenCalledWith(record.document_id);
     expect(openGraph).not.toHaveBeenCalled();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Close Build page" }));
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close reference" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("main")).toBe(scene);
     expect(readPage).toHaveFocus();
-    if (!duplicate) {
+    {
       fireEvent.click(readPage);
       expect(await screen.findByRole("dialog")).toBeVisible();
       await act(async () => { rerender(sceneView("bath-house")); });

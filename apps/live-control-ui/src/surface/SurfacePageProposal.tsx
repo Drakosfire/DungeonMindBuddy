@@ -73,6 +73,7 @@ export function SurfacePageProposal({editor,position,editorJson,children,onStale
     const dom=editor.view.dom;
     dom.classList.add('is-suggestion-placement-target');
     const cancel=(event:KeyboardEvent)=>{
+      if (event.target instanceof Element && event.target.closest("dialog:modal")) return;
       if(event.key==='Escape'){event.preventDefault();setPlacing(false);}
       if(event.key==='Enter'&&document.activeElement===dom&&editor.state.selection.empty){
         event.preventDefault();event.stopImmediatePropagation();setPlacing(false);

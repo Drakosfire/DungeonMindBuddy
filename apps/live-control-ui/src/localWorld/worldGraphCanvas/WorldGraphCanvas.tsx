@@ -943,6 +943,7 @@ export function WorldGraphCanvas({
   useLayoutEffect(() => {
     if (!palette) return;
     const onGlobalKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog:modal")) return;
       if (event.key !== "Escape") return;
       setPalette(null);
       setPaletteScreen(null);

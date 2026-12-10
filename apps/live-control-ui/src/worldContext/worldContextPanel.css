@@ -42,11 +42,6 @@
   min-width: 0;
 }
 .world-context-panel__group li button { overflow-wrap: anywhere; }
-.saved-build-reference-dialog { inline-size: min(54rem, calc(100vw - 1rem)); }
-.saved-build-reference-dialog > header { justify-content: space-between; }
-.saved-build-reference-dialog > header > button { min-inline-size: 2rem; min-block-size: 2rem; }
-.saved-build-reference-dialog .build-source-reader__header { display: none; }
-.saved-build-reference-dialog .markdown-reader-image { max-inline-size: 100%; }
 .world-context-panel__picker {
   margin-top: .5rem;
   border-top: 1px solid var(--ui-border, #526178);
@@ -91,3 +86,4 @@
 .party-locations__controls label { display: grid; gap: .2rem; }
 .party-locations__controls select { min-width: 0; width: 100%; }
 .party-locations__links { display: flex; flex-wrap: wrap; gap: .25rem; }
+.world-context-panel__document { display: inline-flex; align-items: center; justify-content: center; min-inline-size: 2rem; min-block-size: 2rem; }

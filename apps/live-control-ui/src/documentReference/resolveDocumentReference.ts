@@ -1,4 +1,4 @@
-import { getWorkspaceDocumentSnapshot, getWorldOwnedPlanCommittedRevision } from '../api/liveApi';
+import { getCommittedPageSnapshot, getWorldOwnedPlanCommittedRevision } from '../api/liveApi';
 import type { DocumentReference } from './documentReference';
 
 export interface DocumentInspection {
@@ -8,7 +8,7 @@ export interface DocumentInspection {
   revisionLabel: string;
 }
 export const documentReferenceReads = {
-  build: getWorkspaceDocumentSnapshot,
+  build: getCommittedPageSnapshot,
   plan: getWorldOwnedPlanCommittedRevision,
 };
 export async function resolveDocumentReference(target: DocumentReference, worldId: string,
