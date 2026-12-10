@@ -30,8 +30,10 @@ explains capture, offline reporting and independent assessment.
 
 Run `python -m evals.buddy_benchmark.corpus_questions` to list the sets and counts.
 Provide a suite name to emit the ID and question pairs for the ordinary benchmark
-manifest's `cases` field. The original suites own the expected answers and
-scoring. Keep those evaluator inputs out of the capture manifest.
+manifest's `cases` field. Mixed-action and mixed-audience suites are inventory
+only until they have capture routing that respects those distinctions. Use
+`--source-ids SUITE` for the offline join to the original scoring keys. Keep
+the mapping, expected answers and scoring out of the capture manifest.
 
 | Suite | Cases | Source or action boundary for a comparable run |
 | --- | ---: | --- |
