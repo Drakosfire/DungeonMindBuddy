@@ -140,7 +140,7 @@ def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
     stale_move = spec.get("image_move_stale_destination", False)
     if type(stale_move) is not bool or (stale_move and move_digest is None):
         raise ValueError("Stale image move requires an exact mounted editor digest")
-    if work_plan is None and move_digest is None and not image_preview and not unsent_draft and not caret and (build_fixture or live_plan) and (
+    if work_plan is None and move_digest is None and not image_preview and not unsent_draft and not caret and not clarification and (build_fixture or live_plan) and (
             not isinstance(spec.get("selection_text"), str) or not spec["selection_text"].strip()
     ):
         raise ValueError("Browser placement fixture requires exact selected text")
