@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
-import { getNativeGraphAccessGeneration } from '../api/liveApi';
+import { getNativeGraphAccessGeneration, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from '../api/liveApi';
 import { createDocumentInspectionCache } from './documentInspectionCache';
 import { SurfaceWorldPicker } from '../shared/SurfaceWorldPicker';
 import { DocumentImageContext, type DocumentImage } from './documentImageContext';
@@ -27,7 +27,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const effectiveWorldId = worldId ?? searchWorld?.id ?? null;
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<Entry[]>([]);
-  const [media, setMedia] = useState<{ entry: Entry; image: DocumentImage; trigger: HTMLElement; scroll: number; failed?: boolean }>();
+  const [media, setMedia] = useState<{ entry: Entry; image: DocumentImage; trigger: HTMLElement; scroll: number; accessGeneration: number; failed?: boolean }>();
   const mediaReturn = useRef<{ trigger: HTMLElement; scroll: number } | null>(null);
   const [missingPassage, setMissingPassage] = useState<Entry | null>(null);
   const [outcome, setOutcome] = useState<{ entry: Entry; data?: DocumentInspection; error?: string } | null>(null);
@@ -57,10 +57,22 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     window.addEventListener('buddy:document-saved', invalidate);
     return () => window.removeEventListener('buddy:document-saved', invalidate);
   }, [cache, active]);
-  const inspected = media?.entry === active ? media : undefined;
+  const inspected = media?.entry === active && media?.accessGeneration === getNativeGraphAccessGeneration()
+    && outcome?.entry === active && outcome?.data ? media : undefined;
+  useEffect(() => {
+    const retire = () => {
+      generation.current += 1;
+      setMedia(undefined);
+      setOutcome(null);
+      setRefresh(value => value + 1);
+    };
+    window.addEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, retire);
+    return () => window.removeEventListener(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, retire);
+  }, []);
   const openMedia = useCallback((image: DocumentImage, trigger: HTMLElement) => {
     if (!active) return;
-    setMedia({ entry: active, image, trigger, scroll: pane.current?.scrollTop ?? 0 });
+    setMedia({ entry: active, image, trigger, scroll: pane.current?.scrollTop ?? 0,
+      accessGeneration: getNativeGraphAccessGeneration() });
     closeButton.current?.focus({ preventScroll: true });
   }, [active]);
   const backFromMedia = () => {

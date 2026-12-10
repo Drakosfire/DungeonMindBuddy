@@ -53,7 +53,7 @@ export function DocumentImageInspector({ src, alt, onUnavailable }: {
       }}
       onLostPointerCapture={() => { drag.current = null; }}>
       <img src={src} alt={alt} draggable={false} onError={onUnavailable}
-        style={{ width: `${zoomLevels[level] * 100}%` }} />
+        style={{ width: `${zoomLevels[level] * 100}%`, maxBlockSize: `${zoomLevels[level] * 65}dvh` }} />
     </div>
   </div>;
 }

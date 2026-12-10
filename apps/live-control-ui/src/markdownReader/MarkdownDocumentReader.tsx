@@ -458,7 +458,7 @@ function renderNode(node: RootContent | Content | PhrasingContent, ctx: RenderCo
       const first = node.children[0];
       if (ctx.statblockWorldId && node.children.length === 1 && first?.type === "link") {
         const target = admittedSavedStatblockTarget(first.url);
-        if (target) return <InlineSavedStatblock key={key} target={target} worldId={ctx.statblockWorldId}
+        if (target) return <InlineSavedStatblock key={`${key}:${first.url}`} target={target} worldId={ctx.statblockWorldId}
           label={first.children.map(child => "value" in child ? child.value : "").join("") || "Saved statblock"} />;
       }
       const highlight = highlightClass(key, ctx);

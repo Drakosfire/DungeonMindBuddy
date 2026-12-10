@@ -29,4 +29,5 @@
   display: block;
   max-inline-size: none;
   block-size: auto;
+  object-fit: contain;
 }

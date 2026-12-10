@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { DocumentReferenceProvider } from "../documentReference/DocumentReferenceProvider";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { getCommittedPageSnapshot, listWorkspacePageInventory } from "../api/liveApi";
+import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
 import { WorldContextPanel } from "./WorldContextPanel";
 
 vi.mock("../api/liveApi", async original => ({
@@ -80,6 +80,9 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
       expect(within(dialog).getByRole("button", { name: /Back to document/ })).toBeVisible();
       fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
       expect(within(dialog).getByRole("status", { name: "Image zoom" })).toHaveTextContent("150%");
+      const viewport = within(dialog).getByRole("region", { name: /Inspect image: Warehouse map/ });
+      fireEvent.keyDown(viewport, { key: "ArrowRight" });
+      expect(viewport.scrollLeft).toBe(80);
       fireEvent.click(within(dialog).getByRole("button", { name: "Reset view" }));
       expect(within(dialog).getByRole("status", { name: "Image zoom" })).toHaveTextContent("100%");
       fireEvent.click(within(dialog).getByRole("button", { name: /Back to document/ }));
@@ -94,6 +97,11 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
     expect(within(dialog).queryByText("Unsaved workshop notes.")).not.toBeInTheDocument();
     expect(getCommittedPageSnapshot).toHaveBeenCalledWith(record.document_id);
     expect(openGraph).not.toHaveBeenCalled();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Inspect image: Warehouse map" }));
+    vi.mocked(getCommittedPageSnapshot).mockRejectedValueOnce(new Error("Access ended"));
+    fireEvent(window, new Event(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent("Access ended");
+    expect(within(dialog).queryByRole("img")).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Close reference" }));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.getByRole("main")).toBe(scene);
