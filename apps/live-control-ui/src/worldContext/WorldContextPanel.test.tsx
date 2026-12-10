@@ -73,6 +73,18 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
     {
       expect(await within(dialog).findByText("Saved prism.")).toBeVisible();
       expect(within(dialog).getByRole("img", { name: "Warehouse map" })).toBeVisible();
+      const inspect = within(dialog).getByRole("button", { name: "Inspect image: Warehouse map" });
+      const pane = within(dialog).getByRole("region", { name: "Document reference" });
+      pane.scrollTop = 94;
+      fireEvent.click(inspect);
+      expect(within(dialog).getByRole("button", { name: /Back to document/ })).toBeVisible();
+      fireEvent.click(within(dialog).getByRole("button", { name: "Zoom in" }));
+      expect(within(dialog).getByRole("status", { name: "Image zoom" })).toHaveTextContent("150%");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Reset view" }));
+      expect(within(dialog).getByRole("status", { name: "Image zoom" })).toHaveTextContent("100%");
+      fireEvent.click(within(dialog).getByRole("button", { name: /Back to document/ }));
+      expect(inspect).toHaveFocus();
+      expect(pane.scrollTop).toBe(94);
       const url = window.location.href;
       fireEvent.click(within(dialog).getByText(/On this page/));
       fireEvent.click(within(dialog).getByRole("link", { name: "Inventory" }));

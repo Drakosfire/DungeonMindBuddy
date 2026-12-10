@@ -86,10 +86,12 @@ function subscribePendingImage(assetId: string, generation: number) {
 }
 
 /** Resolve an owner-readable asset; occurrences persist only its UUID reference. */
-export function useSavedMediaImage(assetId: string) {
+export function useSavedMediaImage(assetId: string, enabled = true) {
+  const [attempt, setAttempt] = useState(0);
   const generation = useSyncExternalStore(subscribeAccess, getNativeGraphAccessGeneration);
   const [result, setResult] = useState({ assetId, generation, url: null as string | null, status: "Loading image…" });
   useEffect(() => {
+    if (!enabled) return;
     const abort = new AbortController();
     let objectUrl: string | undefined;
     const current = () => !abort.signal.aborted && generation === getNativeGraphAccessGeneration();
@@ -110,11 +112,11 @@ export function useSavedMediaImage(assetId: string) {
       pending.release();
       if (objectUrl) URL.revokeObjectURL(objectUrl);
     };
-  }, [assetId, generation]);
+  }, [assetId, generation, enabled, attempt]);
   // Never present a previous asset or authenticated owner's private URL.
   const current = result.assetId === assetId && result.generation === generation
     ? result : { url: null, status: "Loading image…" };
-  return { ...current, onError: () => {
+  return { ...current, retry: () => setAttempt(value => value + 1), onError: () => {
     if (generation === getNativeGraphAccessGeneration()) setResult({ assetId, generation, url: null, status: "Image unavailable" });
   } };
 }
