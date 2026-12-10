@@ -23,6 +23,8 @@ Direct Graph HTTP reads authenticate the GM once per request, including complete
 
 For selected Graph objects and search results, verify [shared support and capped anchor order](../tests/test_native_graph_inspection.py) with one supporter-index build per projection. Reviewed observations use the [first readable emitted anchor](../tests/test_reviewed_source_search_matches.py).
 
+When inspecting a selected Graph entity, require one complete entity lookup and zero catalog listings. An admitted incoming relationship qualifies its endpoint. Isolated, hidden and missing entities retain the same public unavailable response; a stale World binding is refused before the lookup. [Pinned inspection checks](../tests/test_native_graph_inspection.py)
+
 The [bounded recap geometry check](../tests/test_native_corpus_source_access.py) exercises the shared lexical producer. Verify that recap frontmatter has no match, heading-free passages reopen by exact UTF-8 extent, and a played passage following planning prose has its own handle. Score a citation against the selector on its producing catalog.
 
 The [attached recap check](../tests/test_native_authored_source_references.py) verifies the exact published span selected by the person. Refuse a whole recap and a changed selector before text transfer, charge the attempt allowance, and reopen the committed span in its original revision.
