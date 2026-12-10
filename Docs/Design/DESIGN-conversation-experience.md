@@ -6,6 +6,8 @@ This companion to the [surface interaction architecture](ARCHITECTURE-surface-in
 
 The [conversation goals](GOALS-conversation-experience.md) and [delivery roadmap](../Roadmaps/ROADMAP-conversation-experience.md) govern conversation improvements. Graph crawl design and implementation belong to a separate owner. Its behavior below provides integration context.
 
+The [unified World conversation interface specification](DESIGN-unified-world-conversation.md) defines the replacement controller, saved-turn contract and single-cutover implementation sequence.
+
 ## Where the conversation belongs
 
 The composer has one primary Send action. The surface supplies the active work object and authorized context. A question yields an answer. When a request leads to a proposed document change, the GM can inspect the target and review the change before applying it. A conversational preview has no authority to apply an edit. A placement change between side, bottom, and floating docks changes where the GM reads the exchange. The World, conversation, and originating work object still identify what the exchange concerns.
