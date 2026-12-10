@@ -1413,13 +1413,8 @@ def test_shared_evidence_resolves_native_target_kinds(inspection, monkeypatch):
         assert opened.status_code == 200, opened.text
 
 
-def test_shared_search_preserves_admitted_seed_under_node_bound(inspection, monkeypatch):
-    from apps.live_control_server.routes import world_graph_retrieval as routes
-
-    monkeypatch.delenv("DMB_NATIVE_SEARCH_WORLD", raising=False)
-    from apps.live_control_server.services import world_graph_retrieval as classic
-    monkeypatch.setattr(classic, "search_campaign_graph", lambda _: pytest.fail("classic search fallback"))
-    inspection.app.include_router(routes.router)
+@pytest.fixture
+def search_reader_batches(monkeypatch):
     from dungeonmind.application.vnext import EntityReadService
 
     complete_batches = []
@@ -1433,6 +1428,17 @@ def test_shared_search_preserves_admitted_seed_under_node_bound(inspection, monk
 
     for name, calls in (("get_complete_entities", complete_batches), ("get_entities", subject_batches)):
         monkeypatch.setattr(EntityReadService, name, record_batches(getattr(EntityReadService, name), calls))
+    return complete_batches, subject_batches
+
+
+def test_shared_search_preserves_admitted_seed_under_node_bound(inspection, monkeypatch, search_reader_batches):
+    from apps.live_control_server.routes import world_graph_retrieval as routes
+
+    monkeypatch.delenv("DMB_NATIVE_SEARCH_WORLD", raising=False)
+    from apps.live_control_server.services import world_graph_retrieval as classic
+    monkeypatch.setattr(classic, "search_campaign_graph", lambda _: pytest.fail("classic search fallback"))
+    inspection.app.include_router(routes.router)
+    complete_batches, subject_batches = search_reader_batches
     seeds = sorted(inspection.objects[key] for key in ("object:0", "object:1"))
     path = "/api/live/world-graph/retrieval/search"
     payload = {
@@ -1494,7 +1500,7 @@ def test_shared_search_preserves_admitted_seed_under_node_bound(inspection, monk
     assert result["coverage"]["missingSeedNodeIds"] == [inspection.objects["object:1"]]
 
 
-def test_batched_search_keeps_incoming_edges_and_pins_at_the_node_cap(inspection):
+def test_batched_search_keeps_incoming_edges_and_pins_at_the_node_cap(inspection, search_reader_batches):
     from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from graph_memory.retrieval.models import WorldGraphSearchRequest
 
@@ -1511,6 +1517,10 @@ def test_batched_search_keeps_incoming_edges_and_pins_at_the_node_cap(inspection
     result = search.result
     assert len(result.nodes) == 4
     assert result.matched_node_ids == [node.node_id for node in result.nodes]
+    complete_batches, subject_batches = search_reader_batches
+    assert complete_batches == [request.seed_node_ids, result.matched_node_ids[1:]]
+    assert set(complete_batches[0]).isdisjoint(complete_batches[1])
+    assert subject_batches == [result.matched_node_ids]
     assert result.nodes[0].node_id == endpoint
     assert not result.nodes[0].evidence_ref_ids  # The endpoint has no subject assertions.
     assert result.coverage.missing_seed_node_ids == sorted([hidden, "ent:missing"])
@@ -1523,9 +1533,13 @@ def test_batched_search_keeps_incoming_edges_and_pins_at_the_node_cap(inspection
     assert pin.evidence_ref_id == x.lane.support_ids["first"]
     assert pin.graph_revision == result.snapshot.revision_id
 
+    complete_batches.clear()
+    subject_batches.clear()
     navigation = service.plan_subject_search(request.model_copy(update={
         "seed_node_ids": [], "revision_pin": result.snapshot.revision_id,
     }), principal)
+    assert complete_batches == []
+    assert subject_batches == [navigation.matched_node_ids]
     assert len(navigation.nodes) == 4
     assert all(node.label.startswith("Object ") for node in navigation.nodes)
     assert not navigation.source_anchors
