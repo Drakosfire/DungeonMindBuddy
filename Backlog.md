@@ -406,6 +406,16 @@ a prototype is not a new durable authority.
 
 **Surfaces when:** Saved conversation loading, history display, or recovery work begins.
 
+## [IDEA] Review and revamp Buddy’s Context system — captured 2026-12-10
+
+**Context:** In Build, attached context shows up as text at the bottom of the document. It is visible once you scroll there, but it is easy to miss while reading or editing.
+
+**Action:** Audit how users discover, add, inspect, and remove saved references across Build and Adventure Prep and Run. Check which references belong to the document, plan, scene, session, or conversation, and which ones Buddy actually uses. Draft the shared interaction and agree on placement, default visibility, and narrow-screen behavior before implementing. Include the [reference roles and scope finding](#idea-clarify-world-reference-roles-and-scope--captured-2026-12-06) and follow the [shared control placement guidance](Docs/Guides/GUIDE-buddy-design-patterns.md#shared-control-placement).
+
+**Design acceptance:** In a populated workspace, users can see what is attached and where it applies, open a reference, and add one through on-demand search. Review desktop and narrow layouts with the conversation open. Keep the document or scene usable, and verify that saved attachments reopen with the intended scope.
+
+**Surfaces when:** Build document context, Adventure reference controls, or shared Context design work begins.
+
 ## [IDEA] Clarify World reference roles and scope — captured 2026-12-06
 
 **Context:** A first-use reviewer attached a creature with inline search in Plan and Play. They initially read Show under and Location as object categories, and could not tell from the Play heading whether the attachment belonged to the current scene or the session copy.
