@@ -20,14 +20,22 @@ SOURCES = {
     "c2s24-projection": "graph_memory_layer/examples/session_24_manual_projection_dogfood/session_24_projection_questions.json",
     "breadcrumbs-c2s20": f"{BREADCRUMB_GOLD}/breadcrumb_query_natural_v1.json",
 }
-INVENTORY_ONLY = {"c2s23-prep", "mirathorn-worldbuilding"}
+SUBSETS = {
+    "mirathorn-worldbuilding-gm": "mirathorn-worldbuilding",
+    "c2s23-prep-read-only": "c2s23-prep",
+    "c2s24-projection-retrieval": "c2s24-projection",
+}
+INVENTORY_ONLY = set(SUBSETS.values())
+C2S23_READ_ACTIONS = {"timeline_read", "manual_corpus_read"}
+C2S24_INTERACTIVE_INTENTS = {"projection_chip_node_view", "proposed_write_review", "review_friction"}
 
 for session in (1, 2, 3, 13):
     SOURCES[f"breadcrumbs-c1s{session}"] = f"{BREADCRUMB_GOLD}/breadcrumb_query_natural_c1s{session}_v1.json"
 
 
 def _questions(suite):
-    source = EVALS / SOURCES[suite]
+    owner = SUBSETS.get(suite, suite)
+    source = EVALS / SOURCES[owner]
     if suite == "longmont-c1-qa":
         text = source.read_text()
         prompts = []
@@ -58,14 +66,21 @@ def _questions(suite):
             rows = data["scenarios"]
         else:
             rows = data["questions"]
-        id_key = "question_id" if suite in {"c1s4-prep", "c2s24-projection"} else "id"
-        question_key = "prompt" if suite == "mirathorn-worldbuilding" else "question"
+        if suite == "mirathorn-worldbuilding-gm":
+            rows = [row for row in rows if row["audience"] == "gm"]
+        elif suite == "c2s23-prep-read-only":
+            rows = [row for row in rows if set(row["expected_artifact_actions"]) <= C2S23_READ_ACTIONS]
+        elif suite == "c2s24-projection-retrieval":
+            rows = [row for row in rows if row["intent"] not in C2S24_INTERACTIVE_INTENTS]
+        id_key = "question_id" if owner in {"c1s4-prep", "c2s24-projection"} else "id"
+        question_key = "prompt" if owner == "mirathorn-worldbuilding" else "question"
         prompts = [(row[id_key], row[question_key]) for row in rows]
     return prompts
 
 
 def _identified_questions(suite):
-    rows = [(suite + "-" + source_id.replace(":", "-"), source_id, question)
+    owner = SUBSETS.get(suite, suite)
+    rows = [(owner + "-" + source_id.replace(":", "-"), source_id, question)
             for source_id, question in _questions(suite)]
     case_ids = [case_id for case_id, _, _ in rows]
     if not case_ids or len(set(case_ids)) != len(case_ids):
@@ -89,7 +104,8 @@ def source_ids_for(suite):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("suite", nargs="?", choices=SOURCES, help="Suite to project. Omit to list suite sizes.")
+    suites = SOURCES.keys() | SUBSETS.keys()
+    parser.add_argument("suite", nargs="?", choices=sorted(suites), help="Suite to project. Omit to list suite sizes.")
     parser.add_argument("--source-ids", action="store_true", help="Emit the offline case-ID mapping for a suite.")
     args = parser.parse_args()
     if args.source_ids:
@@ -103,7 +119,7 @@ def main():
     else:
         data = {
             suite: {"questions": len(_identified_questions(suite)), "prompt_export": suite not in INVENTORY_ONLY}
-            for suite in SOURCES
+            for suite in sorted(suites)
         }
     print(json.dumps(data, indent=2, ensure_ascii=False))
 
