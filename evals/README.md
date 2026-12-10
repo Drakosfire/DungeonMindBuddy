@@ -30,8 +30,8 @@ explains capture, offline reporting and independent assessment.
 
 Run `python -m evals.buddy_benchmark.corpus_questions` to list the sets and counts.
 Provide a suite name to emit the ID and question pairs for the ordinary benchmark
-manifest's `cases` field. Mixed-action and mixed-audience suites are inventory
-only until they have capture routing that respects those distinctions. Use
+manifest's `cases` field. Whole mixed-action and mixed-audience suites are inventory only. Their
+read-only and GM subsets have separate exports. Use
 `--source-ids SUITE` for the offline join to the original scoring keys. Keep
 the mapping, expected answers and scoring out of the capture manifest.
 
@@ -39,12 +39,12 @@ the mapping, expected answers and scoring out of the capture manifest.
 | --- | ---: | --- |
 | Longmont C1 QA | 16 | Campaign 1 recaps through Session 10, with published recap and GM planning authority separated. Use each question's authored session cutoff. |
 | Mirathorn council | 15 | Council-room source and supporting corpus from the evidence retrieval benchmark. |
-| Mirathorn worldbuilding | 10 | Worldbuilding graph and source revisions, with the assigned audience for each case. |
+| Mirathorn worldbuilding | 10 | `mirathorn-worldbuilding-gm` exports 9 GM prompts. The player case needs player-bound capture. |
 | Breadcrumbs C1 Sessions 1–3 and 13, and C2 Session 20 | 81 | Compare against the individual recap windows. The old breadcrumb rankings are diagnostic baselines. |
 | C1S4 Prep | 37 | Campaign 1 Sessions 1–3 and permitted support. Keep Session 4 and evaluator-only controls out of model context. Preserve the three support modes when comparing old results. |
 | C2S23 Hub World | 10 | Recreate the Hub World authority and scope. |
-| C2S23 Prep | 22 | Mixed ingestion, read and authoring workflows. Route read-only cases through ordinary retrieval and run mutation controls on disposable state. |
-| C2S24 projection | 27 | Rebind older manual projection evidence identifiers to current exact source or Graph proofs before scoring. |
+| C2S23 Prep | 22 | `c2s23-prep-read-only` exports 5 read-only and authority prompts. Ingestion and authoring workflows need their owning controls on disposable state. |
+| C2S24 projection | 27 | `c2s24-projection-retrieval` exports 20 prompts. Five Explorer-chip and two review controls need their owning workflows. Rebind old evidence IDs before scoring. |
 
 Question export verifies manifest shape. Live qualification requires the
 [ordinary capture workflow](../Docs/Guides/ordinary-benchmark-workflow.md#ordinary-capture),

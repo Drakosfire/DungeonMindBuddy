@@ -2,12 +2,12 @@ import json
 
 import pytest
 
-from evals.buddy_benchmark.corpus_questions import INVENTORY_ONLY, SOURCES, cases_for, source_ids_for
+from evals.buddy_benchmark.corpus_questions import INVENTORY_ONLY, SOURCES, SUBSETS, cases_for, source_ids_for
 from evals.buddy_benchmark.workflow import load_manifest
 
 
 def test_corpus_suites_project_only_case_ids_and_questions(tmp_path):
-    cases = [case for suite in SOURCES.keys() - INVENTORY_ONLY for case in cases_for(suite)]
+    cases = [case for suite in (SOURCES.keys() - INVENTORY_ONLY) | SUBSETS.keys() for case in cases_for(suite)]
     assert all(set(case) == {"id", "question"} for case in cases)
     path = tmp_path / "cases.json"
     path.write_text(json.dumps({"schema": "dmb_ordinary_benchmark_v1", "cases": cases}))
@@ -39,6 +39,17 @@ def test_mixed_suite_cannot_export_to_one_ordinary_capture(suite):
 
 
 def test_normalized_case_identifier_joins_original_gold_identifier():
-    mapping = source_ids_for("c2s24-projection")
+    mapping = source_ids_for("c2s24-projection-retrieval")
     assert mapping["c2s24-projection-q-s24-opening-state"] == "q:s24-opening-state"
-    assert mapping.keys() == {case["id"] for case in cases_for("c2s24-projection")}
+    assert mapping.keys() == {case["id"] for case in cases_for("c2s24-projection-retrieval")}
+
+def test_export_subsets_have_expected_audience_and_action_boundaries():
+    gm = source_ids_for("mirathorn-worldbuilding-gm")
+    assert len(gm) == 9
+    assert "q_thalia_player_safe_stance" not in gm.values()
+    prep = source_ids_for("c2s23-prep-read-only")
+    assert set(prep.values()) == {"xsession-01", "xsession-03", "npc-03", "auth-02", "auth-04"}
+    projection = source_ids_for("c2s24-projection-retrieval")
+    assert len(projection) == 20
+    assert not any("-chip-" in source_id for source_id in projection.values())
+    assert not {"q:s24-proposed-writes", "q:s24-high-risk"} & set(projection.values())
