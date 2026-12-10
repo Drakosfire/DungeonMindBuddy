@@ -2178,6 +2178,34 @@ def test_current_retrieval_is_native_without_rollout_selectors(
     assert {k: v for k, v in x.lane.repo.__dict__.items() if k != "_lock"} == before
 
 
+def test_current_retrieval_authenticates_once_per_successful_read(inspection, monkeypatch):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes.world_graph_retrieval import router as product_router
+    from apps.live_control_server.services import agent_graph_auth as auth
+
+    inspection.app.include_router(product_router)
+    authenticate = Mock(wraps=auth._read_server_token)
+    monkeypatch.setattr(auth, "_read_server_token", authenticate)
+    requests = _default_retrieval_requests(inspection)
+    prefix = "/api/live/world-graph/retrieval/"
+    for operation, payload in requests.items():
+        authenticate.reset_mock()
+        response = inspection.client.post(prefix + operation, json=payload)
+        assert response.status_code == 200, (operation, response.text)
+        assert authenticate.call_count == 1, operation
+        if operation == "neighborhood":
+            anchor = response.json()["sourceAnchors"][0]["anchorId"]
+            anchor_request = {
+                "schema": "dmb_world_graph_source_anchor_read_request_v1",
+                "worldId": payload["worldId"], "campaignId": payload["campaignId"],
+                "revisionPin": response.json()["snapshot"]["revisionId"], "anchorId": anchor,
+            }
+            authenticate.reset_mock()
+            opened = inspection.client.post(prefix + "source-anchor/read", json=anchor_request)
+            assert opened.status_code == 200 and opened.json()["content"]
+            assert authenticate.call_count == 1
+
+
 @pytest.mark.parametrize("operation", ["search", "object", "complete-object", "neighborhood", "evidence", "source-anchor/read"])
 def test_current_native_retrieval_authenticates_before_authority_and_rejects_extra_selectors(
     inspection, monkeypatch, operation,
@@ -2207,17 +2235,13 @@ def test_current_native_retrieval_authenticates_before_authority_and_rejects_ext
     x.client.headers["Authorization"] = "Bearer " + TOKEN
     assert x.client.post(path + "?worldId=foreign", json=payload).status_code == 422
     assert x.client.post(path, json={**payload, "nativeWorldId": "forged"}).status_code == 422
-    from apps.live_control_server.routes import world_graph_retrieval as product
-    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal, require_native_graph_gm
+    from apps.live_control_server.services.agent_graph_auth import (
+        NativeGraphPrincipal, authenticate_native_graph_principal,
+    )
 
-    # Retain the real router's authenticated GM dependency; exercise the inner
-    # principal guard's denied-role response before any native/classic read.
-    def denied_role(_):
-        return require_native_graph_gm(NativeGraphPrincipal(
-            subject="synthetic-resolved-player", role="player", auth_method="local_operator",
-        ))
-
-    monkeypatch.setattr(product, "enforce_native_graph_gm", denied_role)
+    x.app.dependency_overrides[authenticate_native_graph_principal] = lambda: NativeGraphPrincipal(
+        subject="synthetic-resolved-player", role="player", auth_method="local_operator",
+    )
     assert x.client.post(path, json=payload).status_code == 403
     assert calls == []
 
