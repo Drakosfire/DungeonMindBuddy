@@ -1299,6 +1299,55 @@ def test_shared_native_neighborhood_requires_authentication(inspection, monkeypa
     assert response.status_code == 401, response.text
 
 
+@pytest.mark.parametrize("operation", ["object", "search"])
+def test_selected_supporters_are_indexed_once_before_anchor_cap(inspection, monkeypatch, operation):
+    from unittest.mock import Mock
+    from apps.live_control_server.routes.world_graph_retrieval import router as product_router
+
+    x = inspection
+    x.app.include_router(product_router)
+    first, second = (x.lane.support_ids[k] for k in ("first", "second"))
+    subject, other = (x.objects[k] for k in ("object:0", "object:1"))
+    runtime = transport.runtime(x.lane.repo, x.lane.domain, x.lane.profile, now=datetime.now(UTC),
+                                operation_id="index-selected-supporters")
+    changed = runtime.commit_prepared_change(runtime.prepare_change(wk.WorldChangeIntent(
+        x.lane.bound["native_world_id"], "selected entity with two evidence refs", (
+            wk.UseExisting(subject, (wk.CreateFact(
+                "two-supports", "dungeonbuddy:source_classification",
+                wk.TermRefFactValue("dungeonbuddy.source:session_recap"),
+                replace(x.meta, evidence_ref_ids=(first, second)),
+            ),)),
+        ),
+    )), confirmed_by="local_operator")
+    extra, = changed.assertion_results
+    builds = Mock(wraps=service._selected_supporters)
+    monkeypatch.setattr(service, "_selected_supporters", builds)
+    request = _default_retrieval_requests(x)[operation]
+    expected_subjects = {subject}
+    first_supporters = {extra.durable_assertion_id, x.assertions["relationship"], x.assertions["name:0"]}
+    if operation == "search":
+        request.update(queryText="no lexical match", seedNodeIds=[subject, other])
+        expected_subjects.add(other)
+        first_supporters.add(x.assertions["name:1"])
+    previous = None
+    for cap in (2, 1):
+        builds.reset_mock()
+        result = x.client.post("/api/live/world-graph/retrieval/" + operation,
+                               json={**request, "bounds": {"maxSourceAnchors": cap}})
+        assert result.status_code == 200, result.text
+        builds.assert_called_once()
+        assert set(builds.call_args.args[0]) == expected_subjects
+        packet = result.json()
+        anchors = packet["sourceAnchors"]
+        expected = sorted([(first, sorted(first_supporters)), (second, [extra.durable_assertion_id])])
+        assert [(a["evidenceRefId"], a["supportingAssertionIds"]) for a in anchors] == expected[:cap]
+        if cap == 2:
+            previous = anchors
+        else:
+            assert "source_anchors" in packet["coverage"]["truncatedFields"]
+            assert anchors == previous[:1]
+
+
 def test_shared_exact_object_selects_one_native_node(inspection, monkeypatch):
     from apps.live_control_server.routes import world_graph_retrieval as routes
     from fastapi.testclient import TestClient
