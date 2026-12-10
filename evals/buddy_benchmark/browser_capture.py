@@ -571,12 +571,16 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         validate_build_browser_request(parsed, world=world, work=work, question=case["question"],
                             selection_text=manifest["browser_capture"].get("selection_text"),
                             conversation_id=fresh["active_conversation_id"], pointer_revision=fresh["pointer_revision"])
-                except (ValueError, KeyError):
+                except (ValueError, KeyError) as error:
+                    artifacts.immutable_save(directory, "rejected-browser-request", parsed)
+                    artifacts.immutable_save(directory, "browser-request-rejection", {
+                        "status": "fixture_mismatch", "error_type": type(error).__name__,
+                    })
                     if reviewed_plan is not None:
-                        artifacts.immutable_save(directory, "rejected-browser-request", parsed)
                         return await JSONResponse({"error": "Reviewed Work Plan request did not match"}, 409,
                             headers={"X-Benchmark-Review-Rejected": "1"})(scope, receive, send)
-                    return await JSONResponse({"error": "Build fixture request did not match"}, 409)(scope, receive, send)
+                    return await JSONResponse({"error": "Build fixture request did not match"}, 409,
+                        headers={"X-Benchmark-Build-Fixture-Rejected": "1"})(scope, receive, send)
                 browser_request = parsed
                 if not live:
                     return await JSONResponse({"code": "benchmark_build_fixture_captured"}, 409)(scope, receive, send)
