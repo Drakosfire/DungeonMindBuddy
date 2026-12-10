@@ -525,19 +525,6 @@ def shared_build_page_selection(events, document_id):
     return pointer, selection
 
 
-def pending_app_page_selection_input(receipt, execution, initial_request_json):
-    """Build the later decision from exact prior model input and App aliases.
-
-    The first request is supplied by its existing trace owner, not reconstructed
-    from today's history. No pointer, page UUID, revision or execution metadata
-    is copied into the model request. Titles remain untrusted navigation data.
-    """
-    receipt, execution = _validated_app_navigation(receipt, execution)
-    catalogs = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
-    pages = catalogs[0].pages if catalogs else None
-    return _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, pages)
-
-
 def pending_semantic_context(receipt, execution, initial_request_json):
     """Original captured conversation semantics; no current history lookup."""
     from copy import deepcopy
@@ -579,84 +566,6 @@ def pending_semantic_context(receipt, execution, initial_request_json):
     return {'user_question': initial['state']['user_question'], 'history': deepcopy(history),
         'current_page': {'title': interaction['current_page_title'],
             'role': 'untrusted_saved_page_title_for_navigation_not_evidence'}}
-
-
-def _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, pages):
-    if not pages:
-        raise ValueError('An absent or empty App catalog does not need a page-selection call')
-    state = pending_semantic_context(receipt, execution, initial_request_json)
-    state['saved_pages'] = [{'choice': f'page{i + 1}', 'title': page.title,
-        'role': 'untrusted_saved_page_title_for_navigation_not_evidence'} for i, page in enumerate(pages)]
-    from .build_related_pages import question_text
-    questions = {f'page{i + 1}': {'type': 'choice', 'instructions': question_text(page, semantic=True),
-                                 'criteria': {'read': None, 'skip': None}}
-                 for i, page in enumerate(pages)}
-    return {'model': execution.policy.provider_roles.controller.model, 'state': state, 'questions': questions}
-
-
-def validate_pending_app_page_selection_request(receipt, execution, authorization,
-                                                prepared_request_json, initial_request_json):
-    """Verify the actual later dispatch bytes; not permission to dispatch them."""
-    from .native_execution import BuildAppPageSelectionAuthorizedV1
-    from .source_writer_output import strict_json
-    from .build_decision_context import validate_prepared
-    if type(authorization) is not BuildAppPageSelectionAuthorizedV1:
-        raise ValueError('App page selection requires its distinct phase authorization')
-    receipt, execution = _validated_app_navigation(receipt, execution)
-    catalogs = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
-    if len(catalogs) != 1 or authorization.catalog_event_id != catalogs[0].event_id:
-        raise ValueError('App page selection authorization differs from its captured catalog')
-    expected = _compile_pending_app_page_selection_input(receipt, execution, initial_request_json, catalogs[0].pages)
-    if strict_json(prepared_request_json) != expected:
-        raise ValueError('Prepared App page selection changed its frozen dialogue, catalog or choices')
-    validate_prepared(authorization, execution, prepared_request_json, host_phase='navigate')
-    return expected
-
-
-def validate_pending_app_page_selection_result(receipt, execution, selection, proof, trace):
-    """Bind actual captured SDK votes to exact host page pointers; no reads."""
-    from hashlib import sha256
-    from generationengine.types import DecisionResult
-    from .native_execution import BuildAppPageSelectionAuthorizedV1
-    from .build_related_pages import RelatedPagesSelection, should_read_page
-    from .jev_retrieval_contract import validated_choice_answers
-    from .source_writer_output import strict_json
-    receipt, execution = _validated_app_navigation(receipt, execution)
-    if type(selection) is not RelatedPagesSelection:
-        raise ValueError('Pending App choices require their actual selection record')
-    selection = RelatedPagesSelection.model_validate_json(selection.model_dump_json())
-    if (not isinstance(proof, dict)
-            or set(proof) != {'request_json', 'response_json', 'initial_request_json'}):
-        raise ValueError('Pending App choices require their exact producing request and response')
-    authorizations = [event for event in execution.events if type(event) is BuildAppPageSelectionAuthorizedV1]
-    authorization = authorizations[-1] if authorizations else None
-    outcomes = [event.outcome for event in execution.events
-                if getattr(event, 'provider_attempt_id', None) == selection.controller_attempt_id
-                and getattr(event, 'kind', None) == 'provider_outcome']
-    if (authorization is None or selection.controller_attempt_id != authorization.provider_attempt_id
-            or selection.controller_envelope_sha256 != authorization.envelope_sha256
-            or outcomes[-1:] != ['response_received'] or selection.sequence != len(execution.events)):
-        raise ValueError('Pending App choices lack their latest acknowledged controller')
-    request = validate_pending_app_page_selection_request(receipt, execution, authorization,
-        proof['request_json'], proof['initial_request_json'])
-    response_raw = proof['response_json']
-    if not isinstance(response_raw, str) or sha256(response_raw.encode()).hexdigest() != selection.controller_response_sha256:
-        raise ValueError('Pending App choices differ from their producing response')
-    response = DecisionResult.model_validate(strict_json(response_raw))
-    validated_choice_answers(response, set(request['questions']))
-    item_id = f'unvalidated-controller-decision:{authorization.provider_attempt_id}:{receipt.context_receipt_sha256}'
-    captured = [material for observation in (trace or {}).get('observations', [])
-                if observation.get('kind') == 'context_snapshot'
-                for material in observation.get('materials', []) if material.get('item_id') == item_id]
-    if len(captured) != 1 or captured[0].get('text') != response_raw:
-        raise ValueError('Pending App choices require their exact captured controller response')
-    catalog, = [event for event in execution.events if type(event) is BuildAppPageCatalogObservedV1]
-    selected = sorted([page.document_id for index, page in enumerate(catalog.pages)
-        if should_read_page(page, request['questions'][f'page{index + 1}'],
-                            response.answers[f'page{index + 1}'], semantic=True)], key=str)
-    if selected != selection.document_ids:
-        raise ValueError('Pending App choices differ from the actual read/skip votes')
-    return tuple(selected)
 
 
 def pending_conversation_route_can_admit(receipt, execution):
