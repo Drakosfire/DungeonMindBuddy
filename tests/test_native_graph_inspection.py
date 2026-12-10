@@ -152,6 +152,52 @@ def test_actual_catalogue_and_selected_details_preserve_native_records_without_b
     assert {k: v for k, v in x.lane.repo.__dict__.items() if k != "_lock"} == before
 
 
+def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, monkeypatch):
+    x = inspection
+    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    runtime = transport.runtime(x.lane.repo, x.lane.domain, x.lane.profile,
+                                now=datetime.now(UTC), operation_id="advance-head")
+    runtime.commit_prepared_change(
+        runtime.prepare_change(wk.WorldChangeIntent(
+            x.lane.bound["native_world_id"], "advance-head", (wk.CreateObject("later-object"),),
+        )),
+        confirmed_by="local_operator",
+    )
+    assert x.lane.repo.get_head(pin["native_world_id"]).head_revision_id != pin["revision_id"]
+
+    reader = service.EntityReadService
+    exact_read = reader.get_complete_entity
+    exact_ids = []
+
+    def record_exact(instance, context, entity_id):
+        exact_ids.append(entity_id)
+        return exact_read(instance, context, entity_id)
+
+    monkeypatch.setattr(reader, "get_complete_entity", record_exact)
+    monkeypatch.setattr(reader, "list_entities", lambda *_: pytest.fail("enumerated the World catalog"))
+
+    admitted = [x.objects["object:0"], x.objects["endpoint"]]
+    for entity_id in admitted:
+        response = read(x, pin, {"kind": "entity", "entity_id": entity_id})
+        assert response.status_code == 200, response.text
+        packet = response.json()
+        assert packet["scope"] == pin
+        assert packet["entity"]["entity"]["entity_id"] == entity_id
+        assert packet["entity"]["assertions"]
+
+    unavailable = [x.objects["isolated"], x.objects["other-campaign"], "ent:missing"]
+    for entity_id in unavailable:
+        response = read(x, pin, {"kind": "entity", "entity_id": entity_id})
+        assert response.status_code == 409, response.text
+        assert response.json()["detail"]["code"] == "native_inspection_entity_unavailable"
+
+    stale = {**pin, "binding_version": pin["binding_version"] + 1}
+    response = read(x, stale, {"kind": "entity", "entity_id": admitted[0]})
+    assert response.status_code == 409
+    assert response.json()["detail"]["code"] == "native_inspection_binding_changed"
+    assert exact_ids == admitted + unavailable
+
+
 def test_catalog_and_selected_entity_preserve_nested_temporal_metadata(inspection):
     x = inspection
     payload = {

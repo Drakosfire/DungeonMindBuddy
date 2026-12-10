@@ -283,10 +283,10 @@ def inspect(
             completeness=jsonable_encoder(listing.completeness),
         )
     if selection.kind == "entity":
-        listing = EntityReadService().list_entities(read)
-        if selection.entity_id not in {entity.entity_id for entity in listing.entities}:
-            raise InspectionUnavailable("native_inspection_entity_unavailable")
         result = EntityReadService().get_complete_entity(read, selection.entity_id)
+        # Catalog membership requires an admitted subject or incoming relationship.
+        if not result.assertions:
+            raise InspectionUnavailable("native_inspection_entity_unavailable")
         return _response(
             bound,
             pin,
