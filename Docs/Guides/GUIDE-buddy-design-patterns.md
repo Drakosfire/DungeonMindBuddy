@@ -114,6 +114,11 @@ resolve it before implementing the shared interaction.
   the scene mounted underneath and return focus and scroll on close. Use the
   full viewport at narrow widths. Scroll to a linked heading once its body has
   rendered, and report a missing heading in the dialog.
+- Put Open document in the shared toolbar, with Alt+Shift+O as its keyboard
+  shortcut. Open title search in the document dialog scoped to the current
+  World. If the workspace has no selected World, choose one inside the
+  dialog. Keep the underlying workspace mounted when opening results and
+  restore the query and result focus with Back.
   Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.

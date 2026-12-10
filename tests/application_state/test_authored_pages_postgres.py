@@ -1264,3 +1264,42 @@ def test_committed_snapshot_projects_revision_and_preserves_stale_draft(world, m
     current = pages.snapshot_page(ident(drafted), world_id=world)
     assert current.markdown == "newer draft" and current.from_working_copy
     assert pages.committed_page(ident(drafted), world_id=world).revision == revision
+
+
+def test_title_search_filters_saved_pages_before_limit_and_stays_in_world(
+    world, application_state_dsn
+):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+
+    from apps.live_control_server.routes.workspace_documents import router
+
+    foreign = create_world(name="Other search World", owner_subject="subject:owner").record.world_id
+    with psycopg.connect(application_state_dsn) as conn:
+        matching, _ = pages.create_committed_lore_page(
+            conn, world_id=world, title="Warehouse 100% map", markdown="Saved map"
+        )
+        pages.create_committed_lore_page(
+            conn, world_id=foreign, title="Warehouse 100% map", markdown="Outside scope"
+        )
+        pages.create_committed_lore_page(
+            conn, world_id=world, title="Warehouse 1000 map", markdown="Different map"
+        )
+    pages.create_page(
+        world_id=world, title="Warehouse 100% draft",
+        metadata=pages.PageMetadata(
+            document_class="place", authority_state="draft", visibility_state="internal"
+        ),
+    )
+
+    app = FastAPI()
+    app.include_router(router)
+    response = TestClient(app).get(
+        "/api/live/workspace-documents/pages/inventory",
+        params={"world_id": world, "title_query": "WAREHOUSE 100%", "limit": 1},
+    )
+
+    assert response.status_code == 200, response.text
+    result = response.json()
+    assert [record["document_id"] for record in result["records"]] == [ident(matching)]
+    assert result["next_before_document_id"] is None

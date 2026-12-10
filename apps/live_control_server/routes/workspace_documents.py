@@ -145,7 +145,10 @@ def get_workspace_page_inventory(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     before_updated_at: datetime | None = None,
     before_document_id: UUID | None = None,
+    title_query: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
 ) -> WorkspacePageInventoryResponse:
+    if title_query is not None and (not world_id or not title_query.strip()):
+        raise HTTPException(422, "Title search requires a World and a nonblank query.")
     require_hosted_build_page_inventory(request, world_id)
     before = None
     if before_updated_at is not None or before_document_id is not None:
@@ -156,9 +159,10 @@ def get_workspace_page_inventory(
         inventory = list_workspace_documents(
             repo_root(), world_id=world_id, campaign_id=campaign_id,
             kind="worldbuilding_source", status=status, limit=limit + 1, before=before,
+            **({"title_query": title_query.strip()} if title_query else {}),
         )
         campaign_tags = None
-        if before is None:
+        if before is None and title_query is None:
             campaign_tags = list_workspace_page_campaign_tags(
                 world_id=world_id, campaign_id=campaign_id, status=status,
             )
@@ -235,8 +239,11 @@ def get_world_plan_inventory_page(
     limit: Annotated[int, Query(ge=1, le=100)] = 100,
     before_updated_at: datetime | None = None,
     before_document_id: UUID | None = None,
+    title_query: Annotated[str | None, Query(min_length=1, max_length=120)] = None,
     request: Request = None,
 ) -> WorldPlanInventoryPage:
+    if title_query is not None and not title_query.strip():
+        raise HTTPException(422, "Enter a nonblank document title.")
     require_hosted_plan_world_context(request, world_id)
     before = None
     if before_updated_at is not None or before_document_id is not None:
@@ -246,6 +253,7 @@ def get_world_plan_inventory_page(
     try:
         inventory = list_world_owned_plans_v2(
             _managed_world_root(), world_id=world_id, limit=limit + 1, before=before,
+            **({"title_query": title_query.strip()} if title_query else {}),
         )
     except WorkspaceDocumentRegistryError as exc:
         raise HTTPException(status_code=exc.status_code, detail=str(exc)) from exc

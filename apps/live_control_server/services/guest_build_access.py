@@ -21,6 +21,7 @@ _WRITE = frozenset({"/api/live/tiptap/markdown-write/prepare", "/api/live/tiptap
 _INVENTORY = "/api/live/workspace-documents/pages/inventory"
 _CREATE = "/api/live/workspace-documents"
 _PLANS = "/api/live/workspace-documents/world-plans"
+_PLAN_INVENTORY = _PLANS + "/page"
 _PLAN_VIEW = "/api/live/plan-view"
 _PLAY_ROOT = "/api/live/world-play-runs/v2"
 _PLAY_RUN = re.compile(r"^/api/live/world-play-runs/v2/([0-9a-f-]{36})(/progress|/reference-manifest|/content|/creation)?$")
@@ -209,7 +210,7 @@ def matches_guest_build_route(method: str, path: str) -> bool:
     return ((method == "GET" and (path == _INVENTORY or _DOCUMENT.fullmatch(path) is not None))
             or (method == "POST" and (path == _CREATE or path in _WRITE))
             or (os.getenv("DMB_HOSTED_GUEST_PLAN_ENABLED") == "1" and
-                ((method == "GET" and path in {_PLANS, _PLAN_VIEW}) or (method == "POST" and path == _PLANS))))
+                ((method == "GET" and path in {_PLANS, _PLAN_VIEW, _PLAN_INVENTORY}) or (method == "POST" and path == _PLANS))))
 
 
 def require_guest_build_world(request: Request, world_id: str) -> None:
@@ -309,12 +310,21 @@ async def admit_guest_build_request(request: Request) -> str:
                 raise HTTPException(400, detail={"code": "invalid_guest_request"})
             request.state.hosted_plan_context_world = world_id
         elif path == _INVENTORY:
-            if (set(key for key, _ in query) - {"world_id", "campaign_id", "status", "limit", "before_updated_at", "before_document_id"}
+            if (set(key for key, _ in query) - {"world_id", "campaign_id", "status", "limit", "before_updated_at", "before_document_id", "title_query"}
                     or request.query_params.get("world_id") != world_id
                     or request.query_params.get("campaign_id", world_id) != world_id
                     or await request.body()):
                 raise HTTPException(403, detail={"code": "guest_world_forbidden"})
             request.state.hosted_build_page_inventory_world = world_id
+        elif path == _PLAN_INVENTORY:
+            keys = {key for key, _ in query}
+            cursor = {"before_updated_at", "before_document_id"}
+            if (not keys <= {"world_id", "limit", "title_query"} | cursor
+                    or (keys & cursor and not cursor <= keys)
+                    or request.query_params.get("world_id") != world_id
+                    or await request.body()):
+                raise HTTPException(403, detail={"code": "guest_world_forbidden"})
+            request.state.hosted_plan_context_world = world_id
         elif path in {_PLANS, _PLAN_VIEW}:
             if request.method == "GET":
                 allowed = {"world_id"} if path == _PLANS else {"world_id", "scope_mode"}

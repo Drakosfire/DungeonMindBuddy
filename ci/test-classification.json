@@ -190,6 +190,7 @@
       "apps/live-control-ui/src/documentReference/DocumentReferenceProvider.loading.test.tsx",
       "apps/live-control-ui/src/documentReference/DocumentReferenceProvider.test.tsx",
       "apps/live-control-ui/src/documentReference/DocumentReferenceSurfaceHost.test.tsx",
+      "apps/live-control-ui/src/documentReference/DocumentTitleSearch.test.tsx",
       "apps/live-control-ui/src/documentReference/documentReference.test.ts",
       "apps/live-control-ui/src/graphLens/GraphLoadPanel.test.tsx",
       "apps/live-control-ui/src/graphLens/LoadedWorldGraphExplorer.test.tsx",
@@ -787,6 +788,7 @@
       "tests/test_world_mechanics_associations.py"
     ],
     "qualification": [
+      "tests/test_corpus_benchmark_questions.py",
       "tests/test_postgres_major_qualification.py",
       "tests/test_retrieval_neighborhood_sample.py",
       "tests/scripts/test_check_app_recovery_image.py",

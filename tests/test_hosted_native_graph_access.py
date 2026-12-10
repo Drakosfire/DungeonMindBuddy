@@ -5715,8 +5715,8 @@ def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypa
 
     calls = []
 
-    def inventory(_root, *, world_id, limit, before):
-        calls.append((world_id, limit, before))
+    def inventory(_root, *, world_id, limit, before, title_query=None):
+        calls.append((world_id, limit, before, title_query))
         return SimpleNamespace(world_id=world_id, records=[])
 
     monkeypatch.setattr(workspace_documents, "list_world_owned_plans_v2", inventory)
@@ -5728,7 +5728,10 @@ def test_hosted_plan_inventory_page_authorizes_world_and_cursor(hosted, monkeypa
     assert calls == []
     result = hosted.client.request("GET", path + "&limit=2")
     assert result.status_code == 200, result.text
-    assert calls == [("managed", 3, None)]
+    assert calls == [("managed", 3, None, None)]
+    assert hosted.client.request("GET", path + "&title_query=Warehouse&limit=2").status_code == 200
+    assert calls[-1] == ("managed", 3, None, "Warehouse")
+    assert hosted.client.request("GET", path + "&title_query=one&title_query=two").status_code == 403
 
     def transfer_during_inventory(*args, **kwargs):
         result = inventory(*args, **kwargs)

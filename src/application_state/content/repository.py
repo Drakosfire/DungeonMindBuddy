@@ -84,6 +84,7 @@ def list_work_objects(
     status: str | None = "active",
     limit: int | None = None,
     before: tuple[datetime, UUID] | None = None,
+    title_query: str | None = None,
 ) -> list[_StoredContentObject]:
     if campaign_id is not None and world_id is not None:
         raise ValueError("campaign_id and world_id are mutually exclusive scopes")
@@ -105,6 +106,9 @@ def list_work_objects(
     if campaign_id is not None:
         clauses.append("campaign_id = %s")
         params.append(campaign_id)
+    if title_query:
+        clauses.extend(["strpos(lower(title), lower(%s)) > 0", "current_revision_id IS NOT NULL"])
+        params.append(title_query)
     if before is not None:
         clauses.append("(updated_at, work_object_id) < (%s, %s)")
         params.extend(before)

@@ -23,3 +23,6 @@
 }
 
 .document-reference [data-reference-target] { outline: 2px solid currentColor; outline-offset: .25rem; }
+
+.document-window-open { flex: none; min-inline-size: 2.25rem; min-block-size: 2.25rem; }
+.document-reference input[type="search"] { display: block; inline-size: 100%; margin-block: .35rem; }
