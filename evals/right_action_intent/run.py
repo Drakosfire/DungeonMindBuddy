@@ -58,6 +58,33 @@ def grade_choice(choice, expected, actions):
     return "wrong_action"
 
 
+def configure_jev(credential_file):
+    key = os.getenv("TYPESAFE_JEV_API_KEY")
+    if credential_file is not None:
+        from dotenv import dotenv_values
+
+        if not credential_file.is_file():
+            raise SystemExit("Smoke configuration failure: credential file unavailable")
+        key = dotenv_values(credential_file).get("TYPESAFE_JEV_API_KEY")
+    if not key or not key.strip():
+        raise SystemExit("Smoke configuration failure: TYPESAFE_JEV_API_KEY is missing")
+    os.environ["TYPESAFE_JEV_API_KEY"] = key
+
+
+async def require_decision_smoke(case, actions, decide, output):
+    row, = await evaluate_suite([case], actions, decide, concurrency=1)
+    status = row["status"]
+    result = {"case": row["id"], "elapsed_ms": row["elapsed_ms"],
+              "status": status if status in {"provider_error", "invalid_output"} else "valid_decision"}
+    if status == "provider_error":
+        result["error"] = row["response"]["error"]
+    with output.open("x") as handle:
+        json.dump(result, handle, indent=2)
+        handle.write("\n")
+    if result["status"] != "valid_decision":
+        raise SystemExit(f"Smoke failed: {result['status']}")
+
+
 async def evaluate_suite(cases, actions, decide, concurrency):
     tasks = asyncio.Semaphore(concurrency)
 
@@ -94,9 +121,7 @@ async def main():
         parser.error("Supply --output for a live run")
     if args.output.exists():
         parser.error("The output file already exists")
-    if args.credential_file:
-        from dotenv import dotenv_values
-        os.environ["TYPESAFE_JEV_API_KEY"] = dotenv_values(args.credential_file)["TYPESAFE_JEV_API_KEY"]
+    configure_jev(args.credential_file)
     from evals.utterance_intent.proof import sdk_request, selection
     from generationengine import GenerationClient
     from generationengine.types import DecisionRequest
@@ -114,6 +139,9 @@ async def main():
             return None, response
 
     try:
+        await require_decision_smoke(
+            cases[0], actions, decide, args.output.with_suffix(".smoke.json"),
+        )
         rows = await evaluate_suite(cases, actions, decide, concurrency=4)
     finally:
         await client.aclose()
@@ -129,6 +157,8 @@ async def main():
         json.dump(report, handle, indent=2, ensure_ascii=False)
         handle.write("\n")
     print(json.dumps(report["summary"]))
+    if report["summary"]["dispositions"].get("provider_error"):
+        raise SystemExit("Cohort incomplete: provider errors recorded")
 
 
 if __name__ == "__main__":
