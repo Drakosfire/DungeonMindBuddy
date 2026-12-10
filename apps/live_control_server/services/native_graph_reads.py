@@ -850,10 +850,12 @@ def _read_statements(context, identities, *, matches=None, measure_detail=nullco
 
 
 def _bounded_assertion_passages(access, support_ids, measure_detail, *, reserve_transfer=None):
+    reuse = getattr(reserve_transfer, "reuse_transfer", None)
+    reuse_options = {"reuse_transfer": reuse} if reuse is not None else {}
     with measure_detail("native_graph_source_batch"):
         batch = open_admitted_native_evidence_spans(
             access, support_ids, transfer_waves=MAX_NATIVE_TEXT_PASSAGE_WAVES,
-            reserve_transfer=reserve_transfer,
+            reserve_transfer=reserve_transfer, **reuse_options,
         )
     return dict(zip(support_ids, batch.passages, strict=True))
 

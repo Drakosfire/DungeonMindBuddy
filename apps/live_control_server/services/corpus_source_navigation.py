@@ -316,7 +316,7 @@ def _navigation_query(turn):
 
 
 class NativeBodyNavigation:
-    """Native source navigation; no classic registry dispatch or body cache."""
+    """Native source navigation over committed choices and verified passages."""
     def __init__(self, adapter, *, view=None):
         from application_state.agent_conversation.native_corpus import NativeCorpusAuthorityV1
         from ..integrations.dungeonmind.native_corpus_source import NativeCorpusContext
@@ -648,7 +648,7 @@ class NativeBodyNavigation:
         self._capture_search(grant, turn.world_id, context)
 
     def _capture_search(self, grant, world_id, context):
-        from ..integrations.dungeonmind.native_corpus_source import capture_native_sources
+        from ..integrations.dungeonmind.native_corpus_source import NativeRecapTransferBudget, capture_native_sources
         from application_state.agent_conversation.native_corpus import contextual_source_request, lexical_session_cutoff
 
         turn = self.adapter.fence.turn
@@ -660,6 +660,7 @@ class NativeBodyNavigation:
         if type(turn.graph_context_receipt) in (t.SurfaceNativeContextReceiptV1, t.BuildPendingContextReceiptV1):
             cutoff = lexical_session_cutoff(turn.graph_context_execution, turn.user_text)
         trace = getattr(self.adapter, "trace", None)
+        reserve_transfer = getattr(self.adapter, 'reserve_recap_transfer', None)
         with trace.measure_host_work("native_source_materialization") if trace is not None else nullcontext():
             cutoff_balance_request = None
             if cutoff is not None:
@@ -672,9 +673,11 @@ class NativeBodyNavigation:
                 principal=context.principal, prepared=context, user_text=query,
                 source_scope_text=contextual.query if contextual is not None else query,
                 recap_session_cutoff=cutoff, cutoff_balance_request=cutoff_balance_request,
-                reserve_transfer=getattr(self.adapter, 'reserve_recap_transfer', None))
+                reserve_transfer=reserve_transfer)
         self._commit('observe_native_body_search', event_id=uuid4(),
             authorization_event_id=grant.event_id, capture=capture)
+        if isinstance(reserve_transfer, NativeRecapTransferBudget):
+            reserve_transfer.remember_captured_passages(capture.published_recaps)
         self._captured_recap_passages = {
             catalog.source.evidence_ref_id: (catalog, excerpt.text)
             for catalog, excerpt in capture.published_recaps

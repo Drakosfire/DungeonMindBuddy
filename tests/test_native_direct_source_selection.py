@@ -20,10 +20,11 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
     from tests.test_native_plan_assertions import install_passage_reader
     install_passage_reader(monkeypatch, view_type, requested)
     batch = view_type.read_native_evidence_spans
-    def read_passages(view, keys, *, allow, transfer_waves, reserve_transfer=None):
+    def read_passages(view, keys, *, allow, transfer_waves, reserve_transfer=None, reuse_transfer=None):
         assert transfer_waves in (1, 4)
         # The memory fixture loads verified source records to simulate bounded reads.
-        return batch(view, keys, allow=allow, transfer_waves=4, reserve_transfer=reserve_transfer)
+        return batch(view, keys, allow=allow, transfer_waves=4, reserve_transfer=reserve_transfer,
+                     reuse_transfer=reuse_transfer)
     monkeypatch.setattr(view_type, 'read_native_evidence_spans', read_passages)
     def reopen(view, pin, *, allow):
         from dungeonmind.application.vnext.ports import StoredNativeTextSpan
@@ -35,6 +36,33 @@ def install_recap_passage_reader(monkeypatch, view_type, requested):
             source.body_bytes[pin.start_byte:pin.end_byte], source.span_proof,
             source.authority_epoch, len(source.body_bytes))
     monkeypatch.setattr(view_type, 'get_native_text_span', reopen, raising=False)
+
+
+def test_captured_recap_reuse_stays_with_the_charged_source_and_byte_extent():
+    from dungeonmind.contracts.vnext.native_source import NativeTextSpanPin
+
+    artifact = SimpleNamespace(source_artifact_id='artifact', source_classification='dungeonbuddy.source:session_recap')
+    revision = SimpleNamespace(source_revision_id='revision', content_sha256='a' * 64)
+    budget = core.NativeRecapTransferBudget(lambda: None)
+    budget._extents = {('artifact', 'revision'): (revision.content_sha256, 100, 0)}
+    text = 'a🌿z'
+    captured = NativeTextSpanPin(evidence_ref_id='lexical', span_id='lexical', source_artifact_id='artifact',
+        source_revision_id='revision', content_sha256=revision.content_sha256,
+        start_byte=10, end_byte=16, slice_sha256='b' * 64)
+    passages = ((SimpleNamespace(span_pin=captured, body_bytes=100), SimpleNamespace(text=text)),)
+    budget.remember_captured_passages(passages)
+    assert budget.reuse_transfer is None
+
+    assert budget.reserve(artifact, revision, captured, 100)
+    budget.remember_captured_passages(passages)
+    reuse = budget.reuse_transfer
+    support = captured.model_copy(update={'evidence_ref_id': 'graph', 'span_id': 'graph', 'start_byte': 11, 'end_byte': 15})
+    assert reuse(artifact, revision, support, 100) == '🌿'.encode('utf-8')
+    assert reuse(artifact, revision, support.model_copy(update={'start_byte': 9}), 100) is None
+    assert reuse(artifact, revision, support, 101) is None
+    wrong_revision = SimpleNamespace(source_revision_id='revision', content_sha256='c' * 64)
+    assert reuse(artifact, wrong_revision, support, 100) is None
+    assert budget._charged == {('artifact', 'revision', revision.content_sha256): 6}
 
 
 @pytest.mark.parametrize('mode', ['fallback', 'no-pending', 'parent-fits', 'geometry-mismatch', 'unavailable'])
@@ -1305,14 +1333,38 @@ def test_ordinary_mixed_direct_and_search_selection_settles_without_duplicate_re
     assert direct['metrics']['commit']['count'] == lexical['metrics']['commit']['count'] == 1
 
 
-def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publication_lane, tmp_path, monkeypatch):
+@pytest.mark.parametrize('interrupt', [False, True], ids=['committed', 'interrupted'])
+def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(
+        publication_lane, tmp_path, monkeypatch, interrupt):
     from application_state.agent_conversation.native_corpus import native_corpus_search_handle
     from apps.live_control_server.services.corpus_source_navigation import NativeBodyNavigation
+    from dungeonmind.domain.errors import PersistenceUnavailableError
     from tests.test_surface_native_build_ordinary import _fresh_case
 
     view = publication_lane.repo.open_native_source_view(publication_lane.world.world_id)
     install_recap_passage_reader(monkeypatch, type(view), [])
     capture_search = NativeBodyNavigation._capture_search
+    commit = NativeBodyNavigation._commit
+    remember = core.NativeRecapTransferBudget.remember_captured_passages
+    attempts, retained = [], []
+
+    def settle_capture(nav, method, **fields):
+        if method == 'observe_native_body_search':
+            attempts.append(nav.adapter)
+            assert nav.adapter.reserve_recap_transfer.reuse_transfer is None
+            if interrupt:
+                raise PersistenceUnavailableError('interrupted before saving the lexical observation')
+        return commit(nav, method, **fields)
+
+    def remember_committed(budget, passages):
+        adapter = attempts[-1]
+        turn = adapter.fence.turn
+        stored = adapter.service.inspect_turn(world_id=turn.world_id, turn_id=turn.turn_id)
+        assert budget is adapter.reserve_recap_transfer
+        observation = stored.graph_context_execution.events[-1]
+        assert observation.kind == 'native_body_search_observed_v1'
+        retained.append(observation.event_id)
+        remember(budget, passages)
 
     def capture_once(nav, grant, world_id, context):
         with pytest.raises(ValueError, match='search has an unresolved durable grant'):
@@ -1321,6 +1373,8 @@ def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publica
         assert native_corpus_search_handle(grant.query_sha256) not in {row.handle for row in nav.offered()}
 
     monkeypatch.setattr(NativeBodyNavigation, '_capture_search', capture_once)
+    monkeypatch.setattr(NativeBodyNavigation, '_commit', settle_capture)
+    monkeypatch.setattr(core.NativeRecapTransferBudget, 'remember_captured_passages', remember_committed)
 
     def send(client, _world, body, _decisions):
         return client.post('/api/live/agent/turn', json=body)
@@ -1328,13 +1382,23 @@ def test_ordinary_mixed_graph_and_search_opens_search_before_graph_grant(publica
     case = _fresh_case(publication_lane, tmp_path, monkeypatch, 'deferred_graph_citation', False, False, False,
         native_body='direct_support', direct_source='mixed', message='What connects A and B in the recaps?',
         dispatch=send, capture_pending=True)
-    assert case.response.status_code == 200, case.response.text
     events = case.turn.graph_context_execution.events
+    assert len(attempts) == 1
+    if interrupt:
+        assert case.response.status_code == 503 and case.turn.status == 'interrupted'
+        assert not retained and not case.writer.calls
+        assert attempts[0].reserve_recap_transfer.reuse_transfer is None
+        assert any(e.kind == 'native_body_search_authorized_v1' for e in events)
+        assert not any(e.kind in ('native_body_search_observed_v1', 'native_plan_assertion_read_authorized_v1')
+                       for e in events)
+        return
+    assert case.response.status_code == 200, case.response.text
     selection = next(e for e in events if e.kind.startswith('native_retrieval_selected_'))
     assert any(handle.startswith('native-object:') for handle in selection.selected_handles)
     assert any(handle.startswith('native-corpus-search:') for handle in selection.selected_handles)
     search_grant, = [e for e in events if e.kind == 'native_body_search_authorized_v1']
     search_observation, = [e for e in events if e.kind == 'native_body_search_observed_v1']
+    assert retained == [search_observation.event_id]
     graph_grant = next(e for e in events if e.kind == 'native_plan_assertion_read_authorized_v1')
     direct_grant = next(e for e in events if e.kind == 'native_direct_source_authorized_v1')
     assert selection.sequence < search_grant.sequence < search_observation.sequence < graph_grant.sequence
