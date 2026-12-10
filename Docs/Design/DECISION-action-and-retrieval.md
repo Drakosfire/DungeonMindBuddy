@@ -23,6 +23,8 @@ Trace from the person’s action to the authority that admits the read. **Fresh*
 
 The Wave 3 roadmap records the production Explorer projection check, signed-in Build, Adventure Prep, and Adventure Run Sends, and verification that both owned test conversations were erased. [Production Send and cleanup receipt](../Roadmaps/ROADMAP-graph-retrieval-cleanup.md#signed-in-send-and-cleanup-receipt)
 
+The [integrated cohort receipt](../Roadmaps/ROADMAP-graph-retrieval-cleanup.md#integrated-qualification-result) records the qualification run after direct Explorer projection landed. The required evidence gate remains open.
+
 The managed-projection endpoint checks Explorer access on entry and on the returned managed World. Its older projection and recap-projection endpoints return 410. Guest index Graph reads enter through a session-bound service with its own cookie-scoped World and 16 KiB request limit. They do not use the conversation scheduler. [Projection routes](../../apps/live_control_server/routes/world_graph_projection.py) · [Guest routes](../../apps/live_control_server/routes/index_graph.py) · [Hosted guest boundary checks](../../tests/test_hosted_index_graph_boundary.py)
 
 Three former frontend entry points have no production callers in the Buddy UI at the search-contract merge. A symbol search found only declarations for getGraphPreviewLatest and getRecapGraphPresentation; getGraphIngestRuns also has test mocks, assertions and a wrapper contract test. [PR #2405](https://github.com/Drakosfire/DungeonMindBuddy/pull/2405) owns those wrapper and test deletions. Its diff does not remove server routes. Explorer, authoring identity reads, citation reopen and saved execution readers above have live or historical responsibilities.

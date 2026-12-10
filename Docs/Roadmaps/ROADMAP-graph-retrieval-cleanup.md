@@ -87,6 +87,21 @@ Q08 covered 4/5 items. The exact 130-byte witness has eight covering references 
 
 Two focused Q08 ballot comparisons did not support a runtime change. The correctly decoded repeat of an earlier ballot selected one of three witness-bearing offers in the original arm and zero when eligible objects included bounded assertion labels. The registered run excluded all three, so the original replay also demonstrates selection variance. On the exact retained last ballot (wire SHA prefix `cb66cead902b42`), the original and a variant asking Jev to check each requested detail before finishing both returned `finish_with_gaps` and selected zero witness-bearing offers. These comparisons made no Graph acquisitions or writer calls and do not change the registered score. The first label pair was excluded from scoring because the replay script had read the wrong SDK response field. The replay Core container and its data volume were removed.
 
+### Integrated qualification result
+
+The registered writer-off cohort ran once after the Explorer change, pinned to Buddy `968b6368d32`. Its server, application state, and evaluation code matched the Explorer merge `e83feb98549`. The isolated restore mounted Elderwyld Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912` at source epoch 1441.
+
+| Gate | Integrated result |
+| --- | --- |
+| Writer-ready packets | 15/15 verified |
+| Required evidence | 71/72. Q08 recovered four of five items. All other cases recovered every required item. |
+| Exact citation reopening | All 3,400 offered citations reopened exactly. |
+| Whole or over-cap recaps | Zero violations across 4,406 ranges, including both individual ranges and their substantive union. |
+| Writer-ready median | 5.074 s versus 5.016 s historically, within the 6.54 s gate. |
+| Slowest writer-ready | Q02 at 10.382 s versus the historical slowest of 10.617 s. |
+
+The historical timings used epoch 388 and serve as reference values. Jev metered all 68 calls with 741,823 input and 175,729 output tokens. There were zero writer provider calls. The App clone was verified absent, the Core inventory matched before and after, and the disposable Core container and volume were removed. The private per-case receipt SHA-256 is `fad94566f89a2af10d1b334ea49729d6590b3f74eeb99d3ba89a7aaf6e211626`. The evidence gate remains open at 71/72.
+
 ### Signed-in Send and cleanup receipt
 
 In Elderwyld, the Build anchor answered from the saved Tower Salvage Exchange page. The Adventure Prep and Run anchors quoted their committed scenes. All three reached the writer without a fresh evidence read. The source-required Sends in Build, Prep, and Run acquired published recap excerpts and reopened them through the rendered citation controls. The first Build source probe found recap evidence without locating the separately requested Fellinor page. A follow-up named the published Session 29 recap and reopened its exact cellar passage. The Prep anchor and Run source Send used the composer's suggested source and ruling modes, respectively.
