@@ -1,5 +1,6 @@
 """Canonical attachments derive from validated completion types."""
 
+from types import SimpleNamespace
 from uuid import uuid4
 
 from application_state.agent_conversation import types as t
@@ -9,7 +10,7 @@ from application_state.agent_conversation.native_plan_graph_need import NativePl
 from application_state.agent_conversation.saved_outcome import project_saved_turn
 
 
-def _project(surface, completion, *, assistant_text, **options):
+def _project(surface, completion, *, assistant_text, graph_context_receipt=None, **options):
     """The repository owns receipt and execution validation before projection."""
     world_id = "projection-world"
     origin = t.TurnProvenance(
@@ -27,6 +28,7 @@ def _project(surface, completion, *, assistant_text, **options):
         sequence=4, revision=3,
         status="completed", user_text="Original question", assistant_text=assistant_text,
         failure_code=None, provenance=origin, completion=completion,
+        graph_context_receipt=graph_context_receipt,
     )
     saved = project_saved_turn(
         turn, client_turn_id="ordinary-client-key", retry_context=None, retry_lineage=None, **options,
@@ -128,3 +130,65 @@ def test_play_projects_recorded_graph_and_run_source_references():
         {"kind": "citation", "family": "graph_evidence", "claim_id": "claim-1",
          "evidence_ref_ids": ["source-evidence-1"], "turn_id": saved["turn_id"]},
     ]
+
+
+def test_related_recap_uses_frozen_graph_scope_and_text_selectors_only():
+    from dungeonmind.contracts.vnext.pdf_region import NativePdfRegionV1
+
+    from application_state.agent_conversation.native_plan_assertions import (
+        NativeAssertionCitationV1, NativeAssertionPdfCitationV1,
+    )
+    from application_state.agent_conversation.native_plan_statements import NativePlanQueryAuthorityV1
+    from application_state.agent_conversation.native_statement_input import NativeAuthorityRefV1
+
+    authority_ref = NativeAuthorityRefV1(
+        authority_id="fixture-authority", revision="fixture-revision", descriptor_sha256="1" * 64,
+    )
+    authority = NativePlanQueryAuthorityV1(
+        managed_world_id="projection-world", native_world_id="native-world",
+        binding_version=2, revision_id="graph-revision", acquisition_epoch=1,
+        domain_ref=authority_ref, profile_ref=authority_ref,
+        scope_mode="campaign", campaign_id="frozen-campaign",
+    )
+    receipt = SimpleNamespace(native_query=SimpleNamespace(authority=authority))
+    binding = dict(
+        segment_index=1, assertion_id="assertion:road", read_event_id=uuid4(),
+        provider_attempt_id=uuid4(), envelope_sha256="2" * 64, context_receipt_sha256="3" * 64,
+        managed_world_id=authority.managed_world_id, native_world_id=authority.native_world_id,
+        read_revision_id=authority.revision_id, assertion_sha256="4" * 64,
+        source_artifact_id="recap-archive", source_revision_id="recap-revision",
+    )
+    text = NativeAssertionCitationV1(
+        **binding, evidence_ref_id="recap-text", start_byte=4, end_byte=48,
+        span_sha256="5" * 64, body_sha256="6" * 64,
+    )
+    pdf = NativeAssertionPdfCitationV1(
+        **binding, evidence_ref_id="pdf-region:fixture", region=NativePdfRegionV1(
+            source_revision_id=binding["source_revision_id"], content_sha256="7" * 64,
+            page=1, left=0.1, top=0.2, right=0.7, bottom=0.8,
+        ),
+    )
+    completion = SurfaceNativeCompletionV1.model_construct(
+        surface_id="plan", answer_context_status="graph_grounded", answer_segments=[], collaboration=None,
+        native_assertion_citations=[text, pdf],
+    )
+    saved = _project(
+        "plan", completion, assistant_text="An account of the old road.",
+        graph_context_receipt=receipt,
+    )
+    assert [item for item in saved["attachments"] if item.get("family") == "related_session_recap"] == [{
+        "kind": "citation", "family": "related_session_recap",
+        "segment_index": 1, "turn_id": saved["turn_id"],
+        "scope": {
+            "managed_world_id": "projection-world", "native_world_id": "native-world",
+            "binding_version": 2, "revision_id": "graph-revision",
+            "scope_mode": "campaign", "campaign_id": "frozen-campaign",
+        },
+        "source": {
+            "assertion_id": "assertion:road", "evidence_ref_id": "recap-text",
+            "source_artifact_id": "recap-archive", "source_revision_id": "recap-revision",
+            "span_sha256": "5" * 64, "body_sha256": "6" * 64,
+        },
+    }]
+    ordinary = [item for item in saved["attachments"] if item.get("family") == "native_assertion_source"]
+    assert [item["citation_index"] for item in ordinary] == [0, 1]

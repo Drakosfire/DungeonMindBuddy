@@ -1389,6 +1389,20 @@ def test_shared_play_ordinary_factory_uses_jev_writer_and_replays_saved_run_answ
             assert projection.assertions == sorted({(c.assertion_id, c.assertion_sha256)
                 for c in stored.completion.native_assertion_citations})
             assert replay.play_context.settled_world_graph == projection
+
+            from application_state.agent_conversation import library
+
+            saved = library.read_saved_outcome(world, stored.idempotency_key)
+            history = library.read_saved_turns(world, stored.conversation_id)["turns"]
+            assert saved in history
+            citations = [item for item in saved["attachments"]
+                         if item.get("family") == "native_assertion_source"]
+            assert citations == [
+                {"kind": "citation", "family": "native_assertion_source",
+                 "turn_id": str(stored.turn_id), "citation_index": index,
+                 "segment_index": citation.segment_index}
+                for index, citation in enumerate(stored.completion.native_assertion_citations)
+            ]
         else:
             assert response.play_context.settled_world_graph is None
 
