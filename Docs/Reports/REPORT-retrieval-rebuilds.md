@@ -92,6 +92,36 @@ The integrated release failed the 72/72 gate and did not cut over. The next acce
 
 The fixed Q13 comparison ran the current direct reader against the same isolated Core activation, source pin, terms, chosen sections and cap. With one earlier transfer it selected and reopened the 649-byte current passage. Adding the eight Graph transfers already admitted before direct nomination in the passing run made the incumbent overlap. The same reader selected and exactly reopened the 360-byte passing companion. This establishes the order dependency without a model call. Offering Graph work before an optional host scout restores the earlier choice when a mixed turn has real Graph support. Source-only turns can still scout before their first retrieval ballot. Q08 remains a separate check on whether the model selects adequate Graph evidence.
 
+### Qualification after the mixed opening change
+
+[#6328](https://github.com/Drakosfire/DungeonMindBuddy/pull/6328) lets the first mixed Build ballot select Graph work before optional host scouting. Required discovery and existing grant recovery still run at their original boundaries. Focused ordinary tests and the fixed writer-off Q06 and explicit-reference anchor passed on the independently reviewed head. The full cohort used the exact merged tree `a2b45c0267a5ce2fe127a75bad0e8599d2a9c808` and the same frozen Core corpus and Graph revision as the preceding run. The runtime diff from the serving start is now 228 additions and 531 deletions.
+
+**Coverage improved from 70/72 to 71/72.** The median dispatch-to-writer-ready fell from 5.057 s to 4.690 s. Both are single cohort observations with different Jev decisions. All 15 packets verified and all 3,596 citations reopened. Q08 was slowest at 9.059 s. Jev made 62 metered calls with 685,300 input and 165,289 output tokens. The writer stopped at local transport. The shared recap budget recorded 2,069 transfers and 38 exact duplicate ranges. Whole-body requests and individual, physical and substantive-union violations were zero.
+
+| Case | Evidence | Exact reopens | Writer bytes | Jev | Source grant groups | App commits | DB Turn decodes | Ready | Local transport |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q01 | 1/1 | 33 | 45,820 | 3 | 3 | 45 | 1 | 3.105 s | 3.601 s |
+| Q02 | 2/2 | 363 | 227,074 | 6 | 6 | 88 | 1 | 7.866 s | 8.131 s |
+| Q03 | 5/5 | 290 | 134,826 | 3 | 4 | 47 | 1 | 4.619 s | 4.878 s |
+| Q04 | 4/4 | 472 | 187,514 | 3 | 4 | 47 | 1 | 4.748 s | 5.415 s |
+| Q05 | 4/4 | 438 | 199,662 | 3 | 3 | 45 | 1 | 5.120 s | 5.430 s |
+| Q06 | 8/8 | 448 | 247,099 | 5 | 6 | 70 | 1 | 6.535 s | 6.819 s |
+| Q07 | 4/4 | 28 | 78,138 | 3 | 3 | 47 | 1 | 3.271 s | 3.457 s |
+| Q08 | 5/5 | 467 | 242,487 | 7 | 7 | 94 | 1 | 9.059 s | 9.353 s |
+| Q09 | 8/8 | 119 | 110,006 | 7 | 8 | 91 | 1 | 7.042 s | 7.727 s |
+| Q10 | 6/6 | 39 | 76,372 | 3 | 4 | 48 | 1 | 3.855 s | 4.070 s |
+| Q12 | 4/4 | 9 | 40,081 | 4 | 3 | 54 | 1 | 3.442 s | 3.624 s |
+| Q13 | 3/3 | 52 | 79,585 | 3 | 4 | 50 | 1 | 3.399 s | 3.620 s |
+| Q14 | 4/4 | 255 | 118,778 | 4 | 3 | 59 | 1 | 4.690 s | 4.944 s |
+| Q15 | 8/9 | 521 | 209,588 | 4 | 4 | 58 | 1 | 6.404 s | 6.973 s |
+| Q16 | 5/5 | 62 | 99,129 | 4 | 4 | 59 | 1 | 3.749 s | 4.469 s |
+
+Both timing columns start at dispatch. Local transport includes writer-ready time. Source grant groups count contiguous authorization runs. Commit tags include read-only transactions. Per-case copy counts remain unmeasured. The run deleted all 15 isolated test chats, verified HTTP 404 for each, and removed both disposable database fixtures. The private input manifest SHA-256 is `68d3eff67f28aa1e7f8164ebdac4a7965bac6ab9cf22837b1b1a4aecfa8a8d94`, and the scoring receipt SHA-256 is `604e38806a9653f0637554f9a77ddf2a2862c69502d5f593b1df0c3a5b4140e6`.
+
+- **Q13 reproduced the earlier acquisition order.** The first mixed selection settled Graph support at event 14. The later direct read reopened the original 360-byte companion at event 51. The fixed same-input replay establishes why the overlapping earlier Graph coverage changes nomination. The cohort also restores Q08 to 5/5, with seven Jev calls versus five on the preceding run. Q08's selection changes leave the effect size of opening order unresolved.
+- **Q15 lost an acquisition even though the search found the same passage.** Native discovery and the first Jev request match the passing run. The first retrieval ballot grew from 44 to 85 candidates and went from nine exact source section offers to zero. The subsequent search retained the same pinned passage catalog and extent as the passing run. That earlier run opened the passage and also admitted equivalent Graph support. The repaired run acquired neither. Its later ballots carried 78 and 63 candidates. The missing coverage occurs before writer packing. This comparison shows an offer and selection tradeoff, with deterministic recovery of the missing Q15 item still unproven.
+- **Production stays on the previous release.** The healthy serving revision and App stamp matched the 8e1417b baseline after the merge. Preserve the Q13 Graph-before-direct behavior and trace the exact eligible Q15 alternatives before changing the offer projection. Verify both from fixed retained inputs before another paid cohort. The 72/72 gate, cutover, signed-in production verification, and hosted test chat cleanup remain open.
+
 ## Regression ledger
 
 Detection dates below are bounded by the first retained comparison identified. An intervening unsampled commit cannot be blamed from a pair of endpoint captures.
