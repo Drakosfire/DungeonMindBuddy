@@ -6,9 +6,9 @@ const maxDocuments = 16;
 const maxMarkdownCharacters = 1_000_000;
 
 type CacheEntry = { data: DocumentInspection; readAt: number };
-const keyFor = (target: DocumentReference) => JSON.stringify([
+const keyFor = (target: DocumentReference, generation: number) => JSON.stringify([
   target.worldId, target.surface, target.documentId,
-  target.registryRevision, target.revisionN, target.digest,
+  target.registryRevision, target.revisionN, target.digest, generation,
 ]);
 
 /** One authorized reader scope. Callers discard the instance on account or World change. */
@@ -17,17 +17,17 @@ export function createDocumentInspectionCache(load: typeof resolveDocumentRefere
   const pending = new Map<string, Promise<DocumentInspection>>();
 
   return {
-    peek(target: DocumentReference, worldId: string) {
+    peek(target: DocumentReference, worldId: string, generation = 0) {
       if (target.worldId !== worldId) return;
-      const key = keyFor(target);
+      const key = keyFor(target, generation);
       const saved = recent.get(key);
       if (!saved) return;
       const pinned = target.registryRevision !== undefined || target.revisionN !== undefined || !!target.digest;
       if (pinned || Date.now() - saved.readAt < latestReuseMs) return saved.data;
     },
-    read(target: DocumentReference, worldId: string) {
+    read(target: DocumentReference, worldId: string, generation = 0) {
       if (target.worldId !== worldId) return Promise.reject(new Error('This reference belongs to another World.'));
-      const key = keyFor(target);
+      const key = keyFor(target, generation);
       const existing = pending.get(key);
       if (existing) return existing;
       const request = load(target, worldId).then(data => {

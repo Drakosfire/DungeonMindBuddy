@@ -79,10 +79,10 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     const accessGeneration = getNativeGraphAccessGeneration();
     if (active.kind === 'invalid') { setOutcome({ entry: active, error: active.message }); return; }
     if (!effectiveWorldId) { setOutcome({ entry: active, error: 'Select a World to inspect this reference.' }); return; }
-    const reused = cache?.peek(active.target, effectiveWorldId);
+    const reused = cache?.peek(active.target, effectiveWorldId, accessGeneration);
     if (opening.current && !opening.current.recorded) opening.current.cached = Boolean(reused);
     void loadReferenceBody().catch(() => undefined);
-    void (cache?.read(active.target, effectiveWorldId) ?? load(active.target, effectiveWorldId)).then(data => {
+    void (cache?.read(active.target, effectiveWorldId, accessGeneration) ?? load(active.target, effectiveWorldId)).then(data => {
       if (generation.current !== current) return;
       if (getNativeGraphAccessGeneration() !== accessGeneration) {
         cache?.invalidate(active.target.documentId);

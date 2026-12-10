@@ -91,6 +91,19 @@ describe('scoped document reuse', () => {
     expect(load).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps simultaneous reads from different access generations distinct', async () => {
+    const result = { title: 'Exchange', markdown: 'Safe directions', digest: 'fixture', revisionLabel: 'Saved' };
+    const load = vi.fn().mockResolvedValue(result);
+    const cache = createDocumentInspectionCache(load);
+    const before = cache.read(target, target.worldId, 1);
+    const after = cache.read(target, target.worldId, 2);
+    expect(before).not.toBe(after);
+    await before;
+    expect(cache.peek(target, target.worldId, 3)).toBeUndefined();
+    await after;
+    expect(load).toHaveBeenCalledTimes(2);
+  });
+
   it('keeps an invalidated in-flight result out of the cache and rechecks on reopen', async () => {
     const pending: ((data: DocumentInspection) => void)[] = [];
     const load = vi.fn(() => new Promise<DocumentInspection>(resolve => pending.push(resolve)));
