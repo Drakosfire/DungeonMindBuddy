@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type MouseEvent, type KeyboardEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
+import { getNativeGraphAccessGeneration } from '../api/liveApi';
 import { createDocumentInspectionCache } from './documentInspectionCache';
 import { SurfaceWorldPicker } from '../shared/SurfaceWorldPicker';
 import { DocumentTitleSearch } from './DocumentTitleSearch';
@@ -9,7 +10,8 @@ import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from 
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
 import './documentReference.css';
 
-const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content', true);
+const loadReferenceBody = () => import('./DocumentReferenceBody');
+const DeferredReferenceBody = deferredComponent(loadReferenceBody, 'saved document content', true);
 
 type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search' }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
 export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, toolbar, load = resolveDocumentReference }: {
@@ -28,6 +30,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opening = useRef<{ started: number; recorded: boolean; cached: boolean } | null>(null);
+  const positionedDocument = useRef<Entry | null>(null);
   const restoredSearch = useRef<Entry | null>(null);
   const pane = useRef<HTMLElement | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
@@ -73,18 +76,22 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   useEffect(() => {
     if (!active || active.kind === "search") return;
     const current = ++generation.current;
-    setOutcome(null);
+    const accessGeneration = getNativeGraphAccessGeneration();
     if (active.kind === 'invalid') { setOutcome({ entry: active, error: active.message }); return; }
     if (!effectiveWorldId) { setOutcome({ entry: active, error: 'Select a World to inspect this reference.' }); return; }
     const reused = cache?.peek(active.target, effectiveWorldId);
     if (opening.current && !opening.current.recorded) opening.current.cached = Boolean(reused);
-    if (reused) setOutcome({ entry: active, data: reused });
+    void loadReferenceBody().catch(() => undefined);
     void (cache?.read(active.target, effectiveWorldId) ?? load(active.target, effectiveWorldId)).then(data => {
-      if (generation.current === current) {
-        if (data.digest !== reused?.digest || data.title !== reused.title || data.revisionLabel !== reused.revisionLabel) {
-          setOutcome({ entry: active, data });
-        }
+      if (generation.current !== current) return;
+      if (getNativeGraphAccessGeneration() !== accessGeneration) {
+        cache?.invalidate(active.target.documentId);
+        setOutcome({ entry: active, error: 'World access changed. Reopen this document to check access.' });
+        return;
       }
+      const confirmed = data.digest === reused?.digest && data.title === reused.title && data.revisionLabel === reused.revisionLabel
+        ? reused : data;
+      setOutcome(previous => previous?.entry === active && previous.data === confirmed ? previous : { entry: active, data: confirmed });
     }).catch(error => {
       if (generation.current === current) setOutcome({ entry: active, error: error instanceof Error ? error.message : 'Saved document unavailable.' });
     });
@@ -146,6 +153,10 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
       if (active.scroll === null || restoredSearch.current === active) return;
       restoredSearch.current = active;
     }
+    if (active.kind === 'document') {
+      if (positionedDocument.current === active) return;
+      positionedDocument.current = active;
+    }
     body.scrollTop = active.scroll ?? 0;
     if (active.returnLink) {
       const { href, occurrence } = active.returnLink;
@@ -171,12 +182,15 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
       painted = requestAnimationFrame(() => {
         if (!sample || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
         if (heading) {
-          const bounds = heading.getBoundingClientRect();
+          const next = heading.nextElementSibling;
+          const passage = next && !next.matches('h1,h2,h3,h4,h5,h6') && next.textContent?.trim() ? next : heading;
+          const bounds = passage.getBoundingClientRect();
           const viewport = body.getBoundingClientRect();
-          if (bounds.bottom <= viewport.top || bounds.top >= viewport.bottom) return;
+          const headerBottom = body.querySelector('header')?.getBoundingClientRect().bottom ?? viewport.top;
+          if (bounds.bottom <= headerBottom || bounds.top >= viewport.bottom) return;
         }
         sample.recorded = true;
-        const name = sample.cached ? 'buddy-document-warm-passage' : 'buddy-document-cold-passage';
+        const name = sample.cached ? 'buddy-document-reopen-passage' : 'buddy-document-uncached-passage';
         performance.clearMeasures(name);
         performance.measure(name, { start: sample.started, end: performance.now() });
       });
