@@ -5,13 +5,14 @@ from collections import Counter, defaultdict
 from hashlib import sha256
 import json
 from pathlib import Path
-import os
 
 from application_state.agent_conversation.surface_action_catalog import (
     UNIVERSAL_OPENING_ACTIONS,
     opening_action_menu,
 )
-from evals.right_action_intent.run import PROMPT, evaluate_suite, grade_choice, result_summary
+from evals.right_action_intent.run import (
+    PROMPT, configure_jev, evaluate_suite, grade_choice, require_decision_smoke, result_summary,
+)
 
 
 def prepare(path):
@@ -437,13 +438,11 @@ async def main():
     if args.output is None or args.output.exists():
         parser.error("A new --output directory is required")
 
-    from dotenv import dotenv_values
     from evals.utterance_intent.proof import sdk_request, selection
     from generationengine import GenerationClient
     from generationengine.types import DecisionRequest
 
-    if args.credential_file:
-        os.environ["TYPESAFE_JEV_API_KEY"] = dotenv_values(args.credential_file)["TYPESAFE_JEV_API_KEY"]
+    configure_jev(args.credential_file)
     model = "jev-1.14.0"
     args.output.mkdir()
     frozen = {"fixture_sha256": digest, "model": model, "prompt": PROMPT,
@@ -493,6 +492,7 @@ async def main():
             for arm, report in prior_report[surface].items():
                 retained[surface][arm] = {
                     row["id"]: (by_id[row["id"]], row) for row in report["rows"]
+                    if row["status"] != "provider_error"
                 }
     client = GenerationClient.from_env()
 
@@ -516,6 +516,9 @@ async def main():
 
     report = {}
     try:
+        for surface, cases in groups.items():
+            menu = next(iter(menus[surface].values()))
+            await require_decision_smoke(cases[0], menu, decide, args.output / f"smoke-{surface}.json")
         for index, (surface, cases) in enumerate(groups.items()):
             report[surface] = {}
             arms = ("full", "scoped") if index % 2 == 0 else ("scoped", "full")
@@ -536,6 +539,9 @@ async def main():
     (args.output / "results.json").write_text(json.dumps(report, indent=2) + "\n")
     print({surface: {arm: result["summary"] for arm, result in arms.items()}
            for surface, arms in report.items()})
+    if any(result["summary"]["dispositions"].get("provider_error")
+           for arms in report.values() for result in arms.values()):
+        raise SystemExit("Cohort incomplete: provider errors recorded")
 
 
 if __name__ == "__main__":

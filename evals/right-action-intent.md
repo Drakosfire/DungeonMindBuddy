@@ -31,6 +31,15 @@ python -m evals.right_action_intent.run --validate-only
 python -m evals.right_action_intent.run --credential-file /path/to/.env --output /path/to/new-record.json
 ```
 
+Live runners first check the configured Jev credential and send a one-case
+smoke. The paired surface runner checks each requested surface before any
+cohort requests. A valid menu choice clears the smoke even when it differs
+from the expected answer. Smoke requests are excluded from cohort scores.
+The smoke receipts distinguish provider errors and invalid model output.
+Missing configuration or a failed smoke exits nonzero. Provider errors during
+the cohort exit nonzero after the runner writes the captured cases.
+
+
 The shared scorer `evaluate_suite` accepts an async adapter that receives only the state, instruction, and ordered action definitions, and returns one label and its raw response. The CLI supplies a TypeSafe adapter using the existing GenerationEngine request converter. Additional providers can call the shared scorer with their own transport adapter. Compare the same suite digest and option order. Report adapter/model/runtime settings, response validity, provider errors, and latency. One inference per case, no transport retries. Provider errors remain in the attempt denominator and outside decision latency. The baseline used concurrency four, and latency excludes queue time.
 
 ## Jev baseline
