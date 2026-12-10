@@ -52,6 +52,35 @@ a pinned source fixture, and a scorer appropriate to that suite. An unrestricted
 current World cannot establish historical cutoff, held-out session, or audience
 behavior. The registered 15-question Wave 3 cohort remains separately comparable.
 
+### Current-stack Longmont source diagnostic
+
+The 16-question Longmont QA run at Buddy `f2fc9bd758d` used the ordinary Build
+path with the writer intercepted at local transport. The isolated published
+Elderwyld snapshot mounted Graph `rev:131d7f948ea7d8b88dec0b7a27fbc912` at source
+epoch 1441. All seven recaps named by the oracle were byte-identical to their
+authored Git revision and matched published body digests. This was a full-World
+diagnostic. It does not establish the authored historical session cutoffs.
+
+- All 16 packets verified, and all 3,797 offered citations reopened exactly.
+- Median writer-ready was 5.326 s. Q08 was slowest at 10.022 s.
+- Reopened evidence included 35 of 36 case/source pairs named by the rubric.
+  Q10 omitted Session 10. This measures source-document coverage. Claims and
+  authority distinctions still require passage-level assessment.
+- Fifteen prompts exactly match the registered Wave 3 cohort. Q11 adds a
+  distinct question about Ephanna’s familiar and reopened 296 citations.
+- The App clone and Core container were removed. Core inventories matched
+  before and after. The private transport receipt SHA-256 is
+  `1c29c79fada6df599a3b47706fb86e0c306e5e074b43f838f35f96e27acb3f2d`.
+
+For the next distinct comparison, the snapshot contains byte-identical raw
+recaps for Campaign 1 Sessions 1–3 and 13. Their 69 breadcrumb prompts are
+distinct from the release cohort. A full-World run can measure current ordinary
+retrieval, and a window-specific comparison still needs the original scope and
+current exact evidence bindings. The normalized Campaign 2 Session 20 reference
+and four Mirathorn council-room Markdown files did not match published body
+hashes. The Session 20 raw recap did match. Reconcile or publish those exact
+fixtures in isolation before comparing them to the historical scores.
+
 ## Registered experiments
 
 | ID | Status | Protocol |
