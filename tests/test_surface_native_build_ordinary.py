@@ -3273,6 +3273,41 @@ def test_ordinary_build_writer_receives_native_body_and_reopens_cited_support(la
         assert opened.json()['content']
 
 
+def test_mixed_graph_opening_offers_graph_before_optional_source_scout(lane, tmp_path, monkeypatch):
+    from application_state.agent_conversation.native_plan_assertions import selected_read_records
+
+    episode = '# Opening\nA note about the village.\n# Episode\nThe source describes a source-local episode.\n'
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, "deferred_graph_citation", False, False, False,
+        native_body="direct_support", direct_source="mixed", native_source_text=episode,
+        authored_source="published_recap",
+        requested_work="discuss", message="Describe A and B and quote the source-local episode.",
+        capture_pending=True,
+    )
+    assert case.response.status_code == 200, case.response.text
+    events = case.turn.graph_context_execution.events
+    assert not any(event.kind == "native_initial_source_search_authorized_v1" for event in events)
+    first = next(event for event in events if event.kind == "native_retrieval_selected_v2")
+    assert any(handle.startswith("native-object:") for handle in first.selected_handles)
+    assert any(handle.startswith("native-corpus-search:") for handle in first.selected_handles)
+    graph = next(event for event in events if event.kind == "native_plan_assertion_read_observed_v2")
+    direct = next(event for event in events if event.kind == "native_direct_source_authorized_v1")
+    assert first.sequence < graph.sequence < direct.sequence
+    graph_cite = case.turn.completion.native_assertion_citations[0]
+    read, = [row for event, row in selected_read_records(case.turn.graph_context_execution)
+             if event.event_id == graph_cite.read_event_id and row.assertion.assertion_id == graph_cite.assertion_id]
+    graph_span, = [span for span in read.spans if span.evidence_ref_id == graph_cite.evidence_ref_id]
+    body_cite = case.turn.completion.native_body_citations[0]
+    for path, digest in (
+        ("native-assertion-sources", graph_span.span_sha256),
+        ("native-body-excerpts", body_cite.excerpt_sha256),
+    ):
+        location = f"/api/live/agent/worlds/{case.world}/conversation/turns/{case.turn.turn_id}/{path}/0"
+        opened = case.client.get(location)
+        assert opened.status_code == 200, opened.text
+        assert sha256(opened.json()["content"].encode()).hexdigest() == digest
+
+
 @pytest.mark.parametrize("enabled", [False, True], ids=["off", "on"])
 def test_ordinary_source_citation_with_selective_preparation_gate(lane, tmp_path, monkeypatch, enabled):
     from contextvars import ContextVar

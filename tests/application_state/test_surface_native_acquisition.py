@@ -207,6 +207,8 @@ def test_prospective_source_batch_closes_only_actual_successful_reads(applicatio
 def test_initial_source_discovery_commits_before_first_retrieval_without_body_exposure(
     application_state_dsn, lane, session, request, monkeypatch
 ):
+    from apps.live_control_server.services import corpus_source_navigation as navigation
+    from tests.test_native_plan_assertions import _object_catalog_query
     from tests.test_surface_native_writer import body_case
     from tests.test_native_corpus_source_access import GM
     from apps.live_control_server.integrations.dungeonmind.native_corpus_source import prepare_native_source_context
@@ -231,7 +233,13 @@ def test_initial_source_discovery_commits_before_first_retrieval_without_body_ex
         driver = PlanJevDriver(adapter)
         with pytest.raises(ValueError, match='initial source discovery'):
             driver.offered()
-        driver.native_sources.discover_initial()
+        # Required discovery must still run if the view also exposes Graph options.
+        navigation_view = navigation._navigation_view
+        graph_query = _object_catalog_query()
+        with monkeypatch.context() as patch:
+            patch.setattr(navigation, '_navigation_view', lambda turn, *, fence=None: replace(
+                navigation_view(turn, fence=fence), query=graph_query))
+            driver.native_sources.discover_initial()
         stored = case.service.inspect_turn(world_id=case.turn.world_id, turn_id=case.turn.turn_id)
         grants = [e for e in stored.graph_context_execution.events if isinstance(e, NativeInitialSourceSearchAuthorizedV1)]
         observations = [e for e in stored.graph_context_execution.events if isinstance(e, NativeBodySearchObservedV1)]

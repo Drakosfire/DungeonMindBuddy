@@ -90,6 +90,8 @@ Source grant groups count contiguous source authorization runs. App commit tags 
 
 The integrated release failed the 72/72 gate and did not cut over. The next acceptance evidence is the bounded acquisition correction on Q08 and Q13, followed by the registered cohort on the resulting exact tree. Production Send-to-saved-reply, cap, interrupted recovery and final hosted cleanup remain open.
 
+The fixed Q13 comparison ran the current direct reader against the same isolated Core activation, source pin, terms, chosen sections and cap. With one earlier transfer it selected and reopened the 649-byte current passage. Adding the eight Graph transfers already admitted before direct nomination in the passing run made the incumbent overlap. The same reader selected and exactly reopened the 360-byte passing companion. This establishes the order dependency without a model call. Offering Graph work before an optional host scout restores the earlier choice when a mixed turn has real Graph support. Source-only turns can still scout before their first retrieval ballot. Q08 remains a separate check on whether the model selects adequate Graph evidence.
+
 ## Regression ledger
 
 Detection dates below are bounded by the first retained comparison identified. An intervening unsampled commit cannot be blamed from a pair of endpoint captures.
