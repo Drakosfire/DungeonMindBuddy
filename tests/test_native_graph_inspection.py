@@ -1432,17 +1432,22 @@ def test_shared_search_preserves_admitted_seed_under_node_bound(inspection, monk
 
     monkeypatch.setattr(EntityReadService, "get_complete_entity", count_complete_read)
     seeds = sorted(inspection.objects[key] for key in ("object:0", "object:1"))
-    response = inspection.client.post(
-        "/api/live/world-graph/retrieval/search",
-        json={
-            "schema": "dmb_world_graph_search_request_v1",
-            "worldId": "managed",
-            "campaignId": inspection.lane.run.campaign_id,
-            "queryText": "Object",
-            "seedNodeIds": [*reversed(seeds), "ent:missing"],
-            "bounds": {"maxNodes": 1},
-        },
-    )
+    path = "/api/live/world-graph/retrieval/search"
+    payload = {
+        "schema": "dmb_world_graph_search_request_v1",
+        "worldId": "managed",
+        "campaignId": inspection.lane.run.campaign_id,
+        "queryText": "no lexical match",
+        "seedNodeIds": [*reversed(seeds), seeds[0], "ent:missing"],
+        "bounds": {"maxNodes": 2},
+    }
+    with monkeypatch.context() as guard:
+        guard.setattr(routes, "shared_search", lambda *_: pytest.fail("over-budget request reached Graph"))
+        rejected = inspection.client.post(path, json=payload)
+    assert rejected.status_code == 422
+    assert not reads
+    payload["bounds"] = {"maxNodes": 3}
+    response = inspection.client.post(path, json=payload)
     assert response.status_code == 200, response.text
     result = response.json()
     assert result["operation"] == "search"

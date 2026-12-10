@@ -77,8 +77,11 @@ class WorldGraphRetrievalDiagnostic(_RetrievalResponseModel):
     severity: Literal["error", "warning", "info"] = "info"
 
 
+DEFAULT_MAX_NODES = 8
+
+
 class WorldGraphRetrievalBounds(_RetrievalRequestModel):
-    max_nodes: int = Field(default=8, ge=1, le=12)
+    max_nodes: int = Field(default=DEFAULT_MAX_NODES, ge=1, le=12)
     max_relationships: int = Field(default=16, ge=1, le=24)
     max_attributes: int = Field(default=24, ge=1, le=32)
     max_source_anchors: int = Field(default=24, ge=1, le=32)
@@ -138,16 +141,23 @@ def _reject_blank_ids(value: list[str]) -> list[str]:
     return value
 
 
+def bounded_search_seeds(ids: list[str], max_nodes: int) -> list[str]:
+    seeds = list(dict.fromkeys(_reject_blank_ids(ids)))
+    if len(seeds) > max_nodes:
+        raise ValueError("distinct search seeds exceed maxNodes")
+    return seeds
+
+
 class WorldGraphSearchRequest(WorldGraphRetrievalRequestContext):
     schema_: Literal[RETRIEVAL_SEARCH_REQUEST_SCHEMA] = Field(alias="schema")
     query_text: str = Field(min_length=1)
     seed_node_ids: list[str] = Field(default_factory=list)
     bounds: WorldGraphRetrievalBounds = Field(default_factory=WorldGraphRetrievalBounds)
 
-    @field_validator("seed_node_ids")
-    @classmethod
-    def _validate_seed_node_ids(cls, value: list[str]) -> list[str]:
-        return _reject_blank_ids(value)
+    @model_validator(mode="after")
+    def _bound_search_seeds(self) -> WorldGraphSearchRequest:
+        self.seed_node_ids = bounded_search_seeds(self.seed_node_ids, self.bounds.max_nodes)
+        return self
 
 
 class WorldGraphObservationSelectionRequest(WorldGraphRetrievalRequestContext):

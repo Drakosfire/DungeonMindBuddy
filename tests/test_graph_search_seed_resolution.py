@@ -101,11 +101,15 @@ def test_direct_native_search_receives_exact_empty_or_explicit_seeds(
 
 
 @pytest.mark.parametrize("selected", [[], ["node:selected"]])
-@pytest.mark.parametrize("explicit", [[], [{"kind": "node", "id": "node:keeper"}]])
+@pytest.mark.parametrize("ids", [
+    [], ["node:keeper"], PREFLIGHT, [*PREFLIGHT, PREFLIGHT[0]],
+    [*PREFLIGHT, "node:ninth"],
+])
 def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
-    monkeypatch, selected, explicit
+    monkeypatch, selected, ids
 ):
     """Exercise parent request dispatch; stop before unrelated APP persistence."""
+    explicit = [{"kind": "node", "id": node} for node in ids]
     session = SimpleNamespace(
         id="session:one",
         selected_referent_ids=lambda: selected,
@@ -124,17 +128,18 @@ def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
         world_scope=SimpleNamespace(world_id="native:world", revision_id="rev:frozen"),
     )
     adapter._denied_tool_result = lambda *args, **kwargs: {
-        "test_stopped_at_native_boundary": True
+        "code": args[1], "message": args[3]
     }
     services = object()
     calls = []
-    monkeypatch.setattr(
-        direct,
-        "direct_services_from_config",
-        lambda world: (
-            services if world == "native:world" else pytest.fail("foreign world")
-        ),
-    )
+    resolutions = []
+
+    def resolve_services(world):
+        assert world == "native:world"
+        resolutions.append(world)
+        return services
+
+    monkeypatch.setattr(direct, "direct_services_from_config", resolve_services)
 
     def native_search(selected_services, native):
         assert selected_services is services
@@ -142,7 +147,7 @@ def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
         raise RuntimeError("test stops after observing the native request")
 
     monkeypatch.setattr(direct, "search_world_graph_direct", native_search)
-    adapter.broker_graph_operation(
+    result = adapter.broker_graph_operation(
         {
             "toolName": "expand_graph_retrieval",
             "arguments": {
@@ -155,7 +160,14 @@ def test_parent_native_search_receives_exact_empty_or_explicit_seeds(
             },
         }
     )
+    if len(set(ids)) > 8:
+        assert result["code"] == "invalid_arguments"
+        assert "8 distinct seed IDs" in result["message"]
+        assert not resolutions
+        assert not calls
+        return
+    assert resolutions == ["native:world"]
     assert len(calls) == 1
-    assert calls[0].seed_node_ids == [row["id"] for row in explicit]
+    assert calls[0].seed_node_ids == list(dict.fromkeys(ids))
     assert calls[0].revision_pin == "rev:frozen" and calls[0].world_id == "native:world"
     assert execution.events == []

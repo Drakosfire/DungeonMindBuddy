@@ -512,7 +512,10 @@ def _safe_graph_request_validation_message(exc: ValidationError) -> str:
         "schema": "Use schema dmb_expand_graph_retrieval_request_v1.",
         "retrievalSessionId": "Use the retrievalSessionId supplied for this turn.",
         "operation": "operation must be object, neighborhood, search, support, or observations.",
-        "targets": "targets must be a list of at most 8 node targets with nonempty id.",
+        "targets": (
+            "Supply node targets with nonempty IDs. Search accepts up to 8 distinct seed IDs. "
+            "Other operations accept at most 8 targets and enforce their own cardinality."
+        ),
         "observationIds": "observationIds require object or observations and distinct nonblank assertion IDs.",
         "queryText": "queryText must be text or null.",
         "depth": "depth must be 1 or 2.",
@@ -4180,7 +4183,7 @@ class _PolicyExecutionAdapter:
                 effective_request = WorldGraphSearchRequest.model_validate({
                     **common, "schema": "dmb_world_graph_search_request_v1",
                     "queryText": request.query_text or session.question,
-                    "seedNodeIds": target_ids[:8],
+                    "seedNodeIds": target_ids,
                 })
                 if native_subject_search:
                     from .native_graph_inspection import plan_subject_search
