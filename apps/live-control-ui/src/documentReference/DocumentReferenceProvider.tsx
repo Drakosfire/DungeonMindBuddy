@@ -8,7 +8,7 @@ import './documentReference.css';
 
 const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content');
 
-type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number | null; returnLink?: string };
+type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
 export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, load = resolveDocumentReference }: {
   children: ReactNode; worldId: string | null; sourceIdentity: string; enabled?: boolean;
   load?: typeof resolveDocumentReference;
@@ -83,7 +83,11 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     }
     if (active) closeButton.current?.focus({ preventScroll: true });
     const scroll = pane.current?.scrollTop ?? 0;
-    setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll, returnLink: element.getAttribute('href') ?? undefined } : item), { ...parsed, scroll: null }]);
+    const href = element.getAttribute('href');
+    const occurrence = href && pane.current ? Array.from(pane.current.querySelectorAll('a'))
+      .filter(link => link.getAttribute('href') === href).indexOf(element) : -1;
+    const returnLink = href && occurrence >= 0 ? { href, occurrence } : undefined;
+    setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll, returnLink } : item), { ...parsed, scroll: null }]);
   };
   const data = outcome && outcome.entry === active ? outcome.data : undefined;
   const error = outcome && outcome.entry === active ? outcome.error : undefined;
@@ -92,8 +96,10 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     if (!body || !active || outcome?.entry !== active) return;
     body.scrollTop = active.scroll ?? 0;
     if (active.returnLink) {
-      Array.from(body.querySelectorAll<HTMLAnchorElement>('a')).find(link =>
-        link.getAttribute('href') === active.returnLink)?.focus({ preventScroll: true });
+      const { href, occurrence } = active.returnLink;
+      const links = Array.from(body.querySelectorAll<HTMLAnchorElement>('a')).filter(link =>
+        link.getAttribute('href') === href);
+      links[occurrence]?.focus({ preventScroll: true });
     }
     const hint = active.kind === 'document' ? active.target.heading : undefined;
     if (!hint) return;

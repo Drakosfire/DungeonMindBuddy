@@ -52,7 +52,7 @@ describe('one surface document inspection capability',()=>{
     expect(link).toHaveFocus();expect(screen.queryByRole('region',{name:'Document reference'})).not.toBeInTheDocument();
   });
   it('keeps nested inspector history without changing source position or projection ownership',async()=>{
-    const load=vi.fn().mockImplementation(target=>Promise.resolve(target.documentId===A?saved:{...saved,title:'Nested source',markdown:'# Nested body'}));
+    const load=vi.fn().mockImplementation(target=>Promise.resolve(target.documentId===A?{...saved,markdown:saved.markdown + `\n\n[Second citation](${href(B)})`}:{...saved,title:'Nested source',markdown:'# Nested body'}));
     const dismiss=vi.fn();
     render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="plan" load={load}>
       <PeekClaim kind="projection" active label="Projection draft" onDismiss={dismiss}><input aria-label="Projection draft" defaultValue="unsaved"/></PeekClaim>
@@ -60,12 +60,12 @@ describe('one surface document inspection capability',()=>{
     </DocumentReferenceProvider>));
     fireEvent.click(screen.getByRole('link',{name:'Edge'}));await screen.findByRole('heading',{name:'Saved Edge'});
     const pane=screen.getByRole('region',{name:'Document reference'});await within(pane).findByRole('link',{name:'Nested'});pane.scrollTop=143;
-    const nested = await within(pane).findByRole('link',{name:'Nested'});
+    const nested = await within(pane).findByRole('link',{name:'Second citation'});
     nested.focus(); fireEvent.keyDown(nested, { key: 'Enter' });
     await screen.findByRole('heading',{name:'Nested source'});
     expect(screen.getByRole('button',{name:'Close reference'})).toHaveFocus();
     fireEvent.click(screen.getByRole('button',{name:'← Previous reference'}));await screen.findByRole('heading',{name:'Saved Edge'});await within(pane).findByRole('link',{name:'Nested'});
-    expect(within(pane).getByRole('link',{name:'Nested'})).toHaveFocus();
+    expect(within(pane).getByRole('link',{name:'Second citation'})).toHaveFocus();
     expect(pane.scrollTop).toBe(143);expect(dismiss).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button',{name:'Close reference'}));expect(screen.getByLabelText('Projection draft')).toHaveValue('unsaved');
   });
