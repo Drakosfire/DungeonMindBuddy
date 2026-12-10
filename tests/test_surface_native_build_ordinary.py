@@ -4969,6 +4969,26 @@ def test_read_only_reference_lore_review_keeps_source_lookup(lane, tmp_path, mon
 
 @pytest.mark.parametrize('editor_bound', [True, False])
 def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path, monkeypatch, editor_bound):
+    from application_state.agent_conversation.native_plan_session import NativePlanSession
+    from apps.live_control_server.services.plan_jev_driver import PlanJevDriver
+
+    transitions = []
+    finish_opening = NativePlanSession.finish
+    run_retrieval = PlanJevDriver.run
+
+    def finish(session):
+        explicit_build_opening = session.explicit_build_opening
+        turn = finish_opening(session)
+        if explicit_build_opening:
+            transitions.append("settled opening")
+        return turn
+
+    async def run(driver, *args, **kwargs):
+        transitions.append("shared retrieval")
+        return await run_retrieval(driver, *args, **kwargs)
+
+    monkeypatch.setattr(NativePlanSession, "finish", finish)
+    monkeypatch.setattr(PlanJevDriver, "run", run)
     case = _fresh_case(
         lane, tmp_path, monkeypatch, None, True, True, False,
         message='Quote a passage from the saved current Page and cite its saved revision.',
@@ -4976,6 +4996,8 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
         capture_pending=True, capture_write=editor_bound, contextual='unique' if editor_bound else False,
     )
     assert case.response.status_code == 200, case.response.text
+    if editor_bound:
+        assert transitions == ["settled opening", "shared retrieval"]
     captures = [event.record.snapshot for event in case.turn.graph_context_execution.events
                 if isinstance(event, t.BuildDraftContextCapturedV1)]
     snapshot, = captures
@@ -5005,6 +5027,16 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
 
     monkeypatch.setattr(build_related_pages, "discover", forbidden)
     monkeypatch.setattr(native_graph_reads.SearchReadService, "search_entities", forbidden)
+    checkpoints = []
+    claim_shared = AgentConversationService.claim_shared_opening
+
+    def record_shared_claim(service, *args, **kwargs):
+        claim, checkpoint = claim_shared(service, *args, **kwargs)
+        if checkpoint is not None:
+            checkpoints.append(claim.turn.turn_id)
+        return claim, checkpoint
+
+    monkeypatch.setattr(AgentConversationService, "claim_shared_opening", record_shared_claim)
     if attachment == "source_with_graph_available":
         monkeypatch.setattr(native_graph_reads, "prepare_query", forbidden)
     case = _fresh_case(
@@ -5015,6 +5047,8 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
         message="Discuss the attached reference using only this draft and the attached evidence.",
     )
     assert case.response.status_code == 200, case.response.text
+    if attachment in {"object", "source_with_graph_available"}:
+        assert checkpoints == [case.turn.turn_id]
     assert len(case.decisions.calls) == 1
     events = case.turn.graph_context_execution.events
     assert not any(event.kind.startswith(("native_retrieval_", "build_section_read_")) for event in events)
@@ -5046,6 +5080,48 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
             assert actual == span.span_sha256
         else:
             assert actual == citation.excerpt_sha256
+
+
+@pytest.mark.parametrize("failure", ["access_callback", "unsupported_command", "unacknowledged_write"])
+def test_explicit_reference_checkpoint_refuses_unguarded_writer(lane, tmp_path, monkeypatch, failure):
+    from application_state.agent_conversation import repository
+    from application_state.agent_conversation.native_execution import NATIVE_WRITER_TYPES
+    from application_state.agent_conversation.native_plan_session import NativePlanSession, PlanSessionCommand
+    from application_state.errors import ApplicationStateConflictError
+
+    execute = NativePlanSession.execute
+    persist = repository._persist_plan_writer_frontier
+    refused = []
+
+    def execute_writer(session, command, **fields):
+        if session.explicit_build_opening and command is PlanSessionCommand.WRITER:
+            if failure == "unsupported_command":
+                command = PlanSessionCommand.SELECTION
+            elif failure == "access_callback":
+                fields["anchored_reference_access"] = lambda *_: pytest.fail("open callback saw the private Turn")
+        try:
+            return execute(session, command, **fields)
+        except ApplicationStateConflictError as error:
+            refused.append(str(error))
+            raise
+
+    def lose_write_acknowledgement(*args, **kwargs):
+        assert persist(*args, **kwargs) is not None
+        raise ApplicationStateConflictError("fixture lost the writer checkpoint acknowledgement")
+
+    monkeypatch.setattr(NativePlanSession, "execute", execute_writer)
+    if failure == "unacknowledged_write":
+        monkeypatch.setattr(repository, "_persist_plan_writer_frontier", lose_write_acknowledgement)
+    case = _fresh_case(
+        lane, tmp_path, monkeypatch, None, True, True, False,
+        requested_work="discuss", source_need="anchored", capture_pending=True, capture_write=True,
+        message="Discuss the attached reference using only this draft and the attached evidence.",
+    )
+    assert case.response.status_code == 503
+    assert refused == ["fixture lost the writer checkpoint acknowledgement" if failure == "unacknowledged_write"
+                       else "Native opening cannot execute this command"]
+    assert not case.writer.calls
+    assert not any(type(event) in NATIVE_WRITER_TYPES for event in case.turn.graph_context_execution.events)
 
 
 @pytest.mark.parametrize("attachment", ["object", "source_with_graph_available"])
