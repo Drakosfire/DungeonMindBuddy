@@ -5017,11 +5017,31 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
     assert reopened.status_code == 200 and reopened.json() == opened.json()
 
 
-@pytest.mark.parametrize("attachment", ["object", "source", "source_with_graph_available"])
-def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, monkeypatch, attachment):
-    from application_state.agent_conversation import native_execution
+@pytest.mark.parametrize("attachment,unmatched_projection", [
+    ("object", False), ("source", False), ("source_with_graph_available", False), ("object", True),
+])
+def test_explicit_reference_anchored_discussion_uses_one_jev(
+        lane, tmp_path, monkeypatch, attachment, unmatched_projection):
+    import sys
+
+    from application_state.agent_conversation import native_execution, native_writer
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from apps.live_control_server.services import build_related_pages, native_graph_reads
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+
+    frame_bindings = []
+    validate_binding = native_writer._validate_writer_binding
+
+    def track_frame_binding(receipt, execution):
+        if sys._getframe(1).f_code is PlanJevWriter._compose_packet.__code__:
+            frame_bindings.append(len(execution.events))
+        return validate_binding(receipt, execution)
+
+    monkeypatch.setattr(native_writer, "_validate_writer_binding", track_frame_binding)
+    if unmatched_projection:
+        monkeypatch.setattr(_ClaimFence, "matches_verified_plan_execution", lambda *_: False)
+        monkeypatch.setattr(_ClaimFence, "matches_pending_retrieval_checkpoint", lambda *_: False)
 
     writer_suffixes = []
     append = native_execution._append_owned_native_events
@@ -5072,6 +5092,7 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
     if attachment in {"object", "source_with_graph_available"}:
         assert checkpoints == [case.turn.turn_id]
         assert len(writer_suffixes) == 1
+        assert len(frame_bindings) == int(unmatched_projection)
     assert len(case.decisions.calls) == 1
     events = case.turn.graph_context_execution.events
     assert not any(event.kind.startswith(("native_retrieval_", "build_section_read_")) for event in events)
