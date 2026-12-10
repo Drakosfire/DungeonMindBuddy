@@ -180,7 +180,7 @@ The native writer verifies evidence and work from one strictly decoded SDK envel
 
 The native writer builds one acquired body catalog within packet verification and uses it for passage forwarding, prompt evidence, and the exact support join. The same selected support records render the frame and bind citations. This keeps ordered extents, covering-read checks, and whole-recap exclusion at the existing owner. [Qualification](https://github.com/Drakosfire/DungeonMindBuddy/pull/6321)
 
-Fresh Build requests with explicit authored references can claim the shared opening checkpoint. It carries anchored draft, intent, and exact authored reads into the shared writer frontier. An evidence-seeking decision settles the opening before acquisition; commands owned by another admitted path receive the committed Turn. Current access, exact saved-context reopening, and committed-state recovery remain acceptance checks.
+Fresh Build requests with explicit authored references can claim the shared opening checkpoint. It carries anchored draft, intent, and exact authored reads into the shared writer frontier. An evidence-seeking decision settles the opening before acquisition. Commands owned by another admitted path receive the committed Turn. Current access, exact saved-context reopening, and committed-state recovery remain acceptance checks. [Qualification](https://github.com/Drakosfire/DungeonMindBuddy/pull/6322)
 
 #### Remaining delivery order
 
