@@ -1,18 +1,20 @@
 # How Buddy lost qualified retrieval gains
 
-Audit through December 1, 2026. The comparison point on main is `355115ab34`. Release, ordinary route, selected evidence and timing boundary are part of every performance claim.
+The original audit compared main at `355115ab34` through December 1, 2026. Later sections track the recovered optimizations and the exact release that passed production qualification. Release, ordinary route, selected evidence and timing boundary are part of every performance claim.
 
 The December 3 [serving-branch recovery sweep](#serving-branch-recovery-sweep) compares a newer main revision with the old serving line and identifies the work still worth recovering. The [shared design now requires passage-only recap retrieval](../Design/DECISION-action-and-retrieval.md#retrieve-passages-never-whole-recaps).
 
-**Integrated demolition passed the timing and recap limits and missed two required evidence items.** The exact main revision `4fd588abe9d` reached writer-ready in all 15 registered turns at a 5.057 s median. It covered 70 of 72 items. Production remained on the measured predecessor. [Integrated qualification and first divergences](#integrated-demolition-qualification)
+**The shared release qualified and shipped.** The exact production revision `1ab882dd906` verified 15/15 packets and 72/72 required items, reopened 3,629 citations, and reached writer-ready in 5.016 s median with zero whole or over-cap recaps. Six signed-in Sends reached the shared path in Build and Adventure Prep and Run. The three anchors used one Jev call each and skipped retrieval preparation and ballots. [Qualified release and production proof](#qualified-release-and-production-proof)
 
-**Plan achieved the six-second objective on one later cohort. Shared retrieval has not reproduced that combination on Build.** On main at #5214, ordinary Plan delivered 72/72 required items, reopened 2,786 citations and reached writer-ready in 5.85 s median. The ordinary Build cohort at #5376 delivered 70/72, reopened all 3,139 citations and took 7.87 s. The two lost items have different causes. Q04's adjacent paragraph received no offer. Q09's relevant section appeared on ten ballots and received no read. The historical Plan writer received entire recaps, including those witnesses. Faster appends alone cannot supply either passage. These are observations on different surface contracts, not the effect size of switching drivers. [Historical/current evidence contract and exact misses](https://github.com/Drakosfire/DungeonMindBuddy/blob/4f13806541/Docs/Plans/HANDOFF-RETRIEVAL-shared-checkpoint.md)
+**Two faster candidates failed coverage.** The first integrated tree reached 70/72 at 5.057 s median and the mixed opening tree reached 71/72 at 4.690 s. Both stayed off production. Fixing redundant passage transfer under Q15's physical cap recovered the last missing item. The fixed-cap replay isolates that mechanism. The live before-and-after timing is mixed. [Integrated qualification and first divergences](#integrated-demolition-qualification)
+
+**Earlier Plan and Build runs qualified different evidence contracts.** On main at #5214, ordinary Plan delivered 72/72 required items, reopened 2,786 citations and reached writer-ready in 5.85 s median. The ordinary Build cohort at #5376 delivered 70/72, reopened all 3,139 citations and took 7.87 s. The two lost items have different causes. Q04's adjacent paragraph received no offer. Q09's relevant section appeared on ten ballots and received no read. The historical Plan writer received entire recaps, including those witnesses. Faster appends alone cannot supply either passage. These are observations on different surface contracts, not the effect size of switching drivers. [Historical/current evidence contract and exact misses](https://github.com/Drakosfire/DungeonMindBuddy/blob/4f13806541/Docs/Plans/HANDOFF-RETRIEVAL-shared-checkpoint.md)
 
 **A shared loop was delivered before a shared execution record or offer policy.** #5115 extracted a loop in a four-file diff. It still passed two different advance/dispatch implementations into it. #5216 actually deleted the settled pending Build driver. #5227 moved fresh Build admission after a series of reader PRs. Even on the serving line a Build adapter could enter the shared driver with no lexical observation and offer the full catalog. The equivalent Plan request arrived with ranked sections. Count shared behavior at the first offer, grant, commit and writer projection. Counting shared classes hid the divergence. [Loop extraction](https://github.com/Drakosfire/DungeonMindBuddy/commit/4d54406d83) · [deleted implementation and replacement](https://github.com/Drakosfire/DungeonMindBuddy/commit/8b08741a59) · [ordinary admission diff](https://github.com/Drakosfire/DungeonMindBuddy/commit/4dc45cd1aa)
 
 **Some rework protected data. Some repeated already measured work.** A suffix cannot become visible before old workers and rollback can read it. That justifies reader-first releases and separate grants and observations around external I/O. It does not require rebuilding an already proven prefix for every append, reloading a row already locked, or rebuilding a ballot after it has been acknowledged. Successors repeatedly started from a serving parent with different code, or optimized storage while leaving the caller's full-history codec in place. A test of final bytes can pass in both implementations. [First storage contract](../Plans/HANDOFF-RETRIEVAL-shared-checkpoint.md) · [serving port](https://github.com/Drakosfire/DungeonMindBuddy/pull/5241) · [acknowledged ballot reuse](https://github.com/Drakosfire/DungeonMindBuddy/pull/5376)
 
-**December 6 qualification still fails.** Current main reached 53/72 required items at a 9.248 s median. The held bounded run reached 72/72. Q06 lost six witnesses before writer packing. [Current-main cohort and first divergence](#current-main-lost-evidence-before-writer-packing)
+**December 6 main missed the evidence gate.** That revision reached 53/72 required items at a 9.248 s median. The held bounded run reached 72/72. Q06 lost six witnesses before writer packing. [Current-main cohort and first divergence](#current-main-lost-evidence-before-writer-packing)
 
 ## Reconstruction
 
@@ -32,7 +34,9 @@ The December 3 [serving-branch recovery sweep](#serving-branch-recovery-sweep) c
 
 The early authors explicitly recorded negative end-to-end results. At #2269 a fixed ABBA work/provenance join fell from 3.93 to 2.77 ms. At #2271 one guarded SQL statement replaced two payload transfers and median trace save fell from 1.03 to 0.89 ms. At #2285 a single native Turn decode preserved all 72 items but whole-cycle median rose from 11.175 to 12.128 s. At #2290 a rollback-only append fell from about 259 to 240 ms on one large fixture while accepted-to-ready median rose from 9.463 to 10.087 s. These results already falsified the inference from cheaper storage to faster ordinary retrieval. #2297 preserved validation semantics rather than claiming lower latency. #2304 established the guarded private Plan session; later Build work had to reconnect that invariant under a different access owner. #2317 moved lexical discovery ahead of the selection and improved actual request-to-ready from 12.155 to 10.216 s. #2321 and #2322 then reduced actual decisions. [Decode](https://github.com/Drakosfire/DungeonMindBuddy/pull/2285) · [SQL comparison](https://github.com/Drakosfire/DungeonMindBuddy/pull/2290) · [guard and verification](https://github.com/Drakosfire/DungeonMindBuddy/pull/2304) · [discovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/2317)
 
-## Release and route map
+## December 1 release and route map
+
+For the current serving revision and fresh callers, see [qualified release and production proof](#qualified-release-and-production-proof).
 
 | Boundary | Main | Last verified production and integration candidate |
 |---|---|---|
@@ -121,6 +125,78 @@ Both timing columns start at dispatch. Local transport includes writer-ready tim
 - **Q13 reproduced the earlier acquisition order.** The first mixed selection settled Graph support at event 14. The later direct read reopened the original 360-byte companion at event 51. The fixed same-input replay establishes why the overlapping earlier Graph coverage changes nomination. The cohort also restores Q08 to 5/5, with seven Jev calls versus five on the preceding run. Q08's selection changes leave the effect size of opening order unresolved.
 - **Q15 lost an acquisition even though the search found the same passage.** Native discovery and the first Jev request match the passing run. The first retrieval ballot grew from 44 to 85 candidates and went from nine exact source section offers to zero. The subsequent search retained the same pinned passage catalog and extent as the passing run. That earlier run opened the passage and also admitted equivalent Graph support. The repaired run acquired neither. Its later ballots carried 78 and 63 candidates. The missing coverage occurs before writer packing. This comparison shows an offer and selection tradeoff, with deterministic recovery of the missing Q15 item still unproven.
 - **Production stays on the previous release.** The healthy serving revision and App stamp matched the 8e1417b baseline after the merge. Preserve the Q13 Graph-before-direct behavior and trace the exact eligible Q15 alternatives before changing the offer projection. Verify both from fixed retained inputs before another paid cohort. The 72/72 gate, cutover, signed-in production verification, and hosted test chat cleanup remain open.
+
+### Qualified release and production proof
+
+Buddy `1ab882dd906064d0301f803310265ce7a161cc4e` and Core `1854809e404083f3b3bbae7e9e6d626c9ef58eab` ran the registered writer-off cohort on the pinned derived Graph `rev:5c052d7d5bd8e97bfa06fcf161278905`, source epoch 388.
+
+All 15 packets verified, all 72 required items were covered, and all 3,629 citations reopened exactly. Median dispatch to writer-ready was 5.016 s. Slowest was Q09 at 10.617 s. Jev made 69 metered calls with 794,875 input and 189,035 output tokens. The writer stopped at local transport. Token totals cover observed metered calls. The receipt has no cost figure. [Exact cohort and review receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6330#issuecomment-7575628043)
+
+The corpus trace recorded 1,889 physical ranges and 223 exact reused spans totaling 166,653 bytes. There were 38 duplicate exact physical ranges. Whole-body requests and individual, physical, and substantive-union violations were zero. Every reused span was contained in an earlier transfer on its exact pinned source revision. Q15 returned 9/9 with 36 reused spans.
+
+| Case | Evidence | Exact reopens | Writer bytes | Jev | Source grant groups | App commits | DB Turn decodes | Ready | Local transport |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Q01 | 1/1 | 30 | 42,371 | 3 | 3 | 45 | 1 | 3.265 s | 3.474 s |
+| Q02 | 2/2 | 365 | 232,428 | 7 | 7 | 96 | 1 | 8.667 s | 9.271 s |
+| Q03 | 5/5 | 293 | 135,916 | 3 | 4 | 47 | 1 | 4.397 s | 5.051 s |
+| Q04 | 4/4 | 476 | 190,779 | 3 | 4 | 47 | 1 | 5.271 s | 5.573 s |
+| Q05 | 4/4 | 440 | 202,732 | 3 | 3 | 45 | 1 | 4.734 s | 5.052 s |
+| Q06 | 8/8 | 451 | 247,795 | 5 | 5 | 73 | 1 | 6.708 s | 7.393 s |
+| Q07 | 4/4 | 30 | 81,928 | 3 | 3 | 47 | 1 | 2.976 s | 3.176 s |
+| Q08 | 5/5 | 487 | 249,901 | 7 | 7 | 94 | 1 | 9.000 s | 9.727 s |
+| Q09 | 8/8 | 135 | 126,064 | 10 | 12 | 117 | 1 | 10.617 s | 10.852 s |
+| Q10 | 6/6 | 39 | 76,309 | 3 | 4 | 50 | 1 | 3.706 s | 3.922 s |
+| Q12 | 4/4 | 9 | 40,081 | 3 | 3 | 47 | 1 | 2.795 s | 2.980 s |
+| Q13 | 3/3 | 61 | 78,050 | 5 | 6 | 66 | 1 | 5.124 s | 5.326 s |
+| Q14 | 4/4 | 263 | 121,362 | 4 | 4 | 60 | 1 | 4.979 s | 5.235 s |
+| Q15 | 9/9 | 513 | 206,931 | 5 | 4 | 68 | 1 | 7.106 s | 7.381 s |
+| Q16 | 5/5 | 37 | 88,496 | 5 | 5 | 69 | 1 | 5.016 s | 5.221 s |
+
+Both timing columns start at dispatch. Local transport includes writer-ready. Commit tags include read-only transactions. Per-case copies were not measured.
+
+Input manifest SHA-256 `9e023cd1888a3b7226ca819ca1fb16f4d91207138d9ad479a4c1bd5dcc98fc8e`. Qualification receipt SHA-256 `c633233916b5574428f5ba9dfb376797695458c96954fb4ec9166cc5b2d5e041`. All 15 isolated conversations were deleted and returned HTTP 404. Both disposable database fixtures were removed. Raw requests, citation content and Gold remain local.
+
+The fixed Q15 counterfactual isolated a physical transfer limit. The historical successful run and the 71/72 run sent identical first retrieval requests, but chose different Graph objects. A contained 608-byte transfer pushed projected usage to 6,613 bytes against a 6,172-byte ceiling, while the substantive union stayed at 3,907 bytes. Avoiding that transfer brought projected usage to 6,005 bytes and admitted the support. [Fixed budget diagnosis](https://github.com/Drakosfire/DungeonMindBuddy/pull/6329#issuecomment-7574931787)
+
+Core now verifies current access, stored-body integrity, and the exact target proof when reusing a span from already transferred bytes. Buddy indexes only verified and charged lexical captures after the observation commits, within the current attempt. The fixed first Q15 Graph grant restored all three missing supports with 35 reused slots and 16,907 fewer transferred bytes. The fixed Q13 direct read retained its exact 360-byte passage. [Core reader](https://github.com/Drakosfire/DungeonMind/pull/333) · [Buddy fixed grant, interruption and parity receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6330#issuecomment-7575336728)
+
+One shared retrieval loop serves the three ordinary entry points. App owns current claims and evidence admission. Surface policy supplies intent and work scope. The retired Build service entries were `authorize_pending_app_page_selection`, `record_pending_app_page_selection`, `authorize_pending_app_coverage`, and `record_pending_app_coverage`. Their dispatch, prompt and admission wiring was removed with them. The production revision has one call to the loop, with Build and Adventure Prep and Run using the same driver. The fixed writer-off Q06 and explicit-reference anchor showed one strict outer writer decode, one writer body catalog per verification, and no repeated admission, composer or Rules prefix passes at the guarded seams. The cohort recorded one database Turn decode per case. Catalog scopes that materialize newly selected support and standalone verification on recovery still run. The exact unified release has 263 added and 535 deleted runtime lines under `apps/` and `src/` relative to the serving start, a net removal of 272. Recovery still uses the durable checkpoint and exact historical readers. [Shared driver](https://github.com/Drakosfire/DungeonMindBuddy/blob/1ab882dd906064d0301f803310265ce7a161cc4e/apps/live_control_server/services/plan_jev_driver.py#L1146) · [Retired producers](https://github.com/Drakosfire/DungeonMindBuddy/pull/6323)
+
+Production is healthy on the exact qualified revision with config `sha256:6ab21fff3b354003043ceeb4fcf4c13b4fe169684dfb8703a72a52671f80c8ba` and immutable registry digest `sha256:ca7d7f8b61c1e2c1d49b5a6e1690097da2235515cc8d27721bf053b222c2d32d`. App stayed at `20261205_0227`. The matched production Elderwyld Graph stayed at `rev:131d7f948ea7d8b88dec0b7a27fbc912` with activation proof `a1da9fbc73560c08482e581ce1174a8a3eabf7c11a9e71d22a26af2b9c8b3a6e`. [Image publication](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48476172693) · [Deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48476533312)
+
+#### Ordinary production Sends
+
+Signed-in Enter completed all six matched requests. All three anchors used one Jev decision and skipped fresh preparation and acquisition. Run stores that intent under a generic retrieval authorization. Its exact wire request contained only requested work and offered zero candidates. Build source acquired the exact saved document under the first candidate ballot. Adventure Prep and Run admitted the same pinned 639-byte recap excerpt after source-required intent. Reopening after browser reload produced four HTTP 200s tied to the three exact Turns, one related-page citation in Build, one body excerpt in Prep, and two body excerpts in Run. Deployed reader checks also compared the pinned citation bytes. The Prep and Run excerpt begins with prose, leaving the exact opening-heading outcome unverified.
+
+The shared cap held on the full ordinary writer-off release cohort and the fixed over-budget Q15 grant. In the live app, a retained new-conversation request disabled the Build composer’s new-chat action. Checking its status left the original request saved and verified no confirmation, then Resolve cleared the blockage without resending it. The resulting new chat executed normally. In the exact-release App fixture, interruption before the lexical observation commits preserves the original durable grant, retains no reusable bytes, and prevents a follow-on Graph or writer call.
+
+Every pair reads baseline → deployed in seconds. Browser and server clocks start at different boundaries. Jev waiting time is the union from dispatch to response body. Host residual here is first Jev to writer-ready outside that union. Writer local transport starts at ready and ends at SDK dispatch. The writer response interval runs from SDK dispatch to its result.
+
+| Ordinary Send | Browser dispatch | Server first Jev | Jev calls | Jev wait | Host residual | Server writer-ready |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Build anchor | 0.756 → 0.017 | 1.836 → 1.589 | 1 → 1 | 0.465 → 0.499 | 1.255 → 1.469 | 3.556 → 3.557 |
+| Build source | 0.018 → 0.017 | 1.791 → 1.300 | 2 → 3 | 0.801 → 1.244 | 5.266 → 3.100 | 7.859 → 5.644 |
+| Adventure Prep anchor | 0.228 → 0.233 | 1.017 → 1.103 | 1 → 1 | 0.358 → 0.341 | 0.674 → 0.567 | 2.048 → 2.011 |
+| Adventure Prep source | 0.245 → 0.215 | 1.223 → 1.037 | 3 → 3 | 1.482 → 1.557 | 5.407 → 8.944 | 8.113 → 11.537 |
+| Adventure Run anchor | 0.008 → 0.006 | 1.494 → 2.128 | 1 → 1 | 0.292 → 0.382 | 0.583 → 0.691 | 2.369 → 3.200 |
+| Adventure Run source | 0.007 → 0.005 | 1.405 → 1.153 | 3 → 2 | 1.917 → 1.104 | 8.502 → 8.584 | 11.825 → 10.841 |
+
+| Ordinary Send | Local writer transport | Writer response | Browser context-ready arrival | Browser saved reply |
+| --- | ---: | ---: | ---: | ---: |
+| Build anchor | 0.328 → 0.305 | 2.038 → 2.535 | 3.827 → 3.107 | 8.322 → 7.870 |
+| Build source | 0.409 → 0.354 | 1.729 → 1.362 | 7.159 → 5.252 | 14.173 → 9.000 |
+| Adventure Prep anchor | 0.248 → 0.253 | 1.105 → 1.877 | 1.991 → 1.996 | 4.998 → 5.765 |
+| Adventure Prep source | 0.364 → 0.456 | 1.102 → 1.429 | 7.982 → 11.410 | 11.695 → 15.651 |
+| Adventure Run anchor | 0.264 → 0.300 | 1.368 → 2.792 | 2.080 → 2.851 | 5.091 → 7.447 |
+| Adventure Run source | 0.761 → 0.483 | 1.606 → 2.026 | 10.855 → 10.221 | 17.465 → 15.504 |
+
+Build’s source turn reached the saved reply 5.173 s sooner while Adventure Prep’s took 3.956 s longer. On the latter, the traced App union rose from 4.515 s to 5.787 s. Jev body wait rose from 1.482 s to 1.557 s. Their overlap was 0.523 s then 0.477 s, and the pre-ready time outside both traced spans rose from 2.508 s to 4.589 s. That residual can include Core materialization and other host work. Each pair is one ordinary observation with real model choices and live load. The fixed Q15 read isolates eliminated transfers. The production pairs show elapsed differences.
+
+All 12 host trace records and six POST timings joined by exact Turn ID. No App storage overflow was reported. Correlation keeps browser context-ready arrival, server writer-ready, local writer transport, response receipt, validation, and saved rendering distinct. Prior incomplete Prep attempts remain in the baseline evidence and are excluded from the six matched pairs.
+
+Private receipt digests pin the before and after timing summaries and reload requests. Baseline timing SHA-256 `bc28d5ecf2e3a853a11f2561d1765a7c04161ce33746e377857f28a103463a2c`, deployed timing SHA-256 `684f236634accc5d7c897ddc654a19223225ccf10963951251c4a6991a1b949d`, and reload citation SHA-256 `2aa67d7cc082b412af485e0adf5449f21d65c9439a9b3d48a314cabfa809f9a6`.
+
+**Hosted cleanup pending.** Six owned `[TEST]` conversations and their 14 Turns were inventoried and staged using the normal Buddy controls. The exact-ID deletion receipt remains pending.
 
 ## Regression ledger
 
