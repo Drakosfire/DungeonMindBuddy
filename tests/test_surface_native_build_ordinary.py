@@ -5025,17 +5025,25 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(
         lane, tmp_path, monkeypatch, attachment, projection):
     import sys
 
-    from application_state.agent_conversation import native_execution, native_writer
+    from application_state.agent_conversation import native_execution, native_retrieval, native_writer
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from apps.live_control_server.services import build_related_pages, native_graph_reads
     from apps.live_control_server.services.agent_turn_service import _ClaimFence
+    from apps.live_control_server.services.plan_jev_rules_runtime import PlanRulesRuntime
     from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
 
     frame_bindings = []
+    rules_opening_validations = []
     verified_sessions = []
     compose = PlanJevWriter._compose_packet
     validate_binding = native_writer._validate_writer_binding
     matches_session = _ClaimFence.matches_verified_plan_execution
+    validate_rules_owner = native_retrieval.owner
+
+    def track_rules_opening(turn):
+        if sys._getframe(1).f_code is PlanRulesRuntime._initialize.__code__:
+            rules_opening_validations.append(turn.turn_id)
+        return validate_rules_owner(turn)
 
     def track_frame_binding(receipt, execution):
         if sys._getframe(1).f_code is compose.__code__:
@@ -5049,6 +5057,7 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(
         return verified
 
     monkeypatch.setattr(native_writer, "_validate_writer_binding", track_frame_binding)
+    monkeypatch.setattr(native_retrieval, "owner", track_rules_opening)
     monkeypatch.setattr(_ClaimFence, "matches_verified_plan_execution", track_session_match)
     if projection == "unmatched":
         monkeypatch.setattr(_ClaimFence, "matches_verified_plan_execution", lambda *_: False)
@@ -5133,6 +5142,7 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(
         assert checkpoints == [case.turn.turn_id]
         assert len(writer_suffixes) == 1
         assert len(frame_bindings) == int(projection == "unmatched")
+        assert rules_opening_validations == ([case.turn.turn_id] if projection == "unmatched" else [])
         if projection == "current":
             assert verified_sessions == [True]
     assert len(case.decisions.calls) == 1
