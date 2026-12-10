@@ -1,0 +1,82 @@
+# One World conversation interface
+
+**Status** — Proposed implementation specification, December 10, 2026. Buddy owns this redesign. The [experience contract](DESIGN-conversation-experience.md) owns reading, focus and placement behavior. The [roadmap](../Roadmaps/ROADMAP-conversation-experience.md) records shipped evidence. This document specifies the replacement and its cutover.
+
+## Outcome and scope
+
+A GM sends a question about a Build page, switches to Play while Buddy answers, and reopens the conversation. The transcript contains one question and one saved reply. The reply identifies the original Build page. Its citation opens the intended passage. Reviewing a proposed edit takes the GM to the originating page and checks its current revision. The next question uses the work in view when the GM sends it.
+
+A contributor adding a World surface implements context capture and any specialized result views. Sending, progress, recovery, history, conversation selection and dock placement have one implementation. A contributor changing disconnect behavior edits one lifecycle owner and exercises the same acceptance cases across Build, Plan and Play.
+
+Scope covers the signed-in World dock, its HTTP boundary and its saved-turn projection. Index retains its complete-only Ask and hosted guest permissions stay with the existing access policy. The Jev and Hermes runtimes, retrieval decisions, writer prompts, document editors and review authorities keep their domain responsibilities. No customer rollout cohorts are required. Saved Worlds, conversations, proposals and references are project data and must survive cutover.
+
+## Ownership and boundaries
+
+| Owner | Inputs and responsibilities | Output |
+|---|---|---|
+| World shell | Mount one conversation host for the signed-in account and World. Supply active conversation and the current surface registration. Coordinate library selection and dock placement. | One transcript, composer and shared request owner across same-World navigation. |
+| Surface registration | Supply a snapshot of the visible work at Send, selected references and allowed request variants. Build supplies page or draft context, Plan supplies preparation document and selection, Play supplies run and scene. Report unavailable work explicitly. | Typed input for the existing server admission path. Review and navigation delegates resolve an explicit origin. |
+| Conversation controller | Own the unsent draft policy, submitted request identity, local recovery record, read subscriptions and transcript reconciliation. Keep transition logic pure. Put fetch, device storage and subscriptions at its boundary. | A single ordered view of saved turns and local pending rows, plus allowed user interactions. |
+| Buddy server | Authorize request and current access, bind origin, perform idempotent admission, dispatch runtime, persist outcome, project history and retry eligibility. | The same public saved-turn representation from terminal success, lookup and history. |
+| Dock and domain views | Render one message per logical turn, citations, optional progress and review controls. A domain view handles its own typed details. | User intent to check, retry, open a citation or review a specific action. Applying an edit remains a separate authorized domain operation. |
+
+The [World host](../../apps/live-control-ui/src/agentInteraction/WorldAgentConversation.tsx) currently registers surfaces and loads the [Plan-owned controller](../../apps/live-control-ui/src/planSurface/components/WorldPlanAgentConversation.tsx). Move shared lifecycle ownership to the existing agentInteraction area. The existing [turn route](../../apps/live_control_server/routes/agent.py), [conversation library](../../apps/live_control_server/routes/conversation_library.py) and [durable store](../../src/application_state/agent_conversation/service.py) are the initial server integration points. Introduce a new service or table only if an owning contract cannot be met using those paths.
+
+## Turn contract
+
+These names describe required semantics. Use existing identifiers and codecs wherever they already supply them. Implement the shared projection at the server boundary once, including validation of surface-specific receipts.
+
+| Operation | Contract |
+|---|---|
+| Submit | Capture client turn key, World, expected active conversation or expected empty pointer and revision, origin surface/work/revision, user text, references and typed intent before first dispatch. First-send admission binds the assigned conversation ID to the key. A stale pointer is a conflict. Double activation reuses the pending owner. Under concurrency the same key and payload produce at most one durable turn and provider execution. Key reuse with different content fails explicitly. |
+| Read outcome | Authorize by account and World, locate by original client key even when the first acknowledgement was lost, and verify the expected conversation when known. Return found, unseen at this read, or access/error. Reuse or extend an existing exact read if available. A paginated transcript cannot establish absence. The read never dispatches a provider. |
+| Project saved turn | Return World and conversation ID, durable turn ID, original client key, sequence, revision, immutable origin, lifecycle status, submitted text and applicable answer, citation, trace, failure, lineage and action references. Keep expensive trace and prompt detail separately loadable. Server maps typed domain completions to shared message fields and typed attachments. Opaque action references are reauthorized when used. |
+| Observe | JSON and streaming share one submission and terminal meaning. A stream binds frames to the submitted identity. Progress, ordered reply fragments and construction previews are disposable. A malformed optional preview may end preview rendering. A mismatched terminal cannot settle the request. Structured results that can reorder remain complete-only. |
+| Retry | A saved failure exposes available retry options and their origin through the authorized server projection. An explicit retry creates a distinct child attempt bound to its predecessor. Verify target, revision and eligibility again on execution. A history check performs only a read. |
+| Manage conversations | Keep existing new, resume, rename, archive, Trash, restore and permanent-delete commands and their receipts. A pointer mutation invalidates active history. A late result belongs only to its original conversation. Preserve existing in-flight deletion guards and separate saved World content. |
+
+Host-only IDs, revisions, receipts and client recovery data stay outside serialized model inputs. Preserve existing provider acknowledgement, claim and uncertainty semantics. A server failure after provider dispatch must retain any uncertainty recorded by the durable owner.
+
+## Lifecycle and race rules
+
+Track **durable status** (accepted, running, completed, failed or interrupted) separately from **observation** (sending, observing, checking or check paused). A lost connection changes what the browser knows. Only a verified saved outcome determines what happened.
+
+| Event | Controller behavior |
+|---|---|
+| Send from an eligible surface | Freeze the request and register its client key before dispatch. Display one submitted row. Store the recovery identity under the authenticated account and World. Record whether device persistence succeeded. If unavailable, keep the in-memory owner and display truthful reload guidance. |
+| Admission or progress arrives | Bind the durable identity when known. Update the existing row. Apply ordered fragments only to the matching live attempt. Ignore duplicate or stale frames. A provisional answer grants no action authority. |
+| Terminal and history arrive in either order | Validate identity and merge the newest durable revision. Replace provisional text in place. Deduplicate by client key and durable identity. Keep the saved sequence, viewport anchor and focus. A late preview cannot reopen a settled row. |
+| Stream drops, response is lost, or browser reloads | Read the exact original outcome with bounded backoff while the owner is active. Accepted/running keeps the row pending. Unseen, timeout and inaccessible remain distinct internally. After the existing recovery budget, expose a manual check. Never replay a POST on mount, timeout, navigation or check. |
+| Surface or dock changes | Keep the pending owner in the World shell. Stop painting previews into an unrelated conversation. Opening the same conversation shows its saved cross-surface history. Future sends capture the new origin. Closing a settled dock stops ordinary reads. An owned unresolved request can still reconcile. |
+| World, account or conversation changes during a read | Retire old view subscriptions and check scope before applying each result. Keep retained recovery data partitioned by principal and World. A late result cannot populate a new view. Clear inaccessible content on authorization loss. Returning to an authorized scope may resume an exact read. |
+| Reviewer opens an action after the origin changed | Resolve its immutable target, verify current access and revision, then open the owning review UI. A stale or missing target leaves the answer readable and explains why the action is unavailable. Never apply a proposal to the newly visible document. |
+
+Separate editable drafts from submitted requests. Preserve the existing draft and selected-reference handoff between a saved Plan and its admitted run, including any prior run-specific draft. Continue the current multi-tab and multi-command server admission rules. Two tabs discovering the same saved result must converge independently without issuing a second execution. Persist only the recovery material needed for the authorized workflow. Retire it after verified settlement or explicit resolution.
+
+## Presentation and resource use
+
+Reuse the existing launcher, header, placement preference and [shared design patterns](../Guides/GUIDE-buddy-design-patterns.md). Side remains the default placement. Bottom and Float share the same controller. On narrow widths preserve the existing full-width Float behavior, composer access and keyboard return to the launcher. Use the existing dock open preference and available room. This redesign introduces no additional shared control. Announce pending, interrupted and settled transitions once, respect reduced motion and preserve scrollback during completion.
+
+Page history by saved sequence, batch hydration, cancel retired reads and keep ordinary closed-pane history demand at zero. Keep the latest optional preview bounded and coalesce updates. For long construction previews, measure cumulative transmitted bytes and avoid resending each growing prefix on every line. Keep the full terminal result authoritative. Compare a matched ordinary turn before and after for first readable prose, terminal-to-saved render, history request count and provider dispatch count. Record sample conditions and separate model time from local work.
+
+## Build and cut over
+
+Use serial PRs based on fetched main after the previous slice lands. Slices 1–3 prepare one implementation behind tests. Slice 4 switches every in-scope production entry point together and removes the displaced controller. There is one production cutover, with no per-surface routing flags, shadow provider calls or dual writes.
+
+| Slice | Independently reviewable outcome and boundaries | Dependencies and exit evidence |
+|---|---|---|
+| 1. Define and serve the saved outcome | Map current send, exact lookup, history, first-send and retry receipts to the contract above. Implement the shared server projection and any missing exact read. Inventory every existing controller entry point, result kind, pending command and surface action with its replacement and owning test. Keep the existing UI serving. | Base main. Disposable database tests cover duplicate and conflicting keys, first-send response loss, wrong World, revoked access, retry lineage, and identical projections from terminal and history. Record storage decision and representative saved-data fixtures. |
+| 2. Build the shared client lifecycle | Implement the controller, recovery storage adapter and JSON/stream transport normalization. Replace surface receipt inspection in the new path with shared outcome decoding. Use test-mounted consumers while the production host still uses its existing path. | After 1. Deterministic event-order tests cover the lifecycle table, repeated Send, two tabs, first-send lookup, storage failure, manual check and scope retirement. Assert actual POST count and one rendered row. |
+| 3. Connect all surface capabilities in the test host | Compose the real dock with Build, Plan and Play registrations. Bind existing citations, choices, reviewed proposals, retry, draft handoff, library and trace controls. Reuse specialist renderers. Exercise the cutover inventory including uncommon result types. | After 2. Real interactions on desktop and narrow layouts cover Build-to-Play navigation, Plan/run drafts, closed-pane demand, library selection, interrupted replies, keyboard focus, citations and stale proposal targets. Index remains complete-only and guest access stays restricted. |
+| 4. Switch and remove | Wire the real World host once. Delete superseded pending owners, receipt matchers, surface-specific transport branches and controller code whose callers have moved. Keep domain validators at their authoritative boundaries. Update contributor links, owning behavior docs and action catalog where behavior or evidence changes. | After 3. Show every former entry point reaches the shared owner, no shadow sends occur, and each inventory row has an implementation and focused check. Verify saved-data readback and exercise the live workflow below. |
+
+If an internal format must change, include its data-preserving migration, existing backup procedure and forward recovery with the owning slice. Validate counts, ordered messages, references and proposal targets against representative pre-change data. Prefer the current durable model when projection suffices. A dependency on a cross-repository contract goes to DungeonOverMind before expansion.
+
+## Cutover acceptance
+
+1. In a disposable signed-in World, create a named test conversation. Send from a saved Build page, switch to Play mid-reply, close and reopen the dock, then reload. Observe exactly one submitted question, one saved outcome and one originating Build target. Open its citation and verify the passage. Send a follow-up from Play and verify the new origin.
+2. Drop delivery after readable prose. Exercise terminal-first, history-first and response-lost paths in focused tests. Confirm recovery only reads, duplicate activations dispatch once, a paused check is truthful, and optional preview loss cannot suppress a saved result.
+3. Exercise a reviewed edit from each applicable surface, including an origin edited after Send. Verify explicit review and correct target; check both a permitted retry and a refused one. Exercise new/resume, pagination and deletion with owned fixtures.
+4. Verify desktop and narrow rendering, focus return, screen-reader state announcements, reduced motion and scroll anchoring. Record observable results and any unverified case separately. Capture matched timing and read counts. Follow the production runbook and existing hosted gates. Record exact test conversation IDs, preserve evidence, permanently delete those fixtures and verify cleanup.
+
+The redesign is complete when every signed-in Build, Plan and Play send uses one lifecycle owner, the old shared controller has no production callers and is removed, and the acceptance record demonstrates cross-surface origin, recovery and saved-data integrity.
