@@ -2,6 +2,8 @@
 
 Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The shared path is live on `1ab882dd906`. The exact integrated revision passed 15/15 verified packets, 72/72 required items, 3,629 exact citation reopens, and the recap cap at a 5.016 s writer-ready median. Ordinary Sends passed in Build and Adventure Prep and Run. [Production proof](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof) · [Delivery gates](#remaining-delivery-order) · [Donor index](RETRIEVAL-donor-index.md)
 
+For work after qualification, follow the [Graph retrieval cleanup roadmap](ROADMAP-graph-retrieval-cleanup.md).
+
 The user-facing surfaces are Build and Adventure. Exercise both Prep and Run within Adventure. Older evidence and internal code may call these contexts Plan and Play. The contexts supply their own saved page or scene and permissions to the shared execution path.
 
 ## Starting evidence
