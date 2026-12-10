@@ -437,8 +437,19 @@ Review the cutover in this order:
    an independent reviewer verify the manifest fingerprint against these files.
    Merge only the fingerprint as one lowercase SHA-256 line in
    `deploy/production/app-fence-releases/<candidate-sha>.sha256`.
-2. During dispatch, Actions invokes the installed operator under the
-   production lock. The operator captures a production backup while the
+2. During dispatch, the host dispatcher selects the root-owned program by
+   the reviewed operator SHA-256, verifies the installed program files
+   against the manifest, and requires every fixed release setting to match
+   the installed policy. The operator then checks that the running App
+   database uses the pinned PostgreSQL container and image and queries its
+   server version read-only. These checks run before cutover and are the
+   verification gate for an existing installation. A separate installation
+   receipt is unnecessary. If the gate fails because the program or policy
+   is missing or mismatched, have the production operator reconcile the
+   installation with the reviewed release before retrying.
+
+   Actions invokes the installed operator under the production lock.
+   The operator captures a production backup while the
    predecessor serves. It restores the backup in isolation, verifies its
    fingerprint, rehearses the migration, and checks forward recovery and
    worker cleanup. It records the private proof and emits
