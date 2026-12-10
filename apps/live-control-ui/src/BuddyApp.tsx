@@ -235,9 +235,11 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
     || (auth.status !== "authenticated" && selectedWorld.kind === "legacy");
   useEffect(() => {
     if (route === "index" || !canOpenWorkspace) return;
+    if (route === "graph" && selectedWorld.kind === "legacy" && auth.status === "signed_out"
+      && import.meta.env.VITE_HOSTED_GUEST_GRAPH !== "1") return;
     if (route !== "graph" || selectedWorld.kind !== "legacy") LocalWorkspace.preload();
     workspaceSurfaceModules[route].preload();
-  }, [route, canOpenWorkspace, selectedWorld.kind]);
+  }, [route, canOpenWorkspace, selectedWorld.kind, auth.status]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar}>
