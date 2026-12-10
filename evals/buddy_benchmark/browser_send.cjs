@@ -411,12 +411,13 @@ async function run() {
       });
     }
     const loreSpec = JSON.parse(process.env.DMB_BENCHMARK_LONG_CHAT_PAGE || "null");
+    const clarificationMode = process.env.DMB_BENCHMARK_CLARIFICATION === "1";
     const imageFlowEditor = page.getByTestId("build-markdown-editor").locator(":scope > div > .ProseMirror[contenteditable=true]:visible");
     const imageFlowDocument = () => imageFlowEditor.evaluate(element => element.pmViewDesc.node.toJSON());
     const originalImagePage = imageFixture ? await imageFlowDocument() : null;
     const loreWorld = process.env.DMB_BENCHMARK_WORLD;
     const loreBefore = loreSpec ? await readLorePages(page, loreWorld) : null;
-    if (!imageFixture && !loreSpec && !reviewedWork && !imageMove && (build || process.env.DMB_BENCHMARK_LIVE_BROWSER === "1")) {
+    if (!clarificationMode && !imageFixture && !loreSpec && !reviewedWork && !imageMove && (build || process.env.DMB_BENCHMARK_LIVE_BROWSER === "1")) {
       const selected = process.env.DMB_BENCHMARK_SELECTION;
       const documentStart = process.env.DMB_BENCHMARK_DOCUMENT_START === "1";
       const editor = page.locator((build ? ".build-surface-shell" : ".world-plan-visual-editor") + " .ProseMirror[contenteditable=true]:visible");
@@ -425,6 +426,7 @@ async function run() {
       if (documentStart) {
         await editor.press("Control+Home");
       } else {
+        if (!selected) throw new Error("Placement fixture requires nonempty selected text");
         await editor.evaluate((root, text) => {
           const matches = [];
           const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
@@ -1008,7 +1010,7 @@ async function run() {
     const long_chat_page = loreSpec
       ? await captureLongChatPage(page, loreWorld, loreSpec, loreBefore) : undefined;
     let clarification;
-    if (process.env.DMB_BENCHMARK_CLARIFICATION === "1") {
+    if (clarificationMode) {
       const card = page.getByRole("region", {name: "Clarifying questions", exact: true});
       await card.waitFor({timeout: 5000}).catch(error => {
         if (error.name !== "TimeoutError") throw error;
