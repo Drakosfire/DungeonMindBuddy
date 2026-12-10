@@ -1603,14 +1603,6 @@ class AgentTurnExecutionPersistencePort(Protocol):
         runtime_view: Turn | None = None, checkpoint_handoff: NativeCheckpointHandoff | None = None,
     ) -> tuple[Turn, bool]: ...
 
-    def authorize_pending_app_page_selection(
-        self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, expected_attempt: int, authorization: Any,
-        prepared_request_json: str, initial_request_json: str,
-        authorize_current_access: Callable[..., bool],
-        checkpoint_handoff: NativeCheckpointHandoff | None = None, runtime_view: Turn | None = None,
-    ) -> tuple[Turn, bool]: ...
-
     def record_pending_build_opening_intent(
         self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
         expected_revision: int, expected_attempt: int, decision: Any,
@@ -1622,21 +1614,6 @@ class AgentTurnExecutionPersistencePort(Protocol):
         expected_revision: int, expected_attempt: int, authorization: Any,
         request_json: str, initial_request_json: str,
         authorize_current_access: Callable[..., bool],
-    ) -> tuple[Turn, bool]: ...
-
-    def authorize_pending_app_coverage(
-        self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, expected_attempt: int, authorization: Any,
-        prepared_request_json: str, initial_request_json: str,
-        authorize_current_access: Callable[..., bool],
-        checkpoint_handoff: NativeCheckpointHandoff | None = None, runtime_view: Turn | None = None,
-    ) -> tuple[Turn, bool]: ...
-
-    def record_pending_app_coverage(
-        self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, expected_attempt: int, decision: Any,
-        producer_proof: Mapping[str, Any], authorize_current_access: Callable[..., bool],
-        checkpoint_handoff: NativeCheckpointHandoff | None = None, runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def enter_pending_app_page_sdk(
@@ -1653,13 +1630,6 @@ class AgentTurnExecutionPersistencePort(Protocol):
         authorize_current_access: Callable[..., bool],
         checkpoint_handoff: NativeCheckpointHandoff | None = None,
         runtime_view: Turn | None = None,
-    ) -> tuple[Turn, bool]: ...
-
-    def record_pending_app_page_selection(
-        self, world_id: str, conversation_id: UUID, turn_id: UUID, *,
-        expected_revision: int, expected_attempt: int, selection: Any,
-        producer_proof: dict, authorize_current_access: Callable[..., bool],
-        checkpoint_handoff: NativeCheckpointHandoff | None = None, runtime_view: Turn | None = None,
     ) -> tuple[Turn, bool]: ...
 
     def read_pending_app_pages(
@@ -2054,11 +2024,9 @@ class _ClaimFence:
                             "conclude_native_read_batch", "authorize_pending_writer_selection",
                             "admit_pending_build_prior_body_evidence",
                             "authorize_pending_build_opening_with_prompt",
-                            "authorize_pending_app_page_selection", "record_pending_app_page_selection",
                             "enter_pending_app_page_sdk", "record_pending_app_controller_outcome",
                             "record_pending_build_opening_intent",
                             "record_pending_build_writer_selection", "read_pending_app_pages",
-                            "authorize_pending_app_coverage", "record_pending_app_coverage",
                             "observe_pending_build_app_catalog", "settle_pending_build_source",
                             "record_build_requested_work_resolution",
                         }:

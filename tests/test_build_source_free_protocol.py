@@ -1172,7 +1172,6 @@ def test_pending_app_page_controller_uses_its_existing_mode_specific_context_lim
 def pending_page_input_case():
     from hashlib import sha256
     from application_state.agent_conversation.build_decision_context import identity
-    from application_state.agent_conversation.build_source_free import pending_app_page_selection_input
     receipt, policy, events = pending_page_phase_case()
     history = [{'user': f'User detail {i}', 'assistant': f'Already discussed detail {i}'} for i in range(60)]
     from application_state.agent_conversation.build_intentional_response import semantic_routing_state
@@ -1196,48 +1195,13 @@ def pending_page_input_case():
     events[3] = events[3].model_copy(update={'controller_envelope_sha256': initial_hash})
     events[4] = events[4].model_copy(update={'pending_context_receipt_sha256': receipt.context_receipt_sha256})
     execution = pending_execution(receipt, policy, events[:5])
-    request = pending_app_page_selection_input(receipt, execution, initial)
-    raw = json.dumps(request)
+    raw = json.dumps({'model': first.model, 'state': {'history': history},
+        'questions': {'page1': {'type': 'choice', 'criteria': {'read': None, 'skip': None}}}})
     envelope_hash = sha256(raw.encode()).hexdigest()
     auth = events[5].model_copy(update={'envelope_sha256': envelope_hash,
         'dispatch_identity_sha256': identity(envelope_sha256=envelope_hash, provider=first.provider,
             model=first.model, api_mode=first.api_mode, context_mode=first.context_mode)})
     return receipt, execution, auth, initial, raw, history
-
-
-def test_pending_app_page_input_preserves_full_dialogue_and_only_navigation_aliases():
-    from application_state.agent_conversation.build_source_free import validate_pending_app_page_selection_request
-    receipt, execution, auth, initial, raw, history = pending_page_input_case()
-    body = validate_pending_app_page_selection_request(receipt, execution, auth, raw, initial)
-    assert body['state']['history'] == history and len(history) == 60
-    assert set(body['questions']) == {'page1'}
-    assert body['state']['saved_pages'][0]['choice'] == 'page1'
-    catalog = execution.events[-1]
-    for host_value in [str(catalog.event_id), str(catalog.pages[0].document_id), catalog.pages[0].world_id,
-                       receipt.context_receipt_sha256, str(receipt.conversation_observation.conversation_id)]:
-        assert host_value not in raw
-    assert 'registry_revision' not in raw and 'admitted_from_revision' not in raw
-
-
-@pytest.mark.parametrize('change', ['history', 'title', 'choices', 'host_metadata', 'initial_request', 'catalog_binding'])
-def test_pending_app_page_input_cannot_change_frozen_context_or_wire_offer(change):
-    from application_state.agent_conversation.build_source_free import validate_pending_app_page_selection_request
-    receipt, execution, auth, initial, raw, history = pending_page_input_case()
-    body = json.loads(raw)
-    if change == 'history':
-        body['state']['history'] = history[1:]
-    elif change == 'title':
-        body['state']['saved_pages'][0]['title'] = 'Replacement page'
-    elif change == 'choices':
-        body['questions']['page1']['criteria']['invent'] = None
-    elif change == 'host_metadata':
-        body['state']['receipt'] = receipt.context_receipt_sha256
-    elif change == 'initial_request':
-        initial += ' '
-    else:
-        auth = auth.model_copy(update={'catalog_event_id': uuid4()})
-    with pytest.raises(ValueError):
-        validate_pending_app_page_selection_request(receipt, execution, auth, json.dumps(body), initial)
 
 
 @pytest.mark.parametrize('end', [6, 7, 8, 9])
@@ -1252,8 +1216,7 @@ def test_pending_native_preparation_cannot_cross_an_unresolved_app_page_phase(en
         pending_source_work(complete)
 
 
-def pending_page_dispatch_harness(monkeypatch):
-    from types import SimpleNamespace
+def pending_page_dispatch_harness(monkeypatch, *, admitted=False):
     from datetime import timedelta
     from tests.test_surface_native_execution import BUILD_TURN_ID
     state, _ = settlement_harness(monkeypatch, with_source=False)
@@ -1271,7 +1234,12 @@ def pending_page_dispatch_harness(monkeypatch):
         expected_conversation_revision=1, user_text=execution.policy.action.intent.message,
         provenance=provenance, submitted_intent_v2=execution.policy.action.intent,
         graph_context_receipt=receipt, graph_context_execution=pending_execution(receipt, execution.policy))
-    state.turn = retained(sub, turn_id=BUILD_TURN_ID, status='running', revision=3, attempt=1,
+    if admitted:
+        # Seed the historical authorization; only later lifecycle writes are exercised.
+        execution = pending_execution(receipt, execution.policy, [*execution.events, auth])
+        state.persisted = 1
+    state.turn = retained(sub, turn_id=BUILD_TURN_ID, status='running',
+        revision=4 if admitted else 3, attempt=1,
         claim_expires_at=state.now + timedelta(minutes=2), graph_context_execution=execution)
     state.pointer = t.WorldPointer(world_id=sub.world_id, active_conversation_id=sub.conversation_id,
         revision=receipt.conversation_observation.pointer_revision)
@@ -1289,118 +1257,22 @@ def pending_page_dispatch_harness(monkeypatch):
         assert state.depth == 1
         return prompt_reference_rows(sql, args, state.turn.turn_id, [state.prompt] * state.prompt_count)
     state.conn.execute = query
-    def run(*, authorization=auth, request=raw, first_request=initial):
-        return state.service.authorize_pending_app_page_selection(state.turn.world_id,
-            state.turn.conversation_id, state.turn.turn_id, expected_revision=3, expected_attempt=1,
-            authorization=authorization, prepared_request_json=request, initial_request_json=first_request,
-            authorize_current_access=state.authorize)
-    return state, run, auth, raw
+    return state, auth, raw
 
 
-def test_pending_page_dispatch_reloads_turn_after_generic_access_callback_mutates_it(monkeypatch):
-    from types import SimpleNamespace
-    from application_state.agent_conversation import AgentConversationService, repository
-
-    state, run, _, _ = pending_page_dispatch_harness(monkeypatch)
-    clean = state.turn.model_copy(deep=True)
-    initial = state.turn
-    prefix = clean.graph_context_execution.model_copy(deep=True)
-    original_query = state.conn.execute
-    locks, appended = [], []
-
-    def lock(_conn, world_id, turn_id):
-        assert (world_id, turn_id) == (clean.world_id, clean.turn_id)
-        locks.append(True)
-        return initial if len(locks) == 1 else clean
-
-    def authorize(_conn, current, _pages):
-        assert current is initial
-        current.user_text = 'callback mutation'
-        return True
-
-    def query(sql, args):
-        if sql == 'SELECT 1 FROM agent.plan_execution_checkpoint WHERE turn_id=%s':
-            assert args == (clean.turn_id,)
-            return SimpleNamespace(fetchone=lambda: (1,))
-        return original_query(sql, args)
-
-    def append(_conn, previous, execution):
-        assert previous is clean and previous is not initial
-        assert previous.user_text != initial.user_text
-        assert previous.graph_context_execution == prefix
-        assert execution.events[:-1] == prefix.events
-        appended.append(previous)
-        return clean.model_copy(update={'revision': clean.revision + 1, 'graph_context_execution': execution})
-
-    monkeypatch.setattr(state.service, '_lock_execution_append_turn', lock)
-    monkeypatch.setattr(state.service, '_persist_execution_append',
-        AgentConversationService._persist_execution_append.__get__(state.service))
-    monkeypatch.setattr(repository, 'append_retrieval_checkpoint', append)
-    state.conn.execute = query
-    state.authorize = authorize
-    admitted, fresh = run()
-    assert fresh and admitted.revision == clean.revision + 1
-    assert len(locks) == 2 and appended == [clean]
-    assert admitted.user_text == clean.user_text
-    assert admitted.graph_context_execution.events[:-1] == prefix.events
-
-
-def test_locked_pending_page_dispatch_is_one_shot_and_replays_original_call_nonfresh(monkeypatch):
-    state, run, auth, _ = pending_page_dispatch_harness(monkeypatch)
-    admitted, fresh = run()
-    assert fresh and admitted.revision == 4 and state.persisted == 1
-    assert state.locks == ['world', 'conversation', 'turn'] and state.access_calls == 1
-    replay, fresh = run()
-    assert not fresh and replay == admitted and state.persisted == 1 and state.access_calls == 2
-    assert state.materialized == 0
-
-
-@pytest.mark.parametrize('failure', ['pointer', 'expiry', 'attempt', 'access', 'access_delay',
-    'wire', 'missing_prompt', 'duplicate_prompt', 'prompt_hash', 'prompt_role', 'cas_failure', 'admission_revision', 'successor'])
-def test_locked_pending_page_dispatch_rejects_stale_or_unproven_calls(monkeypatch, failure):
-    from datetime import timedelta
-    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
-    state, run, auth, raw = pending_page_dispatch_harness(monkeypatch)
-    if failure == 'pointer':
-        state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 2})
-    elif failure == 'expiry':
-        state.now += timedelta(hours=1)
-    elif failure == 'attempt':
-        state.turn = state.turn.model_copy(update={'attempt': 2})
-    elif failure == 'access':
-        state.denied = True
-    elif failure == 'access_delay':
-        state.access_delay = True
-    elif failure == 'wire':
-        body = json.loads(raw)
-        body['state']['host_receipt'] = 'forbidden'
-        raw = json.dumps(body)
-    elif failure in {'missing_prompt', 'duplicate_prompt'}:
-        state.prompt_count = 0 if failure == 'missing_prompt' else 2
-    elif failure == 'prompt_hash':
-        state.prompt['payload_sha256'] = 'b' * 64
-    elif failure == 'prompt_role':
-        state.prompt['provider'] = 'another-provider'
-    elif failure == 'cas_failure':
-        state.cas_failure = True
-    elif failure == 'successor':
-        state.successor = True
-    else:
-        auth = auth.model_copy(update={'admitted_from_revision': 4})
-    with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
-        run(authorization=auth, request=raw)
-    assert state.persisted == state.materialized == 0
-
-
-@pytest.mark.parametrize('event_kind', ['authorization', 'sdk_entry', 'response', 'selection', 'page_read'])
+@pytest.mark.parametrize('event_kind', [
+    'authorization', 'sdk_entry', 'response', 'selection', 'page_read', 'coverage_verdict',
+])
 def test_pending_generic_append_cannot_bypass_prepared_dispatch_owner(monkeypatch, event_kind):
     from application_state.agent_conversation import service as service_module
     from application_state.errors import ApplicationStateValidationError
-    state, _, auth, _ = pending_page_dispatch_harness(monkeypatch)
-    monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure: state.uow())
+    state, auth, _ = pending_page_dispatch_harness(monkeypatch)
+    monkeypatch.setattr(service_module, '_execution_append_transaction', lambda measure, **_: state.uow())
     if event_kind in {'selection', 'page_read'}:
         _, _, events = pending_page_phase_case()
         event = events[8 if event_kind == 'selection' else 9]
+    elif event_kind == 'coverage_verdict':
+        _, _, event, _ = pending_app_coverage_proof_case()
     else:
         event = auth if event_kind == 'authorization' else t.ProviderOutcomeEventV1(kind='provider_outcome',
             event_id=uuid4(), sequence=6, provider_attempt_id=auth.provider_attempt_id,
@@ -1426,9 +1298,7 @@ def test_pending_source_preparation_rejects_a_saved_successor_before_or_during_i
 
 def pending_sdk_entry_harness(monkeypatch):
     from types import SimpleNamespace
-    state, admit, authorization, raw = pending_page_dispatch_harness(monkeypatch)
-    admitted, fresh = admit()
-    assert fresh and admitted.revision == 4
+    state, authorization, raw = pending_page_dispatch_harness(monkeypatch, admitted=True)
     state.sdk_prompt = state.prompt | {
         'evidence_id': str(uuid4()), 'provider_attempt_id': str(authorization.provider_attempt_id),
         'payload_sha256': authorization.envelope_sha256, 'payload_utf8_bytes': len(raw.encode())}
@@ -1496,17 +1366,13 @@ def test_pending_sdk_entry_refuses_stale_access_or_unproven_wire(monkeypatch, fa
     assert state.persisted == 1 and state.materialized == 0
 
 
-def pending_response_collector(*, acknowledged=True, components=None):
+def pending_response_collector(*, acknowledged=True):
     from threading import Lock
     from types import SimpleNamespace
     from tests.test_agent_context_trace_collector import Store
     from apps.live_control_server.services.agent_context_trace_collector import ContextTraceCollector
-    if components is None:
-        receipt, policy, events = pending_page_phase_case()
-        execution = pending_execution(receipt, policy, events[:8 if acknowledged else 7])
-    else:
-        receipt, execution = components
-        policy = execution.policy
+    receipt, policy, events = pending_page_phase_case()
+    execution = pending_execution(receipt, policy, events[:8 if acknowledged else 7])
     controller = [event for event in execution.events if isinstance(event, t.ProviderAttemptAuthorizedEventV1)][-1]
     turn = SimpleNamespace(world_id=policy.action.intent.world_id,
         conversation_id=receipt.conversation_observation.conversation_id, turn_id=uuid4(),
@@ -1543,156 +1409,9 @@ def test_pending_controller_capture_preserves_acknowledgement_producer_and_recei
     assert not store.trace.observations
 
 
-def pending_selection_proof_case():
-    from hashlib import sha256
-    from generationengine.types import DecisionResult, ChoiceDecisionAnswer, InferenceObservation
-    from application_state.agent_conversation.build_related_pages import RelatedPagesSelection
-    from tests.test_surface_native_execution import outcomes
-    receipt, before, authorization, initial, request, _ = pending_page_input_case()
-    execution = pending_execution(receipt, before.policy, [*before.events, authorization, *outcomes(authorization, 6)])
-    response = DecisionResult(answers={'page1': ChoiceDecisionAnswer(selected='read', probabilities={'read': .9, 'skip': .1})},
-        observation=InferenceObservation(provider='typesafe', resolved_model='jev-1.14.0', response_model='jev-1.14.0',
-            latency_ms=1, retry_count=0, state='completed', provider_attempt_count=1))
-    raw = response.model_dump_json(by_alias=True)
-    capture, store, _ = pending_response_collector(components=(receipt, execution))
-    capture.controller_decision_response(raw, producing_provider_attempt_id=authorization.provider_attempt_id)
-    catalog = before.events[-1]
-    selected = RelatedPagesSelection(event_id=uuid4(), sequence=8,
-        controller_attempt_id=authorization.provider_attempt_id, controller_envelope_sha256=authorization.envelope_sha256,
-        controller_response_sha256=sha256(raw.encode()).hexdigest(), document_ids=[catalog.pages[0].document_id])
-    proof = {'request_json': request, 'response_json': raw, 'initial_request_json': initial}
-    return receipt, execution, selected, proof, store.trace.model_dump(mode='json', by_alias=True)
-
-
-def test_pending_selection_binds_actual_captured_sdk_votes_to_exact_saved_page():
-    from application_state.agent_conversation.build_source_free import validate_pending_app_page_selection_result
-    receipt, execution, selected, proof, trace = pending_selection_proof_case()
-    assert validate_pending_app_page_selection_result(receipt, execution, selected, proof, trace) == tuple(selected.document_ids)
-
-
-@pytest.mark.parametrize('failure', ['missing_capture', 'foreign_capture', 'changed_capture', 'wrong_vote',
-    'foreign_controller', 'response_bytes', 'request_bytes', 'hidden_retry'])
-def test_pending_selection_rejects_unproven_controller_votes(failure):
-    from hashlib import sha256
-    from application_state.agent_conversation.build_source_free import validate_pending_app_page_selection_result
-    receipt, execution, selected, proof, trace = pending_selection_proof_case()
-    material = trace['observations'][-1]['materials'][0]
-    if failure == 'missing_capture':
-        trace['observations'] = []
-    elif failure == 'foreign_capture':
-        material['item_id'] = 'unvalidated-controller-decision:foreign:foreign'
-    elif failure == 'changed_capture':
-        material['text'] += ' '
-    elif failure == 'wrong_vote':
-        selected = selected.model_copy(update={'document_ids': []})
-    elif failure == 'foreign_controller':
-        selected = selected.model_copy(update={'controller_attempt_id': uuid4()})
-    elif failure == 'response_bytes':
-        proof['response_json'] += ' '
-    elif failure == 'request_bytes':
-        proof['request_json'] += ' '
-    else:
-        response = json.loads(proof['response_json'])
-        response['observation']['retry_count'] = 1
-        proof['response_json'] = json.dumps(response)
-        material['text'] = proof['response_json']
-        selected = selected.model_copy(update={'controller_response_sha256': sha256(proof['response_json'].encode()).hexdigest()})
-    with pytest.raises(ValueError):
-        validate_pending_app_page_selection_result(receipt, execution, selected, proof, trace)
-
-
-def pending_selection_service_harness(monkeypatch):
-    from types import SimpleNamespace
-    from hashlib import sha256
-    from generationengine.types import DecisionResult, ChoiceDecisionAnswer, InferenceObservation
-    from application_state.agent_conversation.build_related_pages import RelatedPagesSelection
-    state, enter, entry, _ = pending_sdk_entry_harness(monkeypatch)
-    _, fresh = enter()
-    assert fresh and state.turn.revision == 5
-    response = DecisionResult(answers={'page1': ChoiceDecisionAnswer(selected='read', probabilities={'read': .9, 'skip': .1})},
-        observation=InferenceObservation(provider='typesafe', resolved_model='jev-1.14.0', response_model='jev-1.14.0',
-            latency_ms=1, retry_count=0, state='completed', provider_attempt_count=1))
-    raw = response.model_dump_json(by_alias=True)
-    received = t.ProviderOutcomeEventV1(kind='provider_outcome', event_id=uuid4(), sequence=7,
-        provider_attempt_id=entry.provider_attempt_id, outcome='response_received')
-    def acknowledge(*, event=received, revision=5):
-        return state.service.record_pending_app_controller_outcome(state.turn.world_id,
-            state.turn.conversation_id, state.turn.turn_id, expected_revision=revision, expected_attempt=1,
-            outcome=event, authorize_current_access=state.authorize)
-    _, fresh = acknowledge()
-    assert fresh and state.turn.revision == 6
-    capture, store, _ = pending_response_collector(components=(state.turn.graph_context_receipt, state.turn.graph_context_execution))
-    capture.controller_decision_response(raw, producing_provider_attempt_id=entry.provider_attempt_id)
-    state.stored_trace = store.trace.model_dump(mode='json', by_alias=True)
-    state.stored_trace['observations'][-1]['sequence'] = 2
-    state.stored_trace['observations'] = [state.prompt, state.sdk_prompt | {'sequence': 1}, *state.stored_trace['observations']]
-    def query(sql, args):
-        if sql == 'SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':
-            return state.leaf_query(sql, args)
-        assert state.depth == 1
-        if 'SELECT observation' in sql:
-            return prompt_reference_rows(sql, args, state.turn.turn_id, state.stored_trace['observations'])
-        assert sql == 'SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
-        assert args == (state.turn.turn_id, state.turn.attempt)
-        return SimpleNamespace(fetchone=lambda: (state.stored_trace,))
-    state.conn.execute = query
-    catalog = state.turn.graph_context_execution.events[4]
-    authorization = state.turn.graph_context_execution.events[5]
-    selection = RelatedPagesSelection(event_id=uuid4(), sequence=8,
-        controller_attempt_id=entry.provider_attempt_id, controller_envelope_sha256=authorization.envelope_sha256,
-        controller_response_sha256=sha256(raw.encode()).hexdigest(), document_ids=[catalog.pages[0].document_id])
-    proof = {'request_json': state.prepared_request, 'response_json': raw, 'initial_request_json': state.initial_request}
-    def select(*, event=selection, producer_proof=proof, revision=6):
-        return state.service.record_pending_app_page_selection(state.turn.world_id, state.turn.conversation_id,
-            state.turn.turn_id, expected_revision=revision, expected_attempt=1, selection=event,
-            producer_proof=producer_proof, authorize_current_access=state.authorize)
-    return state, acknowledge, select, selection, proof
-
-
-def test_pending_selection_service_loads_stored_capture_and_admits_exact_choices_once(monkeypatch):
-    state, acknowledge, select, selection, _ = pending_selection_service_harness(monkeypatch)
-    replay, fresh = acknowledge(revision=6)
-    assert not fresh and replay == state.turn
-    updated, fresh = select()
-    assert fresh and updated.revision == 7 and updated.graph_context_execution.events[-1] == selection
-    replay, fresh = select(revision=7)
-    assert not fresh and replay == updated and state.persisted == 4
-    assert state.materialized == 0
-
-
-@pytest.mark.parametrize('failure', ['stored_capture_missing', 'stored_capture_changed', 'caller_trace',
-    'wrong_vote', 'pointer', 'access', 'expiry', 'successor', 'cas_failure'])
-def test_pending_selection_service_refuses_unproven_or_stale_choices(monkeypatch, failure):
-    from datetime import timedelta
-    from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
-    state, _, select, selection, proof = pending_selection_service_harness(monkeypatch)
-    if failure == 'stored_capture_missing':
-        state.stored_trace['observations'] = state.stored_trace['observations'][:2]
-    elif failure == 'stored_capture_changed':
-        state.stored_trace['observations'][-1]['materials'][0]['text'] += ' '
-    elif failure == 'caller_trace':
-        proof = proof | {'trace': state.stored_trace}
-    elif failure == 'wrong_vote':
-        selection = selection.model_copy(update={'document_ids': []})
-    elif failure == 'pointer':
-        state.pointer = state.pointer.model_copy(update={'revision': state.pointer.revision + 2})
-    elif failure == 'access':
-        state.denied = True
-    elif failure == 'expiry':
-        state.now += timedelta(hours=1)
-    elif failure == 'successor':
-        state.successor = True
-    else:
-        state.cas_failure = True
-    with pytest.raises((ApplicationStateConflictError, ApplicationStateValidationError)):
-        select(event=selection, producer_proof=proof)
-    assert state.persisted == 3 and state.materialized == 0
-
-
 def test_pending_outcome_cannot_report_a_response_before_sdk_entry(monkeypatch):
     from application_state.errors import ApplicationStateValidationError
-    state, admit, authorization, _ = pending_page_dispatch_harness(monkeypatch)
-    admit()
+    state, authorization, _ = pending_page_dispatch_harness(monkeypatch, admitted=True)
     event = t.ProviderOutcomeEventV1(kind='provider_outcome', event_id=uuid4(), sequence=6,
         provider_attempt_id=authorization.provider_attempt_id, outcome='response_received')
     with pytest.raises(ApplicationStateValidationError, match='observed SDK entry'):
@@ -1703,8 +1422,7 @@ def test_pending_outcome_cannot_report_a_response_before_sdk_entry(monkeypatch):
 
 
 def test_pending_outcome_records_known_not_sent_without_sdk_entry(monkeypatch):
-    state, admit, authorization, _ = pending_page_dispatch_harness(monkeypatch)
-    admit()
+    state, authorization, _ = pending_page_dispatch_harness(monkeypatch, admitted=True)
     event = t.ProviderOutcomeEventV1(kind='provider_outcome', event_id=uuid4(), sequence=6,
         provider_attempt_id=authorization.provider_attempt_id, outcome='known_not_sent')
     updated, fresh = state.service.record_pending_app_controller_outcome(state.turn.world_id,
@@ -1721,9 +1439,18 @@ def pending_page_read_harness(monkeypatch):
     from pathlib import Path
     from hashlib import sha256
     from apps.live_control_server.services import build_related_pages as public_owner
-    state, _, choose, _, _ = pending_selection_service_harness(monkeypatch)
-    _, fresh = choose()
-    assert fresh and state.turn.revision == 7
+    from tests.test_surface_native_execution import outcomes
+    state, authorization, _ = pending_page_dispatch_harness(monkeypatch, admitted=True)
+    turn = state.turn
+    execution = turn.graph_context_execution
+    catalog = execution.events[4]
+    selection = t.RelatedPagesSelection(event_id=uuid4(), sequence=8,
+        controller_attempt_id=authorization.provider_attempt_id,
+        controller_envelope_sha256=authorization.envelope_sha256,
+        controller_response_sha256='a' * 64, document_ids=[catalog.pages[0].document_id])
+    state.turn = turn.model_copy(update={'revision': 7, 'graph_context_execution': pending_execution(
+        turn.graph_context_receipt, execution.policy, [*execution.events, *outcomes(authorization, 6), selection])})
+    state.persisted = 4
     page = state.turn.graph_context_execution.events[4].pages[0]
     markdown = 'Ethel remembered a dream; the password was reported, not established as played truth.'
     state.snapshot = SimpleNamespace(record=SimpleNamespace(world_id=page.world_id,
@@ -1891,7 +1618,7 @@ def pending_initial_opening_harness(monkeypatch):
     from datetime import UTC, datetime
     from application_state.agent_conversation import context_trace_store
     from application_state.agent_conversation.context_trace import TurnContextTraceV1, TracePromptReference, TraceProviderCall
-    state, _, _, _ = pending_page_dispatch_harness(monkeypatch)
+    state, _, _ = pending_page_dispatch_harness(monkeypatch)
     receipt, policy = state.turn.graph_context_receipt, state.turn.graph_context_execution.policy
     first = state.turn.graph_context_execution.events[0]
     from hashlib import sha256
@@ -4225,81 +3952,16 @@ def pending_app_coverage_case():
     return receipt, execution, initial, history, read
 
 
-def test_pending_app_coverage_input_uses_exact_saved_text_and_full_dialogue_without_native_preparation():
-    from application_state.agent_conversation.build_pending_app_coverage import pending_app_coverage_input
-    from application_state.agent_conversation.build_source_free import effective_pending_source
-    receipt, execution, initial, history, read = pending_app_coverage_case()
-    wire = pending_app_coverage_input(receipt, execution, initial)
-    assert wire['state']['history'] == history and len(history) == 60
-    page, = wire['state']['saved_authored_pages']
-    assert page == {'source': 'page1', 'title': read.page.title, 'role': read.role, 'markdown': read.markdown}
-    assert 'Remember the rain' in json.dumps(wire, ensure_ascii=False)
-    assert set(wire['questions']['source_requirement']['criteria']) == {'saved_pages_sufficient', 'native_sources_required'}
-    assert effective_pending_source(receipt, execution) is None
-    rendered = json.dumps(wire)
-    for binding in (str(read.event_id), str(read.read_id), str(read.page.document_id),
-            receipt.context_receipt_sha256, execution.execution_policy_sha256):
-        assert binding not in rendered
-
-
-@pytest.mark.parametrize('failure', ['missing_read', 'changed_text', 'changed_page', 'no_ack',
-    'changed_history', 'duplicate_read', 'empty_choice'])
-def test_pending_app_coverage_refuses_unread_or_changed_evidence_and_context(failure):
-    from application_state.agent_conversation.build_pending_app_coverage import pending_app_coverage_input
-    receipt, execution, initial, _, read = pending_app_coverage_case()
-    events = list(execution.events)
-    if failure == 'missing_read':
-        events.pop()
-    elif failure == 'changed_text':
-        events[-1] = read.model_copy(update={'markdown': 'Different saved content'})
-    elif failure == 'changed_page':
-        events[-1] = read.model_copy(update={'page': read.page.model_copy(update={'registry_revision': 99})})
-    elif failure == 'no_ack':
-        events[7] = events[7].model_copy(update={'outcome': 'outcome_unknown'})
-    elif failure == 'changed_history':
-        initial = initial.replace('User detail 0', 'Changed first user detail')
-    elif failure == 'duplicate_read':
-        events.append(read.model_copy(update={'event_id': uuid4(), 'sequence': 10}))
-    else:
-        events = events[:8] + [events[8].model_copy(update={'document_ids': []})]
-    with pytest.raises(ValueError):
-        pending_app_coverage_input(receipt, execution.model_copy(update={'events': events}), initial)
-
-
-def test_pending_app_coverage_projects_owned_metadata_but_preserves_meaningful_authored_markdown():
-    from hashlib import sha256
-    from application_state.agent_conversation.build_pending_app_coverage import pending_app_coverage_input
-    receipt, execution, initial, _, original = pending_app_coverage_case()
-    host_id, external_id = str(uuid4()), str(uuid4())
-    raw = (f'[From Earlier notes](/build?world=world-one&documentId={host_id}) · saved revision 7, lines 5–5\n\n'
-        f'Original PDF SHA-256: `{"b" * 64}`.\n\n'
-        'Ethel dreamed of Maelthor; the password is “Remember the rain”.\n\n'
-        f'[External reference](https://example.test/build?documentId={external_id})\n\n'
-        f'```text\nOriginal PDF SHA-256: `{"c" * 64}`.\n```\n\n'
-        f'The author supplied this literal code: `{"d" * 64}`.\n')
-    read = original.model_copy(update={'markdown': raw, 'page': original.page.model_copy(update={
-        'content_sha256': sha256(raw.encode()).hexdigest()})})
-    execution = pending_execution(receipt, execution.policy, [*execution.events[:-1], read])
-    wire = pending_app_coverage_input(receipt, execution, initial)
-    projected = wire['state']['saved_authored_pages'][0]['markdown']
-    assert host_id not in projected and 'b' * 64 not in projected and 'saved revision' not in projected
-    assert 'Earlier notes' in projected and 'Remember the rain' in projected
-    assert f'https://example.test/build?documentId={external_id}' in projected
-    assert 'c' * 64 in projected and 'd' * 64 in projected
-    assert len(projected.splitlines()) == len(raw.splitlines())
-    assert execution.events[-1].markdown == raw
-    assert execution.events[-1].page.content_sha256 == sha256(raw.encode()).hexdigest()
-
-
 def pending_app_coverage_proof_case(verdict='saved_pages_sufficient'):
     from hashlib import sha256
-    from generationengine.types import DecisionResult, ChoiceDecisionAnswer, InferenceObservation
     from application_state.agent_conversation.build_pending_app_coverage import (
-        BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1, pending_app_coverage_input)
+        BuildAppCoverageAuthorizedV1, BuildAppCoverageDecidedV1)
     from application_state.agent_conversation.build_decision_context import identity
     from tests.test_surface_native_execution import outcomes
     receipt, before, initial, _, read = pending_app_coverage_case()
-    raw = json.dumps(pending_app_coverage_input(receipt, before, initial))
+    raw = json.dumps({'state': {'saved_authored_pages': [read.markdown]}, 'questions': {
+        'source_requirement': {'type': 'choice',
+            'criteria': {'saved_pages_sufficient': None, 'native_sources_required': None}}}})
     template = before.events[5].model_dump(mode='python')
     template.pop('catalog_event_id')
     auth = BuildAppCoverageAuthorizedV1.model_validate(template | {
@@ -4309,26 +3971,17 @@ def pending_app_coverage_proof_case(verdict='saved_pages_sufficient'):
             provider=template['provider'],model=template['model'],api_mode=template['api_mode'],context_mode=template['context_mode']),
         'work_event_id':before.events[3].event_id,'read_event_ids':(read.event_id,), 'admitted_from_revision':4})
     execution = pending_execution(receipt,before.policy,[*before.events,auth,*outcomes(auth,len(before.events)+1)])
-    result=DecisionResult(answers={'source_requirement':ChoiceDecisionAnswer(selected=verdict,
-        probabilities={key:.9 if key==verdict else .1 for key in ('saved_pages_sufficient','native_sources_required')})},
-        observation=InferenceObservation(provider='typesafe',resolved_model='jev-1.14.0',response_model='jev-1.14.0',
-            latency_ms=1,retry_count=0,state='completed',provider_attempt_count=1))
-    response=result.model_dump_json(by_alias=True)
-    collector,store,_=pending_response_collector(components=(receipt,execution))
-    collector.controller_decision_response(response,producing_provider_attempt_id=auth.provider_attempt_id)
-    decision=BuildAppCoverageDecidedV1(event_id=uuid4(),sequence=len(execution.events),
-        controller_attempt_id=auth.provider_attempt_id,controller_envelope_sha256=auth.envelope_sha256,
-        controller_response_sha256=sha256(response.encode()).hexdigest(),verdict=verdict)
-    proof={'request_json':raw,'response_json':response,'initial_request_json':initial}
-    return receipt,execution,decision,proof,store.trace.model_dump(mode='json',by_alias=True)
+    response = json.dumps({'answers': {'source_requirement': {'selected': verdict}}})
+    decision = BuildAppCoverageDecidedV1(event_id=uuid4(), sequence=len(execution.events),
+        controller_attempt_id=auth.provider_attempt_id, controller_envelope_sha256=auth.envelope_sha256,
+        controller_response_sha256=sha256(response.encode()).hexdigest(), verdict=verdict)
+    return receipt, execution, decision, initial
 
 
 @pytest.mark.parametrize('verdict',['saved_pages_sufficient','native_sources_required'])
-def test_pending_app_coverage_verdict_binds_captured_vote_and_controls_only_further_preparation(verdict):
-    from application_state.agent_conversation.build_pending_app_coverage import validate_coverage_result
+def test_retained_app_coverage_verdict_controls_only_further_preparation(verdict):
     from application_state.agent_conversation.build_source_free import pending_source_work
-    receipt,execution,decision,proof,trace=pending_app_coverage_proof_case(verdict)
-    assert validate_coverage_result(receipt,execution,decision,proof,trace)==verdict
+    receipt,execution,decision,_=pending_app_coverage_proof_case(verdict)
     admitted=pending_execution(receipt,execution.policy,[*execution.events,decision])
     assert type(admitted).model_validate_json(admitted.model_dump_json(by_alias=True))==admitted
     if verdict=='saved_pages_sufficient':
@@ -4341,178 +3994,41 @@ def test_pending_app_coverage_verdict_binds_captured_vote_and_controls_only_furt
         pending_source_work(execution)
 
 
-@pytest.mark.parametrize('failure',['missing_capture','changed_capture','changed_vote','changed_body',
-    'changed_history','hidden_retry','tie','foreign_producer','unresolved','read_ids','late_read'])
-def test_pending_app_coverage_contract_refuses_unproven_or_changed_verdict(failure):
-    from hashlib import sha256
-    from application_state.agent_conversation.build_pending_app_coverage import validate_coverage_result
-    receipt,execution,decision,proof,trace=pending_app_coverage_proof_case()
-    if failure=='missing_capture':trace['observations']=[]
-    elif failure=='changed_capture':trace['observations'][-1]['materials'][0]['text']='{}'
-    elif failure=='changed_vote':decision=decision.model_copy(update={'verdict':'native_sources_required'})
-    elif failure=='changed_body':proof['request_json']=proof['request_json'].replace('Remember the rain','Changed password')
-    elif failure=='changed_history':proof['initial_request_json']=proof['initial_request_json'].replace('User detail 0','Changed first detail')
-    elif failure in ('hidden_retry','tie'):
-        response=json.loads(proof['response_json'])
-        if failure=='hidden_retry':response['observation']['retry_count']=1
-        else:response['answers']['source_requirement']['probabilities']={key:.5 for key in ('saved_pages_sufficient','native_sources_required')}
-        proof['response_json']=json.dumps(response)
-        decision=decision.model_copy(update={'controller_response_sha256':sha256(proof['response_json'].encode()).hexdigest()})
-        trace['observations'][-1]['materials'][0]['text']=proof['response_json']
-    elif failure=='foreign_producer':decision=decision.model_copy(update={'controller_attempt_id':uuid4()})
-    elif failure=='unresolved':
-        events=list(execution.events);events[-1]=events[-1].model_copy(update={'outcome':'outcome_unknown'})
-        execution=execution.model_copy(update={'events':events})
-    elif failure=='read_ids':
-        events=list(execution.events);events[10]=events[10].model_copy(update={'read_event_ids':(uuid4(),)})
-        execution=execution.model_copy(update={'events':events})
-    else:
-        read=execution.events[9].model_copy(update={'event_id':uuid4(),'sequence':len(execution.events)})
-        with pytest.raises(ValueError):
-            pending_execution(receipt,execution.policy,[*execution.events,read])
-        return
-    with pytest.raises(ValueError):
-        validate_coverage_result(receipt,execution,decision,proof,trace)
-
-
-def pending_app_coverage_service_case(monkeypatch):
-    from types import SimpleNamespace
+def pending_app_coverage_service_case(monkeypatch, *, settled=False):
     from datetime import timedelta
     from tests.test_surface_native_execution import BUILD_TURN_ID
-    state,_,_,_=pending_page_dispatch_harness(monkeypatch)
-    receipt,execution,decision,proof,_=pending_app_coverage_proof_case()
+    state, _, _ = pending_page_dispatch_harness(monkeypatch)
+    receipt,execution,decision,initial=pending_app_coverage_proof_case()
     provenance=provenance_for(receipt.work_context).model_copy(update={
         'surface_instance_id':execution.policy.action.intent.surface_instance_id})
     data=receipt.model_dump(mode='json',by_alias=True);data.pop('context_receipt_sha256')
     receipt=seal_pending_receipt(data|{'provenance_sha256':t.canonical_sha256(provenance)})
     events=list(execution.events)
     events[4]=events[4].model_copy(update={'pending_context_receipt_sha256':receipt.context_receipt_sha256})
-    execution=pending_execution(receipt,execution.policy,events)
+    events = [*events, decision] if settled else events[:10]
+    execution = pending_execution(receipt, execution.policy, events)
     sub=t.TurnSubmission(world_id=execution.policy.action.intent.world_id,
         conversation_id=receipt.conversation_observation.conversation_id,idempotency_key=uuid4(),
         expected_conversation_revision=1,user_text=execution.policy.action.intent.message,provenance=provenance,
         submitted_intent_v2=execution.policy.action.intent,graph_context_receipt=receipt,
         graph_context_execution=pending_execution(receipt,execution.policy))
-    state.turn=retained(sub,turn_id=BUILD_TURN_ID,status='running',revision=4,attempt=1,
-        claim_expires_at=state.now+timedelta(minutes=2),
-        graph_context_execution=pending_execution(receipt,execution.policy,events[:10]))
+    state.turn=retained(sub,turn_id=BUILD_TURN_ID,status='running',revision=8 if settled else 4,
+        attempt=1,claim_expires_at=state.now+timedelta(minutes=2),graph_context_execution=execution)
+    state.persisted = 4 if settled else 0
     state.pointer=t.WorldPointer(world_id=sub.world_id,active_conversation_id=sub.conversation_id,
         revision=receipt.conversation_observation.pointer_revision)
-    auth=events[10]
-    first=events[0]
-    state.prompt=state.prompt|{'provider_attempt_id':str(first.provider_attempt_id),
-        'payload_sha256':first.envelope_sha256,'payload_utf8_bytes':len(proof['initial_request_json'].encode())}
-    state.sdk_prompt=state.prompt|{'evidence_id':str(uuid4()),'provider_attempt_id':str(auth.provider_attempt_id),
-        'payload_sha256':auth.envelope_sha256,'payload_utf8_bytes':len(proof['request_json'].encode())}
-    state.sdk_prompt_count=1
-    collector,store,_=pending_response_collector(components=(receipt,execution))
-    collector.controller_decision_response(proof['response_json'],producing_provider_attempt_id=auth.provider_attempt_id)
-    state.coverage_trace=store.trace.model_dump(mode='json',by_alias=True)
-    def query(sql,args):
-        if sql=='SELECT 1 FROM agent.turn_retry WHERE predecessor_id=%s':return state.leaf_query(sql,args)
-        assert state.depth==1
-        if 'SELECT observation' in sql:
-            return prompt_reference_rows(sql, args, state.turn.turn_id,
-                [state.prompt] + [state.sdk_prompt] * state.sdk_prompt_count)
-        assert sql=='SELECT payload FROM agent.turn_context_trace WHERE turn_id=%s AND attempt=%s'
-        assert args==(state.turn.turn_id,state.turn.attempt)
-        return SimpleNamespace(fetchone=lambda:(state.coverage_trace,))
-    state.conn.execute=query
-    authorize=state.authorize
-    state.access_refs=[]
-    def access(conn,turn,pages):
-        assert pages and all(type(page).__name__=='PageReference' for page in pages)
-        state.access_refs.append(pages)
-        return authorize(conn,turn,pages)
-    state.coverage_access=access
-    def admit(**changes):
-        fields=dict(expected_revision=4,expected_attempt=1,authorization=auth,
-            prepared_request_json=proof['request_json'],initial_request_json=proof['initial_request_json'],
-            authorize_current_access=access)|changes
-        return state.service.authorize_pending_app_coverage(state.turn.world_id,state.turn.conversation_id,
-            state.turn.turn_id,**fields)
-    def lifecycle(event,**changes):
-        fields=dict(expected_revision=state.turn.revision,expected_attempt=1,outcome=event,
-            authorize_current_access=access)|changes
-        if event.outcome=='sdk_entered':
-            return state.service.enter_pending_app_page_sdk(state.turn.world_id,state.turn.conversation_id,
-                state.turn.turn_id,prepared_request_json=proof['request_json'],**fields)
-        return state.service.record_pending_app_controller_outcome(state.turn.world_id,state.turn.conversation_id,
-            state.turn.turn_id,**fields)
-    def settle(**changes):
-        fields=dict(expected_revision=state.turn.revision,expected_attempt=1,decision=decision,
-            producer_proof=proof,authorize_current_access=access)|changes
-        return state.service.record_pending_app_coverage(state.turn.world_id,state.turn.conversation_id,
-            state.turn.turn_id,**fields)
-    return state,admit,lifecycle,settle,events[11],events[12],decision,proof
-
-
-def test_pending_app_coverage_locked_admission_dispatch_and_verdict_are_one_shot(monkeypatch):
-    from application_state.errors import ApplicationStateError
-    state,admit,lifecycle,settle,entry,response,decision,proof=pending_app_coverage_service_case(monkeypatch)
-    turn,fresh=admit();assert fresh and state.persisted==1
-    replay,fresh=admit();assert not fresh and replay==turn and state.persisted==1
-    turn,fresh=lifecycle(entry);assert fresh and state.persisted==2
-    replay,fresh=lifecycle(entry);assert not fresh and replay==turn and state.persisted==2
-    with pytest.raises(ApplicationStateError):
-        lifecycle(entry.model_copy(update={'event_id':uuid4()}))
-    lifecycle(response)
-    completed,fresh=settle();assert fresh and completed.graph_context_execution.events[-1]==decision
-    replay,fresh=settle();assert not fresh and replay==completed and state.persisted==4
-    assert state.materialized==0 and state.access_refs
-
-
-@pytest.mark.parametrize('failure',['pointer','access','access_after','expiry','claim','bool_attempt','body','initial','cas'])
-def test_pending_app_coverage_service_discards_changed_authorization_scope(monkeypatch,failure):
-    from datetime import timedelta
-    from application_state.errors import ApplicationStateError
-    state,admit,_,_,_,_,_,proof=pending_app_coverage_service_case(monkeypatch)
-    changes={}
-    if failure=='pointer':state.pointer=state.pointer.model_copy(update={'revision':state.pointer.revision+1})
-    elif failure=='access':state.denied=True
-    elif failure=='access_after':
-        original=state.coverage_access
-        def changed(conn,turn,pages):
-            allowed=original(conn,turn,pages)
-            return allowed and len(state.access_refs)<2
-        changes['authorize_current_access']=changed
-    elif failure=='expiry':state.access_delay=True
-    elif failure=='claim':changes['expected_revision']=3
-    elif failure=='bool_attempt':changes['expected_attempt']=True
-    elif failure=='body':changes['prepared_request_json']=proof['request_json'].replace('Remember the rain','Different password')
-    elif failure=='initial':changes['initial_request_json']='{}'
-    else:state.cas_failure=True
-    with pytest.raises(ApplicationStateError):admit(**changes)
-    assert state.persisted==0 and state.materialized==0
-
-
-@pytest.mark.parametrize('failure',['missing_capture','access','expiry','unknown','generic'])
-def test_pending_app_coverage_verdict_requires_actual_capture_access_claim_and_dedicated_owner(monkeypatch,failure):
-    from application_state.errors import ApplicationStateError
-    state,admit,lifecycle,settle,entry,response,decision,_=pending_app_coverage_service_case(monkeypatch)
-    admit();lifecycle(entry)
-    if failure=='unknown':response=response.model_copy(update={'outcome':'outcome_unknown'})
-    lifecycle(response)
-    before=state.persisted
-    if failure=='missing_capture':state.coverage_trace['observations']=[]
-    elif failure=='access':state.denied=True
-    elif failure=='expiry':state.access_delay=True
-    if failure=='generic':
-        from application_state.agent_conversation import service as service_module
-        monkeypatch.setattr(service_module,'_execution_append_transaction',lambda measure:state.uow())
-        with pytest.raises(ApplicationStateError,match='exact prepared-input admission owner'):
-            state.service._append_graph_execution_event(state.turn.world_id,state.turn.conversation_id,state.turn.turn_id,
-                expected_revision=state.turn.revision,expected_attempt=1,event=decision,duplicate_key='event_id')
-    else:
-        with pytest.raises(ApplicationStateError):settle()
-    assert state.persisted==before and state.materialized==0
+    first = events[0]
+    state.prompt |= {'provider_attempt_id': str(first.provider_attempt_id),
+        'payload_sha256': first.envelope_sha256, 'payload_utf8_bytes': len(initial.encode())}
+    state.initial_request = initial
+    return state
 
 
 def test_pending_app_reads_cannot_prepare_native_sources_before_coverage_starts(monkeypatch):
     from application_state.agent_conversation.build_source_free import pending_source_work
     from application_state.errors import ApplicationStateError
     from tests.test_build_source_free_routing import pending_settlement
-    state,_,_,_,_,_,_,_=pending_app_coverage_service_case(monkeypatch)
+    state = pending_app_coverage_service_case(monkeypatch)
     receipt,execution=state.turn.graph_context_receipt,state.turn.graph_context_execution
     with pytest.raises(ValueError,match='further-source coverage'):
         pending_source_work(execution)
@@ -4534,12 +4050,7 @@ def test_pending_app_reads_cannot_prepare_native_sources_before_coverage_starts(
 @_pending_test_contextmanager
 def pending_app_writer_seed(monkeypatch, *, lore_page=False):
     # Retain historical saved-page writer coverage through the durable protocol.
-    state, admit, lifecycle, settle, entry, response, _, proof = pending_app_coverage_service_case(monkeypatch)
-    admit()
-    lifecycle(entry)
-    lifecycle(response)
-    settle()
-    state.initial_request = proof['initial_request_json']
+    state = pending_app_coverage_service_case(monkeypatch, settled=True)
     with pending_app_runtime_case(monkeypatch, seed=state, initial_request_json=state.initial_request) as (state, adapter):
         original_access = adapter.pending_build_access
         state.writer_page_checks = 0
@@ -6264,7 +5775,7 @@ def test_shared_build_rules_bind_uses_current_app_access(monkeypatch, denied):
 def test_pending_app_prompt_capture_keeps_exact_authorization_and_family(monkeypatch, kind, mutation):
     from application_state.agent_conversation.context_trace_store import validate_prompt_authorization
     from application_state.errors import ApplicationStateValidationError
-    state, _, _, _ = pending_page_dispatch_harness(monkeypatch)
+    state, _, _ = pending_page_dispatch_harness(monkeypatch)
     from application_state.agent_conversation.context_trace import TracePromptReference
     prompt = TracePromptReference.model_validate(state.prompt)
     event = dict(kind=kind, sequence=0, provider_attempt_id=str(prompt.provider_attempt_id),
