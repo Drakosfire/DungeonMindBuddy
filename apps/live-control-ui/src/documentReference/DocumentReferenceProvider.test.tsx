@@ -60,8 +60,12 @@ describe('one surface document inspection capability',()=>{
     </DocumentReferenceProvider>));
     fireEvent.click(screen.getByRole('link',{name:'Edge'}));await screen.findByRole('heading',{name:'Saved Edge'});
     const pane=screen.getByRole('region',{name:'Document reference'});await within(pane).findByRole('link',{name:'Nested'});pane.scrollTop=143;
-    fireEvent.click(await within(pane).findByRole('link',{name:'Nested'}));await screen.findByRole('heading',{name:'Nested source'});
+    const nested = await within(pane).findByRole('link',{name:'Nested'});
+    nested.focus(); fireEvent.keyDown(nested, { key: 'Enter' });
+    await screen.findByRole('heading',{name:'Nested source'});
+    expect(screen.getByRole('button',{name:'Close reference'})).toHaveFocus();
     fireEvent.click(screen.getByRole('button',{name:'← Previous reference'}));await screen.findByRole('heading',{name:'Saved Edge'});await within(pane).findByRole('link',{name:'Nested'});
+    expect(within(pane).getByRole('link',{name:'Nested'})).toHaveFocus();
     expect(pane.scrollTop).toBe(143);expect(dismiss).not.toHaveBeenCalled();
     fireEvent.click(screen.getByRole('button',{name:'Close reference'}));expect(screen.getByLabelText('Projection draft')).toHaveValue('unsaved');
   });

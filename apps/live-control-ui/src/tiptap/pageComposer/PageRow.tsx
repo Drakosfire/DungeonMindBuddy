@@ -548,6 +548,7 @@ export function PageComposerTools({ editor, disabledReason }: { editor: Editor |
       setRequest(null); // Never restore focus on an outside click or native text selection.
     };
     const escape = (event: KeyboardEvent) => {
+      if (event.target instanceof Element && event.target.closest("dialog:modal")) return;
       if (event.key !== 'Escape') return;
       event.preventDefault(); event.stopPropagation(); cancelHeightCommit.current = true; setRequest(null); trigger.focus({ preventScroll: true });
     };

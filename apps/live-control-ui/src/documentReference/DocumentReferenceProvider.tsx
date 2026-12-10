@@ -8,7 +8,7 @@ import './documentReference.css';
 
 const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content');
 
-type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number | null };
+type Entry = Exclude<ReferenceParse, { kind: 'other' }> & { scroll: number | null; returnLink?: string };
 export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, load = resolveDocumentReference }: {
   children: ReactNode; worldId: string | null; sourceIdentity: string; enabled?: boolean;
   load?: typeof resolveDocumentReference;
@@ -81,8 +81,9 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
         sourceScroll.current.push({ element: ancestor, top: ancestor.scrollTop, left: ancestor.scrollLeft });
       }
     }
+    if (active) closeButton.current?.focus({ preventScroll: true });
     const scroll = pane.current?.scrollTop ?? 0;
-    setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll } : item), { ...parsed, scroll: null }]);
+    setHistory(items => [...items.slice(-15).map((item, index, kept) => index === kept.length - 1 ? { ...item, scroll, returnLink: element.getAttribute('href') ?? undefined } : item), { ...parsed, scroll: null }]);
   };
   const data = outcome && outcome.entry === active ? outcome.data : undefined;
   const error = outcome && outcome.entry === active ? outcome.error : undefined;
@@ -90,6 +91,10 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
     const body = pane.current;
     if (!body || !active || outcome?.entry !== active) return;
     body.scrollTop = active.scroll ?? 0;
+    if (active.returnLink) {
+      Array.from(body.querySelectorAll<HTMLAnchorElement>('a')).find(link =>
+        link.getAttribute('href') === active.returnLink)?.focus({ preventScroll: true });
+    }
     const hint = active.kind === 'document' ? active.target.heading : undefined;
     if (!hint) return;
     let id = hint;
@@ -111,7 +116,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <section ref={pane} className="document-reference" aria-label="Document reference">
         <header>
-          {history.length > 1 && <button type="button" onClick={() => { generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
+          {history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
           <button ref={closeButton} type="button" onClick={close}>Close reference</button>
         </header>
         {error ? <p role="alert">{error}</p> : data ? <>

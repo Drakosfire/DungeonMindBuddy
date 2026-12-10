@@ -1,5 +1,6 @@
 import { useLayoutEffect, useMemo } from 'react';
 import { BuildSourceReader } from '../buildSurface/BuildSourceReader';
+import '../buildSurface/buildSurface.css';
 import { MarkdownDocumentReader } from '../markdownReader/MarkdownDocumentReader';
 import { ReadOnlyBodyContent } from '../markdownReader/ReadOnlyBodyContent';
 import { markdownToTiptapDoc } from '../tiptap/markdown/markdownToTiptap';
