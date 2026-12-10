@@ -146,7 +146,7 @@ def test_creative_carriers_refuse_mixed_work_generations(operation, schema, task
     work = host if current_outer else semantic_frame(host, execution)
     packet = ({'task': task} if current_outer else {'schema': schema}) | {'surface_work': work}
     with pytest.raises(ValueError, match='mix historical and current'):
-        _input_frames(json.dumps({'input': json.dumps(packet)}), execution, host['schema'])
+        _input_frames({'input': json.dumps(packet)}, execution, host['schema'])
 
 
 def test_reopens_historical_draft_with_statblock_in_original_writer_format(monkeypatch):
