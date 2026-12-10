@@ -2,6 +2,7 @@
 
 from . import types
 from .authored_graph_references import reference_input
+from .native_plan_assertions import NativeAssertionCitationV1
 from .native_plan_graph_need import NativePlanGraphClarificationCompletionV1
 from .plan_authoring import turn_parts
 from .rules_authority_reads import MixedCompletedTurnV1
@@ -72,6 +73,27 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
                 "source_ids": segment.source_ids,
                 **context,
             }
+    query = getattr(getattr(base, "graph_context_receipt", None), "native_query", None)
+    authority = getattr(query, "authority", None)
+    for citation in getattr(completion, "native_assertion_citations", ()):
+        if (isinstance(citation, NativeAssertionCitationV1) and authority is not None
+                and citation.managed_world_id == authority.managed_world_id
+                and citation.native_world_id == authority.native_world_id
+                and citation.read_revision_id == authority.revision_id):
+            yield {
+                "kind": "citation",
+                "family": "related_session_recap",
+                "segment_index": citation.segment_index,
+                "scope": authority.model_dump(mode="json", include={
+                    "managed_world_id", "native_world_id", "binding_version", "revision_id",
+                    "scope_mode", "campaign_id",
+                }),
+                "source": citation.model_dump(mode="json", include={
+                    "assertion_id", "evidence_ref_id", "source_artifact_id", "source_revision_id",
+                    "span_sha256", "body_sha256",
+                }),
+                **context,
+            }
     for field, family in _CITATION_FAMILIES.items():
         for index, citation in enumerate(getattr(completion, field, ())):
             yield {
@@ -117,6 +139,8 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
                 "family": "rules_support",
                 "support_id": str(support.support_id),
                 "source_label": support.source_label,
+                "attempt": turn.accepted_binding.product_attempt,
+                "support_sha256": support.support_sha256,
                 **context,
             }
     if (play := meta.play_context_receipt) is not None:
