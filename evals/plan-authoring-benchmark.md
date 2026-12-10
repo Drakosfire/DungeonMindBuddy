@@ -562,7 +562,7 @@ python -m evals.buddy_benchmark.workflow capture --manifest MANIFEST.json \
 ```
 
 The capture retains mounted question text, the visible no-answer fallback,
-the bound turn and trace, and before and after page state. Review question
+the bound turn and trace, and before and after page state. It also records the host-selected Writer task and calls observed by the existing Graph and related-page owner probes. Review question
 relevance against the fixture topics offline. Use a pinned `clarification`
 observation in `action-report` to score choice, delivery, and effects
 separately. An observed fresh read fails the effects check even with

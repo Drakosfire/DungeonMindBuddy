@@ -230,6 +230,19 @@ def test_action_report_scores_pinned_clarification_capture(tmp_path):
         return workflow.action_report(manifest)["cases"][0]
 
     assert report()["status"] == "unproven"
+    observation["owner_probes"] = {
+        "coverage": "partial", "response_tasks": ["clarify"],
+        "related": [], "graph": [],
+    }
+    result = report()
+    assert result["checks"]["choice"] is True
+    assert result["checks"]["side_effects"] is None
+    observation["owner_probes"]["related"] = [{"owner": "related_catalog_discovery", "state": "raised"}]
+    assert report()["effects"]["unwanted_effects"] == ["fresh_discovery"]
+    observation["owner_probes"]["related"] = []
+    observation["owner_probes"]["graph"] = [{"owner": "native_graph_body_open", "state": "returned"}]
+    assert report()["effects"]["unwanted_effects"] == ["fresh_source_read"]
+    observation["owner_probes"]["graph"] = []
     observation["acquisition"][0]["observed"].append({"kind": "native_search_activity"})
     assert report()["effects"]["unwanted_effects"] == ["fresh_discovery"]
     assert report()["status"] == "fail"

@@ -1830,6 +1830,36 @@ def _clarification_assessment_input(case, observation):
         else "fresh_source_read"
         for attempt in observation["acquisition"] for event in attempt["observed"]
     ]
+    probes = observation.get("owner_probes")
+    selected_action = None
+    if probes is not None:
+        from evals.negative_retrieval.native_graph_probe import summarize_records
+        from evals.negative_retrieval.related_page_probe import acquisition_labels, catalog_discovery_count
+
+        if probes.get("coverage") != "partial":
+            raise ValueError("Unknown clarification owner probe coverage")
+        tasks = probes["response_tasks"]
+        if not isinstance(tasks, list) or any(task not in ("clarify", "other", None) for task in tasks):
+            raise ValueError("Invalid clarification response task evidence")
+        if tasks == ["clarify"]:
+            selected_action = "clarify"
+        elif "other" in tasks:
+            selected_action = "other"
+        if catalog_discovery_count(probes["related"]):
+            events.append("fresh_discovery")
+        if acquisition_labels(probes["related"]):
+            events.append("fresh_source_read")
+        summarize_records(probes["graph"])
+        if any(row["owner"] in {
+                "native_graph_selected_read", "native_graph_authored_reference_read",
+                "native_graph_body_open", "native_graph_body_open_batch", "native_pdf_source_load",
+                "app_source_body_read", "app_source_body_read_batch", "app_source_body_read_revision",
+                "native_corpus_authored_source_read", "native_corpus_body_open",
+                "native_corpus_member_read", "native_corpus_direct_read",
+        } for row in probes["graph"]):
+            events.append("fresh_source_read")
+        if any(row["owner"] == "native_corpus_discovery" for row in probes["graph"]):
+            events.append("fresh_discovery")
     unchanged = observation["page_unchanged"]
     if type(unchanged) is not bool:
         raise ValueError("Clarification capture requires a protected page comparison")
@@ -1839,10 +1869,10 @@ def _clarification_assessment_input(case, observation):
         events.append("duplicate_turn")
     if observation["turn_posts"] != 1 or observation["lifecycle_status"] != "completed":
         mounted = None
+        selected_action = None
     return {
         "expected_count": fixture["expected_count"],
-        # Controller snapshots expose unvalidated votes, not the host's final choice.
-        "selected_action": None,
+        "selected_action": selected_action,
         "rendered_questions": None if mounted is None else mounted["questions"],
         "questions_relevant": None if mounted is None else review.get("questions_relevant"),
         "message_appropriate": (None if mounted is None else
