@@ -5017,11 +5017,65 @@ def test_explicit_reference_can_cite_distinct_saved_current_page(lane, tmp_path,
     assert reopened.status_code == 200 and reopened.json() == opened.json()
 
 
-@pytest.mark.parametrize("attachment", ["object", "source", "source_with_graph_available"])
-def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, monkeypatch, attachment):
-    from application_state.agent_conversation import native_execution
+@pytest.mark.parametrize("attachment,projection", [
+    ("object", "current"), ("source", "current"), ("source_with_graph_available", "current"),
+    ("object", "unmatched"), ("object", "changed_receipt"), ("object", "changed_execution"),
+])
+def test_explicit_reference_anchored_discussion_uses_one_jev(
+        lane, tmp_path, monkeypatch, attachment, projection):
+    import sys
+
+    from application_state.agent_conversation import native_execution, native_writer
     from application_state.agent_conversation.native_context import NativeBuildQueryPendingV1
     from apps.live_control_server.services import build_related_pages, native_graph_reads
+    from apps.live_control_server.services.agent_turn_service import _ClaimFence
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+
+    frame_bindings = []
+    verified_sessions = []
+    compose = PlanJevWriter._compose_packet
+    validate_binding = native_writer._validate_writer_binding
+    matches_session = _ClaimFence.matches_verified_plan_execution
+
+    def track_frame_binding(receipt, execution):
+        if sys._getframe(1).f_code is compose.__code__:
+            frame_bindings.append(len(execution.events))
+        return validate_binding(receipt, execution)
+
+    def track_session_match(fence, receipt, execution):
+        verified = matches_session(fence, receipt, execution)
+        if sys._getframe(1).f_code is compose.__code__:
+            verified_sessions.append(verified)
+        return verified
+
+    monkeypatch.setattr(native_writer, "_validate_writer_binding", track_frame_binding)
+    monkeypatch.setattr(_ClaimFence, "matches_verified_plan_execution", track_session_match)
+    if projection == "unmatched":
+        monkeypatch.setattr(_ClaimFence, "matches_verified_plan_execution", lambda *_: False)
+        monkeypatch.setattr(_ClaimFence, "matches_pending_retrieval_checkpoint", lambda *_: False)
+    elif projection.startswith("changed_"):
+        original_turn = _ClaimFence.turn.fget
+        change_receipt = projection == "changed_receipt"
+        field = "graph_context_receipt" if change_receipt else "graph_context_execution"
+        digest = "context_receipt_sha256" if change_receipt else "execution_policy_sha256"
+
+        def compose_changed(writer, adapter, proof, rules, **kwargs):
+            turn = original_turn(adapter.fence)
+            changed = getattr(turn, field).model_copy(update={digest: "0" * 64})
+            detached = turn.model_copy(update={field: changed})
+            with monkeypatch.context() as patch:
+                load_frame = rules.frame
+
+                def load_frame_then_change_view():
+                    frame = load_frame()
+                    patch.setattr(_ClaimFence, "turn", property(
+                        lambda fence: detached if fence is adapter.fence else original_turn(fence)))
+                    return frame
+
+                patch.setattr(rules, "frame", load_frame_then_change_view)
+                return compose(writer, adapter, proof, rules, **kwargs)
+
+        monkeypatch.setattr(PlanJevWriter, "_compose_packet", compose_changed)
 
     writer_suffixes = []
     append = native_execution._append_owned_native_events
@@ -5068,10 +5122,19 @@ def test_explicit_reference_anchored_discussion_uses_one_jev(lane, tmp_path, mon
         source_only_graph_available=attachment == "source_with_graph_available",
         message="Discuss the attached reference using only this draft and the attached evidence.",
     )
+    if projection.startswith("changed_"):
+        assert case.response.status_code == 503
+        assert verified_sessions == [False]
+        assert len(frame_bindings) == 1
+        assert not case.writer.calls and not writer_suffixes
+        return
     assert case.response.status_code == 200, case.response.text
     if attachment in {"object", "source_with_graph_available"}:
         assert checkpoints == [case.turn.turn_id]
         assert len(writer_suffixes) == 1
+        assert len(frame_bindings) == int(projection == "unmatched")
+        if projection == "current":
+            assert verified_sessions == [True]
     assert len(case.decisions.calls) == 1
     events = case.turn.graph_context_execution.events
     assert not any(event.kind.startswith(("native_retrieval_", "build_section_read_")) for event in events)

@@ -1858,10 +1858,29 @@ def test_fresh_ordinary_plan_native_question_delivers_reloads_and_opens_exact_so
 def test_ordinary_plan_anchored_discussion_uses_its_only_intent_for_writer(
         lane, tmp_path, monkeypatch, native_read_admission_probes, application_state_dsn,
         recovery):
+    import sys
+
+    from application_state.agent_conversation import native_writer
+    from apps.live_control_server.services.plan_jev_writer import PlanJevWriter
+
+    full_frame_validation = []
+    validate = native_writer._validate_writer_binding
+
+    def track_binding(receipt, execution):
+        caller = sys._getframe(1)
+        if caller.f_code is PlanJevWriter._compose_packet.__code__:
+            full_frame_validation.append(caller.f_locals["self"]._resumed_writer is not None)
+        return validate(receipt, execution)
+
+    monkeypatch.setattr(native_writer, "_validate_writer_binding", track_binding)
     _ordinary_native_case(lane, tmp_path, monkeypatch, False, False, None, None, False,
                           native_read_admission_probes, anchored='What visit is proposed on the open page?',
                           recovery_dsn=application_state_dsn if recovery else None,
                           writer_interruption=recovery if recovery in {'writer', 'lost_ack'} else None)
+    if recovery in {"writer", "lost_ack"}:
+        assert full_frame_validation == [True]
+    elif recovery is None:
+        assert not full_frame_validation
 
 
 @pytest.mark.parametrize("saved_page_only", [False, True], ids=["source-required", "anchored"])

@@ -481,7 +481,14 @@ class PlanJevWriter:
             plan_prose = (type(turn.graph_context_execution.policy.action) in (NativePlanActionV2, NativePlanActionV3)
                           and getattr(rules, 'authoring', None) is None)
             with measure("writer_evidence_frame"):
-                receipt, execution = _validate_writer_binding(turn.graph_context_receipt, turn.graph_context_execution)
+                receipt, execution = turn.graph_context_receipt, turn.graph_context_execution
+                matches_session = getattr(adapter.fence, "matches_verified_plan_execution", None)
+                matches_checkpoint = getattr(adapter.fence, "matches_pending_retrieval_checkpoint", None)
+                verified = self._resumed_writer is None and (
+                    (matches_session is not None and matches_session(receipt, execution))
+                    or (matches_checkpoint is not None and matches_checkpoint(turn)))
+                if not verified:
+                    receipt, execution = _validate_writer_binding(receipt, execution)
                 self.frame = _model_frame_from_validated_prefix(receipt, execution, passages_only=plan_prose)
             with measure("writer_work_frame"):
                 self.work_frame = _model_work_frame_from_validated_prefix(receipt, execution,
