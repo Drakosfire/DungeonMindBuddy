@@ -877,6 +877,11 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       expected.set("before_updated_at", beforeUpdatedAt);
       expected.set("before_document_id", beforeDocumentId);
     }
+    const titleQuery = query.get("title_query");
+    if (titleQuery !== null) {
+      if (!titleQuery.trim() || titleQuery.length > 120) return false;
+      expected.set("title_query", titleQuery);
+    }
     const limit = query.get("limit");
     if (limit) expected.set("limit", limit);
     return path === planInventoryPage + expected;
@@ -3645,13 +3650,13 @@ export function listWorldPlanInventoryPage(
   search?: { titleQuery: string; limit: number },
 ): Promise<WorldPlanInventoryPage> {
   const query = new URLSearchParams({ world_id: worldId });
-  if (search) {
-    query.set("title_query", search.titleQuery);
-    query.set("limit", String(search.limit));
-  }
   if (before) {
     query.set("before_updated_at", before.updatedAt);
     query.set("before_document_id", before.documentId);
+  }
+  if (search) {
+    query.set("title_query", search.titleQuery);
+    query.set("limit", String(search.limit));
   }
   return apiFetch<WorldPlanInventoryPage>(
     `/api/live/workspace-documents/world-plans/page?${query}`,
