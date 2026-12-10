@@ -1007,8 +1007,20 @@ async function run() {
     }
     const long_chat_page = loreSpec
       ? await captureLongChatPage(page, loreWorld, loreSpec, loreBefore) : undefined;
+    let clarification;
+    if (process.env.DMB_BENCHMARK_CLARIFICATION === "1") {
+      const card = page.getByRole("region", {name: "Clarifying questions", exact: true});
+      await card.waitFor({timeout: 5000}).catch(error => {
+        if (error.name !== "TimeoutError") throw error;
+      });
+      const fields = await card.getByRole("textbox", {name: /^Question \d+$/}).all();
+      clarification = {
+        questions: await Promise.all(fields.map(field => field.inputValue())),
+        no_answer_message: await page.getByText("I couldn’t find an answer in the sources I checked.", {exact: true}).first().isVisible(),
+      };
+    }
     writeFileSync(process.env.DMB_BENCHMARK_BROWSER_RESULT, JSON.stringify({
-      before, after, browserMarks, confirmation, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
+      before, after, browserMarks, confirmation, clarification, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
       playwrightVersion: require(require("node:path").join(process.env.DMB_BENCHMARK_PLAYWRIGHT, "package.json")).version,
       request: delivered.request().postDataJSON(), turnNetworkFailures,
     }, null, 2));
