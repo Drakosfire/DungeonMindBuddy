@@ -53,6 +53,11 @@ it('opens an unattached result and returns to its search without changing the wo
     expect(screen.getByRole('searchbox', { name: 'Document title' })).toHaveValue('warehouse');
     expect(older).toHaveFocus();
     expect(listWorkspacePageInventory).toHaveBeenCalledTimes(2);
+    const returnedSearch = screen.getByRole('searchbox', { name: 'Document title' });
+    returnedSearch.focus();
+    fireEvent.change(returnedSearch, { target: { value: 'warehouse map' } });
+    await screen.findByRole('link', { name: title });
+    expect(returnedSearch).toHaveFocus();
     fireEvent.click(screen.getByRole('button', { name: 'Close reference' }));
     expect(within(toolbar).getByRole('button', { name: 'Open document' })).toHaveFocus();
     expect(screen.getByRole('textbox', { name: 'Workspace draft' })).toHaveValue('unsaved work');

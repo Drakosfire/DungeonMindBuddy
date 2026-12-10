@@ -24,6 +24,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const [outcome, setOutcome] = useState<{ entry: Entry; data?: DocumentInspection; error?: string } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
+  const restoredSearch = useRef<Entry | null>(null);
   const pane = useRef<HTMLElement | null>(null);
   const openButton = useRef<HTMLButtonElement>(null);
   const closeButton = useRef<HTMLButtonElement | null>(null);
@@ -114,7 +115,10 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const restoreBodyScroll = useCallback(() => {
     const body = pane.current;
     if (!body || !active || (active.kind !== 'search' && outcome?.entry !== active)) return;
-    if (active.kind === 'search' && active.scroll === null) return;
+    if (active.kind === 'search') {
+      if (active.scroll === null || restoredSearch.current === active) return;
+      restoredSearch.current = active;
+    }
     body.scrollTop = active.scroll ?? 0;
     if (active.returnLink) {
       const { href, occurrence } = active.returnLink;
