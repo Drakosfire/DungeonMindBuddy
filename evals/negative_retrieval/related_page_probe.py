@@ -15,7 +15,7 @@ _lock = Lock()
 
 
 @contextmanager
-def observe_related_page_owners():
+def observe_related_page_owners(*, should_record=None):
     """Record entry and completion without changing arguments or return values."""
     if not _lock.acquire(blocking=False):
         raise RuntimeError("Related-page observation requires a serial process")
@@ -27,6 +27,8 @@ def observe_related_page_owners():
         def watch(name, function):
             @wraps(function)
             def wrapped(*args, **kwargs):
+                if should_record is not None and not should_record():
+                    return function(*args, **kwargs)
                 row = {"owner": name, "state": "entered"}
                 if name == "related_page_materialization" and args:
                     pointer = args[0]
