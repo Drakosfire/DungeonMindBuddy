@@ -27,6 +27,7 @@ The immediate deliverable is one playable original scene that demonstrates the w
    where present. Closing the reader takes one action and returns to the same
    scene, scroll position, and pending work. Use the Exchange rehearsal to test
    both entry points, including whether a second Build window is still faster.
+   Follow the [cross-surface document window roadmap](ROADMAP-document-window.md) for implementation and acceptance.
 
 Seamlessness applies across Buddy. People may need to read, prepare, edit,
 inspect, improvise, or check a rule from whichever surface they are using. Use

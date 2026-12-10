@@ -1,0 +1,18 @@
+# Surface overhaul
+
+Keep one lightweight navigation shell and load each surface with the verified data it needs for its first useful action. Preserve ordinary history, World isolation, draft recovery, Run’s reading layout, Build’s desktop reader, and Combat’s populated phone cards.
+
+## Delivery order
+
+1. **Build resume.** Eliminate the second admission and editor mount when opening the remembered page. Keep the reader frame visible and reserve starter content for a new page. Baseline for Home → Build is 2.89–3.03 s. Check exact links, Back, World switches and draft recovery.
+2. **Shared loading.** Start route code alongside workspace code and retain loaded component types across visits. Keep heavy tools route-specific. Verify warm entry, retry, and initial Home JavaScript.
+3. **Run admission.** Trace each read through validation and first card paint. Overlap independent manifest and revision reads after verifying the run. Direct entry took 3.96–5.19 s, with 2.49–3.31 s in admission. Preserve revision integrity and Prep-to-Run continuity.
+4. **Graph cold entry.** Measure projection delivery separately from first draw and measure the cost of warming Graph from another surface. The direct overview took 3.14 s and the warm path 0.73–0.86 s. Use the result to choose between projection, scheduling and renderer changes.
+5. **Narrow layouts.** Agree on shared navigation placement and defaults, then streamline Build and Prep toolbars and prioritize Graph’s canvas. Verify keyboard order and primary actions at actual wrap points.
+6. **Targeted changes.** Let Prep inventory load independently of a known card. Measure Combat chooser growth before minimizing its payload. Move Ingest’s recap and Home’s Continue action higher on phones. Give Statblock and Live Control useful hosted recovery states.
+
+The Build change and roadmap are independently reviewable. Run and Graph investigation can proceed independently of shared loading. Land shared navigation before surface-specific responsive follow-ups.
+
+## Evidence
+
+Record click to readable content, click to first usable action, blocking request count and bytes, and visible content replacements. Compare fresh entry, warm same-World navigation, and a World switch. Standalone request timings include browser navigation overhead. Use paired request and render traces to attribute remaining time.
