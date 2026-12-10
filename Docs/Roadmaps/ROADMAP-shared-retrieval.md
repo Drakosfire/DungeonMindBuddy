@@ -176,7 +176,7 @@ Fresh writer admission proves the exact Rules packet once under the App lock. Th
 
 After appending writer authorization and inclusion, App strictly validates the updated Rules ledger once. The same transaction uses that ledger to verify settled lookups, exact writer binding and output schema. Count the initial locked load separately in fixed Q06. Recovery and independent readers validate committed state before checking its writer binding. [Qualification and release evidence](https://github.com/Drakosfire/DungeonMindBuddy/pull/6319)
 
-The native writer verifies evidence and work from one strictly decoded SDK envelope. Its evidence, work, and retained text readers use that same envelope. Embedded messages retain their own validation, and the exact request bytes still bind the authorization and Rules proof. Fixed writer-off Q06 and the explicit-reference anchor verify byte parity and unchanged recovery facts.
+The native writer verifies evidence and work from one strictly decoded SDK envelope. Its evidence, work, and retained text readers use that same envelope. Embedded messages retain their own validation, and the exact request bytes still bind the authorization and Rules proof. Fixed writer-off Q06 and the explicit-reference anchor verify byte parity and unchanged recovery facts. [Qualification](https://github.com/Drakosfire/DungeonMindBuddy/pull/6320)
 
 #### Remaining delivery order
 
