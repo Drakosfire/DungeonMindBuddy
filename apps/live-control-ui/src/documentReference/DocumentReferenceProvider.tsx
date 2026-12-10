@@ -11,7 +11,7 @@ import { resolveDocumentReference, type DocumentInspection } from './resolveDocu
 import './documentReference.css';
 
 const loadReferenceBody = () => import('./DocumentReferenceBody');
-const DeferredReferenceBody = deferredComponent(loadReferenceBody, 'saved document content', true);
+const DeferredReferenceBody = deferredComponent(loadReferenceBody, 'saved document content');
 
 type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search' }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
 export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, toolbar, load = resolveDocumentReference }: {

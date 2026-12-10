@@ -1,5 +1,5 @@
 import {act,cleanup,fireEvent,render,screen,within} from '@testing-library/react';
-import {useLayoutEffect} from 'react';
+import {useLayoutEffect,useState} from 'react';
 import {afterEach,beforeEach,expect,it,vi} from 'vitest';
 import {DocumentReferenceProvider} from './DocumentReferenceProvider';
 import {PeekRegionProvider,PeekRegionSlot} from '../surfaceInteraction/peekHost';
@@ -8,11 +8,15 @@ vi.mock('../ui/deferredComponent',async original=>{
  const actual=await original<typeof import('../ui/deferredComponent')>();
  return {...actual,deferredComponent:(load:()=>Promise<any>,label:string)=>{
   let loading:Promise<any>|undefined;
-  return actual.deferredComponent(()=>{
+  const loadWithGate=()=>{
    state.attempts++;
    const pending=loading??=(async()=>{await state.gate;return load()})();
    const clear=()=>{if(loading===pending)loading=undefined};void pending.then(clear,clear);return pending;
-  },label);
+  };
+  return function GatedDocumentBody(props: object) {
+   const [DeferredBody]=useState(()=>actual.deferredComponent(loadWithGate,label));
+   return <DeferredBody {...props}/>;
+  };
  }};
 });
 vi.mock('./DocumentReferenceBody',()=>({default:({markdown,onReady}:{markdown:string;onReady:()=>void})=>{

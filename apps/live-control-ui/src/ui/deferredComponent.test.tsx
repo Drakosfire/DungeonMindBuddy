@@ -9,6 +9,20 @@ function Counter({ label }: { label: string }) {
 }
 
 describe("deferred renderer ownership", () => {
+  it("reuses a preloaded module on repeated visits without showing the fallback", async () => {
+    const load = vi.fn(async () => ({ default: Counter }));
+    const Deferred = deferredComponent(load, "tool");
+    Deferred.preload();
+    Deferred.preload();
+    const first = render(<Deferred label="first" />);
+    await screen.findByRole("button", { name: "first 0" });
+    first.unmount();
+    render(<Deferred label="return" />);
+    expect(screen.queryByRole("status")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "return 0" })).toBeInTheDocument();
+    expect(load).toHaveBeenCalledTimes(1);
+  });
+
   it("loads only when mounted, preserves props and child state through parent rerenders", async () => {
     const load = vi.fn(async () => ({ default: Counter }));
     const Deferred = deferredComponent(load, "tool");
