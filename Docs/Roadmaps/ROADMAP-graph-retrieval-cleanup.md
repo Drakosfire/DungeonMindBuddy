@@ -46,7 +46,7 @@ Closed without a reader change. The matched Wave 1 replay preserved the selected
 
 ### Explorer catalog measurement
 
-Retain the intermediate catalog. The signed-in managed Elderwyld Graph rendered 3,012 objects. An isolated worker using the production image timed four reads of `rev:131d7f948ea7d8b88dec0b7a27fbc912` through the Explorer graph-envelope service. Timings exclude browser rendering and network transport.
+The initial latency measurement supported retaining the intermediate catalog. The signed-in managed Elderwyld Graph rendered 3,012 objects. An isolated worker using the production image timed four reads of `rev:131d7f948ea7d8b88dec0b7a27fbc912` through the Explorer graph-envelope service. Timings exclude browser rendering and network transport.
 
 | Read | Envelope (ms) | Catalog incl. admission (ms) | Pin and Core listing (ms) | Remaining catalog work (ms) | Presentation projection (ms) |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -55,7 +55,9 @@ Retain the intermediate catalog. The signed-in managed Elderwyld Graph rendered 
 | Repeat 2 | 1296.75 | 1184.35 | 1116.22 | 68.13 | 87.81 |
 | Repeat 3 | 1482.19 | 1380.94 | 1309.29 | 71.65 | 74.25 |
 
-The remaining catalog work includes intermediate record construction and the catalog response binding check. Even eliminating the entire remainder would save at most 5.3% of the measured envelope time. Revision resolution and Core admission account for most of the cost and are required with either projection. Allocation was not measured.
+The remaining catalog work includes intermediate record construction and the catalog response binding check. Even eliminating the entire remainder would save at most 5.3% of the measured envelope time. Revision resolution and Core admission account for most of the cost and are required with either projection. The initial pass did not measure allocation.
+
+A follow-up allocation measurement superseded the retention decision. In one isolated production-image worker, the shipped and direct implementations returned identical canonical graph bytes for the same pinned revision (3,012 nodes and 5,456 edges). Peak traced Python allocation after Core listing fell from 22,119,554 to 15,389,495 bytes, a 30.4% reduction. The direct implementation consumes admitted typed records and streams assertions into presentation projection. The explicit inspection catalog still serializes its API response. The private graph response SHA-256 for both arms was `27f7a5607d56b238e15a7716c9822f920d991643ed3a40af661297d14b8c4438`.
 
 ### Integrated qualification fixture
 

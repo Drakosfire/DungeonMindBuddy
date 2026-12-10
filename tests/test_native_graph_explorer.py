@@ -1074,17 +1074,15 @@ def test_non_gm_and_unconfigured_auth_cannot_read_or_write(
     assert response.json()["detail"]["code"] == "graph_auth_unavailable"
 
 
-def _presentation_catalogue():
+def _presentation_records():
     bound = {"managed_world_id": "managed", "native_world_id": "native", "binding_version": 1}
-    catalogue = {
-        "scope": {**bound, "revision_id": "revision"},
-        "catalogue": {
-            "identity": {"space_id": "native", "revision_id": "revision", "graph_payload_sha256": "digest"},
-            "entities": [{"entity_id": "one"}, {"entity_id": "two"}],
-            "completeness": {"status": "complete"},
-        },
-        "assertions": [],
-    }
+    scope = SimpleNamespace(**bound, revision_id="revision")
+    listing = SimpleNamespace(
+        identity=SimpleNamespace(space_id="native", revision_id="revision", graph_payload_sha256="digest"),
+        entities=[SimpleNamespace(entity_id="one"), SimpleNamespace(entity_id="two")],
+        completeness=SimpleNamespace(status="complete"),
+    )
+    assertions = []
     for index, (subject, predicate, value) in enumerate([
         ("one", "dnd5e:name", {"kind": "literal", "value": name})
         for name in ["Mira", " Ada ", "Mira", "ada"]
@@ -1093,15 +1091,15 @@ def _presentation_catalogue():
         ("one", "dnd5e:classification", {"kind": "term_ref", "term": "dungeonbuddy:character"}),
         ("one", "dnd5e:classification", {"kind": "term_ref", "term": "dnd5e:npc"}),
     ]):
-        catalogue["assertions"].append({"assertion_id": str(index), "subject_entity_id": subject,
-                                        "predicate": predicate, "value": value})
-    return bound, catalogue
+        assertions.append(SimpleNamespace(assertion_id=str(index), subject_entity_id=subject,
+                                         predicate=predicate, value=SimpleNamespace(**value)))
+    return bound, scope, listing, assertions
 
 
 def test_presentation_keeps_distinct_raw_values_and_identity_without_accounting_changes():
-    bound, catalogue = _presentation_catalogue()
-    before = copy.deepcopy(catalogue)
-    graph = service._safe_graph_from_catalogue(bound, catalogue, dungeonbuddy_dnd5e_semantic_profile())
+    bound, scope, listing, assertions = _presentation_records()
+    before = copy.deepcopy((scope, listing, assertions))
+    graph = service._project_graph(bound, scope, listing, assertions, dungeonbuddy_dnd5e_semantic_profile())
     nodes = {node["id"]: node for node in graph["nodes"]}
     assert nodes["one"]["presentation"] == {
         "recorded_names": [" Ada ", "Mira", "ada"],
@@ -1113,40 +1111,40 @@ def test_presentation_keeps_distinct_raw_values_and_identity_without_accounting_
     assert nodes["two"]["id"] != nodes["one"]["id"]
     assert graph["completeness"]["listed_assertions"] == 1
     assert graph["completeness"]["omitted_assertions"] == 6
-    assert catalogue == before
-    catalogue["assertions"].reverse()
-    catalogue["catalogue"]["entities"].reverse()
-    assert service._safe_graph_from_catalogue(bound, catalogue, dungeonbuddy_dnd5e_semantic_profile()) == graph
+    assert (scope, listing, assertions) == before
+    assertions.reverse()
+    listing.entities.reverse()
+    assert service._project_graph(bound, scope, listing, assertions, dungeonbuddy_dnd5e_semantic_profile()) == graph
 
 
 def test_presentation_is_included_in_existing_payload_limit(monkeypatch):
-    bound, catalogue = _presentation_catalogue()
+    bound, scope, listing, assertions = _presentation_records()
     profile = dungeonbuddy_dnd5e_semantic_profile()
-    graph = service._safe_graph_from_catalogue(bound, catalogue, profile)
+    graph = service._project_graph(bound, scope, listing, assertions, profile)
     size = len(service.canonical_json(graph).encode("utf-8"))
     monkeypatch.setattr(service, "MAX_GRAPH_RESPONSE_BYTES", size)
-    assert service._safe_graph_from_catalogue(bound, catalogue, profile) == graph
+    assert service._project_graph(bound, scope, listing, assertions, profile) == graph
     monkeypatch.setattr(service, "MAX_GRAPH_RESPONSE_BYTES", size - 1)
     with pytest.raises(service.NativeGraphExplorerError) as error:
-        service._safe_graph_from_catalogue(bound, catalogue, profile)
+        service._project_graph(bound, scope, listing, assertions, profile)
     assert error.value.code == "native_graph_response_limit"
     assert error.value.status == 413
 
 
 @pytest.mark.parametrize("field,value", [("managed_world_id", "other"), ("native_world_id", "other"), ("binding_version", 2)])
 def test_presentation_does_not_relax_catalogue_binding(field, value):
-    bound, catalogue = _presentation_catalogue()
-    catalogue["scope"][field] = value
+    bound, scope, listing, assertions = _presentation_records()
+    setattr(scope, field, value)
     with pytest.raises(service.NativeGraphExplorerError) as error:
-        service._safe_graph_from_catalogue(bound, catalogue, dungeonbuddy_dnd5e_semantic_profile())
+        service._project_graph(bound, scope, listing, assertions, dungeonbuddy_dnd5e_semantic_profile())
     assert error.value.code == "native_graph_integrity_failure"
 
 
-def test_presentation_read_uses_one_catalogue_and_never_writes(explorer, monkeypatch):
+def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypatch):
     x = explorer
     ids = _seed_objects(x)
     before = _snapshot(x.lane.repo)
-    original = service.native_graph_inspection.presentation_catalog
+    original = service.native_graph_inspection.presentation_records
     calls = []
 
     def catalog(scope, principal):
@@ -1160,7 +1158,7 @@ def test_presentation_read_uses_one_catalogue_and_never_writes(explorer, monkeyp
         return x.lane.repo
 
     monkeypatch.setattr(service.native, "read_repository", read_repository)
-    monkeypatch.setattr(service.native_graph_inspection, "presentation_catalog", catalog)
+    monkeypatch.setattr(service.native_graph_inspection, "presentation_records", catalog)
     response = _read(x)
     assert response.status_code == 200, response.text
     graph = response.json()["graph"]
@@ -1176,15 +1174,15 @@ def test_presentation_read_uses_one_catalogue_and_never_writes(explorer, monkeyp
     assert _snapshot(x.lane.repo) == before
 
 
-def test_presentation_read_matches_full_assertion_projection(explorer, monkeypatch):
+def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):
     _seed_objects(explorer)
-    projected = _read(explorer)
-    assert projected.status_code == 200, projected.text
-    inspection = service.native_graph_inspection
-    monkeypatch.setattr(inspection, "presentation_catalog", inspection.catalog_with_profile)
-    full = _read(explorer)
-    assert full.status_code == 200, full.text
-    assert projected.content == full.content
+
+    def forbidden(*args, **kwargs):
+        pytest.fail("Explorer serialized the inspection catalog")
+
+    monkeypatch.setattr(service.native_graph_inspection, "jsonable_encoder", forbidden)
+    response = _read(explorer)
+    assert response.status_code == 200, response.text
 
 
 def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, monkeypatch):
