@@ -307,15 +307,17 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
   const selectedWorld = useSelectedWorld();
   const selectedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const canResume = selectedWorld.kind === "managed" || selectedWorld.kind === "legacy";
+  const rememberedArticle = useCallback((params: URLSearchParams) => {
+    const explicit = ["documentId", "campaign", "campaigns", BUILD_LOCAL_DRAFT_PARAM].some(key => params.has(key));
+    return canResume && !explicit && !guestBuildActive() ? readLastBuildArticle(selectedWorldId) : null;
+  }, [canResume, selectedWorldId]);
   const [locationSearch, setLocationSearch] = useState(
     () => (typeof window !== "undefined" ? window.location.search : ""),
   );
   const [activeRecord, setActiveRecord] = useState<WorkspaceDocumentRecord | null>(null);
   const [initialEditorSnapshot, setInitialEditorSnapshot] = useState<WorkspaceDocumentSnapshot | null>(null);
   const [loadStatus, setLoadStatus] = useState<BuildDocumentLoadStatus>(() =>
-    readDocumentIdFromSearch(
-      typeof window !== "undefined" ? window.location.search : "",
-    )
+    (readDocumentIdFromSearch(locationSearch) || rememberedArticle(new URLSearchParams(locationSearch)))
       ? "loading"
       : "empty",
   );
@@ -537,9 +539,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       const sequence = ++historyOpen;
       const search = window.location.search;
       const params = new URLSearchParams(search);
-      const hasExplicitScope = ["documentId", "campaign", "campaigns", BUILD_LOCAL_DRAFT_PARAM].some(key => params.has(key));
-      const remembered = resume && !hasExplicitScope && canResume
-        && !guestBuildActive() ? readLastBuildArticle(selectedWorldId) : null;
+      const remembered = resume ? rememberedArticle(params) : null;
       if (remembered) params.set("documentId", remembered);
       createControllerRef.current.supersedePendingCreateIntent();
       const open = loadBuildDocument(remembered ? `?${params}` : search, { mode: "history" },
@@ -564,7 +564,7 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
       documentLoadGenerationRef.current += 1;
       selectorListGenerationRef.current += 1;
     };
-  }, [canResume, loadBuildDocument, refreshDocuments, refreshManagedWorlds, selectedWorldId]);
+  }, [loadBuildDocument, refreshDocuments, refreshManagedWorlds, rememberedArticle]);
 
   const selectDocument = useCallback(
     async (documentId: string, isCurrent:()=>boolean = ()=>true, expected?:{worldId:string;revision:number;digest:string}) => {

@@ -160,8 +160,11 @@ describe("useBuildWorkspaceDocumentController", () => {
     first.unmount();
 
     window.history.replaceState({}, "", "/build");
+    vi.mocked(liveApi.getCommittedPageSnapshot).mockClear();
     const resumed = renderHook(() => useBuildWorkspaceDocumentController());
+    expect(resumed.result.current.loadStatus).toBe("loading");
     await waitFor(() => expect(resumed.result.current.activeRecord?.document_id).toBe(DOC_A));
+    expect(liveApi.getCommittedPageSnapshot).toHaveBeenCalledExactlyOnceWith(DOC_A);
     expect(new URLSearchParams(window.location.search).get("documentId")).toBe(DOC_A);
   });
 
