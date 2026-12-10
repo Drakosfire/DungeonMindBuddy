@@ -2625,6 +2625,9 @@ def _execute_agent_turn(body: AgentTurnRequest, request: Request) -> dict[str, A
                 or getattr(request.state, "guest_conversation_world", None) is not None):
             raise HTTPException(403, detail="Saved turn inspection requires a signed-in World")
 
+        if prefer_saved_turn and body.conversation_baseline is None:
+            raise HTTPException(422, detail="Saved turn submission requires its captured World conversation baseline")
+
         result = execute_agent_turn(
             body,
             root=repo_root(),

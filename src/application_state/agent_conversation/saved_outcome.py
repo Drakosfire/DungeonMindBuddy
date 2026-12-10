@@ -35,6 +35,26 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
             **context,
         }
     for index, segment in enumerate(getattr(completion, "answer_segments", ())):
+        if isinstance(segment, types.SessionSummaryV1):
+            for support in segment.supports:
+                yield {
+                    "kind": "citation",
+                    "family": "session_summary",
+                    "segment_index": index,
+                    "source": support.model_dump(mode="json", include={
+                        "source_name", "object_id", "revision", "entry_kind", "source_ordinal",
+                        "entry_identity", "body_sha256", "owner_sha256", "checkpoint_content_sha256",
+                    }),
+                    **context,
+                }
+        elif isinstance(segment, types.SurfaceAuthoredQuoteV1) and segment.source_kind == "session":
+            yield {
+                "kind": "citation",
+                "family": "authored_session",
+                "segment_index": index,
+                "source": segment.model_dump(mode="json", include={"source_name", "object_id", "revision"}),
+                **context,
+            }
         if isinstance(segment, types.RelatedPageClaim):
             yield {
                 "kind": "citation",
@@ -78,6 +98,19 @@ def _attachments(turn, meta, base, plan_action_id, draft_available):
             **context,
         }
     if isinstance(turn, MixedCompletedTurnV1):
+        yield {
+            "kind": "answer_ranges",
+            "ranges": [
+                {
+                    "domain": item.domain,
+                    "text_start": item.text_start,
+                    "text_end": item.text_end,
+                    "base_segment_index": item.base_segment_index,
+                    "support_ids": [str(ref.support_id) for ref in item.support_refs],
+                }
+                for item in turn.accepted_binding.segment_map
+            ],
+        }
         for support in turn.accepted_binding.support_table:
             yield {
                 "kind": "citation",

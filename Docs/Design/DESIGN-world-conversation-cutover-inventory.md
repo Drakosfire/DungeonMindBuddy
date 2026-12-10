@@ -55,7 +55,7 @@ The shared message projects text, origin, status and typed attachment references
 
 ## Step 1 server integration
 
-A signed-in World client sends its existing turn request to `POST /api/live/agent/turn` with `Prefer: return=saved-turn` to receive the canonical outcome as `saved_turn` in the terminal response. JSON and the terminal SSE result use the same projection. Existing clients continue using their current transport and payload. A transport failure after dispatch leaves the outcome uncertain.
+A signed-in World client sends its existing turn request to `POST /api/live/agent/turn` with `Prefer: return=saved-turn` and a `conversation_baseline` containing the captured `expected_active_conversation_id` (null for an empty pointer) and `expected_pointer_revision` to receive the canonical outcome as `saved_turn` in the terminal response. JSON and the terminal SSE result use the same projection. Existing clients continue using their current transport and payload. A transport failure after dispatch leaves the outcome uncertain.
 
 To recover, use `GET /api/live/agent/worlds/{world_id}/conversations/turn-outcome` with the original `client_turn_id`. Supply `expected_conversation_id` only when already known. A 200 response contains either `{"status":"found","saved_turn":...}` or `{"status":"unseen"}`. Unseen means the read snapshot contains no matching row. It gives no permission to resend. A mismatching expected conversation returns 409. Access refusals and service failures are errors. An authorized client can recover an archived conversation after the active pointer moves. For a page of the same representation, request `GET /api/live/agent/worlds/{world_id}/conversations/{conversation_id}/turns?view=saved`; continue with its exclusive sequence cursor.
 

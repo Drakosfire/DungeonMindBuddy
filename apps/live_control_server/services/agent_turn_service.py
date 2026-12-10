@@ -20,7 +20,7 @@ from typing import Annotated, Any, Callable, Mapping, Protocol
 from uuid import NAMESPACE_URL, UUID, uuid4, uuid5
 
 from application_state.agent_conversation import AgentConversationService
-from application_state.agent_conversation.service import NativeCheckpointHandoff
+from application_state.agent_conversation.service import ConversationBaselineConflict, NativeCheckpointHandoff
 from application_state.agent_conversation.context_trace import TracePromptReference, TraceProviderCall, TurnContextTraceV1
 from application_state.build_proposal.types import BuildWriteCapability
 from application_state.content.page_presentation import PagePresentation
@@ -31,6 +31,7 @@ from application_state.agent_conversation.rules_authority_store import RulesLedg
 from application_state.agent_conversation.types import world_turn_key as _turn_idempotency_key
 from application_state.agent_conversation.types import (
     Conversation,
+    ConversationBaseline,
     ConversationCommand,
     HistoricalReference,
     PlanWorldGraphContextReceiptV1,
@@ -70,6 +71,7 @@ from application_state.agent_conversation.types import (
 )
 from application_state.errors import (
     ApplicationStateConflictError,
+    ApplicationStateNotFoundError,
     ApplicationStateValidationError,
     ApplicationStateError,
 )
@@ -7374,7 +7376,25 @@ def _active_or_create_conversation(
     world_id: str,
     turn_id: str,
     expected_conversation_id: UUID | None = None,
+    baseline: ConversationBaseline | None = None,
 ) -> Conversation:
+    if baseline is not None:
+        try:
+            target = baseline.expected_active_conversation_id
+            if target is None:
+                receipt = service.new_conversation(baseline.first_send_command(world_id, turn_id))
+                target = receipt.conversation_id
+            if expected_conversation_id is not None and expected_conversation_id != target:
+                raise ConversationBaselineConflict("The World conversation changed before provider admission")
+            # Resolve the captured row even after a switch. A concurrent identical
+            # delivery can already have admitted it. The store checks replay
+            # first, then locks and validates the pointer for any new turn.
+            return service.get_conversation(world_id, target)
+        except (ApplicationStateConflictError, ApplicationStateNotFoundError) as exc:
+            raise AgentTurnServiceError(
+                "The submitted World conversation pointer changed.",
+                code="conversation_changed", status_code=409, provider_dispatched=False,
+            ) from exc
     active = service.get_active_conversation(world_id)
     if active is not None and (
         expected_conversation_id is None or active.conversation_id == expected_conversation_id
@@ -7435,7 +7455,7 @@ def _accept_world_turn(
     idempotency_key = _turn_idempotency_key(world_id, request.turn_id)
     active = _active_or_create_conversation(
         service, world_id=world_id, turn_id=request.turn_id,
-        expected_conversation_id=expected_conversation_id,
+        expected_conversation_id=expected_conversation_id, baseline=request.conversation_baseline,
     )
     conversation_id = active.conversation_id
     for _attempt in range(3):
@@ -7444,6 +7464,7 @@ def _accept_world_turn(
             conversation_id=active.conversation_id,
             idempotency_key=idempotency_key,
             client_turn_id=request.turn_id,
+            conversation_baseline=request.conversation_baseline,
             expected_conversation_revision=active.revision,
             user_text=request.message,
             provenance=provenance,
@@ -7468,12 +7489,17 @@ def _accept_world_turn(
         except ApplicationStateConflictError as exc:
             from application_state.agent_conversation.build_clarification_choice import BuildClarificationChoiceUnavailable
             from application_state.agent_conversation.retry import RetryUnavailableError
+            if isinstance(exc, ConversationBaselineConflict):
+                raise AgentTurnServiceError(
+                    str(exc), code="conversation_changed", status_code=409, provider_dispatched=False,
+                ) from exc
             if isinstance(exc, BuildClarificationChoiceUnavailable):
                 raise AgentTurnServiceError(str(exc), code="build_choice_unavailable", status_code=409, provider_dispatched=False) from exc
             if isinstance(exc, RetryUnavailableError):
                 raise AgentTurnServiceError(str(exc), code="build_retry_unavailable", status_code=409, provider_dispatched=False) from exc
             message = str(exc)
-            if "different submitted intent" in message or "legacy-receipt-unverifiable" in message:
+            if ("different submitted intent" in message or "legacy-receipt-unverifiable" in message
+                    or "different conversation baseline" in message):
                 code = (
                     "turn_receipt_unverifiable"
                     if "legacy-receipt-unverifiable" in message
@@ -7683,7 +7709,9 @@ def execute_agent_turn(
             with trace.phase("durable_turn_reconciliation"):
                 try:
                     durable_turn = conversation_service.reconcile_turn(
-                        canonical_world_id, idempotency_key, submitted_intent
+                        canonical_world_id, idempotency_key, submitted_intent,
+                        **({"conversation_baseline": request.conversation_baseline}
+                           if request.conversation_baseline is not None else {}),
                     )
                 except ApplicationStateConflictError as exc:
                     message = str(exc)

@@ -37,6 +37,7 @@ from application_state.agent_conversation.types import (
     CompletedPlanAskPair,
     CompletionBindingEventV1,
     Conversation,
+    ConversationBaseline,
     ConversationCommand,
     ConversationCommandReceipt,
     CommandResolutionRequestV1,
@@ -249,6 +250,36 @@ def _expect_pointer(command: ConversationCommand, pointer: WorldPointer) -> None
     ):
         raise ApplicationStateConflictError(
             "World active conversation changed; refresh before retrying"
+        )
+
+
+class ConversationBaselineConflict(ApplicationStateConflictError):
+    """The submitted pointer no longer authorizes a new turn."""
+
+
+def _expect_turn_baseline(conn, pointer: WorldPointer, submission: TurnSubmission) -> None:
+    baseline = submission.conversation_baseline
+    if baseline is None:
+        return
+    expected_id = baseline.expected_active_conversation_id
+    expected_revision = baseline.expected_pointer_revision
+    if expected_id is None:
+        command = baseline.first_send_command(submission.world_id, submission.client_turn_id)
+        receipt = _receipt_replay(conn, command, command_kind="new")
+        if receipt is None or receipt.pointer_revision != expected_revision + 1:
+            raise ConversationBaselineConflict("The first send does not own its conversation")
+        expected_id = receipt.conversation_id
+        expected_revision = receipt.pointer_revision
+    if (pointer.active_conversation_id != expected_id or submission.conversation_id != expected_id
+            or pointer.revision != expected_revision):
+        raise ConversationBaselineConflict("The submitted World conversation pointer changed")
+
+
+def _expect_replayed_turn_baseline(conn, turn_id: UUID, baseline: ConversationBaseline | None) -> None:
+    expected = request_fingerprint(baseline) if baseline is not None else None
+    if repo.get_turn_conversation_baseline_hash(conn, turn_id) != expected:
+        raise ApplicationStateConflictError(
+            "turn idempotency key was already used with a different conversation baseline"
         )
 
 
@@ -1259,7 +1290,7 @@ class AgentConversationService:
             else submitted_turn_intent_fingerprint_v2(submitted_intent_v2)
         )
 
-        def matching_receipt(existing) -> TurnReadModel:
+        def matching_receipt(conn, existing) -> TurnReadModel:
             (
                 turn,
                 _old_request_fingerprint,
@@ -1283,6 +1314,7 @@ class AgentConversationService:
                 turn_meta = turn
                 graph_receipt = turn.graph_context_receipt
                 graph_execution = turn.graph_context_execution
+            _expect_replayed_turn_baseline(conn, turn_meta.turn_id, submission.conversation_baseline)
             if (
                 turn_meta.play_context_receipt is not None
                 and turn_meta.play_context_receipt != submission.play_context_receipt
@@ -1343,7 +1375,7 @@ class AgentConversationService:
                 conn, world_id, submission.idempotency_key
             )
             if existing is not None:
-                return matching_receipt(existing)
+                return matching_receipt(conn, existing)
             if submitted_intent_fingerprint is None and submitted_intent_fingerprint_v2 is None:
                 raise ApplicationStateValidationError(
                     "submitted intent v1 is required for ordinary turn acceptance"
@@ -1371,7 +1403,8 @@ class AgentConversationService:
                 conn, world_id, submission.idempotency_key
             )
             if existing is not None:
-                return matching_receipt(existing)
+                return matching_receipt(conn, existing)
+            _expect_turn_baseline(conn, pointer, submission)
             if pointer.active_conversation_id != submission.conversation_id:
                 raise ApplicationStateConflictError("conversation is no longer active in this World")
             if self._authorize_new_turn is not None:
@@ -1425,6 +1458,8 @@ class AgentConversationService:
         world_id: str,
         idempotency_key: UUID,
         submitted_intent: SubmittedTurnIntentV1 | SubmittedTurnIntentV2 | BuildGraphIntentV1 | PlayGraphIntentV1,
+        *,
+        conversation_baseline: ConversationBaseline | None = None,
     ) -> TurnReadModel | None:
         """Find an exact World receipt before resolving mutable current context.
 
@@ -1445,9 +1480,11 @@ class AgentConversationService:
         dsn = _ready_dsn()
         with self._transaction(dsn) as conn:
             existing = repo.get_turn_by_world_key(conn, world_id, idempotency_key)
-        if existing is None:
-            return None
-        turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
+            if existing is None:
+                return None
+            turn, _request_hash, _idempotency_hash, stored_digest, stored_digest_v2 = existing
+            turn_meta = turn.envelope if isinstance(turn, MixedCompletedTurnV1) else turn
+            _expect_replayed_turn_baseline(conn, turn_meta.turn_id, conversation_baseline)
         if stored_digest is None and stored_digest_v2 is None:
             raise ApplicationStateConflictError(
                 "legacy-receipt-unverifiable: the stored turn has no submitted-intent fingerprint"

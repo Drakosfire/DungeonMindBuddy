@@ -12,7 +12,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from application_state.agent_conversation import AgentConversationService
-from application_state.agent_conversation.types import ConversationCommand
+from application_state.agent_conversation.types import ConversationCommand, ReopenCommand
 from apps.live_control_server.routes import agent, conversation_library
 from tests.test_agent_turn_route import FakeRuntime, _payload
 
@@ -70,6 +70,10 @@ def world_chat(monkeypatch, tmp_path, application_state_dsn):
         **_payload(),
         "turn_id": f"client-turn-{uuid4().hex}",
         "owner_scope": {"kind": "world", "world_id": world},
+        "conversation_baseline": {
+            "expected_active_conversation_id": None,
+            "expected_pointer_revision": 0,
+        },
     }
     return SimpleNamespace(app=app, client=client, world=world, payload=payload,
                            service=service, runtime=runtime)
@@ -84,8 +88,8 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert unseen.json()["status"] == "unseen"
     assert chat.service.get_active_conversation(chat.world) is None
 
-    # Drop the terminal POST body as a client would after losing the response.
-    assert chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED).status_code == 200
+    # Ignore the entire POST response to simulate a lost acknowledgement.
+    chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
     original = chat.service.get_world_pointer(chat.world)
     later = chat.service.new_conversation(ConversationCommand(
         world_id=chat.world, command_id=uuid4(),
@@ -112,12 +116,45 @@ def test_lost_first_acknowledgement_recovers_exact_saved_turn_after_pointer_swit
     assert chat.service.get_world_pointer(chat.world).active_conversation_id == later.conversation_id
     assert chat.service.list_turns(chat.world, later.conversation_id) == []
 
+    changed_baseline = chat.client.post(TURN_URL, headers=PREFER_SAVED, json={
+        **chat.payload,
+        "conversation_baseline": {
+            "expected_active_conversation_id": str(later.conversation_id),
+            "expected_pointer_revision": later.pointer_revision,
+        },
+    })
+    assert changed_baseline.status_code == 409, changed_baseline.text
+    assert changed_baseline.json()["detail"]["code"] == "turn_idempotency_conflict"
+
     replay = chat.client.post(TURN_URL, json=chat.payload, headers=PREFER_SAVED)
     assert replay.status_code == 200, replay.text
     assert replay.json()["saved_turn"] == saved
     ordinary = chat.client.post(TURN_URL, json=chat.payload)
     assert ordinary.status_code == 200, ordinary.text
     assert "saved_turn" not in ordinary.json()
+
+    # Reopening restores the same conversation ID but advances its pointer revision.
+    reopened = chat.service.reopen_conversation(ReopenCommand(
+        world_id=chat.world, command_id=uuid4(), conversation_id=original.active_conversation_id,
+        expected_active_conversation_id=later.conversation_id,
+        expected_pointer_revision=later.pointer_revision,
+    ))
+    assert reopened.active_conversation_id == original.active_conversation_id
+    stale_key = "first-send-on-stale-pointer"
+    stale = chat.client.post(TURN_URL, headers=PREFER_SAVED, json={
+        **chat.payload,
+        "turn_id": stale_key,
+        "conversation_baseline": {
+            "expected_active_conversation_id": str(original.active_conversation_id),
+            "expected_pointer_revision": original.revision,
+        },
+    })
+    assert stale.status_code == 409, stale.text
+    assert stale.json()["detail"]["code"] == "conversation_changed"
+    stale_outcome = _outcome(chat.client, chat.world, stale_key)
+    assert stale_outcome.status_code == 200, stale_outcome.text
+    assert stale_outcome.json()["status"] == "unseen"
+    assert _saved_history(chat.client, chat.world, original.active_conversation_id) == [saved]
     assert len(chat.runtime.invocations) == 1
 
 
@@ -310,3 +347,59 @@ def test_saved_turn_outcome_is_registered_as_a_hosted_world_read():
 
     url = "/api/live/agent/worlds/{world_id}/conversations/turn-outcome"
     assert HOSTED_WORLD_SCOPE_RESOLVERS[("GET", url)] is resolve_hosted_conversation_world
+
+
+@pytest.mark.parametrize("surface", ["build", "plan", "play"])
+def test_saved_turn_projection_matches_terminal_and_history_across_surfaces(
+    world_chat, monkeypatch, surface,
+):
+    from apps.live_control_server.services import world_container_registry
+    from tests.test_agent_conversation_world_retry import _new_conversation
+    from tests.test_agent_turn_route import _persisted_world_play_fixture, _play_payload_for_record
+    from tests.test_rules_only_parent import RulesOnlyProvider
+
+    chat = world_chat
+    conversation = _new_conversation(chat.service, chat.world)
+    baseline = {
+        "expected_active_conversation_id": str(conversation.conversation_id),
+        "expected_pointer_revision": conversation.pointer_revision,
+    }
+    payload = {
+        **chat.payload,
+        "surface": {"surface_id": surface, "instance_id": f"{surface}-main"},
+        "conversation_baseline": baseline,
+    }
+    runtime = chat.runtime
+    if surface in {"plan", "play"}:
+        runtime = RulesOnlyProvider("unused")
+        chat.app.state.agent_turn_runtime = runtime
+        run, committed, _ = _persisted_world_play_fixture(chat.world)
+        monkeypatch.setattr(world_container_registry, "get_world_container", agent.get_world_container)
+        if surface == "play":
+            payload = _play_payload_for_record(
+                run, owner_scope=chat.payload["owner_scope"], turn_id=chat.payload["turn_id"],
+                conversation_baseline=baseline,
+            )
+        else:
+            payload["primary_work"] = {
+                "kind": "plan",
+                "object_id": committed["document_id"],
+                "expected_revision": committed["object_revision"],
+                "expected_revision_n": committed["revision_n"],
+                "expected_content_sha256": committed["content_sha256"],
+            }
+            payload["client_work_state"] = "saved_clean"
+
+    terminal = chat.client.post(TURN_URL, json=payload, headers=PREFER_SAVED)
+    assert terminal.status_code == 200, terminal.text
+    saved = terminal.json()["saved_turn"]
+    assert saved["provenance"]["surface_id"] == surface
+    assert saved["conversation_id"] == str(conversation.conversation_id)
+    assert _saved_history(chat.client, chat.world, saved["conversation_id"]) == [saved]
+    outcome = _outcome(chat.client, chat.world, payload["turn_id"])
+    assert outcome.status_code == 200, outcome.text
+    assert outcome.json()["saved_turn"] == saved
+    if surface == "play":
+        play_context, = [item["value"] for item in saved["attachments"] if item["kind"] == "play_context"]
+        assert play_context["beat_id"] == "beat:hold-the-gate"
+    assert len(runtime.invocations) == 1

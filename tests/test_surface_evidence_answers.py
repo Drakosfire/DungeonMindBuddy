@@ -146,6 +146,14 @@ def test_current_mixed_contract_includes_rules_without_another_writer(plan_adapt
     assert stored.base_projection.turn.completion.answer_segments[0].text==quoted
     pairs=AgentConversationService().list_completed_plan_ask_context(a.world_id,stored.base_projection.turn.graph_context_receipt.plan_basis)
     assert pairs[-1].history_attribution.base_attribution.answer_segments[0].text==quoted
+    from application_state.agent_conversation import library
+    saved = library.read_saved_outcome(a.world_id, stored.envelope.idempotency_key)
+    assert saved in library.read_saved_turns(a.world_id, stored.envelope.conversation_id)["turns"]
+    ranges = next(item["ranges"] for item in saved["attachments"] if item["kind"] == "answer_ranges")
+    claim = next(span for span in ranges if span["domain"] == "rules_claim")
+    assert saved["assistant_text"][claim["text_start"]:claim["text_end"]] == capsule.excerpt_text
+    assert claim["support_ids"] == [str(capsule.support_id)]
+    assert ranges[0]["base_segment_index"] == 0
     assert stored.accepted_binding.graph_used==with_graph
     if with_graph:
         from types import SimpleNamespace

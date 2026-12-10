@@ -155,6 +155,20 @@ def test_admission_cas_retries_the_same_conversation_only(same_conversation):
         service.accept_turn.assert_called_once()
 
 
+def test_conversation_baseline_is_excluded_from_generic_request_serialization():
+    payload = request().model_dump(mode="json", by_alias=True)
+    payload["conversation_baseline"] = {
+        "expected_active_conversation_id": str(uuid4()),
+        "expected_pointer_revision": 9,
+    }
+    submitted = AgentTurnRequest.model_validate(payload)
+    assert submitted.conversation_baseline.expected_pointer_revision == 9
+    assert "conversation_baseline" not in submitted.model_dump(mode="json", by_alias=True)
+    assert _submitted_turn_intent(submitted, world_id="world:one") == _submitted_turn_intent(
+        request(), world_id="world:one",
+    )
+
+
 @pytest.mark.parametrize('outcome', ['present', 'absent', 'read_failure', 'binding_failure'])
 def test_policy_continuity_traces_single_read_and_conditional_binding(monkeypatch, outcome):
     from apps.live_control_server.services import agent_turn_service, agent_turn_trace

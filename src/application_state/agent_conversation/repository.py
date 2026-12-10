@@ -1317,6 +1317,14 @@ def get_turn_by_world_key(
     )
 
 
+def get_turn_conversation_baseline_hash(conn: psycopg.Connection, turn_id: UUID) -> str | None:
+    row = conn.execute(
+        "SELECT conversation_baseline_sha256 FROM agent.turn_client_identity WHERE turn_id = %s",
+        (turn_id,),
+    ).fetchone()
+    return row[0] if row is not None else None
+
+
 def get_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnReadModel | None:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
@@ -1916,9 +1924,13 @@ def insert_turn(
         )
         row = cur.fetchone()
     if (client_turn_id := getattr(submission, "client_turn_id", None)) is not None:
+        baseline = submission.conversation_baseline
         conn.execute(
-            "INSERT INTO agent.turn_client_identity (turn_id, client_turn_id) VALUES (%s, %s)",
-            (turn_id, client_turn_id),
+            """
+            INSERT INTO agent.turn_client_identity (turn_id, client_turn_id, conversation_baseline_sha256)
+            VALUES (%s, %s, %s)
+            """,
+            (turn_id, client_turn_id, model_fingerprint(baseline) if baseline is not None else None),
         )
     _insert_turn_reference(conn, turn_id, "primary", 0, provenance.primary_work)
     for ordinal, reference in enumerate(provenance.supporting_work):
