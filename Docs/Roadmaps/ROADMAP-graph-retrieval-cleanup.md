@@ -56,3 +56,9 @@ Retain the intermediate catalog. The signed-in managed Elderwyld Graph rendered 
 | Repeat 3 | 1482.19 | 1380.94 | 1309.29 | 71.65 | 74.25 |
 
 The remaining catalog work includes intermediate record construction and the catalog response binding check. Even eliminating the entire remainder would save at most 5.3% of the measured envelope time. Revision resolution and Core admission account for most of the cost and are required with either projection. Allocation was not measured.
+
+### Integrated qualification fixture
+
+The candidate diagnostic on `41dcd6f4de6` reached writer-ready for nine registered Build questions before the run stopped. The retained request template matched the case list and Build route, but the Q02 authority receipt showed Graph `rev:5293c1b237a0064bd16fffd080bfa6b1` and acquisition epoch 194. These captures do not qualify the release. Their disposable App database was removed, and the read-only Core inventory matched before and after.
+
+The registered run requires Graph `rev:5c052d7d5bd8e97bfa06fcf161278905` and source epoch 388. The prior run removed both disposable database fixtures. A read-only production lookup also reported that the requested revision was missing. Recover a retained source fixture or reproduce the exact derived revision and source epoch, then verify both from the candidate's mounted authority before dispatch. [Qualified release pins and cleanup receipt](https://github.com/Drakosfire/DungeonMindBuddy/pull/6330#issuecomment-7575628043)
