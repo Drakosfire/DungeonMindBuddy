@@ -667,6 +667,21 @@ def _search_subjects(read, entity_ids):
     }
 
 
+def _selected_supporters(selected_entities):
+    """Index admitted support by both subject and evidence reference."""
+    supporters = {}
+    for entity_id, selected in selected_entities.items():
+        eligible = {ref.evidence_ref_id for ref in selected.evidence
+                    if ref.evidence_role == "support" and ref.source_span_ref_id}
+        if not eligible:
+            continue
+        for assertion in selected.assertions:
+            for evidence_id in assertion.metadata.evidence_ref_ids:
+                if evidence_id in eligible:
+                    supporters.setdefault((entity_id, evidence_id), set()).add(assertion.assertion_id)
+    return supporters
+
+
 def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=None, search_entities=None):
     from graph_memory.retrieval.models import (
         WorldGraphRetrievalCoverage, WorldGraphRetrievalResult,
@@ -763,15 +778,13 @@ def _shared_retrieval_projection(request, bound, head, pin, read, *, object_id=N
             readable=ref.can_open_source, locator_kind="source_span",
         ))
     by_id = {anchor.evidence_ref_id: anchor for anchor in anchors}
+    selected_supporters = _selected_supporters(selected_entities)
     for entity_id, selected in selected_entities.items():
         selected_sources = {source.source_artifact_id: source for source in selected.source_artifacts}
         for ref in selected.evidence:
             if ref.evidence_role != "support" or not ref.source_span_ref_id:
                 continue
-            supporters = {
-                row.assertion_id for row in selected.assertions
-                if ref.evidence_ref_id in row.metadata.evidence_ref_ids
-            }
+            supporters = selected_supporters.get((entity_id, ref.evidence_ref_id))
             if not supporters:
                 continue
             existing = by_id.get(ref.evidence_ref_id)
@@ -938,6 +951,7 @@ def _reviewed_search_matches(hits, result, read, space, repository):
 
     nodes = {node.node_id: node for node in result.nodes}
     publications = {}
+    first_readable = None
     matches = []
     for hit in hits:
         node = nodes.get(hit.entity.entity_id)
@@ -966,8 +980,13 @@ def _reviewed_search_matches(hits, result, read, space, repository):
                 for binding in publication.prospective_result.results
             ):
                 continue
-            anchor = next((anchor for anchor in result.source_anchors
-                           if anchor.readable and assertion.assertion_id in anchor.supporting_assertion_ids), None)
+            if first_readable is None:
+                first_readable = {}
+                for emitted in result.source_anchors:
+                    if emitted.readable:
+                        for supporter in emitted.supporting_assertion_ids:
+                            first_readable.setdefault(supporter, emitted)
+            anchor = first_readable.get(assertion.assertion_id)
             if anchor is None:
                 continue
             evidence = read.parsed.evidence_by_id.get(anchor.evidence_ref_id)

@@ -155,3 +155,53 @@ def test_native_anchor_identity_stays_joined_to_discovery_assertion():
     assert mapped.evidence_ref_id in pointer.evidence_ref_ids
     assert mapped.source_artifact_id == pointer.source_artifact_id
     assert mapped.source_span_ref_id == "span:1"
+
+
+def test_reviewed_matches_use_first_readable_emitted_anchor(monkeypatch):
+    from dungeonmind.application.vnext import prospective
+    from apps.live_control_server.services import native_graph_inspection as inspection
+    from graph_memory.vnext.domain_runtime import DUNGEONBUDDY_OBSERVATION_PREDICATE
+
+    def observation(identifier):
+        return SimpleNamespace(assertion_id=identifier, predicate=DUNGEONBUDDY_OBSERVATION_PREDICATE)
+
+    def anchor(identifier, readable, *supporters):
+        return SimpleNamespace(evidence_ref_id=identifier, readable=readable, supporting_assertion_ids=supporters)
+
+    assertions = [observation(key) for key in ("a", "b", "c")]
+    publication = SimpleNamespace(
+        prospective_result=SimpleNamespace(results=[
+            SimpleNamespace(result_kind="assertion", durable_id=row.assertion_id) for row in assertions
+        ]),
+        publication_receipt=SimpleNamespace(published_revision_id="rev:publication"),
+    )
+    monkeypatch.setattr(prospective, "get_prospective_publication", lambda *a, **kw: publication)
+    metadata = {
+        "domain_metadata": [{
+            "schema": "dungeonbuddy.domain_metadata:world_context_v1",
+            "payload": {"reviewed_observation_publication_id": "publication"},
+        }],
+        "scope": [], "visibility": {}, "epistemic_basis": "belief", "temporal_scope": None,
+    }
+    monkeypatch.setattr(inspection.native, "assertion_contract", lambda row: SimpleNamespace(
+        model_dump=lambda **kw: {"value": {"value": row.assertion_id}, "metadata": metadata}
+    ))
+    anchors = [anchor("0", False, "a", "b"), anchor("1", True, "a", "b"),
+               anchor("2", True, "a"), anchor("3", True, "c")]
+    node = SimpleNamespace(node_id="subject", kind="npc")
+    hit = SimpleNamespace(entity=SimpleNamespace(entity_id=node.node_id), admitted_match_assertions=assertions)
+    evidence = {row.evidence_ref_id: SimpleNamespace(source_artifact_id="source", source_revision_id="rev")
+                for row in anchors}
+    read = SimpleNamespace(parsed=SimpleNamespace(evidence_by_id=evidence))
+    class EmittedAnchors(list):
+        scans = 0
+
+        def __iter__(self):
+            self.scans += 1
+            return super().__iter__()
+
+    emitted = EmittedAnchors(anchors[:3])
+    result = SimpleNamespace(nodes=[node], source_anchors=emitted)
+    matches = inspection._reviewed_search_matches([hit], result, read, "world", object())
+    assert emitted.scans == 1
+    assert [(m.assertion_id, m.evidence_ref_ids) for m in matches] == [("a", ["1"]), ("b", ["1"])]
