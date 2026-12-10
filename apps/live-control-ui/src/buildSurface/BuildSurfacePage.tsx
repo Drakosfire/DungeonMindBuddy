@@ -8,7 +8,8 @@ import { readSavedStatblockTarget } from "../statblocks/savedStatblockLocation";
 import { useEffect, useMemo, useState, type DragEvent } from "react";
 
 import { AppChrome } from "../chrome/AppChrome";
-import { announceSelectedWorldLocationChange, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
+import { useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
+import { homeDestination, rememberHomeContinuation } from "../home/homeContinuation";
 import { MarkdownCanvasSessionProvider } from "../markdownCanvas/MarkdownCanvasSession";
 import { BUILD_MARKDOWN_CANVAS } from "./buildMarkdownCanvasAdapter";
 import { BUILD_SAVE_CONFLICTS_WITH } from "./buildDocumentCommands";
@@ -36,11 +37,15 @@ export function BuildSurfacePage() {
   const [reviewTarget, setReviewTarget] = useState<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!controller.activeRecord || typeof window === "undefined") return;
-    if (new URLSearchParams(window.location.search).get("documentId") === controller.activeRecord.document_id) {
-      announceSelectedWorldLocationChange();
-    }
-  }, [controller.activeRecord]);
+    if (auth.status !== "authenticated" || !auth.subject || selectedWorld.kind !== "managed"
+      || controller.activeRecord?.world_id !== selectedWorld.worldId) return;
+    const { pathname, search } = window.location;
+    if (new URLSearchParams(search).get("documentId") !== controller.activeRecord.document_id) return;
+    // The controller has already verified this snapshot and committed its URL.
+    // Update Continue without re-admitting the same page through the router.
+    const href = homeDestination(pathname + search, selectedWorld.worldId);
+    if (href) rememberHomeContinuation(auth.subject, selectedWorld.name, href);
+  }, [auth.status, auth.subject, controller.activeRecord, selectedWorld]);
 
   const [entrySearch, setEntrySearch] = useState(() => window.location.search);
   useEffect(() => {

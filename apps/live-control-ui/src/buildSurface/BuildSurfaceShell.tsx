@@ -237,10 +237,10 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
   const reader = (
     <div className="build-surface-with-graph-context document-projection" data-document-surface="build">
       <main className="build-surface-shell build-empty-landing" data-testid="build-surface-empty"
-        aria-label="New Build page" aria-busy={isLoading || saving}>
+        aria-label={isLoading ? "Opening Build page" : "New Build page"} aria-busy={isLoading || saving}>
         {loadStatus === "error" && <p role="alert">The requested page couldn’t open. You can write a new page or open a saved one.</p>}
         {isLoading && <p role="status">Opening page…</p>}
-        <form id={formId} className="build-starter-form" onSubmit={event => {
+        {!isLoading && <form id={formId} className="build-starter-form" onSubmit={event => {
           event.preventDefault();
           if (canSave && !isLoading && !saving) requestBuildStudioAction({ kind: "save-draft", draft: draftRef.current, worldId });
         }}>
@@ -256,14 +256,14 @@ export function BuildEmptyLanding({ loadStatus, saving, worldId, draftScope, foc
                 if (!meta.programmatic) updateDraft({ content });
               }} />
           </div>
-        </form>
+        </form>}
       </main>
     </div>
   );
 
   return (
     <div className="build-workspace-projection">
-      {actionsHost && createPortal(<>
+      {actionsHost && !isLoading && createPortal(<>
         <SurfaceContextAction type="submit" form={formId} disabled={!canSave || isLoading || saving}>
           {saving ? "Creating page…" : "Save page"}
         </SurfaceContextAction>
