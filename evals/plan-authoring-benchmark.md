@@ -545,3 +545,26 @@ phase timings, tokens, call count and reported cost independently of the action
 verdict. A partial usage status marks the token count as a subtotal and gives
 the number of calls that reported usage. A null cost means the provider price is unavailable. Operator
 interventions remain unknown until observed separately.
+
+### Mounted clarification cases
+
+[CLARIFY-1 and CLARIFY-2](buddy_benchmark/fixtures/clarification.json) freeze
+the direct two-topic request and the contrast with tone already decided.
+Run each case with its exact first message in a separate owned App clone.
+Use the ordinary live Build capture manifest with a pinned UI bundle,
+provider policy, World and opening page. Set `browser_capture.clarification`
+to true. The driver opens a fresh conversation and sends once.
+
+```bash
+python -m evals.buddy_benchmark.workflow capture --manifest MANIFEST.json \
+  --output CAPTURE_DIRECTORY --case CLARIFY-1 --build-fixture --live-build --clone-app
+```
+
+The capture retains mounted question text, the visible no-answer fallback,
+the bound turn and trace, and before and after page state. Review question
+relevance against the fixture topics offline. Use a pinned `clarification`
+observation in `action-report` to score choice, delivery, and effects
+separately. An observed fresh read fails the effects check even with
+partial evidence. The current trace projections do not cover every read
+owner, so this adapter records incomplete journal coverage. An empty
+projection cannot clear the zero-read gate.

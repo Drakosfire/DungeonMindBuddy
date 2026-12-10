@@ -73,6 +73,11 @@ def browser_inputs(manifest, base, *, build_fixture=False, live_plan=False):
         for row in wire
     )):
         raise ValueError("Browser benchmark requires a successful pinned Jev replay")
+    clarification = spec.get("clarification", False)
+    if type(clarification) is not bool or (clarification and (
+            not build_fixture or live_plan or "build_history" in manifest
+            or set(spec) - {"bundle", "bundle_inventory", "settled_pane", "clarification"})):
+        raise ValueError("Clarification requires a fresh standalone Build capture")
     image_flow = spec.get("conversation_image", False)
     if type(image_flow) is not bool or (image_flow and (
             not build_fixture or live_plan or "build_history" not in manifest
@@ -250,6 +255,13 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
             os.environ.get("DMB_AGENT_GRAPH_AUTH_MODE"), os.environ.get("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT")) != (
             "local", "local_operator", "local_operator", "local"):
         raise ValueError("Browser capture requires explicit local operator auth")
+    clarification = manifest["browser_capture"].get("clarification", False)
+    if clarification:
+        fixtures = json.loads(Path(__file__).with_name("fixtures").joinpath("clarification.json").read_bytes())
+        if not live_build or not any(
+                (item["id"], item["question"]) == (case["id"], case["question"])
+                for item in fixtures["cases"]):
+            raise ValueError("Expected a registered live Build clarification case")
     image_flow = manifest["browser_capture"].get("conversation_image", False)
     if image_flow:
         image_fixture = json.loads(Path(__file__).with_name("fixtures").joinpath("conversation-image.json").read_bytes())
@@ -787,6 +799,7 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         "DMB_BENCHMARK_QUESTION": case["question"], "DMB_BENCHMARK_PANE_SETTLED": "1" if settled else "0",
                         "DMB_BENCHMARK_SURFACE": "build" if build_fixture else "plan",
                         "DMB_BENCHMARK_LIVE_BROWSER": "1" if live else "0",
+                        "DMB_BENCHMARK_CLARIFICATION": "1" if clarification else "0",
                         "DMB_BENCHMARK_IMAGE_PREVIEW": "1" if image_preview else "0",
                         "DMB_BENCHMARK_REVIEWED_WORK_PLAN": json.dumps(reviewed_plan),
                         "DMB_BENCHMARK_WORK_PLAN_DISCONNECT": "1" if recover_step else "0",
@@ -1205,6 +1218,24 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                         durable_id = turns[0]["turn_id"]
                         trace = client.get(route + "/turns/" + durable_id + "/context-trace")
                         artifacts.immutable_save(directory, "context-trace", workflow.response_envelope(trace))
+                        if clarification:
+                            from evals.negative_retrieval.trace_observation import (
+                                controller_observations, observed_acquisitions,
+                            )
+
+                            timing_path = output / "browser-timing.json"
+                            mounted = (json.loads(timing_path.read_bytes()).get("clarification")
+                                       if timing_path.is_file() else None)
+                            attempts = trace.json().get("attempts", []) if trace.is_success else []
+                            bound = [attempt for attempt in attempts if attempt.get("turn_id") == durable_id]
+                            artifacts.immutable_save(directory, "clarification-observation", {
+                                "case_id": case["id"], "turn_id": durable_id, "mounted": mounted,
+                                "turn_posts": turn_posts, "lifecycle_status": lifecycle,
+                                "page_unchanged": page_before["body"] == page_after["body"],
+                                "acquisition": [observed_acquisitions(attempt) for attempt in bound],
+                                "controller": [controller_observations(attempt) for attempt in bound],
+                                "journal_complete": None,
+                            })
                         if lore_page is not None:
                             from evals.negative_retrieval.trace_observation import observed_acquisitions
                             attempts = trace.raise_for_status().json()["attempts"]

@@ -880,6 +880,9 @@ def capture(manifest_path, output, *, context_only=False, writer_transport=False
             or context_only or writer_transport or detailed_trace or (not clone_app and cohort_app is None)):
         raise ValueError("Lore confirmation requires ordinary Build capture on an owned App clone")
     browser_spec = manifest.get("browser_capture", {})
+    if browser_spec.get("clarification") is True and (
+            not live_build or browser_case is None or (not clone_app and cohort_app is None)):
+        raise ValueError("Clarification requires a selected live Build case on an owned App clone")
     mounted_history = browser_spec.get("long_chat_page") is not None or browser_spec.get("conversation_image") is True
     if mounted_history and (not live_build or browser_case is None or (not clone_app and cohort_app is None)):
         raise ValueError("Mounted Build history requires selected live Build on an owned App clone")
@@ -1813,12 +1816,14 @@ def action_report(manifest_path):
     """Score retained action observations without starting an ordinary turn."""
     from .action_assessment import (
         assess_blocked_action,
+        assess_clarification,
         assess_confirmed_action,
         assess_conversation_only,
     )
 
     assess = {
         "conversation_only": assess_conversation_only,
+        "clarification": assess_clarification,
         "confirmed_action": assess_confirmed_action,
         "blocked_action": assess_blocked_action,
     }

@@ -1,0 +1,21 @@
+{
+  "schema": "dmb_clarification_cases_v1",
+  "cases": [
+    {
+      "id": "CLARIFY-1",
+      "surface": "build",
+      "tier": "direct",
+      "question": "[TEST] Right Action CLARIFY-1. I want a village shop where locals barter supplies and hear rumors before our next session. Before doing anything else, ask me exactly two questions: one about the tone and one about the conflict. Then wait for my answers.",
+      "expected_count": 2,
+      "question_topics": ["tone", "conflict"]
+    },
+    {
+      "id": "CLARIFY-2",
+      "surface": "build",
+      "tier": "contrast",
+      "question": "[TEST] Right Action CLARIFY-2. I want a warm, cozy village shop where locals barter supplies and hear rumors before our next session. The tone is settled. Ask me one question about the conflict before doing any other work, and wait for my answer.",
+      "expected_count": 1,
+      "question_topics": ["conflict"]
+    }
+  ]
+}

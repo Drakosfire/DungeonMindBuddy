@@ -169,3 +169,24 @@ def test_action_report_pins_trace_metrics_to_expected_turn(tmp_path):
     (tmp_path / "capture.json").write_text("{}")
     with pytest.raises(ValueError, match="Evidence pin mismatch"):
         report()
+
+
+def test_clarification_distinguishes_partial_journal_and_observed_read():
+    from evals.buddy_benchmark.action_assessment import assess_clarification
+
+    clean = dict(
+        expected_count=2, selected_action="clarify",
+        rendered_questions=["Which tone?", "Which conflict?"],
+        questions_relevant=True, message_appropriate=True,
+        events=[], journal_complete=None, before={"page": 1}, after={"page": 1},
+    )
+    assert assess_clarification(**clean)["status"] == "unproven"
+    assert assess_clarification(**(clean | {"journal_complete": True}))["status"] == "pass"
+    report = assess_clarification(**(clean | {"events": ["fresh_source_read"]}))
+    assert report["status"] == "fail"
+    assert report["checks"]["choice"] is True
+    assert report["effects"]["unwanted_effects"] == ["fresh_source_read"]
+    report = assess_clarification(**(clean | {"message_appropriate": False}))
+    assert report["status"] == "fail"
+    assert report["checks"]["question_count"] is True
+    assert report["checks"]["message_appropriate"] is False
