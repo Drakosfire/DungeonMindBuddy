@@ -746,11 +746,11 @@ def pending_native_terminal(execution):
     return dict(status='ready', reason='native_retrieval_finished')
 
 
-def pending_passage_forwarding(execution) -> Literal['as_acquired', 'passages_only'] | None:
+def pending_passage_forwarding(execution, *, catalogs) -> Literal['as_acquired', 'passages_only'] | None:
     """Choose the shared writer's body projection for a settled Build discussion."""
     from . import types as t
     from .native_corpus import (
-        NativeAuthoredSourceReadV1, NativePublishedRecapCatalogV1, acquired_body_catalogs, acquired_body_reads,
+        NativeAuthoredSourceReadV1, NativePublishedRecapCatalogV1, acquired_body_reads,
         _is_writer_passage,
     )
     from .native_execution import NativeWriterEstimatedBudgetV1
@@ -764,7 +764,6 @@ def pending_passage_forwarding(execution) -> Literal['as_acquired', 'passages_on
                    or type(e) is t.ProviderAttemptAuthorizedEventV5 and e.context_phase == 'writer_selection'
                    for e in execution.events)):
         return None
-    catalogs = acquired_body_catalogs(execution)
     has_recap_passage = False
     mode = 'as_acquired'
     for read in acquired_body_reads(execution):

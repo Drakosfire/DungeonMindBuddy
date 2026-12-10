@@ -150,8 +150,10 @@ def _build_request_model_frame(execution, *, schema, passages_only):
         raise ValueError('Pending evidence projection requires its prefix before the writer')
     source = next((event for event in execution.events if type(event) is NativeBuildSourceSettledV1), None)
     authority, query = (source.source_authority, source.native_query) if source else (None, None)
-    body_frame = bodies.model_body_frame_records(authority, execution, body_handle,
-        passages_only=passages_only or pending_passage_forwarding(execution) == 'passages_only')
+    catalogs = bodies.acquired_body_catalogs(execution)
+    body_frame, body_supports = bodies.body_frame_and_supports(authority, execution, body_handle,
+        passages_only=passages_only or pending_passage_forwarding(execution, catalogs=catalogs) == 'passages_only',
+        catalogs=catalogs)
     if authority is None:
         body_frame['source_authority_status'] = 'not_prepared'
     body_frame['excerpts'].extend(bodies.model_body_frame_rows(
@@ -169,7 +171,7 @@ def _build_request_model_frame(execution, *, schema, passages_only):
         native_assertions=assertions.model_frame_records(query, execution,
             schema='dmb_native_assertion_frame_v2',
             read_records=_writer_assertion_reads(execution, passages_only=passages_only))
-            if isinstance(query, assertions.NativePlanQueryV2) else None)
+            if isinstance(query, assertions.NativePlanQueryV2) else None), body_supports
 
 
 def model_frame(receipt, execution, *, schema=SCHEMA, passages_only=False):
@@ -179,6 +181,10 @@ def model_frame(receipt, execution, *, schema=SCHEMA, passages_only=False):
 
 
 def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, passages_only=False):
+    return _model_frame_and_body_supports(receipt, execution, schema=schema, passages_only=passages_only)[0]
+
+
+def _model_frame_and_body_supports(receipt, execution, *, schema=SCHEMA, passages_only=False):
     from .native_execution import effective_native_query, uses_build_source_observation
     if uses_build_source_observation(execution):
         return _build_request_model_frame(execution, schema=schema, passages_only=passages_only)
@@ -209,7 +215,7 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
         or bodies.body_input_partial(execution)
         or statements.input_partial_records(query, execution)
         or assertions.input_partial_records(query, execution))
-    body_frame = bodies.model_body_frame_records(source_authority, execution, body_handle,
+    body_frame, body_supports = bodies.body_frame_and_supports(source_authority, execution, body_handle,
         passages_only=passages_only)
     body_frame["excerpts"].extend(support.frame() for support in bodies.prior_body_writer_supports(execution))
     from .retained_conversation import native_supports
@@ -231,7 +237,7 @@ def _model_frame_from_validated_prefix(receipt, execution, *, schema=SCHEMA, pas
         native_assertions=assertions.model_frame_records(query, execution,
             schema='dmb_plan_native_assertion_frame_v1' if schema == LEGACY_SCHEMA else 'dmb_native_assertion_frame_v2',
             read_records=_writer_assertion_reads(execution, passages_only=passages_only))
-            if isinstance(query, assertions.NativePlanQueryV2) else None)
+            if isinstance(query, assertions.NativePlanQueryV2) else None), body_supports
 
 
 def model_input_frame(receipt,execution):
@@ -503,7 +509,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
                  if isinstance(message, dict) and isinstance(message.get('content'), str)
                  and message['content'].startswith(PLAN_EVIDENCE_HEADING)]
         if prose:
-            prose_host = _model_frame_from_validated_prefix(receipt, prefix, passages_only=True)
+            prose_host, body_supports = _model_frame_and_body_supports(receipt, prefix, passages_only=True)
             prose_frame = semantic_frame(prose_host)
             from .native_plan_work_view import compact_editor_prose, semantic_frame as plan_work_view
             prose_work = plan_work_view(expected_work, prefix)
@@ -549,7 +555,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
     host = prose_host
     if host is None:
         schema = SCHEMA if is_semantic_frame(frame) else frame.get('schema')
-        host = _model_frame_from_validated_prefix(receipt, prefix, schema=schema)
+        host, body_supports = _model_frame_and_body_supports(receipt, prefix, schema=schema)
     expected = host
     if is_semantic_frame(frame):
         project_build_images = isinstance(prefix.policy.action, NativeBuildActionV1)
@@ -632,7 +638,7 @@ def _verify_bound_input_records(receipt, execution, authorization, raw, *, prove
         variant_trigger_retention=format_name in {VARIANT_TRIGGER_RETENTION_FORMAT, VARIANT_PASSAGE_WITNESS_FORMAT},
         variant_passage_witnesses=format_name == VARIANT_PASSAGE_WITNESS_FORMAT,
         saved_sections=saved_sections,related_pages=related_pages,draft_record=draft_record,
-        **read_evidence_records(prefix,expected,passages_only=prose_frame is not None))
+        **_read_evidence_records(prefix,expected,body_supports,passages_only=prose_frame is not None))
 
 
 def read_evidence_records(prefix, frame, *, passages_only=False):
@@ -640,11 +646,18 @@ def read_evidence_records(prefix, frame, *, passages_only=False):
     from .build_source_free import pending_passage_forwarding
 
     catalogs = bodies.acquired_body_catalogs(prefix)
+    body_passages_only = passages_only or pending_passage_forwarding(prefix, catalogs=catalogs) == 'passages_only'
+    if body_passages_only:
+        supports = bodies.writer_passage_supports(prefix, body_handle, catalogs=catalogs)
+    else:
+        supports = tuple(bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
+                         for read in bodies.selected_body_reads(prefix))
+    return _read_evidence_records(prefix, frame, supports, passages_only=passages_only)
+
+
+def _read_evidence_records(prefix, frame, supports, *, passages_only):
     from dataclasses import replace
-    body_passages_only = passages_only or pending_passage_forwarding(prefix) == 'passages_only'
-    supports = (bodies.writer_passage_supports(prefix, body_handle) if body_passages_only else tuple(
-        bodies.NativeBodySupport(body_handle(read), read, catalogs[read.excerpt.catalog_sha256])
-        for read in bodies.selected_body_reads(prefix)))
+
     supports += bodies.prior_body_writer_supports(prefix)
     from .retained_conversation import native_supports
     supports += native_supports(prefix)
