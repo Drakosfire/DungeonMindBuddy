@@ -48,7 +48,7 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
               <SavedStatblockProvider worldId={selectedWorld.kind === 'managed' ? selectedWorld.worldId : null}>
               <SurfaceContextProvider>
                 <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
-                  <DocumentReferenceSurfaceHost accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
+                  <DocumentReferenceSurfaceHost worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
                   <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId}>
                     {children}
                   </WarmWorldGraphProvider>

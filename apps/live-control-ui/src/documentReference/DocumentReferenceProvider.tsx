@@ -18,8 +18,8 @@ const DeferredReferenceBody = deferredComponent(loadReferenceBody, 'saved docume
 const DeferredReferenceEditor = deferredComponent(() => import('./DocumentReferenceEditor'), 'document editor');
 
 type Entry = (Exclude<ReferenceParse, { kind: 'other' }> | { kind: 'search' }) & { scroll: number | null; returnLink?: { href: string; occurrence: number } };
-export function DocumentReferenceProvider({ children, worldId, sourceIdentity, enabled = true, toolbar, editorAccount, load = resolveDocumentReference }: {
-  children: ReactNode; worldId: string | null; sourceIdentity: string; enabled?: boolean;
+export function DocumentReferenceProvider({ children, worldId, worldName, sourceIdentity, enabled = true, toolbar, editorAccount, load = resolveDocumentReference }: {
+  children: ReactNode; worldId: string | null; worldName?: string; sourceIdentity: string; enabled?: boolean;
   toolbar?: HTMLElement | null;
   editorAccount?: string | null;
   load?: typeof resolveDocumentReference;
@@ -30,7 +30,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
   const effectiveWorldId = worldId ?? searchWorld?.id ?? null;
   const [query, setQuery] = useState("");
   const [history, setHistory] = useState<Entry[]>([]);
-  const [editing, setEditing] = useState<{ entry: Entry; target: Extract<ReferenceParse, { kind: 'document' }>['target']; digest?: string; scroll: number }>();
+  const [editing, setEditing] = useState<{ entry: Entry; target: Extract<ReferenceParse, { kind: 'document' }>['target']; title: string; digest?: string; scroll: number }>();
   const [editHold, setEditHold] = useState(false);
   const [editMessage, setEditMessage] = useState(false);
   const editReturn = useRef<number | null>(null);
@@ -293,7 +293,8 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
           ? <p role="alert">This image is unavailable. <button type="button" onClick={backFromMedia}>Return to document</button></p>
           : <DocumentImageInspector {...inspected.image} onUnavailable={() => setMedia({ ...inspected, failed: true })} />)}
         {currentEdit && editorAccount && <>
-          <h2>Edit {data?.title ?? 'saved page'}</h2>
+          <h2>Edit {currentEdit.title}</h2>
+          <p>World · {searchWorld?.name ?? worldName ?? currentEdit.target.worldId}</p>
           {editMessage && <p role="status">Use the editor’s return action to keep your draft. If Save is running, wait for it to finish.</p>}
           <DeferredReferenceEditor target={currentEdit.target} account={editorAccount}
             expectedDigest={currentEdit.digest} onDismiss={dismissEditor} onHold={setEditHold} />
@@ -312,7 +313,7 @@ export function DocumentReferenceProvider({ children, worldId, sourceIdentity, e
             const pinned = Boolean(digest || registryRevision || revisionN);
             return <button type="button" data-edit-saved-document onClick={() => {
               closeButton.current?.focus({ preventScroll: true });
-              setEditing({ entry: active, target: latest, digest: pinned ? undefined : data.digest, scroll: pane.current?.scrollTop ?? 0 });
+              setEditing({ entry: active, target: latest, title: data.title, digest: pinned ? undefined : data.digest, scroll: pane.current?.scrollTop ?? 0 });
             }}>{pinned ? 'Edit current version' : 'Edit page'}</button>;
           })()}
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}

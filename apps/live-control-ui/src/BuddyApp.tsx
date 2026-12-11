@@ -241,7 +241,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
     workspaceSurfaceModules[route].preload();
   }, [route, canOpenWorkspace, selectedWorld.kind, auth.status]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
-    ? <DocumentReferenceProvider worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
+    ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
       <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
