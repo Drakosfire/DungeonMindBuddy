@@ -1,4 +1,4 @@
-type HomeContinuation = { worldName: string; href: string };
+type HomeContinuation = { worldId: string; worldName: string; href: string };
 
 const destinationParameters = {
   "/build": ["documentId", "nativeDocument", "draft", "revision", "sourceReview", "pdf", "pdfReview"],
@@ -41,6 +41,6 @@ export function readHomeContinuation(subject: string): HomeContinuation | null {
     if (typeof item?.worldName !== "string" || !item.worldName.trim() || typeof item?.href !== "string") return null;
     const worldId = new URL(item.href, "https://buddy.invalid").searchParams.get("world");
     const href = worldId && homeDestination(item.href, worldId);
-    return href ? { worldName: item.worldName, href } : null;
+    return worldId && href ? { worldId, worldName: item.worldName, href } : null;
   } catch { return null; }
 }
