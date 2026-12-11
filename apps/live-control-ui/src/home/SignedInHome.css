@@ -70,9 +70,13 @@
   overflow: auto;
 }
 @media (max-width: 650px) {
-  .signed-in-home { align-items: end; min-height: max(30rem, calc(100svh - 8rem)); }
+  .signed-in-home {
+    align-items: start;
+    min-height: clamp(27rem, 74svh, 42rem);
+  }
+  .signed-in-home__welcome { background: linear-gradient(180deg, #0d1413fa, #0d1413df); }
   .signed-in-home__art { object-position: 76% center; }
-  .signed-in-home::after { background: linear-gradient(0deg, #0d1413 0%, #0d1413fa 22%, #0d141333 70%); }
+  .signed-in-home::after { background: linear-gradient(180deg, #0d141344 0%, #0d141300 58%); }
 }
 .signed-in-home__world-actions .app-world-selector__menu :is(form, label) {
   display: grid;
