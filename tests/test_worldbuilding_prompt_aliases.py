@@ -50,6 +50,8 @@ def test_unrecognized_source_handles_fail_closed(handle):
 @pytest.mark.parametrize("destination", [
     "(#dmb-ref:graph-node:secret-entity)", "(<#dmb-ref:graph-node:secret-entity>)",
     "( #dmb-ref:graph-node:secret-entity )", "(\n#dmb-ref:graph-node:secret-entity\n)",
+    "(&#35;dmb-ref:graph-node:secret-entity)", "(#dmb-ref:graph-node&#58;secret-entity)",
+    r"(#dmb-ref:graph-node:secret-entity\)tail)", '(#dmb-ref:graph-node:secret-entity "Source link")',
 ])
 def test_cross_link_model_quotes_are_restored_without_disclosing_the_destination(destination):
     original = f"The [keeper]{destination} opens the gate."
