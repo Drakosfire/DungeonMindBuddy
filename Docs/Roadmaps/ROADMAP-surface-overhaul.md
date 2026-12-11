@@ -691,3 +691,17 @@ The [App cutover](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48
 | Narrow at 390 CSS px | 537 → 208 ms | 4,936 → 4,423 ms | 300 B |
 
 Both deployed returns rendered without horizontal overflow. The phone World switch showed Sizzek's 16 objects and Back restored Elderwyld's 3,012. The guard interval includes conversion and surviving checks. Server and network conditions varied, so the single before-and-after samples do not isolate a stable latency improvement. The deterministic result is one fewer catalog read in the focused hosted fixture. Focused account-isolation tests also passed for validator retirement, same-World response isolation, and late old-owner World lists. Those tests used simulated account changes.
+
+### Production visible Prep transitions
+
+On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48850665250), a signed-in browser observed Approach to Edge — Session Prep and the Journey north card. It sampled visible status, the card heading, and the enabled Plan selector about every 50 ms. Sampling continued for 650 ms after both milestones.
+
+| Entry | First readable card heading | Plan selector enabled and saved status visible | Card heading while loading → settled |
+| --- | ---: | ---: | ---: |
+| Warm desktop Home → Adventure at 1280 px | 86 ms | 671 ms | y=444 → 310 px |
+| Warm narrow Home → Adventure at 390 px | 78 ms | 724 ms | y=698 → 503 px |
+| Fresh exact Prep document at 390 px | 819 ms | 1,077 ms | y=660 → 464 px |
+
+The same card heading remained observable through readiness. The loading layout also showed Checking save status, Loading World Plan, and a campaign heading that disappeared at readiness. These samples verify readable content before the picker is usable. The saved status signals the settled reader, so the first appearance alone does not establish that the displayed content was the verified saved snapshot. No sampled layout overflowed horizontally.
+
+On both warm entries, the Plan inventory transferred 4,243 B and the Plan view transferred 561 B. They dispatched together. The 24,115 B document response began as the Plan view finished and completed before saved readiness. The narrow snapshot also recorded a background 300 B Graph confirmation. The remaining visible issue is a roughly 195 px vertical movement on the phone as the workspace settles. Prioritize keeping the card's placement steady across admission while preserving the independent picker and exact snapshot checks.
