@@ -17,7 +17,7 @@
 > discrete events versus persistent relationships, fictional time versus source
 > time, and derived projections remain useful questions for the owning contracts.
 > They do not require adopting this proposed kernel. The existing [deferred
-> spatial workspace guidance](../../Backlog.md#deferred-composable-spatial-workspace--instant-theme-packs)
+> spatial workspace guidance](../../Backlog.md#deferred-composable-spatial-workspace)
 > preserves cheap pan/zoom, viewport culling, level of detail, separate
 > layout/theme/domain concerns and no duplicate truth store. Carry those constraints
 > into graph Surface design reviews without activating the broader spatial workspace

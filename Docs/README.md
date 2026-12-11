@@ -9,6 +9,8 @@ describes is implemented or deployed.
 
 | I want to… | Start here |
 | --- | --- |
+| Find queued product ideas and maintenance | [Product backlog](../Backlog.md) and [maintenance queue](Backlog/MAINTENANCE.md) |
+| Find the roadmap that owns a workstream | [Roadmap index](Roadmaps/README.md) |
 | Run Buddy locally | [Local Play runbook](Runbooks/RUNBOOK-local-play-dogfood.md) and [frontend guide](../apps/live-control-ui/README.md) |
 | Write and run a one-shot on desktop | [Desktop one-shot guide](Guides/GUIDE-desktop-one-shot.md) |
 | Plan first-World onboarding and teaching | [Onboarding roadmap](Roadmaps/ROADMAP-first-world-onboarding.md) and [first World design](Design/DESIGN-first-world-onboarding.md) |
