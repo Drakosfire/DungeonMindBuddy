@@ -114,3 +114,9 @@ A read of a Plan session with 12 small saved edits constructed 26 Markdown struc
 The exact reply receipt requests one turn with a sequence cursor. Previously the history route opened separate transactions for two World pointers, active conversation and the page. Each had its own schema connection. Use the existing joined pointer and active owner as the first observation, read the World-scoped page, then compare the full pointer again under PostgreSQL READ COMMITTED. Keep the three-attempt conflict response and transaction authorization. A concurrent rotation test commits a new conversation between page read and pointer recheck and verifies that the caller sees only the new conversation.
 
 Local PostgreSQL 19, 15 warm reads per fixture. A World without a conversation went from six connections to one and median 18.48 to 3.47 ms. One saved Plan question went from eight connections to one and median 25.36 to 4.73 ms. These measurements cover the history snapshot only. They exclude HTTP, answer projection, additional Build metadata and model execution.
+
+### Conversation list and message refresh
+
+Use one connection to validate schema and read each library page. For the six transcript and history reads, set repeatable-read and read-only before checking the live migration revision. Preserve independent name edits and their revision checks. A concurrent change to the active conversation must leave the original page internally consistent.
+
+Using the same two local fixtures as the history check, a lightweight active-message refresh with retry lineage opened one connection instead of two. Median of 15 warm reads changed from 6.40 to 3.60 ms when absent and from 8.39 to 5.71 ms with one saved question. The refresh and the exact receipt are different requests.
