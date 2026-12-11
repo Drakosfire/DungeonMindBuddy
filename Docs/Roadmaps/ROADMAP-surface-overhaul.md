@@ -524,6 +524,18 @@ A disposable loopback PostgreSQL 19 probe compared three separate read-only tran
 
 This isolates connection setup on loopback. It excludes the production network, exact graph revision verification, and provenance evaluation or fingerprint checks. Keep the three fresh reads for now. Attribute connection acquisition and query or row verification separately on a production-shaped path before changing the Core read scope. A connection-only change would need to preserve historical pins, live withdrawal, and corrupt-row rejection. The probe's isolated database was stopped after the comparison. The opt-in Graph server trace includes `core_db_connect`, the sum of connection acquisition time within the existing Core phases. It is already included in those phase durations. The metric covers only the Core read repository, and leaves SQL execution, row verification and transaction work in the enclosing spans.
 
+### Production Graph connection acquisition
+
+[The opt-in connection metric](https://github.com/Drakosfire/DungeonMindBuddy/pull/6519) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48838377192/attempts/2). The signed-in Elderwyld overview worked on fresh entry and Home → Graph at both widths. Returns still transferred 300 B with zero projection body bytes.
+
+| Observed entry | Core connections | Verified revision | Core context | Entity listing | Server route |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Fresh at 1200 px | 430 ms | 1,463 ms | 3,505 ms | 524 ms | 4,640 ms |
+| Return at 1200 px | 140 ms | 944 ms | 1,039 ms | 531 ms | 2,194 ms |
+| Return at 390 px | 467 ms | 1,253 ms | 1,333 ms | 1,376 ms | 4,753 ms |
+
+Connection acquisition is included in the enclosing spans. It was about 6–10% of the server route on these observations. One connection would still need to open, so removing the two additional opens could save less than that sum. The first read also spent 1,971 ms materializing the overview facts. Warm readiness snapshots were 3,648 and 5,897 ms. These are individual measurements, with no runtime optimization between arms. Prioritize separating verified revision SQL and payload handling from candidate evaluation and provenance, before changing the transaction model or the overview renderer.
+
 ### Production ordinary Ingest startup
 
 [Removal of the ordinary Plan view read](https://github.com/Drakosfire/DungeonMindBuddy/pull/6485) shipped in the same [production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48719172330/attempts/2). Signed-in cached reloads through the visible Elderwyld recap field observed 528 ms on desktop and 495 and 671 ms at 390 × 844. The previous observations were 1,121 ms and 1,029 ms respectively. Each new trace completed two API reads and 936 B of resource transfer through the shortcut, down from three reads and 1,480 B. The 544 B Plan view response was absent. Keyboard activation of Paste recap focused the field.
