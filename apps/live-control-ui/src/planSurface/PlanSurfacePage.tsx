@@ -39,6 +39,7 @@ import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, re
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
+import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -449,6 +450,7 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
   const contextRailId = useId();
+  const hosted = useHostedAuthStatus().status === "authenticated";
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -1274,6 +1276,24 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setStatus("loading");
     setError(null);
     setInitialLoadAttempt((attempt) => attempt + 1);
+  };
+
+  const selectPlan = (nextDocumentId: string) => {
+    if (!hosted) {
+      void openPlan(nextDocumentId);
+      return;
+    }
+    if (nextDocumentId === documentIdRef.current || savingRef.current
+      || statusRef.current !== "ready" || protectLayoutRecovery()) return;
+    tourNavigation?.discardDestination("plan");
+    const params = new URLSearchParams(window.location.search);
+    params.set("world", worldId);
+    params.set("documentId", nextDocumentId);
+    params.delete("view");
+    params.delete("card");
+    // The route owns the hosted read and renders from the admitted snapshot.
+    // Publishing the location also lets Back distinguish the two exact Plans.
+    navigatePrimaryAppHref(adventureHref("prep", params));
   };
 
   const resetBlankPlan = () => {
@@ -2642,7 +2662,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         inventoryStatus={inventoryStatus}
         onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
         disabled={saving || status !== "ready"}
-        onSelect={(nextId) => { void openPlan(nextId); }}
+        onSelect={selectPlan}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}

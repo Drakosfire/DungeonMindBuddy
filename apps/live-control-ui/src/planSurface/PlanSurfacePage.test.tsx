@@ -4,7 +4,7 @@ import {useTourNavigationRegistry,navigationScope} from '../guidedTour/Navigatio
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { readFileSync } from "node:fs";
 import { createHash, webcrypto } from "node:crypto";
-import { StrictMode,useLayoutEffect, type ReactNode } from "react";
+import { StrictMode,useLayoutEffect,useSyncExternalStore, type ReactNode } from "react";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import type { Editor } from "@tiptap/core";
 import { presentationFingerprint, projectPresentation } from "../tiptap/pageComposer/presentation";
@@ -19,7 +19,8 @@ import { BrowserReplyTiming } from "../agentInteraction/browserReplyTiming";
 import * as conversationLibraryApi from "../api/conversationLibraryApi";
 import * as markdownImporter from "../tiptap/markdown/markdownToTiptap";
 import { defaultMarkdownDocumentAdapter } from "../tiptap/MarkdownDocumentAdapter";
-import { SelectedWorldProvider, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
+import { SelectedWorldProvider, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
+import { getAppLocationSnapshot, subscribeAppLocation } from "../chrome/appNavigation";
 import type { AgentInteractionTrace, WorldOwnedCommittedRevisionV2, WorldOwnedPlanRecordV2, WorldAgentConversationHistoryResponse, WorldAgentConversationHistoryTurnV3 } from "../api/types";
 import { PeekRegionProvider, PeekRegionSlot } from "../surfaceInteraction/peekHost";
 import { LegacyProjectionHostAdapter } from "./projection/LegacyProjectionHostAdapter";
@@ -228,6 +229,50 @@ it("opens an exact hosted Plan with one snapshot read", async () => {
 
   await screen.findByText("The keeper waits beneath the black arch.");
   expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(savedAgentPlanId);
+});
+
+it("reopens the exact hosted Plan on picker navigation, Back and Forward", async () => {
+  const first = mockSavedPlanForAgent();
+  const second = { ...first, document_id: "second-hosted-plan", title: "Second hosted Plan" };
+  const { records: [world] } = await liveApi.listWorldContainers();
+  const firstSnapshot = await liveApi.getWorldOwnedPlanSnapshot(first.document_id);
+  const inventory = await liveApi.listWorldOwnedPlans(world.world_id);
+  vi.mocked(liveApi.listWorldOwnedPlans).mockResolvedValue({ ...inventory, records: [first, second] });
+  const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
+  read.mockClear();
+  read.mockImplementation(async (id) => id === second.document_id
+    ? { ...firstSnapshot, record: second, markdown: "# Second hosted content\nThe watch arrives." }
+    : firstSnapshot);
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "plan-history-test", displayName: null, refreshWarning: false,
+  });
+
+  function AdmittedPlan() {
+    const admission = useSelectedWorldAdmission();
+    return admission.kind === "managed" ? <AgentEnabledPlanPage /> : null;
+  }
+  function HistoryHost() {
+    const location = useSyncExternalStore(subscribeAppLocation, getAppLocationSnapshot);
+    return <SelectedWorldProvider locationSnapshot={location}><AdmittedPlan /></SelectedWorldProvider>;
+  }
+  render(<HistoryHost />);
+
+  await screen.findByText("The keeper waits beneath the black arch.");
+  await screen.findByRole("option", { name: second.title });
+  fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+    target: { value: second.document_id },
+  });
+  await screen.findByText("The watch arrives.");
+  act(() => window.history.back());
+  await screen.findByText("The keeper waits beneath the black arch.");
+  expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
+  act(() => window.history.forward());
+  await screen.findByText("The watch arrives.");
+  expect(screen.queryByText("The keeper waits beneath the black arch.")).not.toBeInTheDocument();
+  expect(read.mock.calls.map(([id]) => id)).toEqual([
+    first.document_id, second.document_id, first.document_id, second.document_id,
+  ]);
 });
 
 function savedWorldPlanConversation() {
