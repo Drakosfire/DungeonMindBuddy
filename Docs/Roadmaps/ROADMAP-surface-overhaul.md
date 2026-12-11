@@ -178,3 +178,15 @@ Signed-in Elderwyld observations at 1280 and 390 px used fresh documents with a 
 Desktop Build was the first in-app Build transition in the session. Its workspace and route assets started within 2 ms of one another. The 195 KB conversation controller and several companion modules also transferred before the editor was ready. At 390 px, returning Home → Build in the same World reached the editor and selector in 333 ms, with three resource entries, zero module transfers, and 3,678 bytes for the saved page. Separately, a phone World switch in Prep reached the other World's picker in 1,960 ms. The earlier World's card was absent. The cross-window snapshot included one earlier-started workspace read that completed after the switch.
 
 The two exact Prep observations each registered two 24,115 B snapshot transfers and an additional 4,243 B inventory transfer. The authorized Plan snapshot is read during shared World admission and read again by Prep after the World context is checked. Eliminate the second initial read before tuning the editor. Stage the closed conversation controller separately so the first-open delay and retained draft and recovery behavior can be checked. Graph's native explorer response was 1,668,250 B on both widths. The current proxy deliberately enables compression for static scripts and styles. Keep Graph response-shape or transport changes independent of the verified Core proof reuse.
+
+### Native Graph Core proof reuse in production
+
+[Bounded Core proof reuse](https://github.com/Drakosfire/DungeonMindBuddy/pull/6452) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48699974391/attempts/2). The signed-in Elderwyld overview rendered after deployment at desktop and 390 × 844. Each sample deferred background projection warming to isolate the direct request. The first sample was the first measured desktop entry after deployment. The second and third reloaded the same World.
+
+| Sample | Core context | Entity listing | Handler | Request to headers | Overview paint opportunity from navigation |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| First desktop entry | 2,593 ms | 406 ms | 4,034 ms | 5,174 ms | 6,674 ms |
+| Desktop reload | 320 ms | 382 ms | 1,032 ms | 1,308 ms | 3,083 ms |
+| Phone reload | 691 ms | 965 ms | 2,831 ms | 3,462 ms | 5,334 ms |
+
+Both repeat Core spans were below the previous 905–1,113 ms range. The first Core span and phone end-to-end span were slower, so these observations support a repeat-read improvement without establishing a cold-entry or overall speedup. The browser timing does not identify proof hits. Keep Graph warming and prioritize the remaining cold Core and entity-listing variance, then the 1.67 MB projection transfer. Client snapshot validation remained 4–5 ms.
