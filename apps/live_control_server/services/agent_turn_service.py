@@ -7826,7 +7826,7 @@ def execute_agent_turn(
             )
         try:
             graph_command_work = (
-                work_resolver(request, owner) if request.primary_work is not None else None
+                work_resolver(request, owner) if durable_turn is None and request.primary_work is not None else None
             )
             local_turn = durable_turn or _accept_world_turn(
                 conversation_service, request, world_id=canonical_world_id,

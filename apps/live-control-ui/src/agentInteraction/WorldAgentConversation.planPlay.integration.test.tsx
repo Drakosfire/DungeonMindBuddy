@@ -3165,6 +3165,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(input).toHaveValue('Keep my newer note');
   });
 
+  it("retries a direct Graph command without an editor caret", async () => {
+    const prior = turn("plan", 1, "");
+    const message = "Create a location named Lantern Vault and connect it to Mirathorn as located in.";
+    const [terminal] = history([{ ...prior, user_text: message, lifecycle_status: "interrupted",
+      provenance: { ...prior.provenance, surface_id: "build",
+        primary_work: { ...prior.provenance.primary_work, kind: "build", object_id: "source-one" } } }]).turns;
+    setupExactBuildRetry(terminal, "authoring");
+    const bridge = retryBridge();
+    vi.mocked(bridge.capture).mockRejectedValue(new Error("No caret"));
+    vi.mocked(postWorldBuildAgentTurn).mockImplementation(() => new Promise(() => {}));
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+      message, retry_of: { turn_id: terminal.turn_id, revision: terminal.retry_context?.revision },
+    });
+    expect(bridge.capture).not.toHaveBeenCalled();
+  });
+
   it.each(['transport', 'wrong-status'] as const)('does not dispatch a Build retry when the host probe fails: %s', async failure => {
     const prior = turn('plan', 1, '');
     const [terminal] = history([{...prior, lifecycle_status:'interrupted',
