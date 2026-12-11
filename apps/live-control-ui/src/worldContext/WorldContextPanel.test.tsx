@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { DocumentReferenceProvider } from "../documentReference/DocumentReferenceProvider";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
-import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
+import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT, prepareTiptapMarkdownWrite, commitTiptapMarkdownWrite } from "../api/liveApi";
 import { WorldContextPanel } from "./WorldContextPanel";
 
 let documentEditor: Editor | null = null;
@@ -19,6 +19,8 @@ vi.mock("../api/liveApi", async original => ({
   ...await original<typeof import("../api/liveApi")>(),
   listWorkspacePageInventory: vi.fn(),
   getCommittedPageSnapshot: vi.fn(),
+  prepareTiptapMarkdownWrite: vi.fn(),
+  commitTiptapMarkdownWrite: vi.fn(),
 }));
 vi.mock("../media/useSavedMediaImage", () => ({
   useSavedMediaImage: () => ({ url: "https://example.test/warehouse-map.png" }),
@@ -134,6 +136,29 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
       expect(editAgain).toHaveFocus();
       fireEvent.click(editAgain);
       expect(await within(savedDialog).findByLabelText("Saved page body")).toHaveTextContent("Recovered directions.");
+      vi.mocked(prepareTiptapMarkdownWrite).mockResolvedValue({
+        schema_version: "dmb_tiptap_markdown_write_prepare_v1", document_id: record.document_id, title: record.title,
+        registry_revision: 1, target_relpath: "", target_display_path: "", file_exists: false,
+        writer_ok: true, writer_confirm_token: "confirmed", warnings: [], diagnostics: [],
+      });
+      vi.mocked(commitTiptapMarkdownWrite).mockResolvedValue({
+        schema_version: "dmb_tiptap_markdown_write_commit_v1", document_id: record.document_id, title: record.title,
+        target_relpath: "", target_display_path: "", registry_revision: 2, committed_revision: 2,
+        committed_record: { ...record, revision: 2 }, normalized_content_sha256: "b".repeat(64),
+        writer_ok: true, file_fingerprint: "postgres", diagnostics: [],
+      });
+      vi.mocked(getCommittedPageSnapshot).mockRejectedValueOnce(new Error("Saved page readback timed out."));
+      await waitFor(() => expect(within(savedDialog).getByRole("button", { name: "Save page" })).toBeEnabled());
+      fireEvent.click(within(savedDialog).getByRole("button", { name: "Save page" }));
+      expect(await within(savedDialog).findByRole("alert")).toHaveTextContent("Saved page readback timed out.");
+      expect(commitTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({
+        document_id: record.document_id, expected_revision: 1, markdown: expect.stringContaining("Recovered directions."),
+      }));
+      const returnButton = within(savedDialog).getByRole("button", { name: "Return to document" });
+      expect(returnButton).toBeEnabled();
+      fireEvent.click(returnButton);
+      expect(await within(savedDialog).findByRole("button", { name: "Edit page" })).toHaveFocus();
+
       await act(async () => { rerender(sceneView("bath-house")); });
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     }

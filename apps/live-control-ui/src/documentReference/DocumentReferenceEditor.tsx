@@ -2,9 +2,10 @@ import type { Content } from "@tiptap/core";
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { getCommittedPageSnapshot, getNativeGraphAccessGeneration } from '../api/liveApi';
 import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
+import { PAGE_COMPOSER_EXTENSIONS, PageComposerTools } from '../tiptap/pageComposer/PageRow';
 import { MarkdownEditorCore } from '../tiptap/MarkdownEditorCore';
 import { useWorkspaceDocumentAuthoring } from '../workspaceDocument/useWorkspaceDocumentAuthoring';
-import { WorkspaceConflictRecovery } from '../workspaceDocument/WorkspaceConflictRecovery';
+import { BuildDraftRecovery } from '../buildSurface/buildMarkdownCanvasAdapter';
 import type { DocumentReference } from './documentReference';
 
 export default function DocumentReferenceEditor({ target, account, expectedDigest, onDismiss, onHold }: {
@@ -44,7 +45,8 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
   const editor = useWorkspaceDocumentAuthoring({
     documentId: target.documentId, surface: 'build', kind: 'worldbuilding_source', storage, readSnapshot,
   });
-  const writing = ['preparing', 'committing', 'committed_verification_pending'].includes(editor.phase);
+  const writing = ['preparing', 'committing', 'committed'].includes(editor.phase)
+    || (editor.phase === 'committed_verification_pending' && !editor.error);
   const ready = Boolean(editor.editorContent && editor.snapshot) && !['loading', 'unloaded', 'load_error', 'conflict'].includes(editor.phase);
   useLayoutEffect(() => {
     onHold(Boolean(editor.dirty || writing || editor.error || leaving));
@@ -85,10 +87,15 @@ export default function DocumentReferenceEditor({ target, account, expectedDiges
     <p role="status">{editor.statusLabel}</p>
     {editor.error && <p role="alert">{editor.error}</p>}
     {leaveError && <p role="alert">{leaveError}</p>}
-    {ready && <MarkdownEditorCore documentKey={editor.documentKey} content={editor.editorContent as Content}
+    {ready && editor.pageComposerEnabled && <PageComposerTools editor={editor.editor}
+      disabledReason={editor.pageComposerDisabledReason ?? undefined} />}
+    {ready && <MarkdownEditorCore extensions={editor.pageComposerEnabled ? PAGE_COMPOSER_EXTENSIONS : undefined} documentKey={editor.documentKey} content={editor.editorContent as Content}
       ariaLabel="Saved page body" onEditorChange={editor.setEditor} onUpdate={editor.handleEditorUpdate}
       editable={!writing && !leaving} />}
-    <WorkspaceConflictRecovery recovery={editor.conflictRecovery} />
+    <BuildDraftRecovery session={{ ...editor, documentId: target.documentId, activeCommand: null }} />
+    {editor.phase === 'save_error' && <button type="button" onClick={() => void editor.reloadFromSnapshot()}>
+      Check current saved version
+    </button>}
     <div className="document-window-editor__actions">
       {ready && <button type="button" onClick={() => void editor.saveMarkdown()} disabled={editor.saveDisabled || leaving}
         title={editor.saveDisabledReason ?? undefined}>Save page</button>}

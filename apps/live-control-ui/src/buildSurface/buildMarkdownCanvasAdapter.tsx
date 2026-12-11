@@ -15,7 +15,13 @@ export function useBuildMarkdownCanvasSlots(args?: {
   return useBuildSlotsForSession(useMarkdownCanvasSession(), args);
 }
 
-function useBuildSlotsForSession(session: MarkdownCanvasSessionValue, args?: { hideFooterSave?: boolean; hideDraftTools?: boolean }): MarkdownCanvasSlots {
+type BuildDraftSession = Pick<MarkdownCanvasSessionValue,
+  "activeCommand" | "confirmDraftRecovery" | "conflictRecovery" | "dirty" | "discardLocalDraft"
+  | "documentId" | "documentKey" | "draftRecoveryAvailable" | "exportedMarkdownAuthoritative"
+  | "phase" | "prepareDraftRecovery" | "prepareDraftRestore" | "record" | "restoreDraftRecovery"
+  | "saveDisabled" | "saveMarkdown">;
+
+function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooterSave?: boolean; hideDraftTools?: boolean }): MarkdownCanvasSlots {
   const hideFooterSave = args?.hideFooterSave === true;
   const dialogRef = useRef<HTMLDialogElement>(null);
   const dialogId = useId();
@@ -173,7 +179,7 @@ export const BUILD_MARKDOWN_CANVAS = {
 };
 
 /** Keep recovery in the document navigation, outside authored paper. */
-export function BuildDraftRecovery({ session }: { session: MarkdownCanvasSessionValue }) {
+export function BuildDraftRecovery({ session }: { session: BuildDraftSession }) {
   const slots = useBuildSlotsForSession(session, { hideFooterSave: true });
   return <div className="build-draft-recovery">
     <WorkspaceConflictRecovery key={session.documentKey} recovery={session.conflictRecovery} allowReview={session.phase === "conflict"} />
