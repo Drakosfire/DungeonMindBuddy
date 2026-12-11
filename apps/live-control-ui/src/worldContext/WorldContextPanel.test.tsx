@@ -1,10 +1,20 @@
+import type { Editor } from "@tiptap/core";
 import { createHash } from "node:crypto";
 import { DocumentReferenceProvider } from "../documentReference/DocumentReferenceProvider";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { getCommittedPageSnapshot, listWorkspacePageInventory, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
 import { WorldContextPanel } from "./WorldContextPanel";
 
+let documentEditor: Editor | null = null;
+vi.mock("../tiptap/MarkdownEditorCore", async original => {
+  const { MarkdownEditorCore } = await original<typeof import("../tiptap/MarkdownEditorCore")>();
+  return { MarkdownEditorCore: (props: Parameters<typeof MarkdownEditorCore>[0]) =>
+    <MarkdownEditorCore {...props} onEditorChange={editor => {
+      documentEditor = editor;
+      props.onEditorChange?.(editor);
+    }} /> };
+});
 vi.mock("../api/liveApi", async original => ({
   ...await original<typeof import("../api/liveApi")>(),
   listWorkspacePageInventory: vi.fn(),
@@ -31,7 +41,7 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
   try {
     const record = {
       document_id: "11111111-1111-4111-8111-111111111112", revision: 1, title: "Tower Salvage Exchange", world_id: "edge",
-      kind: "worldbuilding_source", status: "active", content_status: "committed",
+      kind: "worldbuilding_source", status: "active", content_status: "committed", campaign_id: null, target_session: null,
     } as Awaited<ReturnType<typeof getCommittedPageSnapshot>>["record"];
     const inventory = {
       schema_version: "dmb_workspace_document_registry_v1" as const,
@@ -54,7 +64,7 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
       loaded_revision: 1,
     });
     const openGraph = vi.fn();
-    const sceneView = (sceneId: string) => <DocumentReferenceProvider worldId="edge" sourceIdentity={sceneId}><main aria-label="Current scene">
+    const sceneView = (sceneId: string) => <DocumentReferenceProvider worldId="edge" sourceIdentity={sceneId} editorAccount="test-owner"><main aria-label="Current scene">
       <WorldContextPanel title="Scene context" worldId="edge" matchingPageScope={sceneId} onOpen={openGraph}
         references={[{ label: record.title, nodeId: "exchange-node", role: "Location", explicit: true }]} />
     </main></DocumentReferenceProvider>;
@@ -108,7 +118,22 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
     expect(readPage).toHaveFocus();
     {
       fireEvent.click(readPage);
-      expect(await screen.findByRole("dialog")).toBeVisible();
+      const savedDialog = await screen.findByRole("dialog", { name: record.title });
+      fireEvent.click(within(savedDialog).getByRole("button", { name: "Edit page" }));
+      await within(savedDialog).findByLabelText("Saved page body");
+      const instance = await waitFor(() => {
+        const mounted = documentEditor;
+        if (!mounted) throw new Error("Editor has not mounted.");
+        return mounted;
+      });
+      act(() => { instance.commands.insertContent("Recovered directions. "); });
+      fireEvent.click(within(savedDialog).getByRole("button", { name: "Close reference" }));
+      expect(within(savedDialog).getByText(/Use the editor’s return action/)).toBeVisible();
+      fireEvent.click(within(savedDialog).getByRole("button", { name: "Keep draft and return" }));
+      const editAgain = await within(savedDialog).findByRole("button", { name: "Edit page" });
+      expect(editAgain).toHaveFocus();
+      fireEvent.click(editAgain);
+      expect(await within(savedDialog).findByLabelText("Saved page body")).toHaveTextContent("Recovered directions.");
       await act(async () => { rerender(sceneView("bath-house")); });
       expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     }

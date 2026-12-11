@@ -5,8 +5,8 @@ import { DocumentReferenceProvider } from './DocumentReferenceProvider';
 import { resolveDocumentReference } from './resolveDocumentReference';
 
 /** Subscribe to the owning publication; pushState alone is not a reactive lease. */
-export function DocumentReferenceSurfaceHost({ children, worldId, surface, accountIdentity, load = resolveDocumentReference }: {
-  children: ReactNode; worldId: string | null; surface: string; accountIdentity?: string | null;
+export function DocumentReferenceSurfaceHost({ children, worldId, surface, accountIdentity, editorAccount, load = resolveDocumentReference }: {
+  children: ReactNode; worldId: string | null; surface: string; accountIdentity?: string | null; editorAccount?: string | null;
   load?: typeof resolveDocumentReference;
 }) {
   const { surfaceInteractionPublication: publication } = useAgentInteraction();
@@ -16,7 +16,7 @@ export function DocumentReferenceSurfaceHost({ children, worldId, surface, accou
   // Identity only: content, selection, view and callback changes do not retire inspection.
   // No URL fallback while a source publisher is loading/retired.
   const sourceIdentity = JSON.stringify([accountIdentity, surface, current?.identity ?? null, current?.canvas?.workObject ?? null]);
-  return <DocumentReferenceProvider worldId={worldId} sourceIdentity={sourceIdentity} enabled={enabled} toolbar={toolbar} load={load}>
+  return <DocumentReferenceProvider worldId={worldId} sourceIdentity={sourceIdentity} enabled={enabled} toolbar={toolbar} editorAccount={editorAccount} load={load}>
     {children}
   </DocumentReferenceProvider>;
 }

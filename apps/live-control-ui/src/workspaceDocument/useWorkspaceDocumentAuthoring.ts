@@ -51,6 +51,7 @@ export type WorkspaceDocumentAuthoringStatus = WorkspaceDocumentAuthoringPhase;
 export interface UseWorkspaceDocumentAuthoringArgs {
   /** Authorized editor snapshot for the first open of this document. */
   initialSnapshot?: WorkspaceDocumentSnapshot;
+  readSnapshot?: typeof getWorkspaceDocumentSnapshot;
   documentId: string;
   surface: WorkspaceDocumentLocalSurface;
   kind: WorkspaceDocumentLocalKind;
@@ -108,6 +109,7 @@ export interface WorkspaceDocumentAuthoringValue {
   ) => void;
   markDirty: () => void;
   saveMarkdown: () => Promise<void>;
+  flushLocalDraft: () => Promise<void>;
   /**
    * Rebase TipTap from sealed `exported_markdown` and clear the authority bit
    * when the current parser can import that source without blocking diagnostics.
@@ -204,6 +206,7 @@ function applyCommitReceiptBaseRetainingEditorContent(args: {
 export function useWorkspaceDocumentAuthoring(
   args: UseWorkspaceDocumentAuthoringArgs,
 ): WorkspaceDocumentAuthoringValue {
+  const readSnapshot = args.readSnapshot ?? getWorkspaceDocumentSnapshot;
   const rawStorage = args.storage ?? window.localStorage;
   const useProtectedLayoutStorage = args.kind === "worldbuilding_source" && args.surface === "build";
   const storage = useMemo(() => useProtectedLayoutStorage
@@ -288,7 +291,7 @@ export function useWorkspaceDocumentAuthoring(
       initialSnapshot.current = undefined;
       const nextSnapshot = provided?.record.document_id === args.documentId
         ? provided
-        : await getWorkspaceDocumentSnapshot(args.documentId);
+        : await readSnapshot(args.documentId);
       if (openGeneration !== openGenerationRef.current || requestedDocument.current!==args.documentId || !recoveryMounted.current) return;
       const admittedRaw = storage.getItem(workspaceDocumentStorageKey(args.documentId));
       if(options?.clearLocalFirst && admittedRaw!==null)throw new Error("Another tab wrote a draft during discard. Its copy was kept; reopen the page.");
@@ -358,7 +361,7 @@ export function useWorkspaceDocumentAuthoring(
         message: loadError instanceof Error ? loadError.message : "Unable to load workspace document.",
       });
     }
-  }, [args.documentId, args.kind, args.surface, dispatch, emptyMarkdownFallback, storage,draftWriter,useProtectedLayoutStorage]);
+  }, [args.documentId, args.kind, args.surface, dispatch, emptyMarkdownFallback, storage,draftWriter,useProtectedLayoutStorage,readSnapshot]);
 
   useEffect(() => {
     void openFromSnapshot({ useInitialSnapshot: true });
@@ -527,7 +530,7 @@ export function useWorkspaceDocumentAuthoring(
   const resolveConflictRecovery = useCallback(async (review: WorkspaceConflictReview, choice: "local" | "saved") => {
     if (review.documentId !== args.documentId || review.fence !== conflictFence()) throw new Error("The copies changed. Reopen the comparison.");
     const generation = openGenerationRef.current;
-    const fresh = await getWorkspaceDocumentSnapshot(args.documentId);
+    const fresh = await readSnapshot(args.documentId);
     if (generation !== openGenerationRef.current || review.fence !== conflictFence()
       || JSON.stringify(fresh) !== JSON.stringify(snapshotRef.current)) {
       throw new Error("The saved version or browser draft changed. Check the saved version again and reopen the comparison.");
@@ -554,7 +557,7 @@ export function useWorkspaceDocumentAuthoring(
       phaseRef.current = replacement.dirty ? "ready_dirty" : "ready_clean";
       dispatch({ type: "OPEN_READY", dirty: replacement.dirty });
     });
-  }, [args.documentId, args.surface, args.kind, conflictFence, dispatch, emptyMarkdownFallback, storage,draftWriter]);
+  }, [args.documentId, args.surface, args.kind, conflictFence, dispatch, emptyMarkdownFallback, storage,draftWriter,readSnapshot]);
 
   const protectedConflictCopies = useMemo(() => {
     try { return storage.getItem(conflictCopiesKey(args.documentId)); } catch { return null; }
@@ -870,7 +873,7 @@ export function useWorkspaceDocumentAuthoring(
 
       dispatch({ type: "VERIFICATION_STARTED" });
       try {
-        const refreshed = await getWorkspaceDocumentSnapshot(args.documentId);
+        const refreshed = await readSnapshot(args.documentId);
         if (
           saveGeneration !== saveGenerationRef.current
           || verificationGeneration !== verificationGenerationRef.current
@@ -910,7 +913,7 @@ export function useWorkspaceDocumentAuthoring(
         message: saveError instanceof Error ? saveError.message : "Markdown save failed.",
       });
     }
-  }, [args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState]);
+  }, [args.documentId, args.kind, args.surface, dispatch, editor, localState, snapshot, storage,draftWriter,queueLocalState,readSnapshot]);
 
   const discardLocalDraft = useCallback(async () => {
     if (await openFromSnapshot({ clearLocalFirst: true }) && editor) releaseManualSave(editor);
@@ -1086,6 +1089,7 @@ export function useWorkspaceDocumentAuthoring(
     handleEditorUpdate,
     markDirty,
     saveMarkdown,
+    flushLocalDraft: () => draftWriter.drain(),
     reimportFromAuthoritativeMarkdown,
     reloadFromSnapshot,
     discardLocalDraft,

@@ -37,3 +37,6 @@
   block-size: 100%;
   object-fit: contain;
 }
+
+.document-window-editor .tiptap { min-block-size: 14rem; padding: .75rem; }
+.document-window-editor__actions { position: sticky; bottom: 0; display: flex; flex-wrap: wrap; gap: .5rem; padding: .65rem 0; background: var(--bg, #11151f); }

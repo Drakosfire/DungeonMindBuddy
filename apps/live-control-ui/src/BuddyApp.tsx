@@ -242,7 +242,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   }, [route, canOpenWorkspace, selectedWorld.kind, auth.status]);
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
-      sourceIdentity={auth.subject ?? ""} toolbar={toolbar}>
+      sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
       <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (selectedWorld.kind === "loading") {
@@ -267,7 +267,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   }
   if (auth.status === "authenticated" && selectedWorld.kind !== "managed" && !buildDraftWithoutWorld) {
     return <IsolatedEntry>
-      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} toolbar={toolbar}>
+      <DocumentReferenceProvider worldId={null} sourceIdentity={JSON.stringify([auth.subject, route])} toolbar={toolbar} editorAccount={auth.subject}>
       <AppChrome activeRoute={route} workspaceLayout="bounded">
         {isWorkspaceStartRoute(route) ? <WorkspaceStart route={route}>
           <WorldSelector inline creationPath="/build" />
