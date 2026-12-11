@@ -1,0 +1,124 @@
+from hashlib import sha256
+from types import SimpleNamespace
+
+import pytest
+from worldkeeper.application import contracts as wk
+
+from apps.live_control_server.integrations.dungeonmind.assertion_qualification import CURRENT_WORLD_BUILDING_V6_TARGET
+from apps.live_control_server.models.extract_promote import ExactRunReviewAssertion, ExactRunReviewEvidence
+from apps.live_control_server.services.automatic_markdown_evidence import (
+    exact_candidate_support, project_automatic_candidate_support,
+)
+from apps.live_control_server.services.automatic_markdown_identity import (
+    IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
+)
+from apps.live_control_server.services.automatic_markdown_relationships import automatic_relationship_operation
+from apps.live_control_server.services.extract_promote import ExtractPromoteError
+from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, EvidenceRef, SemanticState
+from graph_memory.source_span import build_source_span_index_for_text
+
+
+_DRAFT = SemanticState("worldbuilding_draft", "candidate", "source_evidence", "system_derived", "gm_private")
+
+
+def _assertion(quote, *, first=2, last=2):
+    return ExactRunReviewAssertion(
+        assertion_id="location", kind="object", label="Tideglass", summary="",
+        evidence=[ExactRunReviewEvidence(
+            source_artifact_id="artifact", source_span_ref_id="block", paragraph_text="",
+            start_line=first, end_line=last, anchor_quotes=[quote],
+        )],
+    )
+
+
+def test_support_binds_the_raw_utf8_bytes_in_the_cited_block():
+    first_line = "Élodie guards Tideglass.\r\n"
+    raw_quote = "Élodie guards Tideglass".encode()
+    source = (first_line + "  Élodie guards Tideglass.\r\n").encode()
+
+    span, = exact_candidate_support(source, _assertion("élodie guards tideglass"))
+
+    assert span.start_byte == len(first_line.encode()) + 2
+    assert source[span.start_byte:span.end_byte] == raw_quote
+    assert span.expected_slice_sha256 == sha256(raw_quote).hexdigest()
+
+
+@pytest.mark.parametrize("quote", ["Tideglass", "another place"])
+def test_support_rejects_repeated_or_absent_quotes_within_a_block(quote):
+    with pytest.raises(ValueError, match="one passage"):
+        exact_candidate_support(b"Heading\nTideglass faces Tideglass.\n", _assertion(quote))
+
+
+@pytest.mark.parametrize("evidence_artifact", ["artifact", "substituted-artifact"])
+def test_automatic_publication_verifies_reader_evidence_against_the_retained_artifact(evidence_artifact):
+    text = "# Tideglass\n\nTideglass is a lighthouse.\n"
+    source_bytes = text.encode()
+    index = build_source_span_index_for_text(
+        source_artifact_id="artifact", content_sha256=sha256(source_bytes).hexdigest(), text=text,
+    )
+    candidate = CandidateNode(
+        "tower", "Tideglass", "location", None, "major", _DRAFT,
+        (EvidenceRef(
+            "source", evidence_artifact, source_span_ref_id=index.spans[-1].source_span_id,
+            anchor_quotes=("Tideglass is a lighthouse",),
+        ),), "create", "high",
+    )
+    data = SimpleNamespace(
+        source_bytes=source_bytes, source_artifact=SimpleNamespace(source_artifact_id="artifact"), span_index=index,
+    )
+
+    if evidence_artifact == "artifact":
+        span, = project_automatic_candidate_support(data, candidate)
+        assert source_bytes[span.start_byte:span.end_byte] == b"Tideglass is a lighthouse"
+    else:
+        with pytest.raises(ExtractPromoteError, match="does not match"):
+            project_automatic_candidate_support(data, candidate)
+
+
+@pytest.mark.parametrize(("predicate", "subject", "object_", "error"), [
+    ("located_in", "keeper", "tower", None),
+    ("located_in", "tower", "keeper", "endpoint_kind_not_admitted"),
+    ("located_in", "keeper", "held", "relationship_endpoint_unavailable"),
+    ("made_up", "keeper", "tower", "unmapped_predicate"),
+])
+def test_relationship_uses_qualified_durable_endpoints(predicate, subject, object_, error):
+    edge = CandidateEdge(
+        "edge", subject, object_, "at the tower", predicate,
+        _DRAFT, (), "create", "high",
+    )
+    endpoints = {"keeper": ("durable-keeper", "character"), "tower": ("durable-tower", "location")}
+    metadata = wk.AudienceAssertionMetadata(
+        scope=(), visibility=wk.Visibility("labels_any", ("gm",)),
+        epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:fact", lifecycle="active",
+        evidence_ref_ids=("support",), temporal_scope=wk.TemporalScope(),
+    )
+
+    if error is None:
+        operation = automatic_relationship_operation(edge, endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET)
+        assert operation == wk.CreateRelationship(
+            "edge", wk.DurableObjectRef("durable-keeper"), "dnd5e:located_in", wk.DurableObjectRef("durable-tower"), metadata,
+        )
+    else:
+        with pytest.raises(ValueError, match=error):
+            automatic_relationship_operation(edge, endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET)
+
+
+@pytest.mark.parametrize(("explicit_id", "corroborated", "expected"), [
+    (None, frozenset(), IdentityDisposition("defer", "ambiguous_identity")),
+    ("foreign", frozenset(), IdentityDisposition("defer", "explicit_identity_unavailable")),
+    (None, frozenset({"foreign"}), IdentityDisposition("defer", "ambiguous_identity")),
+    ("world", frozenset({"local"}), IdentityDisposition("reuse", "explicit_identity", "world")),
+    (None, frozenset({"world"}), IdentityDisposition("reuse", "corroborated_identity", "world")),
+    (None, frozenset({"world", "local"}), IdentityDisposition("defer", "ambiguous_identity")),
+])
+def test_same_name_cannot_bridge_campaigns_and_corroboration_can_enrich_world_identity(explicit_id, corroborated, expected):
+    node = CandidateNode("node", "Élodie", "character", "Lighthouse keeper", "major", _DRAFT, (), "create", "high")
+    identities = (
+        PublicationIdentity("world", None, "character", ("Élodie",)),
+        PublicationIdentity("local", "local-campaign", "character", ("élodie",)),
+        PublicationIdentity("foreign", "foreign-campaign", "character", ("Élodie",), ("Lighthouse keeper",)),
+    )
+
+    assert resolve_automatic_identity(
+        node, identities, campaign_id="local-campaign", explicit_id=explicit_id, corroborated_ids=corroborated,
+    ) == expected
