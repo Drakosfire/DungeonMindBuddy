@@ -1967,7 +1967,8 @@ def main(argv=None):
         "capture-context-cohort", "capture-cohort", "writer-prepare", "writer-capture", "context-tasting", "trace-report"))
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--output", required=True)
-    parser.add_argument("--workers", type=int, default=2)
+    parser.add_argument("--workers", type=int,
+                        help="Cohort workers (default: 1 for Right Action, 2 otherwise)")
     parser.add_argument("--live-plan", action="store_true", help="Capture ordinary Plan delivery with an editor placement")
     parser.add_argument("--live-build", action="store_true", help="Forward a validated Build editor request to ordinary Buddy")
     parser.add_argument("--build-fixture", action="store_true", help="Capture a Build editor selection before model dispatch")
@@ -2042,7 +2043,8 @@ def main(argv=None):
         from .right_action_capture import capture_right_action
 
         capture_right_action(args.manifest, args.output, case_id=args.case, tier=args.tier, surface=args.surface,
-                             project_core_inventory=args.core_inventory != "client")
+                             project_core_inventory=args.core_inventory != "client",
+                             workers=1 if args.workers is None else args.workers)
     elif args.mode == "capture":
         options = {"browser_case": args.case, "build_fixture": True, "live_build": args.live_build} if args.build_fixture else {}
         if args.live_plan:
@@ -2056,7 +2058,7 @@ def main(argv=None):
                 detailed_trace=args.detailed_trace, **options)
     elif args.mode in {"capture-context-cohort", "capture-cohort"}:
         from .cohort_capture import capture_cohort
-        capture_cohort(args.manifest, args.output, workers=args.workers,
+        capture_cohort(args.manifest, args.output, workers=2 if args.workers is None else args.workers,
                        browser=browser_cohort, detailed_trace=args.detailed_trace, clone_app=args.clone_app,
                        context_only=args.mode == "capture-context-cohort")
     elif args.mode == "writer-prepare":

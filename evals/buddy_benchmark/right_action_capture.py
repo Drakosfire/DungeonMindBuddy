@@ -115,10 +115,13 @@ def preflight(jobs):
     return policy["providerRoles"]
 
 
-def capture_right_action(path, output, *, case_id=None, tier=None, surface=None, project_core_inventory=True):
+def capture_right_action(path, output, *, case_id=None, tier=None, surface=None, project_core_inventory=True,
+                         workers=1):
     from .cohort_capture import APP_DSN, _capture_member
     from .right_action_smoke import classify_smoke, provider_receipt
 
+    if type(workers) is not int or workers not in {1, 2}:
+        raise ValueError("Mounted Right Action supports one or two workers")
     output = Path(output).resolve()
     output.mkdir(mode=0o700, parents=True, exist_ok=False)
     try:
@@ -131,9 +134,32 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
     outcomes = [{"id": case, "variant": variant, "status": "not_started",
                  "capture_manifest": {"path": str(manifest), "sha256": digest}}
                 for case, variant, _, manifest, digest in jobs]
-    assessments = []
+    def collect(job, outcome, target, capture_path, future=None):
+        case, variant, kind, _, _ = job
+        outcome["status"] = "interrupted"
+        try:
+            if future is not None:
+                future.result()
+            routes, _, _ = provider_receipt(capture_path / case, roles)
+            outcome["routes"] = routes
+            if any(row["status"] in {"provider_failure", "invalid_output", "route_denied"}
+                   for row in routes.values()):
+                raise RuntimeError("Mounted member provider route failed")
+            assessment = retain_member_assessment(capture_path / case, case, kind, variant)
+            outcome.update(status="captured", assessment=assessment)
+        except Exception as error:
+            if "routes" not in outcome:
+                try:
+                    outcome["routes"], _, _ = provider_receipt(capture_path / case, roles)
+                except (OSError, ValueError, KeyError, TypeError):
+                    outcome["route_evidence"] = "unverified"
+            outcome.update(status="capture_failed", error_type=type(error).__name__)
+            raise RuntimeError(f"Mounted member {case}/{variant} did not yield complete capture evidence") from error
+        finally:
+            immutable_save(target, "outcome", outcome)
+
     try:
-        with ProcessPoolExecutor(max_workers=1, max_tasks_per_child=1,
+        with ProcessPoolExecutor(max_workers=workers, max_tasks_per_child=1,
                                  mp_context=multiprocessing.get_context("spawn")) as executor:
             smoke_path = output / "smoke-capture"
             smoke_case, _, _, smoke_manifest, smoke_digest = smoke_job
@@ -158,44 +184,45 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None,
             if receipt["status"] != "passed":
                 raise RuntimeError(f"Mounted provider smoke failed: {receipt['status']}")
 
+            pending = []
             for job, outcome in zip(jobs, outcomes, strict=True):
-                case, variant, kind, manifest, digest = job
+                case, variant, _, _, _ = job
                 target = output / "members" / f"{case}-{variant}"
-                outcome["status"] = "interrupted"
-                capture_path = target
-                try:
-                    if job == smoke_job:
-                        capture_path = smoke_path
-                        outcome["reused_smoke"] = True
-                    else:
-                        executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
-                                        browser_case=case, context_only=False, driver="live_build",
-                                        dedicated_app=True, project_core_inventory=project_core_inventory).result()
-                    routes, _, _ = provider_receipt(capture_path / case, roles)
-                    outcome["routes"] = routes
-                    if any(row["status"] in {"provider_failure", "invalid_output", "route_denied"}
-                           for row in routes.values()):
-                        raise RuntimeError("Mounted member provider route failed")
-                    assessment = retain_member_assessment(capture_path / case, case, kind, variant)
-                    assessments.append(assessment)
-                    outcome["status"] = "captured"
-                    outcome["assessment"] = assessment
-                except Exception as error:
-                    if "routes" not in outcome:
-                        try:
-                            outcome["routes"], _, _ = provider_receipt(capture_path / case, roles)
-                        except (OSError, ValueError, KeyError, TypeError):
-                            outcome["route_evidence"] = "unverified"
-                    outcome.update(status="capture_failed", error_type=type(error).__name__)
-                    raise RuntimeError(f"Mounted member {case}/{variant} did not yield complete capture evidence") from error
-                finally:
-                    immutable_save(target, "outcome", outcome)
+                if job == smoke_job:
+                    outcome["reused_smoke"] = True
+                    collect(job, outcome, target, smoke_path)
+                else:
+                    pending.append((job, outcome, target))
+
+            for start in range(0, len(pending), workers):
+                submitted = []
+                errors = []
+                for job, outcome, target in pending[start:start + workers]:
+                    case, variant, _, manifest, digest = job
+                    try:
+                        future = executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
+                                                 browser_case=case, context_only=False, driver="live_build",
+                                                 dedicated_app=True, project_core_inventory=project_core_inventory)
+                    except Exception as error:
+                        outcome.update(status="submission_failed", error_type=type(error).__name__)
+                        immutable_save(target, "outcome", outcome)
+                        errors.append(error)
+                        break
+                    outcome["status"] = "interrupted"
+                    submitted.append((job, outcome, target, future))
+                for job, outcome, target, future in submitted:
+                    try:
+                        collect(job, outcome, target, target, future)
+                    except Exception as error:
+                        errors.append(error)
+                if errors:
+                    raise errors[0]
     finally:
         immutable_save(output, "members", {"core_inventory": "postgres" if project_core_inventory else "client",
-                                            "cases": outcomes})
+                                            "workers": workers, "cases": outcomes})
         immutable_save(output, "coverage-manifest", {
             "schema": "dmb_right_action_coverage_v1", "matrix": matrix, "cases": registrations,
-            "assessments": assessments,
+            "assessments": [outcome["assessment"] for outcome in outcomes if "assessment" in outcome],
         })
 
 

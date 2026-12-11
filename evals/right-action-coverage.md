@@ -143,3 +143,9 @@ routing keys. It compares the same before and after inventories against
 the pinned fixture. For a timing control, use `--core-inventory client` to
 read the full rows and hash them on the client. The selected implementation
 is recorded in `members.json`.
+
+Right Action capture defaults to one worker. Use `--workers 2` for bounded
+overlap of independent captures. Both modes wait for the authenticated
+smoke first. A case keeps its own App clone. When a submitted batch fails,
+the runner retains the other submitted results and leaves later batches
+unstarted. The selected worker count is recorded in `members.json`.

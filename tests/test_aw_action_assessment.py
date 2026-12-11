@@ -665,3 +665,58 @@ def test_projected_inventory_preserves_hash_and_routing_keys():
     projected = row_inventory("unused", readonly=readonly, project_in_database=True)
     assert paths == ["client", "postgres"]
     assert client == projected == {"agent.turn": [{"sha256": digest, "keys": {"world_id": "Élder", "turn_id": None}}]}
+
+
+def test_right_action_two_workers_retain_active_peer_and_stop_later_batch(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    import json
+    import pytest
+    from evals.buddy_benchmark import cohort_capture, right_action_capture, right_action_smoke
+
+    def job(case, variant="primary"):
+        return (case, variant, "clarification", tmp_path / f"{case}-{variant}.json", "pin")
+
+    smoke, failed, peer, later = [
+        job("CLARIFY-1"), job("CLARIFY-2"), job("PAGE-EDIT-3"), job("PAGE-EDIT-3", "stale_target"),
+    ]
+    monkeypatch.setattr(right_action_capture, "selected_members",
+                        lambda *_, **__: ({}, [smoke, failed, peer, later], [], smoke))
+    monkeypatch.setattr(right_action_capture, "preflight", lambda _: {})
+    monkeypatch.setattr(right_action_smoke, "classify_smoke", lambda *_: {"status": "passed"})
+    monkeypatch.setattr(right_action_smoke, "provider_receipt", lambda *_: ({}, {}, {}))
+    monkeypatch.setattr(right_action_capture, "retain_member_assessment",
+                        lambda _, case, *_args: {"path": case})
+    monkeypatch.setenv(cohort_capture.APP_DSN, "fixture")
+    events = []
+
+    class Future:
+        def __init__(self, manifest):
+            self.manifest = manifest
+
+        def result(self):
+            events.append(("result", self.manifest))
+            if self.manifest == failed[3]:
+                raise ValueError("Injected failed member")
+
+    class Executor:
+        def submit(self, _worker, manifest, *_args, **_kwargs):
+            events.append(("submit", manifest))
+            return Future(manifest)
+
+    def executor(**options):
+        assert options["max_workers"] == 2
+        return nullcontext(Executor())
+
+    monkeypatch.setattr(right_action_capture, "ProcessPoolExecutor", executor)
+    output = tmp_path / "output"
+    with pytest.raises(RuntimeError, match="CLARIFY-2/primary"):
+        right_action_capture.capture_right_action(tmp_path / "execution.json", output, workers=2)
+    assert events == [
+        ("submit", smoke[3]), ("result", smoke[3]),
+        ("submit", failed[3]), ("submit", peer[3]),
+        ("result", failed[3]), ("result", peer[3]),
+    ]
+    manifest = json.loads((output / "coverage-manifest.json").read_bytes())
+    assert manifest["assessments"] == [{"path": "CLARIFY-1"}, {"path": "PAGE-EDIT-3"}]
+    members = json.loads((output / "members.json").read_bytes())
+    assert [row["status"] for row in members["cases"]] == ["captured", "capture_failed", "captured", "not_started"]
