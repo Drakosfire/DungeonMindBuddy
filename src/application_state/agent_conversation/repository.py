@@ -1364,6 +1364,11 @@ def lock_turn(conn: psycopg.Connection, world_id: str, turn_id: UUID) -> TurnRea
                 (world_id, turn_id),
             )
             row["graph_context_execution"] = cur.fetchone()["execution"]
+        if row is not None and row["status"] == "completed" and row["graph_write_root_turn_id"] is not None:
+            # A completion that held this lock may have saved its receipt
+            # after the lock waiter's original statement snapshot.
+            cur.execute("SELECT receipt FROM agent.turn_graph_write WHERE turn_id = %s", (turn_id,))
+            row["graph_write_receipt"] = cur.fetchone()["receipt"]
     return None if row is None else _turn_from_row(conn, row)
 
 
