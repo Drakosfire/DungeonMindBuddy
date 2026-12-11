@@ -36,9 +36,12 @@ export function SavedMediaImage({ assetId, alt, width = 100, collapsed = false }
         aria-expanded={!isCollapsed} onClick={() => setCollapsed(value => !value)}>
         {isCollapsed ? "Expand" : "Collapse"}
       </button>
-      {inspect && url && !isCollapsed && <button type="button"
+      {inspect && !isCollapsed && <button type="button"
         aria-label={`Inspect image: ${alt || "Image"}`}
-        onClick={event => inspect({ src: url, alt, assetId }, event.currentTarget)}>↗</button>}
+        disabled={!url}
+        onClick={event => {
+          if (url) inspect({ src: url, alt, assetId }, event.currentTarget);
+        }}>↗</button>}
     </span>
     <span className="document-media-image__body" hidden={isCollapsed}>
       {image.url ? <img src={image.url} alt={alt} draggable={false} loading="lazy" onError={image.onError} />
