@@ -204,3 +204,15 @@ Both repeat Core spans were below the previous 905–1,113 ms range. The first C
 | Phone, after (reload) | 3,536 ms | 99 | 25,612 B |
 
 The direct read count and bytes identify the removed operation. These are individual observations across release and cache states. After a phone World switch, the other World’s picker was ready in 533 ms and the old card was absent. A same-World picker change opened the second Plan, but Back restored the first Plan URL while keeping the second Plan visible. Forward reopened the second Plan and reissued its snapshot. Correct Prep history before closing the navigation acceptance criterion.
+
+### Production saved Prep browser history
+
+[Exact saved Plan history](https://github.com/Drakosfire/DungeonMindBuddy/pull/6461) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48702898780/attempts/2). In the signed-in Elderwyld browser, choosing a second saved Plan, Back, and Forward displayed the exact destination at 1280 and 390 × 844. Each transition completed one document snapshot. Snapshot response sizes were 24,115 B and 9,662 B for the two Plans. The preceding Plan was absent after the desktop Back and Forward checks.
+
+| Transition | Desktop elapsed to observation | Phone elapsed to observation |
+| --- | ---: | ---: |
+| Choose the second Plan | 350 ms | 441 ms |
+| Back to the first Plan | 378 ms | 495 ms |
+| Forward to the second Plan | 1,043 ms | 837 ms |
+
+The table subtracts consecutive ready-state shortcut timestamps in the same browser document and includes interaction overhead. Before the change, the Back path restored the URL without restoring the card. Automated coverage also checks an inferred World, Back from New Plan, and rollback of a multi-entry jump when a layout draft is protected. Forward into a selector-less New Plan remains a separate draft-history issue. The current World recovery slot tracks the latest draft, so that path needs a way to distinguish the blank entry from a latest-saved resume.
