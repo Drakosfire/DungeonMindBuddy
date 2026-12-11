@@ -2,7 +2,7 @@ import {createPortal} from "react-dom";
 import {useEffect,useState,useSyncExternalStore} from 'react';
 import {openSavedConversationVariant,saveConversationVariantPortrait,type VariantPortraitSave} from '../api/conversationDraftApi';
 import type {MechanicsLocatorV1} from '../api/types';
-import {getThreatDraft,openSavedMechanicsVersion} from '../api/liveApi';
+import {openSavedMechanicsVersion} from '../api/liveApi';
 import {AppChrome} from '../chrome/AppChrome';
 import {getAppLocationSnapshot,interceptPrimaryNavigationClick,navigatePrimaryAppHref,subscribeAppLocation} from '../chrome/appNavigation';
 import {DeferredMediaImageWizard} from '../media/DeferredMediaImageWizard';
@@ -13,36 +13,19 @@ import type {OpenSavedMechanicsVersion} from './revision/savedMechanicsRevisionT
 import {StatblockRenderer} from './render/StatblockRenderer';
 import {savedConversationVariantHref,readSavedConversationVariantTarget,readSavedStatblockTarget,type SavedConversationVariantTarget,type SavedStatblockTarget} from './savedStatblockLocation';
 import './StatblockPage.css';
-import type {ThreatDraftV2} from '../api/types';
 import {NativeThreatCreationPanel} from './NativeThreatCreationPanel';
 import {WorldMechanicsAssociationPanel} from './WorldMechanicsAssociationPanel';
 import {SavedStatblockButton} from './SavedStatblockSession';
 
 function SavedCreatureReview({target,packet}:{target:SavedStatblockTarget;packet:OpenSavedMechanicsVersion}) {
- const [draft,setDraft]=useState<ThreatDraftV2>();
- const [busy,setBusy]=useState(false);
- const [error,setError]=useState('');
- async function loadDraft() {
-  setBusy(true);setError('');
-  try {
-   const result=await getThreatDraft(target.draftId);
-   if(result.schema!=='dmb_threat_draft_v2'||result.world_id!==target.worldId
-    ||result.draft_id!==target.draftId||result.workflow_state!=='mechanics_saved'
-    ||packet.world_id!==target.worldId||packet.draft_id!==target.draftId
-    ||packet.locator.revision_id!==target.revisionId) {
-    throw new Error('The saved statblock and creature draft no longer match.');
-   }
-   setDraft(result);
-  } catch(error) {
-   setError(error instanceof Error?error.message:'The creature draft is unavailable.');
-  } finally {
-   setBusy(false);
-  }
- }
- return draft?<NativeThreatCreationPanel draft={draft} mechanics={packet.locator}/>:<>
-  <button type="button" disabled={busy} onClick={()=>void loadDraft()}>Open creature review</button>
-  {error&&<p role="alert">{error}</p>}
- </>;
+ const [open,setOpen]=useState(false);
+ const version=packet.creature_review_draft_version;
+ if(typeof version!=='number'||!Number.isSafeInteger(version)||version<1
+  ||packet.world_id!==target.worldId||packet.draft_id!==target.draftId
+  ||packet.locator.revision_id!==target.revisionId) return null;
+ return open?<NativeThreatCreationPanel
+  draft={{world_id:packet.world_id,draft_id:packet.draft_id,version}} mechanics={packet.locator}/>
+  :<button type="button" onClick={()=>setOpen(true)}>Open creature review</button>;
 }
 
 /** One exact native read. It never consults the Workbench's selected-version hint. */

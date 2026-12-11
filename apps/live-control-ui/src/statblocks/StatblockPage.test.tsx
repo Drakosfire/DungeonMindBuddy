@@ -6,7 +6,11 @@ import fixture from '../../../../tests/fixtures/statblocks/v1/exact-revision-res
 import type {OpenSavedMechanicsVersion} from './revision/savedMechanicsRevisionTypes';
 import {SavedStatblockFullView,StatblockPage} from './StatblockPage';
 import {useSelectedWorld} from '../selectedWorld/SelectedWorldContext';
-vi.mock('../api/liveApi',()=>({getThreatDraft:vi.fn(),openSavedMechanicsVersion:vi.fn(),listSavedMechanicsVersions:vi.fn(),saveMechanicsRevision:vi.fn()}));
+vi.mock('../api/liveApi',async original=>({
+ LiveApiError:(await original<typeof import('../api/liveApi')>()).LiveApiError,
+ getThreatDraft:vi.fn(),prepareNativeThreat:vi.fn(),openSavedMechanicsVersion:vi.fn(),
+ listSavedMechanicsVersions:vi.fn(),saveMechanicsRevision:vi.fn(),
+}));
 vi.mock('../api/conversationDraftApi',()=>({openSavedConversationVariant:vi.fn(),saveConversationVariantPortrait:vi.fn()}));
 vi.mock('../media/DeferredMediaImageWizard',()=>({DeferredMediaImageWizard:({onChoose}:{
  onChoose:(image:{asset_id:string},result:undefined,placement:{signal:AbortSignal})=>void;
@@ -48,21 +52,26 @@ it.each(['/statblock?world=foreign&draft=d&revision=r','/statblock?world=test-wo
   expect(variantApi.openSavedConversationVariant).not.toHaveBeenCalled();
  });
 
-it.each([true,false])('opens creature review for a saved revision on the matching World draft (%s)',async matches=>{
- const current=packet();
- vi.mocked(api.getThreatDraft).mockResolvedValue({
-  schema:'dmb_threat_draft_v2',world_id:matches?target.worldId:'foreign',draft_id:target.draftId,version:2,
-  workflow_state:'mechanics_saved',accepted_mechanics_ref:{
-   ...current.locator,revision_id:'rev_original',
-  },
- } as Awaited<ReturnType<typeof api.getThreatDraft>>);
+it('opens creature review from the admitted revision without reading the draft again',async()=>{
+ const current={...packet(),creature_review_draft_version:2};
+ vi.mocked(api.openSavedMechanicsVersion).mockResolvedValueOnce(current);
+ vi.mocked(api.prepareNativeThreat).mockRejectedValueOnce(new Error('The creature draft changed; reopen it'));
  render(<SavedStatblockFullView target={target}/>);
  const open=await screen.findByRole('button',{name:'Open creature review'});
- expect(api.getThreatDraft).not.toHaveBeenCalled();
  fireEvent.click(open);
- if(matches) expect(await screen.findByRole('button',{name:'Review creature creation'})).toBeInTheDocument();
- else expect(await screen.findByRole('alert')).toHaveTextContent('The saved statblock and creature draft no longer match');
- expect(api.getThreatDraft).toHaveBeenCalledExactlyOnceWith(target.draftId);
+ expect(api.getThreatDraft).not.toHaveBeenCalled();
+ expect(api.prepareNativeThreat).not.toHaveBeenCalled();
+ fireEvent.click(await screen.findByRole('button',{name:'Review creature creation'}));
+ expect(api.prepareNativeThreat).toHaveBeenCalledExactlyOnceWith(target.draftId,target.worldId,2,undefined,current.locator);
+ expect(await screen.findByRole('alert')).toHaveTextContent('The creature draft changed; reopen it');
+ expect(screen.getByRole('heading',{name:fixture.definition.identity.name})).toBeVisible();
+});
+
+it.each([{world_id:'foreign'}, {creature_review_draft_version:0}])('withholds creature review for an ineligible receipt %o',async fields=>{
+ vi.mocked(api.openSavedMechanicsVersion).mockResolvedValueOnce({...packet(),creature_review_draft_version:2,...fields});
+ render(<SavedStatblockFullView target={target}/>);
+ await screen.findByRole('heading',{name:fixture.definition.identity.name});
+ expect(screen.queryByRole('button',{name:'Open creature review'})).not.toBeInTheDocument();
 });
 
 it('places the retained PDF portrait inside the left column of the saved statblock', async () => {

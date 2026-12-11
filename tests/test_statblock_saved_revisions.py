@@ -1,5 +1,6 @@
 """Manual Save through real HTTP, acceptance journal and APP; synthetic DMS IO."""
 from copy import deepcopy
+from types import SimpleNamespace
 from uuid import uuid4
 import pytest
 from tests.test_world_mechanics_associations import prepared
@@ -48,6 +49,23 @@ def revision_case(prepared,monkeypatch):
     return p
 
 
+@pytest.mark.parametrize("kind", ["creature", "hazard"])
+def test_exact_packet_exposes_review_version_only_for_creatures(monkeypatch, kind):
+    locator = SimpleNamespace(model_dump=lambda **_: {"revision_id": "exact"})
+    draft = SimpleNamespace(draft_id="draft", threat_kind=kind, version=12)
+    client = object()
+    selected = []
+    def select(root, world_id, draft_id, revision_id):
+        selected.append((world_id, draft_id, revision_id))
+        return draft, locator, None, locator
+
+    monkeypatch.setattr(service, "_selected", select)
+    monkeypatch.setattr(service, "_exact", lambda *_: SimpleNamespace(model_dump=lambda **_: {}))
+    packet = service.open_version(None, world_id="owned", draft_id="draft", revision_id="exact", client=client)
+    assert selected == [("owned", "draft", "exact")]
+    assert packet.get("creature_review_draft_version") == (12 if kind == "creature" else None)
+
+
 def test_manual_success_exact_replay_history_old_new_and_original_unchanged(revision_case):
     p=revision_case;before=get_threat_draft(p.root,p.draft.draft_id)
     response=p.client.post(p.url,json=p.request);assert response.status_code==200,response.text
@@ -59,6 +77,7 @@ def test_manual_success_exact_replay_history_old_new_and_original_unchanged(revi
         opened=p.client.get(p.url+'/'+locator['revision_id'],params={'world_id':'elderwyld'})
         assert opened.status_code==200,opened.text
         assert opened.json()['locator']==locator
+        assert opened.json()['creature_review_draft_version']==before.version
     assert get_threat_draft(p.root,p.draft.draft_id)==before
 
 

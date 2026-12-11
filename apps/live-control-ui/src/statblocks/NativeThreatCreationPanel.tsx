@@ -5,7 +5,7 @@ import {prepareNativeThreat,confirmNativeThreat,getNativeThreat,LiveApiError} fr
 import {verifyNativeThreatReply,type PreparedNativeThreat,type PublishedNativeThreat} from '../api/nativeThreatCreation';
 import type {ThreatDraftV2} from '../api/types';
 
-type Props = {draft: ThreatDraftV2; mechanics?: SavedMechanicsLocator};
+type Props = {draft: Pick<ThreatDraftV2, "world_id" | "draft_id" | "version">; mechanics?: SavedMechanicsLocator};
 
 export function NativeThreatCreationPanel({draft, mechanics}:Props) {
   return <Creation key={JSON.stringify([draft.world_id,draft.draft_id,mechanics?.revision_id])} draft={draft} mechanics={mechanics}/>;
