@@ -324,3 +324,20 @@ A controlled in-memory probe on Core `1854809e4040` used the native Graph test f
 A separate seven-per-arm experiment deferring immutable map hashes moved the median from 473.5 to 454.6 ms, with overlapping ranges and equal listing digests. Prioritize the overview-specific read over a global map-hashing change. This is an in-process prototype using a fixture that fell back to the canonical decoder. It does not exercise PostgreSQL revision verification, many-source provenance, relationship or alias-heavy revisions, or changes to binding and ownership while a response is in flight. No runtime path changed.
 
 The next Core slice should expose a read-only, exact-revision overview input that reuses the existing verified revision decoder and structural checks. Keep it separate from the full parsed cache so existing Graph inspection, search, authoring, and citation readers still receive their indexes and digests. Before adopting it in Buddy, check exact projection parity for both native schemas with aliases and relationships, diverse admitted source records, withdrawn or invisible evidence, and corrupt rows or changed bindings. Then compare the PostgreSQL path and signed-in first paint against the existing trace. [Core's prebuilt index draft](https://github.com/Drakosfire/DungeonMind/pull/278) remains relevant background and has a different scope.
+
+### Production facts-only Graph overview
+
+[Core's verified overview reader](https://github.com/Drakosfire/DungeonMind/pull/334) and [Buddy adoption](https://github.com/Drakosfire/DungeonMindBuddy/pull/6481) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48716611552). Overview startup now builds the complete listing from verified immutable facts. It skips structural and search index construction for this read. The request still verifies the exact revision, reads current source authority, evaluates admission, and checks World access and binding before disclosing the result. Search and detail workflows retain their existing indexed readers where required.
+
+The signed-in Elderwyld projection contained 3,012 objects. All timings deferred background warming. The cold comparison is one observed parsed-cache miss per release, timed after activation. Browser timings are from navigation to the first overview paint opportunity.
+
+| Sample | Revision fetch and verification | Parsed materialization | Entity listing | Overview paint opportunity |
+| --- | ---: | ---: | ---: | ---: |
+| Prior release, first cold desktop read | 1,753 ms | 2,459 ms | 455 ms | 8,193 ms |
+| Facts-only release, first cold desktop read | 1,279 ms | 880 ms | 468 ms | 5,505 ms |
+| Facts-only release, desktop reload | 586 ms | Cache hit | 745 ms | 5,543 ms |
+| Facts-only release, 390 × 844 reload | 351 ms | Cache hit | 401 ms | 2,631 ms |
+
+Two immediate pre-release desktop reloads of the indexed version reached overview paint in 3,050 and 4,584 ms. The single post-release desktop reload was slower than both. The cold trace showed 64% less materialization time, while differences in server load and revision-read time prevent attributing the entire paint difference to this change. The phone projection still transferred 728,285 B. At 390 × 844, Find located Bonogo and Enter opened his node details. Switching to Sizzek replaced the World graph, Back restored Elderwyld, and Home → Graph returned to the same World on desktop.
+
+The implemented paths also matched exactly on a local synthetic fixture with 3,000 objects, 6,000 assertions and two evidence spans from one source. Seven alternating cold samples per arm measured context, entity listing, and projection together at 547 ms median indexed and 448 ms facts-only. Core's disposable PostgreSQL tests reopened source authority on an overview cache hit and denied a changed primary fingerprint. Both schema forms and admission denials passed focused parity checks. The next cold-start bottleneck in the deployed sample was the 1.28 s verified revision fetch; keep that verification intact while testing any further reduction.
