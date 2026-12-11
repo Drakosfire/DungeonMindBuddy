@@ -1793,8 +1793,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           <>
             <label htmlFor="native-demo-connected-name">New object name</label>
             <input id="native-demo-connected-name" value={draft.objectName} required
-              disabled={Boolean(pendingOperation)} maxLength={256}
+              disabled={Boolean(pendingOperation)} maxLength={120}
               onChange={(event) => updateDraft({ objectName: event.target.value })} />
+            {nameExceedsByteLimit ? <p role="alert">Names must use {MAX_NATIVE_NAME_UTF8_BYTES} UTF-8 bytes or fewer.</p> : null}
             <label htmlFor="native-demo-connected-kind">New object type</label>
             <select id="native-demo-connected-kind" value={draft.objectKind}
               disabled={Boolean(pendingOperation)}
@@ -1852,7 +1853,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           ? allowedPredicates.length ? "Only labels approved by the selected World can be used." : "No approved relationship labels are available for this World."
           : allowsCustomPredicates ? "Choose a registered label or enter a plain lowercase custom label; DungeonMind stores custom labels in the approved namespace."
             : "Use lowercase letters, numbers, dots, underscores, and hyphens only."}</p>
-        <button className="native-demo-button native-demo-button--gold" type="submit" disabled={!canConnectGraph(graph) || graph.nodes.length < 1 || Boolean(pendingOperation) || pendingStatus === "not_sent"}>
+        <button className="native-demo-button native-demo-button--gold" type="submit" disabled={!canConnectGraph(graph) || graph.nodes.length < 1 || Boolean(newObjectEnd && nameExceedsByteLimit) || Boolean(pendingOperation) || pendingStatus === "not_sent"}>
           {pendingOperation ? "Review is in progress" : newObjectEnd ? "Prepare object and connection" : "Prepare connection"}
         </button>
       </form>

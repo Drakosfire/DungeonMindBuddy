@@ -1398,12 +1398,16 @@ describe("NativeGraphDemo", () => {
   it.each(["source", "target"] as const)("prepares one managed write with a new %s", async (end) => {
     const user = userEvent.setup();
     const api = makeApi();
-    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    const view = render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
 
     await user.selectOptions(await screen.findByLabelText("Objects"), end);
     await user.type(screen.getByLabelText("New object name"), "New Witness");
     await user.selectOptions(screen.getByLabelText(end === "source" ? "To" : "From"), "entity:inn");
     await user.type(screen.getByLabelText("Relationship"), "located_in");
+    view.unmount();
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    expect(await screen.findByLabelText("New object name")).toHaveValue("New Witness");
+    expect(screen.getByLabelText("New object name")).toHaveAttribute("maxlength", "120");
     await user.click(screen.getByRole("button", { name: "Prepare object and connection" }));
 
     expect(api.prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
