@@ -54,6 +54,7 @@ const CUSTOM_PREDICATE_OPTION = "__custom_predicate__";
 const OBJECT_KINDS: readonly NativeObjectKind[] = ["person", "location", "event"];
 
 interface DemoFormDraft {
+  readonly newObjectEnd?: "" | "source" | "target";
   readonly objectName: string;
   readonly objectKind: NativeObjectKind;
   readonly sourceId: string;
@@ -125,6 +126,12 @@ function parsePending(value: unknown): PendingNativeOperation | null {
   }
   if (candidate.kind === "connect" && typeof candidate.source_id === "string" && typeof candidate.target_id === "string"
     && typeof candidate.predicate === "string") return candidate as unknown as PendingNativeOperation;
+  if (candidate.kind === "create_and_connect" && typeof candidate.name === "string"
+    && (candidate.object_kind === "person" || candidate.object_kind === "location")
+    && typeof candidate.existing_id === "string" && typeof candidate.predicate === "string"
+    && (candidate.new_object_end === "source" || candidate.new_object_end === "target")) {
+    return candidate as unknown as PendingNativeOperation;
+  }
   return null;
 }
 
@@ -160,6 +167,7 @@ function parseStoredDraft(value: unknown, worldId: string): StoredDraftEnvelope 
     version: STORAGE_VERSION,
     world_id: worldId,
     draft: {
+      newObjectEnd: draft.newObjectEnd === "source" || draft.newObjectEnd === "target" ? draft.newObjectEnd : "",
       objectName: draft.objectName.slice(0, 120),
       objectKind: draft.objectKind,
       sourceId: draft.sourceId,
@@ -323,6 +331,7 @@ function isPredicateAllowed(graph: NativeGraph, predicate: string): boolean {
 }
 
 function operationName(operation: PendingNativeOperation): string {
+  if (operation.kind === "create_and_connect") return "Create and connect";
   return operation.kind === "create_object" ? `Create ${operation.object_kind}` : "Connect objects";
 }
 
@@ -523,6 +532,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   const [pendingStatus, setPendingStatus] = useState<PendingStatus>("none");
   const [pendingErrorCode, setPendingErrorCode] = useState<string | null>(null);
   const stalePrepareRejectionRef = useRef(false);
+  const newObjectEnd = mode === "managed" && graph?.capabilities.create ? draft.newObjectEnd ?? "" : "";
   const [customPredicateMode, setCustomPredicateMode] = useState(false);
   const [reviewSummary, setReviewSummary] = useState<string | null>(null);
   const [notice, setNotice] = useState<Notice | null>(null);
@@ -907,6 +917,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       && currentDraft.predicate.trim() === completedOperation.predicate) {
       currentDraft = { ...currentDraft, sourceId: "", targetId: "", predicate: "" };
     }
+    if (completedOperation?.kind === "create_and_connect"
+      && currentDraft.objectName.trim() === completedOperation.name
+      && currentDraft.newObjectEnd === completedOperation.new_object_end) {
+      currentDraft = { ...currentDraft, objectName: "", newObjectEnd: "" };
+    }
     if (currentGraph) {
       const cleared = safeWriteDraft(currentGraph.world_id, currentDraft, null, "prepare", placementBelongsToOperation ? null : savedPlacement, currentScopeId);
       setStorageWarning(!cleared || Boolean(placementNotice?.includes("could not save its requested canvas position")));
@@ -1164,9 +1179,29 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   async function submitConnect(event: FormEvent) {
     event.preventDefault();
     if (!graph || pendingRef.current || !canConnectGraph(graph)) return;
-    if (!nodesById.has(draft.sourceId) || !nodesById.has(draft.targetId)) return;
     const predicate = draft.predicate.trim();
     if (!predicate || !isPredicateAllowed(graph, predicate)) return;
+    if (mode === "managed" && newObjectEnd) {
+      const existingId = newObjectEnd === "source" ? draft.targetId : draft.sourceId;
+      const name = draft.objectName.trim();
+      const kind = draft.objectKind;
+      if (!nodesById.has(existingId) || !name || exceedsNativeNameByteLimit(name)
+        || !graph.capabilities.create || (kind !== "person" && kind !== "location")
+        || !isNativeKindSupported(graph, kind)) return;
+      if (embedded) setActivePanel(null);
+      await dispatchPrepare({
+        operation_id: crypto.randomUUID(),
+        expected_revision_id: graph.revision_id,
+        kind: "create_and_connect",
+        name,
+        object_kind: kind,
+        existing_id: existingId,
+        new_object_end: newObjectEnd,
+        predicate,
+      });
+      return;
+    }
+    if (!nodesById.has(draft.sourceId) || !nodesById.has(draft.targetId)) return;
     if (embedded) setActivePanel(null);
     await dispatchPrepare({
       operation_id: crypto.randomUUID(),
@@ -1527,7 +1562,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     if (!graph || pendingRef.current || !canConnectGraph(graph)
       || !nodesById.has(intent.sourceId)
       || !nodesById.has(intent.targetId)) return;
-    updateDraft({ sourceId: intent.sourceId, targetId: intent.targetId });
+    updateDraft({ sourceId: intent.sourceId, targetId: intent.targetId, newObjectEnd: "" });
     setChronology(null);
     setActivePanel("connect");
     setNotice({ kind: "info", text: "Add a relationship label, then review it with DungeonMind before confirming." });
@@ -1737,18 +1772,55 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           ? "Choose a registered label or enter a plain custom label. DungeonMind checks the current graph revision."
           : "Choose the source, destination, and predicate. DungeonMind checks the current graph revision."}</p>
       <form className="native-demo-form" onSubmit={(event) => void submitConnect(event)}>
+        {mode === "managed" && graph.capabilities.create ? (
+          <>
+            <label htmlFor="native-demo-connect-mode">Objects</label>
+            <select id="native-demo-connect-mode" value={newObjectEnd} disabled={Boolean(pendingOperation)}
+              onChange={(event) => {
+                const end = event.target.value;
+                updateDraft({
+                  newObjectEnd: end === "source" || end === "target" ? end : "",
+                  ...(draft.objectKind === "event" ? { objectKind: "person" } : {}),
+                });
+              }}>
+              <option value="">Connect existing objects</option>
+              <option value="source">Create the source object</option>
+              <option value="target">Create the destination object</option>
+            </select>
+          </>
+        ) : null}
+        {newObjectEnd ? (
+          <>
+            <label htmlFor="native-demo-connected-name">New object name</label>
+            <input id="native-demo-connected-name" value={draft.objectName} required
+              disabled={Boolean(pendingOperation)} maxLength={120}
+              onChange={(event) => updateDraft({ objectName: event.target.value })} />
+            {nameExceedsByteLimit ? <p role="alert">Names must use {MAX_NATIVE_NAME_UTF8_BYTES} UTF-8 bytes or fewer.</p> : null}
+            <label htmlFor="native-demo-connected-kind">New object type</label>
+            <select id="native-demo-connected-kind" value={draft.objectKind}
+              disabled={Boolean(pendingOperation)}
+              onChange={(event) => updateDraft({ objectKind: event.target.value === "location" ? "location" : "person" })}>
+              <option value="person" disabled={!isNativeKindSupported(graph, "person")}>Person</option>
+              <option value="location" disabled={!isNativeKindSupported(graph, "location")}>Location</option>
+            </select>
+          </>
+        ) : null}
+        {newObjectEnd !== "source" ? <>
         <label htmlFor="native-demo-source">From</label>
         <select id="native-demo-source" value={draft.sourceId} required disabled={Boolean(pendingOperation)}
           onChange={(event) => updateDraft({ sourceId: event.target.value })}>
           <option value="">Choose an object</option>
           {connectionOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </select>
+        </> : null}
+        {newObjectEnd !== "target" ? <>
         <label htmlFor="native-demo-target">To</label>
         <select id="native-demo-target" value={draft.targetId} required disabled={Boolean(pendingOperation)}
           onChange={(event) => updateDraft({ targetId: event.target.value })}>
           <option value="">Choose an object</option>
           {connectionOptions.map(({ id, label }) => <option key={id} value={id}>{label}</option>)}
         </select>
+        </> : null}
         <label htmlFor={showPredicateOptions ? "native-demo-predicate-choice" : "native-demo-predicate"}>Relationship</label>
         {showPredicateOptions ? (
           <select ref={connectPredicateSelectRef} id="native-demo-predicate-choice" name="predicate_choice" required
@@ -1781,8 +1853,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           ? allowedPredicates.length ? "Only labels approved by the selected World can be used." : "No approved relationship labels are available for this World."
           : allowsCustomPredicates ? "Choose a registered label or enter a plain lowercase custom label; DungeonMind stores custom labels in the approved namespace."
             : "Use lowercase letters, numbers, dots, underscores, and hyphens only."}</p>
-        <button className="native-demo-button native-demo-button--gold" type="submit" disabled={!canConnectGraph(graph) || graph.nodes.length < 1 || Boolean(pendingOperation) || pendingStatus === "not_sent"}>
-          {pendingOperation?.kind === "connect" ? "Review is in progress" : "Prepare connection"}
+        <button className="native-demo-button native-demo-button--gold" type="submit" disabled={!canConnectGraph(graph) || graph.nodes.length < 1 || Boolean(newObjectEnd && nameExceedsByteLimit) || Boolean(pendingOperation) || pendingStatus === "not_sent"}>
+          {pendingOperation ? "Review is in progress" : newObjectEnd ? "Prepare object and connection" : "Prepare connection"}
         </button>
       </form>
     </section>
