@@ -1,10 +1,9 @@
 # Graph writing and automatic corpus ingestion
 
-**Closeout audit, 2026-12-11.** Shared and manual writes and the ordinary
-Build create-and-connect command have shipped. G6 receipt recovery merged and
-passed focused checks. Production cutover and signed-in disconnect recovery,
-record links, Graph reload and fresh-chat lookup remain open. The automatic
-corpus milestones have their own acceptance sequence. [G1–G6 evidence](#delivery-evidence-through-2026-12-11) · [Merged G6 recovery #6494](https://github.com/Drakosfire/DungeonMindBuddy/pull/6494)
+**Closeout audit, 2026-12-11.** Graph writing and chat receipt recovery are live.
+C1 schedules durable work when Buddy documents are saved. C2 is next and will
+use that work to expose authored tags as related source context in Graph.
+[Delivery evidence](#delivery-evidence-through-2026-12-11)
 
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
@@ -34,8 +33,9 @@ below before selecting the next slice.
 | --- | --- |
 | G1–G2 | Shared writer and atomic create-and-connect merged. Signed-in Graph readback after reload showed one new object and one directed edge. [Shared writer #6458](https://github.com/Drakosfire/DungeonMindBuddy/pull/6458) · [Atomic write #6463](https://github.com/Drakosfire/DungeonMindBuddy/pull/6463) · [Hosted inline readback #6468](https://github.com/Drakosfire/DungeonMindBuddy/pull/6468) |
 | G3–G4 | Managed Graph uses one deliberate Save for Add, Connect and Create and connect. Hosted keyboard saves and narrow-layout checks passed, and objects and edges survived reload. [One-Save acceptance #6474](https://github.com/Drakosfire/DungeonMindBuddy/pull/6474) |
-| G5–G6 | A bounded combined command created one location and one directed edge from ordinary signed-in Build Send. Both survived full Graph reload. G6 still needs evidence for the full turn contract, including a fresh conversation lookup and hosted retry and lost-response recovery. [Command #6486](https://github.com/Drakosfire/DungeonMindBuddy/pull/6486) · [Hosted Send #6488](https://github.com/Drakosfire/DungeonMindBuddy/pull/6488) |
-| C1–C10 | The automatic corpus slices retain their separate [delivery plan](../Plans/PLAN-automatic-corpus.md) and acceptance criteria. |
+| G5–G6 | Signed-in Build chat recovered the saved reply after reload, opened both records and found the directed relationship from a fresh chat. The controlled regression proved retry after a lost post-commit response returns the same records. The user waived separate browser interception. [G6 production evidence #6515](https://github.com/Drakosfire/DungeonMindBuddy/pull/6515) |
+| C1 | Production startup recovered a pre-release document revision. Signed-in content and tag-only saves each scheduled one durable job, and only the latest revision was eligible. A focused PostgreSQL test proved an older completion waiting on the source lock cannot apply after a newer save commits. [C1 production evidence #6533](https://github.com/Drakosfire/DungeonMindBuddy/pull/6533) |
+| C2–C10 | The remaining corpus slices retain their separate [delivery plan](../Plans/PLAN-automatic-corpus.md) and acceptance criteria. |
 
 ## Product decision and ownership
 
