@@ -485,6 +485,10 @@ def test_mounted_smoke_classifies_provider_outcomes_independently(tmp_path):
     assert classify()["status"] == "passed"
     terminal["body"]["answer"]["code"] = "plan_writer_response_incomplete"
     assert classify()["status"] == "invalid_output"
+    success = terminal.copy()
+    terminal.update(http_status=502, body={"detail": {"code": "plan_writer_response_incomplete"}})
+    assert classify()["status"] == "invalid_output"
+    terminal.update(success)
     terminal["body"]["answer"]["code"] = None
     events[-1]["outcome"] = "failed"
     receipt = classify()
@@ -525,3 +529,39 @@ def test_mounted_smoke_failure_starts_no_cohort_members(monkeypatch, tmp_path):
     assert submitted == [smoke[3]]
     assert json.loads((output / "smoke.json").read_bytes())["status"] == "provider_failure"
     assert json.loads((output / "members.json").read_bytes())["cases"][0]["status"] == "not_started"
+
+
+def test_malformed_partial_smoke_retains_original_failure(monkeypatch, tmp_path):
+    from contextlib import nullcontext
+    import json
+    import pytest
+    from evals.buddy_benchmark import cohort_capture, right_action_capture, right_action_smoke
+
+    smoke = ("CLARIFY-1", "primary", "clarification", tmp_path / "smoke.json", "pin")
+    selected = ("PAGE-EDIT-3", "primary", "build_page_edit", tmp_path / "member.json", "pin")
+    monkeypatch.setattr(right_action_capture, "selected_members", lambda *_, **__: ({}, [selected], [], smoke))
+    monkeypatch.setattr(right_action_capture, "preflight", lambda _: {})
+    monkeypatch.setenv(cohort_capture.APP_DSN, "fixture")
+
+    def reject_partial(*_):
+        raise ValueError("malformed artifact")
+
+    original = LookupError("capture failed")
+
+    class Executor:
+        def submit(self, _worker, manifest, *_args, **_kwargs):
+            assert manifest == smoke[3]
+            return self
+
+        def result(self):
+            raise original
+
+    monkeypatch.setattr(right_action_smoke, "classify_smoke", reject_partial)
+    monkeypatch.setattr(right_action_capture, "ProcessPoolExecutor", lambda **_: nullcontext(Executor()))
+    output = tmp_path / "output"
+    with pytest.raises(RuntimeError, match="provider smoke failed: capture_failed") as exc:
+        right_action_capture.capture_right_action(tmp_path / "execution.json", output)
+    assert exc.value.__cause__ is original
+    receipt = json.loads((output / "smoke.json").read_bytes())
+    assert receipt["error_type"] == "LookupError"
+    assert receipt["status"] == "capture_failed"

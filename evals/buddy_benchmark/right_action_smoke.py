@@ -29,7 +29,12 @@ def provider_receipt(directory, roles):
     context = envelope.get("body", {}) if envelope.get("http_status") == 200 else {}
     attempts = context.get("attempts", [])
     terminal = files.get("answer-http", {})
-    answer = terminal.get("body", {}).get("answer", {})
+    body = terminal.get("body", {})
+    answer = body.get("answer", {})
+    detail = body.get("detail")
+    code = answer.get("code")
+    if code is None and isinstance(detail, dict):
+        code = detail.get("code")
     trace = answer.get("trace") or {}
     status = {}
     for role, route in roles.items():
@@ -55,7 +60,7 @@ def provider_receipt(directory, roles):
                            if row["provider_attempt_id"] in received & authorized)
         call_rows = [row for row in trace.get("model_calls", [])
                      if (row["provider"], row.get("requested_model")) == wanted]
-        if _INVALID_CODES.get(answer.get("code")) == role:
+        if _INVALID_CODES.get(code) == role:
             verdict = "invalid_output"
         elif "failed" in outcomes or any(row.get("status") == "error" for row in call_rows):
             verdict = "provider_failure"

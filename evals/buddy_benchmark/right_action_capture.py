@@ -137,18 +137,24 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None)
                                  mp_context=multiprocessing.get_context("spawn")) as executor:
             smoke_path = output / "smoke-capture"
             smoke_case, _, _, smoke_manifest, smoke_digest = smoke_job
+            capture_error = None
             try:
                 executor.submit(_capture_member, smoke_manifest, smoke_path, os.environ[APP_DSN], smoke_digest,
                                 browser_case=smoke_case, context_only=False, driver="live_build",
                                 dedicated_app=True).result()
             except Exception as error:
+                capture_error = error
+            try:
                 receipt = classify_smoke(smoke_path / smoke_case, roles)
+            except (OSError, ValueError, KeyError, TypeError, AttributeError) as error:
+                receipt = {"case": smoke_case, "status": "unverified", "evidence_error_type": type(error).__name__}
+            if capture_error is not None:
                 if receipt["status"] not in {"provider_failure", "invalid_output", "route_denied"}:
                     receipt["status"] = "capture_failed"
-                immutable_save(output, "smoke", {**receipt, "error_type": type(error).__name__})
-                raise
-            receipt = classify_smoke(smoke_path / smoke_case, roles)
+                receipt["error_type"] = type(capture_error).__name__
             immutable_save(output, "smoke", receipt)
+            if capture_error is not None:
+                raise RuntimeError(f"Mounted provider smoke failed: {receipt['status']}") from capture_error
             if receipt["status"] != "passed":
                 raise RuntimeError(f"Mounted provider smoke failed: {receipt['status']}")
 
