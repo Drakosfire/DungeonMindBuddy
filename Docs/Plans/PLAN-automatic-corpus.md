@@ -49,6 +49,38 @@ deletion, visibility reduction and an interrupted retry. Prove the same current
 result in Graph and conversation. Block automatic fact publication until the
 durable owner can express this safely.
 
+**C3 delivery order**
+
+1. **Support semantics in DungeonMind.** The installed reader requires every
+   evidence reference on an assertion to pass admission. Exact-source
+   withdrawal already invalidates citations at the same Graph pin, but can
+   also hide an assertion that still has another source. Represent independent
+   document supports explicitly and preserve jointly required evidence. Verify
+   that removing one alternative keeps the assertion visible with only usable
+   citations, removing the last alternative withdraws a document-only
+   assertion, and independently asserted manual content remains admitted.
+2. **Document lifecycle in Buddy.** The durable input can be built alongside
+   Core's support semantics. Coalesce changes to committed revision, status,
+   and visibility by document and retain a deletion marker. Leave C1's
+   active-saved-input queue available for extraction. Fence each App State
+   completion to its observed generation. The consumer must also bind the
+   native publication identity and handle its retries at the Core boundary.
+   Preserve historical receipts under their access rules.
+3. **Graph and Buddy verification.** Use the shared admission result in both
+   surfaces, including cached reads and fresh chat retrieval. Check the
+   multi-source, last-source, manual-edit, and visibility cases. After
+   independent review, merge in dependency order, deploy the compatible
+   revisions, and verify signed in using a disposable World.
+
+Native source admission already stores the Build document origin. Use the
+exact World, document identity, and saved revision to bind reconciliation.
+Reuse the native authority's idempotent withdrawal for an exact admission.
+Visibility changes need a current access decision because permanent source
+withdrawal cannot represent later restoration of access. Apply access
+reductions on reads even if reconciliation is pending. Check the Graph head and
+source epoch fences before enabling the worker. Automatic extraction and fact
+publication follow in later slices.
+
 ## Text and recaps
 
 ### C4 — Run the existing text reader automatically

@@ -10,10 +10,16 @@ import psycopg
 import pytest
 from psycopg.conninfo import make_conninfo
 
+from application_state.cli import upgrade_to_head
 from application_state.content import pages, service
 from application_state.ingest import document_work
 from application_state.ingest.document_work import complete_document_work, pending_document_work
+from application_state.ingest.document_support_work import (
+    complete_document_support_work,
+    pending_document_support_work,
+)
 from application_state.world_catalog.service import create_world
+from tests.application_state.database_fixture import empty_app_state
 
 
 def _page():
@@ -57,6 +63,125 @@ def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(appli
     assert not complete_document_work(new, lambda *_: pytest.fail("duplicate result applied"))
     assert applied == [second.work_revision_id]
     assert pending_document_work() == []
+
+
+def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
+    world, page = _page()
+    document_id = str(page.page.work_object_id)
+    assert pending_document_support_work() == []
+
+    saved, revision = _save(world, page, "The lantern is in the north tower.\n")
+    initial, = pending_document_support_work()
+    assert (initial.world_id, initial.source_id, initial.revision_id, initial.status, initial.visibility) == (
+        world, page.page.work_object_id, revision.work_revision_id, "active", "internal",
+    )
+    saved, replay = _save(world, saved, revision.markdown)
+    assert replay == revision
+    assert pending_document_support_work() == [initial]
+
+    def update(state, **patch):
+        return pages.update_page(
+            document_id, world_id=world, expected_revision=state.page.object_revision, **patch,
+        )
+
+    saved = update(saved, metadata=saved.metadata.model_copy(update={"visibility_state": "player_safe"}))
+    visible, = pending_document_support_work()
+    assert (visible.revision_id, visible.visibility) == (initial.revision_id, "player_safe")
+    assert visible.generation > initial.generation
+    saved = update(saved, metadata=saved.metadata.model_copy(update={"visibility_state": "internal"}))
+    restricted, = pending_document_support_work()
+    assert restricted.generation > visible.generation
+    assert restricted.visibility == "internal"
+    assert not complete_document_support_work(visible, lambda *_: pytest.fail("old visibility applied"))
+    assert not complete_document_support_work(initial, lambda *_: pytest.fail("initial generation replayed"))
+
+    with pytest.raises(RuntimeError, match="interrupted"):
+        def interrupt(conn, work):
+            raise RuntimeError("interrupted")
+        complete_document_support_work(restricted, interrupt)
+    assert pending_document_support_work() == [restricted]
+    assert complete_document_support_work(restricted, lambda *_: None)
+    assert not complete_document_support_work(restricted, lambda *_: pytest.fail("duplicate completion"))
+
+    saved, newer = _save(world, saved, "The lantern has moved to the west tower.\n")
+    changed, = pending_document_support_work()
+    assert changed.revision_id == newer.work_revision_id
+    archived = update(saved, status="discarded")
+    discarded, = pending_document_support_work()
+    assert discarded.status == "discarded"
+    assert not complete_document_support_work(changed, lambda *_: pytest.fail("archived source reapplied"))
+
+    restored = update(archived, status="active")
+    revived, = pending_document_support_work()
+    assert revived.generation > discarded.generation
+    assert revived.status == "active"
+    with psycopg.connect(application_state_dsn) as conn:
+        conn.execute(
+            """WITH owned AS (SELECT %s::uuid AS id),
+                remove_working_copy AS (
+                    DELETE FROM content.working_copy WHERE work_object_id = (SELECT id FROM owned)
+                ),
+                remove_metadata AS (
+                    DELETE FROM content.page_metadata WHERE work_object_id = (SELECT id FROM owned)
+                ),
+                remove_presentation AS (
+                    DELETE FROM content.page_presentation WHERE work_revision_id IN (
+                        SELECT work_revision_id FROM content.work_revision WHERE work_object_id = (SELECT id FROM owned)
+                    )
+                ),
+                remove_revisions AS (
+                    DELETE FROM content.work_revision WHERE work_object_id = (SELECT id FROM owned)
+                )
+                DELETE FROM content.work_object WHERE work_object_id = (SELECT id FROM owned)""",
+            (restored.page.work_object_id,),
+        )
+    removed, = pending_document_support_work()
+    assert (removed.status, removed.revision_id, removed.visibility) == ("deleted", None, None)
+    assert not complete_document_support_work(revived, lambda *_: pytest.fail("deleted support reapplied"))
+    assert complete_document_support_work(removed, lambda *_: None)
+    assert pending_document_support_work() == []
+
+
+def test_support_work_insert_and_update_under_runtime_role(application_state_dsn, application_state_database):
+    with psycopg.connect(application_state_dsn) as conn:
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname = 'dmb_app_runtime'").fetchone():
+            pytest.skip("fixture does not provision the production App State role")
+
+    # The standard test snapshot is restored without grants between tests.
+    with empty_app_state(application_state_database) as dsn:
+        upgrade_to_head(dsn=dsn)
+        _exercise_support_work_as_runtime(dsn)
+
+
+def _exercise_support_work_as_runtime(dsn):
+    world, page = _page()
+    _, revision = _save(world, page, "Notes with governed access.\n")
+    document_id = page.page.work_object_id
+    with psycopg.connect(dsn) as conn:
+        # Establish only the existing permissions needed to reach the trigger.
+        # All grants on document_support_work come from the migration.
+        conn.execute("GRANT USAGE ON SCHEMA content, ingest TO dmb_app_runtime")
+        conn.execute("GRANT SELECT ON content.work_object, content.page_metadata TO dmb_app_runtime")
+        conn.execute("GRANT UPDATE (visibility_state) ON content.page_metadata TO dmb_app_runtime")
+        conn.execute("DELETE FROM ingest.document_support_work WHERE source_id = %s", (document_id,))
+        conn.execute("SET LOCAL ROLE dmb_app_runtime")
+        inputs = []
+        for visibility in ("player_safe", "internal"):
+            conn.execute(
+                "UPDATE content.page_metadata SET visibility_state = %s WHERE work_object_id = %s",
+                (visibility, document_id),
+            )
+            inputs.append(conn.execute(
+                """SELECT generation, revision_id, visibility FROM ingest.document_support_work
+                   WHERE source_id = %s""",
+                (document_id,),
+            ).fetchone())
+        conn.rollback()
+
+    first, second = inputs
+    assert first[0] < second[0]
+    assert first[1:] == (revision.work_revision_id, "player_safe")
+    assert second[1:] == (revision.work_revision_id, "internal")
 
 
 def test_document_work_reconciles_missing_save_after_restart_and_retries_failed_completion(application_state_dsn):
