@@ -479,6 +479,7 @@ def _graph_envelope(
     principal: NativeGraphPrincipal,
     *,
     revision_id: str | None = None,
+    reuse_graph_proof: bool = False,
     mark: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     try:
@@ -493,7 +494,7 @@ def _graph_envelope(
             )
         )
         admitted_bound, pin, listing, parsed, profile = native_graph_inspection.presentation_records(
-            scope, principal, mark=mark,
+            scope, principal, reuse_graph_proof=reuse_graph_proof, mark=mark,
         )
         if native.binding(pin.managed_world_id) != admitted_bound:
             raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
@@ -530,7 +531,7 @@ def graph(
     bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
-    return _graph_envelope(bound, principal, mark=mark)
+    return _graph_envelope(bound, principal, reuse_graph_proof=True, mark=mark)
 
 
 def _normalize_request(

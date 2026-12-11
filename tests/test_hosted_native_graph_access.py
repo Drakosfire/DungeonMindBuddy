@@ -235,7 +235,7 @@ def hosted(monkeypatch, request):
     ])
     monkeypatch.setattr(explorer_service.native, "binding", _REAL_NATIVE_BINDING)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: lane.repo)
-    monkeypatch.setattr(explorer_service.native, "read_repository", lambda: lane.repo)
+    monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: lane.repo)
     monkeypatch.setattr(
         explorer_service, "NativeGraphExplorerStore", InMemoryExplorerStore
     )
@@ -702,7 +702,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
     repository = InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(source, "_repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
-    monkeypatch.setattr(explorer_service.native, "read_repository", lambda: repository)
+    monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
     def save(record, *, expected_revision):
         assert expected_revision == 1
         x.records[record.world_id] = record
@@ -1528,7 +1528,7 @@ def test_graph_result_is_withheld_when_owner_changes_during_native_read(
     x = hosted
     before = _snapshot(x.lane.repo)
 
-    def read_repository_and_revoke():
+    def read_repository_and_revoke(**_):
         x.records["managed"] = x.records["managed"].model_copy(
             update={"owner_subject": OTHER_OWNER}
         )

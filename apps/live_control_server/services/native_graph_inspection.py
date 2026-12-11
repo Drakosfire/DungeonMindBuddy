@@ -38,14 +38,21 @@ class InspectionUnavailable(ValueError):
 
 
 
-def _pinned(scope, principal, *, parsed_cache=None, verification_cache=None, mark=None):
+def _pinned(
+    scope, principal, *, parsed_cache=None, verification_cache=None,
+    reuse_graph_proof=False, mark=None,
+):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
+    space = bound["native_world_id"]
+    if reuse_graph_proof:
+        verification_cache = _shared_verification_caches.for_scope(
+            space, scope.revision_id if isinstance(scope, InspectionPin) else None,
+        )
     if verification_cache is None:
         repo = native.read_repository()
     else:
         repo = native.read_repository(verification_cache=verification_cache)
-    space = bound["native_world_id"]
     if isinstance(scope, InspectionPin):
         if (scope.native_world_id, scope.binding_version) != (
             space,
@@ -104,9 +111,12 @@ def catalog(scope, principal):
     )
 
 
-def presentation_records(scope, principal, *, mark: Callable[[str], None] | None = None):
+def presentation_records(
+    scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
+):
     bound, read, access, pin, profile = _pinned(
-        scope, principal, parsed_cache=_shared_parsed_cache, mark=mark
+        scope, principal, parsed_cache=_shared_parsed_cache,
+        reuse_graph_proof=reuse_graph_proof, mark=mark,
     )
     listing = EntityReadService().list_entities(read)
     if mark:
@@ -556,7 +566,12 @@ class _SourceVerificationProofPool:
         self._entries = OrderedDict()
 
     def for_pin(self, pin):
-        key = (pin.native_world_id, pin.revision_id)
+        return self.for_scope(pin.native_world_id, pin.revision_id)
+
+    def for_scope(self, native_world_id: str, revision_id: str | None):
+        # A moving head uses one bounded slot. Core still keys each proof by
+        # the exact revision and the complete current source row.
+        key = (native_world_id, revision_id)
         with self._lock:
             if key in self._entries:
                 self._entries.move_to_end(key)
