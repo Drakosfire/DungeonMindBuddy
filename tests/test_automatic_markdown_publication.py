@@ -1,9 +1,11 @@
+from contextlib import contextmanager
 from hashlib import sha256
 from types import SimpleNamespace
 
 import pytest
 from worldkeeper.application import contracts as wk
 
+from application_state.ingest.document_publication import PublicationCandidate
 from apps.live_control_server.integrations.dungeonmind.assertion_qualification import CURRENT_WORLD_BUILDING_V6_TARGET
 from apps.live_control_server.models.extract_promote import ExactRunReviewAssertion, ExactRunReviewEvidence
 from apps.live_control_server.services.automatic_markdown_evidence import (
@@ -13,6 +15,7 @@ from apps.live_control_server.services.automatic_markdown_identity import (
     IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
 )
 from apps.live_control_server.services.automatic_markdown_relationships import automatic_relationship_operation
+from apps.live_control_server.services import automatic_markdown_commit as publication
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, EvidenceRef, SemanticState
 from graph_memory.source_span import build_source_span_index_for_text
@@ -122,3 +125,69 @@ def test_same_name_cannot_bridge_campaigns_and_corroboration_can_enrich_world_id
     assert resolve_automatic_identity(
         node, identities, campaign_id="local-campaign", explicit_id=explicit_id, corroborated_ids=corroborated,
     ) == expected
+
+
+def test_retry_recovers_a_committed_packet_without_requiring_current_source(monkeypatch):
+    prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
+    parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
+    candidate = PublicationCandidate(1, "node", "keeper", "run", "Keeper", "prepared", 1, {
+        "parent": parent, "prepared": {"packet": "original"},
+    })
+    receipt = None
+    commits = []
+    source_checks = []
+    repository = SimpleNamespace(get_publication_receipt=lambda *_: receipt)
+    monkeypatch.setattr(publication.transport, "decode_prepared", lambda packet: prepared)
+    monkeypatch.setattr(publication.transport, "verify_prepared_parent", lambda *_: None)
+    monkeypatch.setattr(publication.native, "access_context", lambda *_: (parent, None))
+    monkeypatch.setattr(publication, "save_publication_candidate", lambda row: row)
+
+    @contextmanager
+    def current_source():
+        assert receipt is None, "Recovery attempted to reopen the now-stale saved source"
+        source_checks.append("locked")
+        yield
+
+    def commit(repo, packet, *, confirmed_by, commit_fence):
+        nonlocal receipt
+        assert packet is prepared and repo is repository and confirmed_by == publication.PRODUCER
+        with commit_fence():
+            if receipt is None:
+                commits.append(packet.dungeonmind_publication_id)
+                receipt = {"child_revision_id": "child"}
+                raise TimeoutError("Commit reply was lost")
+            return receipt
+
+    monkeypatch.setattr(publication, "commit_prepared_graph_write", commit)
+    with pytest.raises(TimeoutError, match="reply was lost"):
+        publication.commit_automatic_candidate(repository, candidate, source_fence=current_source)
+    result = publication.commit_automatic_candidate(repository, candidate, source_fence=current_source)
+
+    assert result.state == "published"
+    assert result.payload["result"] == {"child_revision_id": "child"}
+    assert commits == ["stable-id"]
+    assert source_checks == ["locked"]
+
+
+def test_first_publication_cannot_commit_after_native_source_or_graph_pin_changes(monkeypatch):
+    prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
+    parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
+    candidate = PublicationCandidate(1, "edge", "edge", "run", "near", "prepared", 1, {
+        "parent": parent, "prepared": {"packet": "original"},
+    })
+    repository = SimpleNamespace(get_publication_receipt=lambda *_: None)
+    monkeypatch.setattr(publication.transport, "decode_prepared", lambda _: prepared)
+    monkeypatch.setattr(publication.transport, "verify_prepared_parent", lambda *_: None)
+    monkeypatch.setattr(publication.native, "access_context", lambda *_: ({**parent, "source_epoch": 3}, None))
+
+    @contextmanager
+    def source_fence():
+        yield
+
+    def commit(*_, commit_fence, **__):
+        with commit_fence():
+            pytest.fail("Stale publication reached Graph commit")
+
+    monkeypatch.setattr(publication, "commit_prepared_graph_write", commit)
+    with pytest.raises(publication.AutomaticPublicationPinChanged, match="changed before publication"):
+        publication.commit_automatic_candidate(repository, candidate, source_fence=source_fence)
