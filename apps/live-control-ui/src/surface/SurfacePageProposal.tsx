@@ -27,6 +27,7 @@ export function SurfacePageProposal({editor,position,editorJson,children,onStale
     if(JSON.stringify(editor.getJSON())!==editorJson){current.current.onStale();return;}
     const target=document.createElement('div');target.className='surface-page-proposal';target.contentEditable='false';
     target.setAttribute('role','region');target.setAttribute('aria-label','Proposed page change');target.tabIndex=-1;
+    if(placementId)target.dataset.proposalPlacement=placementId;
     const snapshotDoc=editor.state.doc;
     const key=new PluginKey('surfacePageProposal');const widgetKey=crypto.randomUUID();let warned=false;
     editor.registerPlugin(new Plugin({key,props:{decorations(state){
