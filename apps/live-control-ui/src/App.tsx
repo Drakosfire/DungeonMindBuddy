@@ -9,14 +9,17 @@ import { isWorkspaceStartRoute } from "./ui/WorkspaceStart";
 const SharedBuddyApp = deferredComponent(
   () => import("./BuddyApp").then(module => ({ default: module.BuddyApp })),
   "Buddy",
+  { reloadAfterLoadFailure: true },
 );
 const GuestReleasePage = deferredComponent(
   () => import("./guestRelease/GuestReleasePage").then(module => ({ default: module.GuestReleasePage })),
   "shared World",
+  { reloadAfterLoadFailure: true },
 );
 const GuestProductGraph = deferredComponent(
   () => import("./guestRelease/GuestProductGraph").then(module => ({ default: module.GuestProductGraph })),
   "shared Graph",
+  { reloadAfterLoadFailure: true },
 );
 
 function guestReleaseId(locationSnapshot: string): string | null {

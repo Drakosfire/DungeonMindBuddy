@@ -10,6 +10,7 @@ import { deferGraphWarmupForTiming } from "./nativeGraphDemo/graphStartupTiming"
 export const NativeGraphDemo = deferredComponent(
   () => import("./nativeGraphDemo/NativeGraphDemo").then(module => ({ default: module.NativeGraphDemo })),
   "Graph",
+  { reloadAfterLoadFailure: true },
 );
 
 type GraphClient = ReturnType<typeof createManagedNativeGraphApi>["api"];
