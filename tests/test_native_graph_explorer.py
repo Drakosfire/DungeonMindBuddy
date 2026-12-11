@@ -1295,10 +1295,18 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
     request = {"managed_world_id": "managed", "compact": True}
     path = "/api/live/native-graph-explorer/graph"
 
-    first = explorer.client.post(path, json=request)
+    first = explorer.client.post(path, json=request, headers={"X-Buddy-Graph-Projection": "1"})
     assert first.status_code == 200, first.text
     before = first.json()["graph"]
     assert any(row[0] == ids["alice"] and row[1] == "Alice" for row in before["nodes"])
+    validator = first.headers["X-Buddy-Graph-Projection"]
+    assert validator == hashlib.sha256(first.content).hexdigest()
+    headers = {"X-Buddy-Graph-Projection": validator, "X-Buddy-Graph-Timing": "1"}
+    same = explorer.client.post(path, json=request, headers=headers)
+    assert same.status_code == 204 and same.content == b""
+    assert same.headers["X-Buddy-Graph-Projection"] == validator
+    assert "route_total" in same.headers["server-timing"]
+    assert same.headers["cache-control"] == "private, no-store"
     assert explorer.client.post(path, json=request).content == first.content
 
     repo.withdraw_native_source(
@@ -1307,7 +1315,7 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
         source_revision_id=source.source_revision_id,
     )
 
-    refreshed = explorer.client.post(path, json=request)
+    refreshed = explorer.client.post(path, json=request, headers=headers)
     assert refreshed.status_code == 200, refreshed.text
     after = refreshed.json()["graph"]
     assert after["revision_id"] == before["revision_id"]
@@ -1317,6 +1325,13 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
         for row in after["nodes"]
     )
     assert after != before
+    assert refreshed.headers["X-Buddy-Graph-Projection"] != validator
+    explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: NativeGraphPrincipal(
+        "local_operator", "player", "local_operator"
+    )
+    denied = explorer.client.post(path, json=request, headers=headers)
+    assert denied.status_code == 403
+    assert "X-Buddy-Graph-Projection" not in denied.headers
 
 
 def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, monkeypatch):

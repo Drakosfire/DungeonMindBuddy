@@ -1,9 +1,11 @@
 """Authenticated selected-managed-World native graph explorer routes."""
 
+from hashlib import sha256
 from time import perf_counter
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, HTTPException, Request, Response
+from fastapi.responses import JSONResponse
 
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
@@ -62,8 +64,10 @@ def graph(
     request: Request,
     response: Response,
 ):
+    validator = request.headers.get("x-buddy-graph-projection") if body.compact else None
     if request.headers.get("x-buddy-graph-timing") != "1":
-        return _call(service.graph, body, principal, service_guards_read=True)
+        result = _call(service.graph, body, principal, service_guards_read=True)
+        return _conditional_projection(result, validator, response)
 
     start = previous = perf_counter()
     metrics: list[str] = []
@@ -86,7 +90,23 @@ def graph(
     metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
     metrics.extend(f"{stage};dur={seconds * 1000:.2f}" for stage, seconds in core_metrics.items())
     response.headers.append("Server-Timing", ", ".join(metrics))
-    return result
+    return _conditional_projection(result, validator, response)
+
+
+def _conditional_projection(result, validator: str | None, response: Response):
+    if validator is None:
+        return result
+    representation = JSONResponse(result)
+    digest = sha256(representation.body).hexdigest()
+    for key, value in response.headers.items():
+        representation.headers[key] = value
+    representation.headers["x-buddy-graph-projection"] = digest
+    representation.headers["cache-control"] = "private, no-store"
+    if validator == digest:
+        headers = {key: value for key, value in representation.headers.items()
+                   if key not in {"content-length", "content-type"}}
+        return Response(status_code=204, headers=headers)
+    return representation
 
 
 @router.post("/prepare")

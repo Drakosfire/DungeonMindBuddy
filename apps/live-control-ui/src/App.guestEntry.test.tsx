@@ -27,8 +27,9 @@ vi.mock("./nativeGraphDemo/managedNativeGraphApi", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./nativeGraphDemo/managedNativeGraphApi")>();
   return {
     ...actual,
-    createManagedNativeGraphApi: (worldId: string) => {
-      const client = actual.createManagedNativeGraphApi(worldId);
+    createManagedNativeGraphApi: (...args: Parameters<typeof actual.createManagedNativeGraphApi>) => {
+      const [worldId] = args;
+      const client = actual.createManagedNativeGraphApi(...args);
       managedClientHarness.created.push({ worldId, client });
       return client;
     },
@@ -1429,6 +1430,40 @@ describe("canonical local guest entry", () => {
       mounted.unmount();
       dom.reconfigure({ url: originalUrl });
     }
+  });
+
+  it("revalidates the retained projection after Home and drops its validator on account change", async () => {
+    let subject = "owner-a";
+    const validator = "a".repeat(64);
+    const seen: Array<string | null> = [];
+    const backend = managedServerFetch({ authStatus: "authenticated" });
+    vi.stubGlobal("fetch", (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = String(input);
+      if (path === "/api/auth/session") return Promise.resolve(Response.json({ status: "authenticated", subject }));
+      if (path === "/api/live/native-graph-explorer/graph") {
+        const offered = new Headers(init?.headers).get("X-Buddy-Graph-Projection");
+        seen.push(offered);
+        const headers = { "X-Buddy-Graph-Projection": validator };
+        return Promise.resolve(offered === validator
+          ? new Response(null, { status: 204, headers })
+          : Response.json(managedGraphEnvelope("world-a", subject === "owner-a" ? "Aster" : "Bramble"), { headers }));
+      }
+      return backend(input, init);
+    });
+    window.history.replaceState({}, "", "/graph?world=world-a");
+    const user = userEvent.setup();
+    render(<App />);
+    expect(await screen.findByRole("button", { name: "Aster, person" })).toBeInTheDocument();
+    await user.click(screen.getByRole("link", { name: "Home", exact: true }));
+    await screen.findByRole("heading", { name: "Welcome back" });
+    await user.click(screen.getByRole("link", { name: "Graph", exact: true }));
+    expect(await screen.findByRole("button", { name: "Aster, person" })).toBeInTheDocument();
+    expect(seen).toEqual(["1", validator]);
+    subject = "owner-b";
+    fireEvent(window, new Event("focus"));
+    expect(await screen.findByRole("button", { name: "Bramble, person" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Aster, person" })).not.toBeInTheDocument();
+    expect(seen).toEqual(["1", validator, "1"]);
   });
 
   it("rechecks World selection on account switch and isolates graph responses even for the same World ID", async () => {

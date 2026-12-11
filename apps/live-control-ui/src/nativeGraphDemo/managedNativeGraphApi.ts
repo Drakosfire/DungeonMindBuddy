@@ -34,6 +34,10 @@ interface GraphEnvelope {
   readonly graph: NativeGraph;
 }
 
+export interface GraphProjectionReuse {
+  entry?: { readonly validator: string; readonly envelope: GraphEnvelope };
+}
+
 export interface ManagedNativeGraphApiClient {
   readonly api: NativeGraphDemoApi;
   /** Invalidates pending replies when this verified World leaves the mounted route. */
@@ -245,7 +249,7 @@ function decodeOperationId(path: string): string | null {
  */
 export function createManagedNativeGraphApi(
   managedWorldId: string,
-  options: { readonly fetcher?: FetchLike } = {},
+  options: { readonly fetcher?: FetchLike; readonly projectionReuse?: GraphProjectionReuse } = {},
 ): ManagedNativeGraphApiClient {
   const fetcher = options.fetcher ?? (async (input, init) => {
     const result = await authenticatedApiFetch(String(input), init);
@@ -256,6 +260,7 @@ export function createManagedNativeGraphApi(
   let invalidated = false;
   let lastSnapshot: NativeGraph | null = null;
   const activeControllers = new Set<AbortController>();
+  const projectionEntries = new WeakMap<NativeGraph, NonNullable<GraphProjectionReuse["entry"]>>();
   const snapshotPins = new WeakMap<NativeGraph, {
     readonly pin: InspectionPin;
     readonly nodeIds: ReadonlySet<string>;
@@ -328,7 +333,7 @@ export function createManagedNativeGraphApi(
     throw new NativeGraphDemoApiError(message, code, response.status);
   }
 
-  async function send(path: string, init: RequestInit, startedGeneration: number): Promise<{ response: Pick<Response, "ok" | "status">; body: unknown }> {
+  async function send(path: string, init: RequestInit, startedGeneration: number): Promise<{ response: Pick<Response, "ok" | "status">; body: unknown; headers?: Headers }> {
     if (invalidated || startedGeneration !== generation) {
       const response = invalidResponse("The selected World changed before this managed graph request completed.");
       return { response, body: response.body };
@@ -354,14 +359,20 @@ export function createManagedNativeGraphApi(
           if (timing) console.info("Graph server timing", timing);
         }
       }
-      const body = await responseBody(response);
+      let body: unknown = null;
+      if (path === GRAPH_PATH && response.status === 204) {
+        // The admitted response checks the session again during consumption.
+        await response.arrayBuffer();
+      } else {
+        body = await responseBody(response);
+      }
       if (path === GRAPH_PATH) markGraphStartup("projection body decoded");
       if (invalidated || startedGeneration !== generation) {
         const stale = invalidResponse("The selected World changed before this managed graph response was applied.");
         return { response: stale, body: stale.body };
       }
       if (controller.signal.aborted) throw abortError();
-      return { response, body };
+      return { response, body, headers: response.headers };
     } finally {
       externalSignal?.removeEventListener("abort", abortFromCaller);
       activeControllers.delete(controller);
@@ -372,25 +383,35 @@ export function createManagedNativeGraphApi(
     const startedGeneration = generation;
     const method = (init.method ?? "GET").toUpperCase();
     if (path === "/api/graph" && method === "GET") {
-      const { response, body } = await send(GRAPH_PATH, {
+      const entry = options.projectionReuse?.entry;
+      const retained = entry?.envelope.managed_world_id === managedWorldId ? entry : undefined;
+      const { response, body, headers } = await send(GRAPH_PATH, {
         method: "POST",
         headers: {
           Accept: "application/json",
           "Content-Type": "application/json",
           ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
+          ...(options.projectionReuse ? { "X-Buddy-Graph-Projection": retained?.validator ?? "1" } : {}),
         },
         body: JSON.stringify({ managed_world_id: managedWorldId, compact: true }),
         signal: init.signal,
       }, startedGeneration);
       if (!response.ok) return errorFromResponse(response, body);
-      const envelope = graphEnvelope(expandGraphRead(body), managedWorldId);
+      const validator = headers?.get("X-Buddy-Graph-Projection");
+      const envelope = response.status === 204
+        ? retained && validator === retained.validator
+          ? retained.envelope : null
+        : graphEnvelope(expandGraphRead(body), managedWorldId);
       if (!envelope) return invalidResponse();
       const receivedBinding = bindingFromEnvelope(envelope);
       if (binding && !sameBinding(binding, receivedBinding)) {
         return invalidResponse("The selected World’s native binding changed. Reload the World selection before continuing.");
       }
       binding = receivedBinding;
-      return decodedResponse(envelope.graph, response.status);
+      if (options.projectionReuse && validator && /^[a-f0-9]{64}$/.test(validator)) {
+        projectionEntries.set(envelope.graph, { validator, envelope });
+      }
+      return decodedResponse(envelope.graph);
     }
 
     if (path === "/api/prepare" && method === "POST") {
@@ -487,7 +508,9 @@ export function createManagedNativeGraphApi(
   const api: NativeGraphDemoApi = {
     async readGraph(signal) {
       const startedGeneration = generation;
-      const snapshot = registerSnapshot(await baseApi.readGraph(signal), startedGeneration, true);
+      const graph = await baseApi.readGraph(signal);
+      const snapshot = registerSnapshot(graph, startedGeneration, true);
+      if (options.projectionReuse) options.projectionReuse.entry = projectionEntries.get(graph);
       markGraphStartup("snapshot validated");
       return snapshot;
     },
