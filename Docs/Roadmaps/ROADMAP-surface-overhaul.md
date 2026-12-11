@@ -272,3 +272,19 @@ Focused disposable Postgres checks exercised current, inserted, other-page, and 
 | Post-release 390 × 844 reload | 728,285 B | 1,202 ms | 222 ms | 7 ms | 2,652 ms |
 
 On the phone, the settled overview exposed the compact canvas and node details. Switching to Sizzek displayed its Graph, and Back restored the Elderwyld overview. The matched desktop reload finished 129 ms earlier. The first post-release sample spent 5.36 s waiting for headers, so the data establish lower transfer cost without establishing a cold-start speedup. Prioritize the pre-header delay over further transport changes. Keep validation and rendering separate in follow-up timings.
+
+### Production Graph authority reads
+
+[Consolidated Graph overview guards](https://github.com/Drakosfire/DungeonMindBuddy/pull/6475) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48712072388). The hosted owner test recorded nine World catalogue and binding reads for the compact overview after removing six duplicate reads. Middleware and dependency admission still run. The service rechecks the pinned binding and access after compact packing, including access after the final binding read. Focused tests withheld the graph on owner revocation during that last read and on rebinding. Prepare, Confirm, and operation readback retain their route guards.
+
+Signed-in Elderwyld timings used visible reloads with warming deferred. The desktop comparison uses the last three traces on the immediate serving parent and the first three on the deployed revision. Phase times are medians except for the individual overview values.
+
+| Observation | Before | After |
+| --- | ---: | ---: |
+| Desktop admission and response guard combined | 898 ms | 338 ms |
+| Desktop handler total | 3,228 ms | 2,787 ms |
+| Desktop request to headers | 4,144 ms | 3,653 ms |
+| Desktop overview paint opportunity | 6,544 / 5,341 / 5,811 ms | 6,803 / 4,812 / 5,460 ms |
+| Phone overview paint opportunity (one each at 390 × 844) | 3,402 ms | 2,926 ms |
+
+The phone graph still transferred 728,285 B in one projection response and rendered the compact overview and node details. Switching to Sizzek replaced the World graph and Back restored Elderwyld. Home → Graph restored the same Elderwyld overview on desktop. The temporal series is small and server load varied. The first deployed desktop trace spent 3,133 ms in Core context alone. Continue to prioritize Core context and entity listing for cold reads, with fresh source and revision verification intact.
