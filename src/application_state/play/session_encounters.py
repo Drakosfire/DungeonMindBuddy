@@ -48,11 +48,11 @@ def _receipt(conn, world_id, run_id, request=None):
 
 
 def _result(conn, world_id, run_id, receipt):
-    from application_state.play.service import _readable_aggregate, _resolve_world_run_owner
+    from application_state.play.service import _readable_aggregate, _resolve_world_run_pin
     run = repo.get_run(conn, run_id)
     if run is None:
         raise ApplicationStateIntegrityError('Session receipt has no retained Run')
-    _resolve_world_run_owner(conn, run, world_id=world_id)
+    _resolve_world_run_pin(conn, run, world_id=world_id)
     aggregate = _readable_aggregate(run, repo.get_manifest(conn, run_id))
     require_receipt_run(run, receipt)
     return WorldSessionCreationResult(

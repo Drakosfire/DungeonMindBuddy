@@ -13,11 +13,11 @@ class LockedSession:
 
 
 def lock_session(conn, *, world_id, run_id, for_mutation=False, require_preparation=False):
-    from application_state.play.service import _resolve_world_run_owner
+    from application_state.play.service import _resolve_world_run_pin
     run = runs.lock_run(conn, run_id, allow_trashed=True)
     if run is None or run.world_id != world_id:
         raise ApplicationStateNotFoundError('Session not found in selected World')
-    _resolve_world_run_owner(conn, run, world_id=world_id)
+    _resolve_world_run_pin(conn, run, world_id=world_id)
     from application_state.play.session_encounters import _receipt, require_receipt_run
     from application_state.play.service import require_persisted_aggregate_integrity
     receipt = _receipt(conn, world_id, run_id)
