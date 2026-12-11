@@ -3,17 +3,22 @@
 Use each roadmap for the workstream it owns. Check its linked handoff or PR
 before dispatching work and use its recorded release evidence for hosted claims.
 
-## Product and delivery roadmaps
+## Open delivery and acceptance
 
-| Workstream | Roadmap |
+| Roadmap | Status and remaining gate |
 | --- | --- |
-| Connected authoring, preparation, Play and memory demo | [Connected Buddy demo](ROADMAP-demo.md) |
-| Turn delivery, transcript recovery and contextual follow-ups | [Conversation experience](ROADMAP-conversation-experience.md) |
-| Manual and conversational Graph writes, then automatic corpus publication | [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) |
-| Shared retrieval qualification and retirements | [Shared retrieval](ROADMAP-shared-retrieval.md) and [post-qualification Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) |
-| Navigation, startup and narrow layouts | [Surface overhaul](ROADMAP-surface-overhaul.md) |
-| First-World onboarding and teaching | [First-World proposal](ROADMAP-first-world-onboarding.md) and its [document window delivery plan](ROADMAP-document-window.md) |
-| Mounted action capture and evaluation | [Right Action benchmark harness](ROADMAP-right-action-benchmark-harness.md) |
+| [Connected Buddy demo](ROADMAP-demo.md) | Connected authoring accepted. The full demo journey and hosted presenter acceptance remain open. |
+| [Conversation experience](ROADMAP-conversation-experience.md) | Recovery finished. Broader short-follow-up routing qualification and signed-in Play prose streaming evidence remain. |
+| [Graph writing and automatic corpus ingestion](ROADMAP-graph-writing.md) | Shared and manual writes and the basic Build chat command shipped. G6 recovery merged. Hosted recovery and readback, and automatic corpus publication remain. |
+| [Graph reader cleanup](ROADMAP-graph-retrieval-cleanup.md) | Shipped and live-tested. Integrated evidence remains at 71/72 because Q08 missed one required item. |
+| [First-World onboarding](ROADMAP-first-world-onboarding.md) | The desktop path was demonstrated. Broader new-user qualification and teaching materials remain. |
+| [Document window](ROADMAP-document-window.md) | Reading, search, media, editing and recovery shipped. Final uncoached desktop and narrow rehearsal and entry-point disposition remain. |
+| [Right Action benchmark harness](ROADMAP-right-action-benchmark-harness.md) | The local Build and Plan baseline is complete. Broader signed-in qualification and evidence coverage remain. |
+
+## Completed delivery
+
+- [Shared retrieval](ROADMAP-shared-retrieval.md) closed after demolition, 72/72 required evidence items and signed-in Build, Prep and Run verification.
+- [Surface overhaul](ROADMAP-surface-overhaul.md) completed the original six-part delivery sequence. Its evidence ledger retains separately selectable performance and device checks.
 
 ## Domain references
 

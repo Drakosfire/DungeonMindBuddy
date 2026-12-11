@@ -1,5 +1,11 @@
 # Replace retrieval orchestration and prove the result
 
+**Status: Complete.** The single-owner rollout, demolition and integrated
+qualification closed on the deployed revision. The cohort passed 15/15
+packets and 72/72 required evidence items. Signed-in Build, Prep and Run
+verified anchored and source-required Sends, and cleanup was verified.
+[Production closeout](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof)
+
 Follow the [single-owner decision](../Design/DECISION-action-and-retrieval.md). The shared path is live on `1ab882dd906`. The exact integrated revision passed 15/15 verified packets, 72/72 required items, 3,629 exact citation reopens, and the recap cap at a 5.016 s writer-ready median. Ordinary Sends passed in Build and Adventure Prep and Run. [Production proof](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof) · [Delivery gates](#remaining-delivery-order) · [Donor index](RETRIEVAL-donor-index.md)
 
 For work after qualification, follow the [Graph retrieval cleanup roadmap](ROADMAP-graph-retrieval-cleanup.md).
@@ -98,7 +104,7 @@ These are fixture operation counts and local timing. Carry the 38 model copies a
 
 <a id="3-finish-with-demolition-and-proof"></a>
 
-### 3. Finish with demolition and proof — in progress
+### 3. Finish with demolition and proof — complete
 
 Use one PR per removed responsibility. Compare each deletion against its pinned starting tree with the fixed writer-off packet, ordered citations and App operation counts. Keep recovery and shared-cap checks and verify the changed path through ordinary Sends. Run the registered cohort after the final deletions.
 
@@ -186,7 +192,7 @@ Fresh Build requests with explicit authored references can claim the shared open
 
 #### Remaining delivery order
 
-These are the serial delivery and regression gates from `main`. Keep focused exact comparisons at each changed boundary. Reserve the registered cohort for the integrated candidate.
+These were the serial delivery and regression gates for the rollout. The closeout below records the result.
 
 1. **Delete duplicate work along the resulting path.** Use the fixed Q06 and explicit-reference anchored counters to locate repeated catalog and prefix passes, copies, validations, reads and commits with no new durable fact. Delete proven duplicates or validate only the changed records against the admitted in-memory prefix. Keep locked claim, current access, revision and expiry checks, pre-I/O grants, exact outcomes and reply settlement. Require no full reload, deep copy or full-prefix revalidation on ordinary appends after claim. Preserve readback of saved user data and the explicit committed-state recovery entry. Measure the removed operations against the pinned predecessor. [Durable append decision](../Design/DECISION-action-and-retrieval.md#keep-durable-append-work-proportional-to-the-new-events)
 2. **Prove demolition and run the registered writer-off cohort.** Pin the starting and final SHAs. Record removed symbols and callers, the surviving ordinary route, recovery exceptions, net runtime lines and operation counts. Require one reachable retrieval loop, zero competing surface schedulers, zero legacy fallbacks on fresh ordinary Sends, and zero duplicate catalog or full-prefix passes. Remove dead code, switches and obsolete tests. Then run the cohort once with pinned corpus, Graph, model, prompts, budgets and timing boundaries. Require 15/15 verified packets, 72/72 required evidence items, every offered citation reopened exactly, zero whole or over-cap recaps, and median dispatch to verified writer-ready ≤6.54 s. Target six seconds. Report the slowest case and per-case packet bytes, Jev calls, batches, commits, decodes and copies. Preserve failures and missing counters. [Registered benchmark and capture workflow](../../evals/README.md#ordinary-retrieval-benchmarks)

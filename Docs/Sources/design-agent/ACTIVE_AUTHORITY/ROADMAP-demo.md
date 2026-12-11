@@ -1,5 +1,10 @@
 # Buddy roadmap — author, plan, play, remember
 
+**Closeout audit, 2026-12-11.** Connected authoring was accepted. The
+connected demo stays open for the full author–prepare–run–reopen journey and its
+hosted presenter acceptance. Both tracking issues remain open.
+[Connected-authoring evidence](#accepted-connected-authoring-milestone) · [Connected demo #410](https://github.com/Drakosfire/DungeonMindBuddy/issues/410) · [Hosted presenter #3837](https://github.com/Drakosfire/DungeonMindBuddy/issues/3837)
+
 **Status:** connected demo roadmap. The detailed sequence below records the October 2026 delivery and acceptance baseline.
 **Last verified delivery anchor:** API `53d4bfd70`, UI `cbb1c264`, ports8000/5202, APP0079/native0017. Protected PR1824 adoption retained3640 APP rows,1096 native rows and40813 files. Revalidate ownership/data before delivery.
 **Owner:** DungeonMindBuddy; [bounded assignment](../Plans/STEWARDS-HANDOFF-demo.md).

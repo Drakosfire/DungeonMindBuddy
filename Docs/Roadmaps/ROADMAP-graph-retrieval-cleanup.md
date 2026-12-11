@@ -1,5 +1,11 @@
 # Graph retrieval cleanup
 
+**Status: Implementation shipped. Qualification remains open at 71/72.**
+The reader changes and Explorer projection shipped. Build, Prep and Run
+live Sends, exact citation reopening, recap limits and the latency gate
+passed. Q08 is still one required item short in the integrated cohort.
+[Integrated qualification](#integrated-qualification-result) · [Live Sends and cleanup](#signed-in-send-and-cleanup-receipt)
+
 Build, Adventure Prep, and Adventure Run share a retrieval scheduler. Keep that scheduler and its evidence-admission guarantees. Bound seeded search, replace repeated reads underneath the scheduler, and document which reader serves each action. Change internal contracts directly when that simplifies the read path.
 
 The serial runtime changes are **seed bounds → batched entity reads → evidence indexing → integrated qualification**. Land each independently from main. Start the reader map and the Prep timing baseline alongside the search work. The [shared retrieval roadmap](ROADMAP-shared-retrieval.md) and [qualified release measurements](../Reports/REPORT-retrieval-rebuilds.md#qualified-release-and-production-proof) establish the baseline.
