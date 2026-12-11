@@ -265,9 +265,15 @@ and use these checks to qualify the experience in the ordinary desktop UI.
    Reopen and verify the edit, fork, and party position. Start a fresh run
    and verify it uses the intended prep with fresh party state.
 2. Open the saved Exchange page from the card and find a separate unattached
-   document by name. Read the saved content in place and close it to resume
-   the scene. Use the same return behavior to verify an embedded Graph node
-   and a node found through search.
+   document by name. In production, use **Read matching Build page: Tower
+   Salvage Exchange** on the Exchange card and **Open document** in the
+   toolbar for the unattached map. Read the directions, inspect the map,
+   then close with the window control or Escape to resume the same scene.
+   Edit a disposable saved page from the window and reopen it independently
+   to confirm the change. Use the same return behavior to verify an embedded
+   Graph node and a node found through search. The [document window evidence
+   log](ROADMAP-document-window.md#production-rehearsal-evidence) records the
+   deployed revision, measured timings, and remaining rehearsal checks.
 3. Use the same Buddy conversation while preparing and running. Ask what Fellinor told
    Bonogo, develop a puzzle and roll table from the Exchange, then correct
    the quartz dimensions in a follow-up. Check that evidence opens, authored
