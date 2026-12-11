@@ -8,9 +8,6 @@ from uuid import uuid4
 
 from application_state.cli import assert_at_head
 from application_state.config import load_runtime_dsn
-from application_state.content.playable_admission import (
-    resolve_pinned_playable_revision,
-)
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateIntegrityError,
@@ -29,7 +26,7 @@ from application_state.play.edition_types import (
 from application_state.play.service import (
     _as_uuid,
     _require_world_id,
-    _resolve_world_run_owner,
+    _resolve_world_run_pin,
     require_persisted_aggregate_integrity,
 )
 from application_state.unit_of_work import unit_of_work
@@ -81,7 +78,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
     run = runs.lock_run(conn, run_id, allow_trashed=allow_trashed)
     if run is None:
         raise ApplicationStateNotFoundError("Play Run not found")
-    _resolve_world_run_owner(conn, run, world_id=world_id)
+    pinned = _resolve_world_run_pin(conn, run, world_id=world_id)
     manifest = require_persisted_aggregate_integrity(
         run, runs.get_manifest(conn, run_id)
     )
@@ -89,14 +86,6 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         raise ApplicationStateValidationError(
             "Run content editions support World grammar v2 only"
         )
-    pinned = resolve_pinned_playable_revision(
-        conn,
-        run.playable_work_object_id,
-        run.playable_revision_n,
-        run.playable_work_revision_id,
-        run.playable_content_sha256,
-        expected_world_id=world_id,
-    )
     structure = _structure(
         pinned.markdown, pinned.markdown, manifest.manifest, persisted=True
     )

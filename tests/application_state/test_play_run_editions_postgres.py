@@ -101,6 +101,21 @@ def snapshot(dsn):
         }
 
 
+@pytest.mark.parametrize("kind", ["plan", "runbook"])
+def test_session_content_checks_its_retained_revision_once(application_state_dsn, kind):
+    from unittest.mock import patch
+    from application_state.content import playable_admission
+
+    _, revision, aggregate = create_source_run(kind)
+    with patch.object(
+        playable_admission, "_lock_work_revision_for_share",
+        wraps=playable_admission._lock_work_revision_for_share,
+    ) as lock:
+        content = read(aggregate.run.run_id)
+    assert content.markdown == revision.markdown
+    lock.assert_called_once()
+
+
 def test_context_snapshot_binds_run_progress_and_effective_edition(
     application_state_dsn,
 ):

@@ -13,6 +13,7 @@ from application_state.content.playable_admission import (
     require_world_runbook_rebase_source,
     resolve_pinned_playable_revision,
 )
+from application_state.content.types import WorkRevision
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateIntegrityError,
@@ -65,7 +66,7 @@ def _require_campaign_run(run: PlayRun) -> None:
         )
 
 
-def _resolve_world_run_owner(conn, run: PlayRun, *, world_id: str) -> str:
+def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> WorkRevision:
     """Verify the run row against its canonical exact committed revision owner."""
     requested_world_id = _require_world_id(world_id)
     if run.world_id is None:
@@ -90,7 +91,7 @@ def _resolve_world_run_owner(conn, run: PlayRun, *, world_id: str) -> str:
         raise ApplicationStateIntegrityError(
             "Play Run binding does not match its exact World-owned playable revision"
         )
-    return revision.world_id
+    return revision
 
 
 def _require_positive_revision(value: int, *, field_name: str) -> int:
@@ -439,9 +440,9 @@ def get_world_play_run_aggregate(
         run = repo.get_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        resolved_world_id = _resolve_world_run_owner(
+        resolved_world_id = _resolve_world_run_pin(
             conn, run, world_id=canonical_world_id
-        )
+        ).world_id
         aggregate = _readable_aggregate(run, repo.get_manifest(conn, canonical_run_id))
         return WorldPlayRunAggregate(
             run=aggregate.run,
@@ -528,7 +529,7 @@ def list_world_play_run_aggregates(
                 run.playable_revision_n, run.playable_work_revision_id, run.playable_content_sha256,
             )
             if pin not in verified:
-                _resolve_world_run_owner(conn, run, world_id=canonical_world_id)
+                _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
                 verified.add(pin)
 
         manifests = repo.list_manifests(conn, [run.run_id for run in runs])
@@ -605,7 +606,7 @@ def _replace_play_run_progress(
         resolved_world_id = (
             None
             if canonical_world_id is None
-            else _resolve_world_run_owner(conn, run, world_id=canonical_world_id)
+            else _resolve_world_run_pin(conn, run, world_id=canonical_world_id).world_id
         )
         if canonical_world_id is None:
             _require_campaign_run(run)
@@ -724,7 +725,7 @@ def _rebase_play_run(
         resolved_world_id = (
             None
             if canonical_world_id is None
-            else _resolve_world_run_owner(conn, run, world_id=canonical_world_id)
+            else _resolve_world_run_pin(conn, run, world_id=canonical_world_id).world_id
         )
         if canonical_world_id is None:
             _require_campaign_run(run)
@@ -880,7 +881,7 @@ def get_world_play_active_run(*, world_id: str) -> PlayActiveRun | None:
                 "active Play Run pointer references a missing Run"
             )
         try:
-            _resolve_world_run_owner(conn, run, world_id=canonical_world_id)
+            _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
         except ApplicationStateNotFoundError:
             return None
         _readable_aggregate(run, repo.get_manifest(conn, active.run_id))
@@ -919,7 +920,7 @@ def set_world_play_active_run(
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        _resolve_world_run_owner(conn, run, world_id=canonical_world_id)
+        _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
         _readable_aggregate(run, repo.get_manifest(conn, canonical_run_id))
         scope_key = f"world:{canonical_world_id}"
         current = repo.lock_active_run(conn, scope_key=scope_key)

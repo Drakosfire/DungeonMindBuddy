@@ -81,3 +81,7 @@ These are component request counts. The server checks the source during preview 
 The record and sealed manifest GETs each read and validated the same Run aggregate. World Run startup now calls `GET /api/live/world-play-runs/v2/{run_id}/opening?world_id=…` once. The response pairs the record and manifest from one aggregate. This replaces the standalone World manifest route. Refresh older clients after cutover. Record-only inspection and Campaign V1 keep their existing routes.
 
 The browser carries the pair through the active Run URL change once. The pinned revision and session content still load concurrently after World and lifecycle checks. The HTTP test asserts one aggregate read and the UI tests cover opening, resume and navigation during loading. For a Plan this cuts Run, manifest, pinned revision and content reads from four requests to three. Response bodies add a small JSON wrapper. Wait time depends on the other parallel reads and transfer of the manifest.
+
+### Session content and Agent snapshots
+
+The Run owner check already locks the object, reads the exact retained revision for share and verifies its identity, World and Markdown digest. Use that verified revision in the same transaction to check session content. The Plan and Runbook PostgreSQL cases each observed two retained revision reads before the change and one after. This removes the second object lock query and duplicate digest computation as well. Never reuse a pin across transactions.
