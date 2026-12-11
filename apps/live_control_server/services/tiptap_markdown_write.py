@@ -1067,6 +1067,7 @@ def _commit_page(request, mode, state, *, authorize_world=None, authorize_commit
         expected_revision=revision,
         expected_working_copy_revision=copy_revision,
         page_presentation=layout,
+        **({"markdown_import": True} if mode == "source_import" else {}),
         **({"layout_writer_profile": request.layout_writer_profile} if request.layout_writer_profile is not None else {}),
         **({"authorize_world": authorize_world} if authorize_world is not None else {}),
         **({"authorize_commit": authorize_commit} if authorize_commit is not None else {}),

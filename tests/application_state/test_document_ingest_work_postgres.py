@@ -47,6 +47,7 @@ def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(appli
         world, page.page.work_object_id, first.work_revision_id, first.content_sha256,
     )
     assert old.reader_version == "buddy-document-markdown-v1"
+    assert not old.markdown_import
 
     tagged = text + "\nRelevant: [Lantern](#dmb-ref:graph-node:ent:lantern)\n"
     saved, second = _save(world, saved, tagged)
@@ -64,6 +65,44 @@ def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(appli
     assert not complete_document_work(new, lambda *_: pytest.fail("duplicate result applied"))
     assert applied == [second.work_revision_id]
     assert pending_document_work() == []
+
+
+def test_markdown_import_is_marked_on_exact_revision_and_replay(application_state_dsn, tmp_path):
+    from apps.live_control_server.services import tiptap_markdown_write as writer
+
+    world, page = _page()
+    document = str(page.page.work_object_id)
+    basis = {
+        "document_id": document,
+        "markdown": "Imported lore.\n",
+        "expected_revision": page.page.object_revision,
+        "write_mode": "source_import",
+    }
+    with pytest.raises(writer.TiptapMarkdownWriteError, match="Markdown text"):
+        writer.prepare_tiptap_markdown_write(
+            root=tmp_path,
+            request=writer.TiptapMarkdownWritePrepareRequest(**{**basis, "markdown": "%PDF-1.7"}),
+        )
+    assert pending_document_work() == []
+    prepared = writer.prepare_tiptap_markdown_write(
+        root=tmp_path, request=writer.TiptapMarkdownWritePrepareRequest(**basis),
+    )
+    assert pending_document_work() == []
+    request = writer.TiptapMarkdownWriteCommitRequest(
+        **basis, writer_confirm_token=prepared.writer_confirm_token,
+    )
+    receipt = writer.commit_tiptap_markdown_write(root=tmp_path, request=request)
+    saved = pages.snapshot_page(document, world_id=world)
+    original, = pending_document_work()
+    assert original.markdown_import
+    assert original.revision_id == saved.committed_revision.work_revision_id
+    assert writer.commit_tiptap_markdown_write(root=tmp_path, request=request) == receipt
+    assert pending_document_work() == [original]
+    _, edited = _save(world, saved, "Corrected lore.\n")
+    replacement, = pending_document_work()
+    assert replacement.revision_id == edited.work_revision_id
+    assert not replacement.markdown_import
+    assert not complete_document_work(original, lambda *_: pytest.fail("stale import applied"))
 
 
 def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
