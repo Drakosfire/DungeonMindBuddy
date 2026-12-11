@@ -788,6 +788,30 @@ def test_image_move_layout_rejects_extra_image_stack_fields():
         require_build_image_layout(editor, markdown, layout)
 
 
+def test_image_move_runtime_grant_is_limited_to_review_operations(application_state_dsn):
+    from pathlib import Path
+    import psycopg
+
+    grant = (Path(__file__).parents[2] / "deploy/production/grant-build-image-move-review.sql").read_text()
+    with psycopg.connect(application_state_dsn) as conn, conn.transaction(force_rollback=True):
+        if not conn.execute("SELECT 1 FROM pg_roles WHERE rolname='dmb_app_runtime'").fetchone():
+            conn.execute("CREATE ROLE dmb_app_runtime")
+        conn.execute("GRANT USAGE ON SCHEMA agent TO dmb_app_runtime")
+        conn.execute("REVOKE ALL ON agent.build_image_move_review FROM dmb_app_runtime")
+        conn.execute(grant)
+        conn.execute(grant)
+        conn.execute("SET LOCAL ROLE dmb_app_runtime")
+        conn.execute("SELECT payload FROM agent.build_image_move_review WHERE false FOR UPDATE")
+        conn.execute("""INSERT INTO agent.build_image_move_review
+            (action_id, world_id, conversation_id, revision, payload)
+            SELECT NULL::uuid, NULL, NULL::uuid, 1, NULL::jsonb WHERE false""")
+        conn.execute("UPDATE agent.build_image_move_review SET revision=revision+1, payload=payload WHERE false")
+        for denied in ("DELETE FROM agent.build_image_move_review WHERE false",
+                       "UPDATE agent.build_image_move_review SET world_id=world_id WHERE false"):
+            with pytest.raises(psycopg.errors.InsufficientPrivilege), conn.transaction():
+                conn.execute(denied)
+
+
 def test_image_move_review_consumes_once_and_confirms_only_exact_protected_save(application_state_dsn):
     from io import BytesIO
     from PIL import Image
