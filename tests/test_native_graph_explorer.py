@@ -1228,7 +1228,7 @@ def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer,
     cold_metrics = dict(metric.split(";dur=") for metric in cold.headers["server-timing"].split(", "))
     warm_metrics = dict(metric.split(";dur=") for metric in warm.headers["server-timing"].split(", "))
     assert list(cold_metrics) == [
-        "route_admission", "graph_head", "core_context", "entity_listing",
+        "route_admission", "graph_binding", "core_context", "entity_listing",
         "projection_binding", "projection", "response_guard", "route_total",
         "core_revision", "core_materialize", "core_source_epoch", "core_provenance",
     ]
@@ -1320,6 +1320,30 @@ def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, m
     revision = first.json()["graph"]["revision_id"]
     assert loaded == [(x.bound["native_world_id"], revision)] * 2
     assert _snapshot(repo) == before
+
+
+def test_graph_uses_combined_head_revision_read_when_available(explorer, monkeypatch):
+    _seed_objects(explorer)
+    repo = explorer.lane.repo
+    space = explorer.bound["native_world_id"]
+    revision = repo.get_head(space).head_revision_id
+    stored = repo.get_revision(space, revision)
+    combined_reads = []
+
+    def read_current(space_id):
+        combined_reads.append(space_id)
+        return stored, None
+
+    def forbidden(*_args):
+        pytest.fail("Graph fetched its head or revision separately")
+
+    monkeypatch.setattr(repo, "get_head_revision_for_native_read", read_current, raising=False)
+    monkeypatch.setattr(repo, "get_head", forbidden)
+    monkeypatch.setattr(repo, "get_revision", forbidden)
+    response = _read(explorer)
+    assert response.status_code == 200, response.text
+    assert response.json()["graph"]["revision_id"] == revision
+    assert combined_reads == [space]
 
 
 def test_graph_proof_reuse_still_reads_current_head_revision_and_source_view(explorer, monkeypatch):

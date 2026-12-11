@@ -61,13 +61,15 @@ def _pinned(
         ):
             raise InspectionUnavailable("native_inspection_binding_changed")
         revision = scope.revision_id
+    elif reuse_graph_proof:
+        revision = None
     else:
         head = repo.get_head(space)
         if head is None:
             raise InspectionUnavailable("native_inspection_head_unavailable")
         revision = head.head_revision_id
     if mark:
-        mark("graph_head")
+        mark("graph_binding" if revision is None else "graph_head")
     read, access, _, profile = native.read_context(
         repo,
         space,
@@ -86,7 +88,7 @@ def _pinned(
         managed_world_id=scope.managed_world_id,
         native_world_id=space,
         binding_version=bound["binding_version"],
-        revision_id=revision,
+        revision_id=access.revision_id,
         scope_mode=scope.scope_mode,
         campaign_id=scope.campaign_id,
     )
