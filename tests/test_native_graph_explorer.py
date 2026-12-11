@@ -1208,8 +1208,10 @@ def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypat
 
 def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer, monkeypatch):
     _seed_objects(explorer)
-    monkeypatch.setattr(service.native_graph_inspection, "_shared_parsed_cache",
-                        service.native_graph_inspection._ParsedRevisionPool())
+    monkeypatch.setattr(
+        service.native_graph_inspection, "_shared_overview_cache",
+        service.native_graph_inspection.NativeGraphOverviewCache(),
+    )
     timing_request = dict(
         json={"managed_world_id": "managed"},
         headers={"X-Buddy-Graph-Timing": "1"},
@@ -1258,11 +1260,13 @@ def test_compact_graph_retains_exact_projection(explorer):
     )
     assert confirmed.status_code == 200, confirmed.text
     full = _read(explorer)
+    indexed = service._graph_envelope(explorer.bound, explorer.principal)
     compact = explorer.client.post(
         "/api/live/native-graph-explorer/graph",
         json={"managed_world_id": "managed", "compact": True},
     )
     assert full.status_code == compact.status_code == 200
+    assert full.json() == indexed
     expanded = compact.json()
     assert expanded["schema"] == "dmb_native_graph_explorer_compact_v1"
     graph = expanded["graph"]
@@ -1289,22 +1293,22 @@ def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, m
     x = explorer
     _seed_objects(x)
     repo = x.lane.repo
-    cache = native_source_access.NativeParsedRevisionCache()
-    monkeypatch.setattr(service.native_graph_inspection, "_shared_parsed_cache", cache)
-    parse_revision = native_source_access._parse_revision
+    cache = native_source_access.NativeGraphOverviewCache()
+    monkeypatch.setattr(service.native_graph_inspection, "_shared_overview_cache", cache)
+    parse_revision = native_source_access._build_graph_overview
     get_revision = repo.get_revision
     parsed = []
     loaded = []
 
-    def count_parse(stored):
-        parsed.append(stored)
-        return parse_revision(stored)
+    def count_parse(revision, content):
+        parsed.append(revision)
+        return parse_revision(revision, content)
 
     def count_revision_load(space_id, revision_id):
         loaded.append((space_id, revision_id))
         return get_revision(space_id, revision_id)
 
-    monkeypatch.setattr(native_source_access, "_parse_revision", count_parse)
+    monkeypatch.setattr(native_source_access, "_build_graph_overview", count_parse)
     monkeypatch.setattr(repo, "get_revision", count_revision_load)
     before = _snapshot(repo)
     first = _read(x)
@@ -1331,7 +1335,7 @@ def test_graph_proof_reuse_still_reads_current_head_revision_and_source_view(exp
         return repo
 
     def read_context(*args, **kwargs):
-        accesses.append(kwargs["prefer_verified_source_rows"])
+        accesses.append((kwargs["prefer_verified_source_rows"], kwargs["overview_facts"]))
         return original(*args, **kwargs)
 
     monkeypatch.setattr(service.native, "read_repository", repository)
@@ -1340,7 +1344,7 @@ def test_graph_proof_reuse_still_reads_current_head_revision_and_source_view(exp
     second = _read(explorer)
     assert first.status_code == second.status_code == 200
     assert first.content == second.content
-    assert accesses == [True, True]
+    assert accesses == [(True, True), (True, True)]
     assert repository_proofs[0] is not None
     assert repository_proofs[0] is repository_proofs[1]
 

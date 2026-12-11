@@ -12,6 +12,7 @@ from dungeonmind.application.vnext import (
     KnowledgeProvenanceSnapshot,
     KnowledgeReadContext,
     ParsedAssertion,
+    ParsedGraphOverview,
     ParsedKnowledgeRevision,
 )
 from dungeonmind.application.vnext.ports import KnowledgeSourceReader
@@ -467,7 +468,7 @@ class DungeonBuddyWorldAdmissionPolicy:
 
 def build_dungeonbuddy_read_context(
     *,
-    parsed_revision: ParsedKnowledgeRevision,
+    parsed_revision: ParsedKnowledgeRevision | ParsedGraphOverview,
     projection_input: DungeonBuddyVNextProjectionInput,
     source_reader: KnowledgeSourceReader,
 ) -> KnowledgeReadContext:

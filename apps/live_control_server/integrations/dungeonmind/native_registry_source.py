@@ -12,7 +12,10 @@ from fastapi.encoders import jsonable_encoder
 from pydantic_core import to_jsonable_python
 from dungeonmind.contracts.vnext.domain import Assertion
 
-from dungeonmind.application.vnext import open_native_text_source_access_context
+from dungeonmind.application.vnext import (
+    open_native_graph_overview_context,
+    open_native_text_source_access_context,
+)
 from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
 from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
@@ -139,7 +142,7 @@ class _TimedSourceReader:
 
 def read_context(
     repo, space, revision, campaign, role="gm", *, scope_mode="campaign",
-    parsed_cache=None, prefer_verified_source_rows=False, measure=None,
+    parsed_cache=None, prefer_verified_source_rows=False, overview_facts=False, measure=None,
 ):
     from graph_memory.vnext.domain_runtime import (
         DungeonBuddyVNextProjectionInput, build_dungeonbuddy_read_context,
@@ -158,11 +161,16 @@ def read_context(
         }, measure)
         if parsed_cache is not None:
             parsed_cache = _TimedParseCache(parsed_cache, measure)
-    access = open_native_text_source_access_context(
+    context_inputs = dict(
         repository=repo, space_id=space, revision_id=revision, domain_contract=resolve_domain,
         parsed_cache=parsed_cache,
-        prefer_verified_source_rows=prefer_verified_source_rows,
         audience_labels=(GM_LABEL, PLAYER_LABEL) if role == "gm" else (PLAYER_LABEL,),
+    )
+    access = (
+        open_native_graph_overview_context(**context_inputs)
+        if overview_facts else open_native_text_source_access_context(
+            **context_inputs, prefer_verified_source_rows=prefer_verified_source_rows,
+        )
     )
     domain, profile = resolve_dungeonbuddy_descriptors(
         domain_ref=access.parsed.domain_contract_ref,
