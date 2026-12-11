@@ -81,7 +81,8 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   putWorldPlayActiveRun: vi.fn(),
   putWorldPlayRunProgress: vi.fn(),
 }));
-vi.mock("../selectedWorld/SelectedWorldContext", () => ({
+vi.mock("../selectedWorld/SelectedWorldContext", async importOriginal => ({
+  ...await importOriginal<typeof import("../selectedWorld/SelectedWorldContext")>(),
   useSelectedWorld: () => selectedWorldHarness.legacy ? {kind:"legacy"} : ({
     kind: "managed",
     worldId: selectedWorldHarness.worldId,
@@ -1092,6 +1093,25 @@ describe("World session-copy projection", () => {
       report.mockRestore();
     }
   });
+  it.each([new TypeError("Failed to fetch"), new LiveApiError("Run recovery pending", 503)])(
+    "retries the exact Run after %s without changing the active pointer",
+    async error => {
+      vi.mocked(getWorldPlayRun).mockRejectedValueOnce(error);
+      const exactHref = window.location.href;
+      const user = userEvent.setup();
+      render(<PlaySurfacePage />);
+
+      const retry = await screen.findByRole("button", { name: "Retry exact Run" });
+      expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
+      retry.focus();
+      await user.keyboard("{Enter}");
+
+      expect(await screen.findByText("Session prose.")).toBeInTheDocument();
+      expect(window.location.href).toBe(exactHref);
+      expect(vi.mocked(getWorldPlayRun).mock.calls).toEqual([[runId, "world-b"], [runId, "world-b"]]);
+      expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
+    },
+  );
   it("reports the manifest failure when all overlapping reads fail", async () => {
     vi.mocked(getWorldPlayRunReferenceManifest).mockRejectedValueOnce(new LiveApiError("Missing manifest", 404));
     vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Revision conflict", 409));
@@ -1100,6 +1120,7 @@ describe("World session-copy projection", () => {
 
     render(<PlaySurfacePage />);
     expect(await screen.findByText(/sealed Playable reference manifest is missing/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Retry exact Run" })).not.toBeInTheDocument();
     expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId, 1);
     expect(vi.mocked(getWorldPlayRunContent).mock.calls[0][2]?.aborted).toBe(true);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
