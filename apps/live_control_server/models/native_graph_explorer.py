@@ -29,15 +29,25 @@ class NativeGraphExplorerGraphRequest(Closed):
     managed_world_id: ManagedWorldId
 
 
-class NativeGraphExplorerCreateRequest(Closed):
+class NativeGraphExplorerObjectDraft(Closed):
     managed_world_id: ManagedWorldId
     native_world_id: NativeWorldId
     binding_version: int = Field(ge=1, strict=True)
     expected_revision_id: RevisionId
     operation_id: OperationId
-    kind: Literal["create_object"]
     name: Annotated[str, Field(min_length=1, max_length=256)]
     object_kind: Literal["person", "location"]
+
+
+class NativeGraphExplorerCreateRequest(NativeGraphExplorerObjectDraft):
+    kind: Literal["create_object"]
+
+
+class NativeGraphExplorerCreateAndConnectRequest(NativeGraphExplorerObjectDraft):
+    kind: Literal["create_and_connect"]
+    existing_id: NativeWorldId
+    new_object_end: Literal["source", "target"]
+    predicate: Annotated[str, Field(min_length=1, max_length=256)]
 
 
 class NativeGraphExplorerConnectRequest(Closed):
@@ -53,7 +63,8 @@ class NativeGraphExplorerConnectRequest(Closed):
 
 
 NativeGraphExplorerPrepareRequest = Annotated[
-    NativeGraphExplorerCreateRequest | NativeGraphExplorerConnectRequest,
+    NativeGraphExplorerCreateRequest | NativeGraphExplorerConnectRequest
+    | NativeGraphExplorerCreateAndConnectRequest,
     Field(discriminator="kind"),
 ]
 
