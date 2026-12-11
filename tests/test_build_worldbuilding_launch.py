@@ -242,6 +242,17 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     assert response.json() == status
     assert client.get(path, params={**params, "unexpected": "other"}).status_code == 400
 
+    from application_state.content.pages import committed_page, update_page
+
+    page = committed_page(record.document_id, world_id=work.world_id)
+    changed = update_page(
+        record.document_id, world_id=work.world_id,
+        expected_revision=page.page.object_revision, title="Same exact imported source",
+    )
+    assert client.get(path, params=params).json() == {
+        **status, "document_revision": changed.page.object_revision,
+    }
+
     from tests.page_fixtures import save_page
 
     save_page(tmp_path, record.document_id, "The imported lore was revised.\n")

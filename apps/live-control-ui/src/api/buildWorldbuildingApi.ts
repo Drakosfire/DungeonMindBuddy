@@ -33,7 +33,7 @@ export const recoverBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)
 
 export type AutomaticMarkdownStatus = {state:"none"} | {
   state:"pending"|"failed"|"complete"; run_id: string | null;
-  document_revision: number; source_content_sha256: string;
+  document_revision: number; run_document_revision: number | null; source_content_sha256: string;
 };
 
 export async function readAutomaticMarkdownStatus(

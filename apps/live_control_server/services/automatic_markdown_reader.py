@@ -68,6 +68,7 @@ def current_markdown_reader_status(world_id: str, document_id: UUID):
         return {"state": "none"}
     state = "failed"
     run_id = None
+    run_document_revision = None
     for attempt in range(1, MAX_READER_ATTEMPTS + 1):
         run = _recover(work, attempt)
         if run is None or run.status in {*_INTERRUPTED_STAGES, ExtractionRunStatus.DRAFT}:
@@ -75,13 +76,14 @@ def current_markdown_reader_status(world_id: str, document_id: UUID):
             break
         if run.status == ExtractionRunStatus.REVIEWABLE:
             state, run_id = "complete", run.run_id
+            run_document_revision = run.lineage["build_launch"]["request"]["expected_revision"]
             break
         if run.status != ExtractionRunStatus.FAILED or run.lineage.get("failure_kind") not in _RETRYABLE_FAILURES:
             break
     if current_markdown_import_work(world_id, document_id) != work:
         return {"state": "none"}
     return {
-        "state": state, "run_id": run_id,
+        "state": state, "run_id": run_id, "run_document_revision": run_document_revision,
         "document_revision": saved.page.object_revision, "source_content_sha256": work.content_sha256,
     }
 

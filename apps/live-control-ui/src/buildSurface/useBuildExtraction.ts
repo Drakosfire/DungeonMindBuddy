@@ -316,12 +316,12 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
       try {
         const status = await readAutomaticMarkdownStatus(documentId, worldId!, controller.signal);
         if (controller.signal.aborted || status.state === "none" || status.document_revision !== documentRevision) return;
-        if (status.state === "complete" && status.run_id) {
+        if (status.state === "complete" && status.run_id && status.run_document_revision != null) {
           const result = await getExtractionRunStatus(status.run_id);
           if (controller.signal.aborted) return;
           const validation = validateExactRunIdentity({
             selectedDocumentId: documentId, requestedRunId: status.run_id, response: result,
-            expectedDocumentRevision: documentRevision ?? undefined,
+            expectedDocumentRevision: status.run_document_revision,
             expectedContentSha256: status.source_content_sha256,
           });
           if (validation.ok && result.run.status === "reviewable") {

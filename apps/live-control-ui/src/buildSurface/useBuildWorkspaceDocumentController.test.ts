@@ -676,7 +676,8 @@ describe("useBuildWorkspaceDocumentController", () => {
     expect(result.current.activeRecord).toBeNull();
   });
 
-  it("importSourceDocument creates once then source_imports and activates", async () => {
+  it("opens the saved Markdown import while native source admission is still pending", async () => {
+    vi.mocked(liveApi.admitNativeWorldSource).mockReturnValueOnce(new Promise(() => {}));
     const imported = buildRecord(DOC_B, {
       title: "Hesta's Apothecary",
       campaign_id: "longmont-c2",
@@ -736,6 +737,7 @@ describe("useBuildWorkspaceDocumentController", () => {
 
     await waitFor(() => {
       expect(result.current.activeRecord?.document_id).toBe(DOC_B);
+      expect(result.current.creating).toBe(false);
     });
     expect(liveApi.createWorkspaceDocument).toHaveBeenCalledTimes(1);
     expect(liveApi.prepareTiptapMarkdownWrite).toHaveBeenCalledWith(

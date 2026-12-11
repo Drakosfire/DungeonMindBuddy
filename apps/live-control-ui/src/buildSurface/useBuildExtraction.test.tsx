@@ -305,10 +305,10 @@ describe("useBuildExtraction", () => {
     writeCleanLocal(DOC_A, 2, sha);
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshotFor(DOC_A, 2, sha));
     vi.mocked(worldApi.readAutomaticMarkdownStatus).mockResolvedValue({
-      state:"complete", run_id:RUN_A, document_revision:2, source_content_sha256:sha,
+      state:"complete", run_id:RUN_A, document_revision:2, run_document_revision:1, source_content_sha256:sha,
     });
     vi.mocked(liveApi.getExtractionRunStatus).mockResolvedValue(
-      statusEnvelope({runId:RUN_A, artifactId:ARTIFACT_A, documentId:DOC_A, revision:2, sha}),
+      statusEnvelope({runId:RUN_A, artifactId:ARTIFACT_A, documentId:DOC_A, revision:1, sha}),
     );
     const {result, rerender} = renderHook(
       ({documentId}) => useBuildExtraction({documentId, worldId:"managed-a"}),
