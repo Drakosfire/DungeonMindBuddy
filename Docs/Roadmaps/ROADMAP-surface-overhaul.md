@@ -756,3 +756,11 @@ The signed-in check stopped at the review panel. Native prepare still rejects a 
 | Narrow at 390 CSS px | 523 → 534 ms | 14 ms |
 
 Both widths showed the hosted recovery page once after sign-in and Buddy loading. The link used the Elderwyld URL and Enter landed on Home with Continue Elderwyld available. The phone's Back action restored the same scoped recovery link. An unscoped entry still offered general Home. Neither width overflowed. The diagnostic logged one 548 B World lookup on each scoped entry and no operator or Graph API read. These are individual browser observations, including control overhead. The change preserves navigation context without adding a request to the recovery route.
+
+### Production Home continuation follows the selected World
+
+[PR #6555](https://github.com/Drakosfire/DungeonMindBuddy/pull/6555) shipped in [deployment 48860078080](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48860078080). Home uses the verified selected World on scoped entry and retains the account's saved continuation on unscoped entry. The fix adds no request. Before the change, switching the Home selector to Sizzek World could leave the Elderwyld continuation visible.
+
+On signed-in production at 1280 and 390 CSS px, selecting Sizzek yielded a Continue link scoped to Sizzek with no Elderwyld action in the settled view. Browser Back restored the exact Elderwyld saved-page link. Enter on that link opened the saved Build document and its content rendered. The sampled fresh entries showed the sign-in check and Buddy loader before the settled Home frame, with no horizontal overflow at either width.
+
+Single browser samples from navigation to visible Continue were 471 ms at 1280 px and 472 ms at 390 px, versus 518 ms and 521 ms before the release. The same-World Build-to-Home return at 390 px was 54 ms versus 56 ms. These samples check for a large regression. They do not establish a speedup or a network-byte delta. Continue stayed at y=416 on desktop and y=255 on fresh narrow entry. Verification used a resized signed-in browser and one account.
