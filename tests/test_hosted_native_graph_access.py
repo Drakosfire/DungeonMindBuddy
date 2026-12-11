@@ -32,7 +32,7 @@ from apps.live_control_server.routes.agent import (
 )
 from application_state.errors import ApplicationStateUnavailableError
 from application_state.world_catalog import service as catalog
-from application_state.world_catalog.service import StoredWorld
+from application_state.world_catalog.service import StoredWorld, StoredWorldBinding
 from application_state.world_catalog.types import (
     NativeGraphBindingRecord,
     WorldAccessGrant,
@@ -222,12 +222,22 @@ def hosted(monkeypatch, request):
         record = records.get(world_id)
         return record.owner_subject if record else None
 
+    def get_world_binding(world_id):
+        catalog_reads.append(world_id)
+        record = records.get(world_id)
+        if record is None:
+            return None
+        return StoredWorldBinding(
+            record.world_id, record.source_root_relpath, copy.deepcopy(record.native_graph_binding)
+        )
+
     def list_worlds():
         catalog_reads.append("*")
         return [StoredWorld(copy.deepcopy(record), 1) for record in records.values()]
 
     monkeypatch.setattr(catalog, "get_world", get_world)
     monkeypatch.setattr(catalog, "get_world_owner", get_world_owner)
+    monkeypatch.setattr(catalog, "get_world_binding", get_world_binding)
     monkeypatch.setattr(catalog, "list_worlds", list_worlds)
     monkeypatch.setattr(catalog, "list_owned_worlds", lambda subject, ids: [
         stored for stored in list_worlds()
@@ -235,7 +245,7 @@ def hosted(monkeypatch, request):
     ])
     monkeypatch.setattr(explorer_service.native, "binding", _REAL_NATIVE_BINDING)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: lane.repo)
-    monkeypatch.setattr(explorer_service.native, "read_repository", lambda: lane.repo)
+    monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: lane.repo)
     monkeypatch.setattr(
         explorer_service, "NativeGraphExplorerStore", InMemoryExplorerStore
     )
@@ -702,7 +712,7 @@ def test_owner_can_open_reserved_empty_graph_and_retry(hosted, monkeypatch):
     repository = InMemoryNativeSourceEvidenceRepository()
     monkeypatch.setattr(source, "_repository", lambda: repository)
     monkeypatch.setattr(explorer_service.native, "repository", lambda: repository)
-    monkeypatch.setattr(explorer_service.native, "read_repository", lambda: repository)
+    monkeypatch.setattr(explorer_service.native, "read_repository", lambda **_: repository)
     def save(record, *, expected_revision):
         assert expected_revision == 1
         x.records[record.world_id] = record
@@ -1528,7 +1538,7 @@ def test_graph_result_is_withheld_when_owner_changes_during_native_read(
     x = hosted
     before = _snapshot(x.lane.repo)
 
-    def read_repository_and_revoke():
+    def read_repository_and_revoke(**_):
         x.records["managed"] = x.records["managed"].model_copy(
             update={"owner_subject": OTHER_OWNER}
         )

@@ -201,7 +201,7 @@ def explorer(monkeypatch, request):
 
     monkeypatch.setattr(service.native, "binding", binding)
     monkeypatch.setattr(service.native, "repository", lambda: lane.repo)
-    monkeypatch.setattr(service.native, "read_repository", lambda: lane.repo)
+    monkeypatch.setattr(service.native, "read_repository", lambda **_: lane.repo)
     monkeypatch.setattr(service, "NativeGraphExplorerStore", InMemoryExplorerStore)
     app = FastAPI()
     app.include_router(router)
@@ -1153,7 +1153,7 @@ def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypat
 
     repository_reads = []
 
-    def read_repository():
+    def read_repository(**_):
         repository_reads.append(True)
         return x.lane.repo
 
@@ -1239,6 +1239,45 @@ def test_repeat_graph_read_reuses_parsing_but_refetches_the_revision(explorer, m
     assert _snapshot(repo) == before
 
 
+def test_graph_proof_reuse_still_reads_current_head_revision_and_source_view(explorer, monkeypatch):
+    _seed_objects(explorer)
+    repo = explorer.lane.repo
+    repository_proofs = []
+    accesses = []
+    original = service.native.read_context
+    original_get_revision = repo.get_revision
+
+    def repository(*, verification_cache=None):
+        repository_proofs.append(verification_cache)
+        return repo
+
+    def read_context(*args, **kwargs):
+        accesses.append(kwargs["prefer_verified_source_rows"])
+        return original(*args, **kwargs)
+
+    monkeypatch.setattr(service.native, "read_repository", repository)
+    monkeypatch.setattr(service.native, "read_context", read_context)
+    first = _read(explorer)
+    second = _read(explorer)
+    assert first.status_code == second.status_code == 200
+    assert first.content == second.content
+    assert accesses == [True, True]
+    assert repository_proofs[0] is not None
+    assert repository_proofs[0] is repository_proofs[1]
+
+    current_rev = first.json()["graph"]["revision_id"]
+
+    def unavailable(space, revision):
+        if revision == current_rev:
+            return None
+        return original_get_revision(space, revision)
+
+    monkeypatch.setattr(repo, "get_revision", unavailable)
+    third = _read(explorer)
+    assert third.status_code == 503
+    assert "graph" not in third.json()
+
+
 @pytest.mark.parametrize("migrated", [False, True])
 def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrated, monkeypatch):
     from dungeonmind.application.vnext.audience_migration import publish_audience_graph_migration
@@ -1256,7 +1295,7 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
             domain_contract=case.domain, publication_id="editor-migration",
             created_at=fixture.NOW, gm_label=GM_LABEL, player_label=PLAYER_LABEL,
         )
-    monkeypatch.setattr(service.native, "read_repository", lambda: case.repo)
+    monkeypatch.setattr(service.native, "read_repository", lambda **_: case.repo)
     bound = {"native_world_id": case.space, "managed_world_id": "editor-world", "binding_version": 1}
     evidence_id = case.root.bindings[0].evidence_ref_id
 
