@@ -977,6 +977,10 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         row.update(label=label, description=label)
         row.pop("corpus_ref", None)
         row["evidence_refs"] = [{**row["evidence_refs"][0], "anchor_quotes": ["Pippa is inside the towér"]}]
+    if mode == "normal":
+        # Both nodes and the edge reuse one passage. Each node also cites its own interval.
+        lane.payload["nodes"][0]["evidence_refs"][0]["anchor_quotes"].append("A traveller met Pippa")
+        lane.payload["nodes"][1]["evidence_refs"][0]["anchor_quotes"].append("towér")
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
