@@ -3142,6 +3142,8 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   fireEvent.change(screen.getByLabelText("Plan document"), { target: { value: secondId } });
   expect(outgoingEditor).toHaveAttribute("contenteditable", "false");
   await waitFor(() => expect(screen.getByText("Loading World Plan…")).toBeInTheDocument());
+  expect(screen.getByText("Loading World Plan…")).toBeVisible();
+  expect(outgoingEditor).not.toBeVisible();
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", "none"));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(firstIdentity!);
   expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
@@ -3158,6 +3160,7 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   resolveSecond(snapshot(secondRecord, "# B saved body\n"));
   await waitFor(() => expect(screen.getByRole("button", { name: "Save Plan" })).toBeEnabled());
   await waitFor(() => expect(screen.getByTestId("world-owned-plan-markdown-editor")).toHaveTextContent("B saved body"));
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).toBeVisible();
   expect(screen.getByTestId("world-owned-plan-markdown-editor").querySelector("[contenteditable]")).not.toBe(outgoingEditor);
   await waitFor(() => expect(screen.getByTestId("world-plan-publication")).toHaveAttribute("data-work-object", `document:${secondId}`));
   expect(screen.getByTestId("world-plan-context-identity")).toHaveTextContent(screen.getByTestId("world-plan-publication").getAttribute("data-instance-key")!);
@@ -3182,6 +3185,8 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   expect(screen.getByLabelText("Plan document")).toHaveValue(secondId);
   expect(screen.getByLabelText("Plan document")).toBeDisabled();
   expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).not.toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeEnabled();
 
   fireEvent.click(screen.getByRole("button", { name: "Retry Plan load" }));
