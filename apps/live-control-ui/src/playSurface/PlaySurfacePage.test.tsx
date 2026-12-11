@@ -1029,6 +1029,32 @@ describe("World session-copy projection", () => {
     await act(async () => { manifest.resolve(data.manifest); });
     expect(await screen.findByText("Session prose.")).toBeInTheDocument();
   });
+  it("aborts pending effective content on navigation even while the manifest is held", async () => {
+    const data = effectiveFixture();
+    const manifest = deferred<typeof data.manifest>();
+    const content = deferred<PlayRunContent>();
+    vi.mocked(getWorldPlayRunReferenceManifest).mockReturnValueOnce(manifest.promise);
+    vi.mocked(getWorldPlayRunContent).mockReturnValueOnce(content.promise);
+
+    render(<PlaySurfacePage />);
+    await waitFor(() => expect(getWorldPlayRunContent).toHaveBeenCalledOnce());
+    const signal = vi.mocked(getWorldPlayRunContent).mock.calls[0][2];
+    expect(signal?.aborted).toBe(false);
+
+    act(() => {
+      window.history.pushState({}, "", "/play?world=world-b&choose=1");
+      window.dispatchEvent(new PopStateEvent("popstate"));
+    });
+    expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
+    expect(signal?.aborted).toBe(true);
+
+    await act(async () => {
+      manifest.resolve(data.manifest);
+      content.resolve(data.content);
+    });
+    expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
+    expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
+  });
   it("reports opt-in Run timing and bytes only after the saved card appears", async () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}&runTiming=1`);
     const now = performance.now() + 500;

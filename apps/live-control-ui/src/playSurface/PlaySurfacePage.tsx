@@ -684,6 +684,7 @@ function PlayRuntimePage() {
   } | null>(null);
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   const loadSerialRef = useRef(0);
+  const pendingEffectiveContentRef = useRef<AbortController | null>(null);
   const startupTraceRef = useRef<{ serial: number; trace: NonNullable<ReturnType<typeof startRunStartupTrace>> } | null>(null);
   const rebaseRequestRef = useRef(0);
   const activeWriteRunRef = useRef<string | null>(null);
@@ -711,6 +712,8 @@ function PlayRuntimePage() {
     const skipWorldActiveWrite = Boolean(selectedWorldId && (resumedRun || inspectionPin));
     const serial = loadSerialRef.current + 1;
     loadSerialRef.current = serial;
+    pendingEffectiveContentRef.current?.abort();
+    pendingEffectiveContentRef.current = null;
     const trace = selectedWorldId ? startRunStartupTrace(runId) : undefined;
     startupTraceRef.current = null;
     setLoadStatus("loading");
@@ -757,6 +760,7 @@ function PlayRuntimePage() {
         : null;
       if (selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2") {
         contentRequest = new AbortController();
+        pendingEffectiveContentRef.current = contentRequest;
       }
       const effectiveContent = selectedWorldId && contentRequest
         ? getWorldPlayRunContent(loaded.run_id, selectedWorldId, contentRequest.signal).then(
@@ -832,6 +836,7 @@ function PlayRuntimePage() {
       if (effectiveContent && isNativeRunbookReadyV2(nextAdmission)) {
         try {
           const result = await effectiveContent;
+          if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
           contentRequest = undefined;
           if (!result.ok) throw result.error;
           if (loadSerialRef.current !== serial) return;
@@ -972,6 +977,7 @@ function PlayRuntimePage() {
       setAdmission(null);
     } finally {
       contentRequest?.abort();
+      if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
     }
   }, [selectedWorldId,tourNavigation]);
 
@@ -1144,6 +1150,8 @@ function PlayRuntimePage() {
     void loadExactRun(runQuery, resumedRun);
     return () => {
       loadSerialRef.current += 1;
+      pendingEffectiveContentRef.current?.abort();
+      pendingEffectiveContentRef.current = null;
     };
   }, [chooserQuery, locationSearch, runQuery, loadExactRun, selectedWorldId]);
 
