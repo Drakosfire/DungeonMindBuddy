@@ -728,3 +728,16 @@ The saved card appeared only in its settled layout in every sampled entry. The e
 | Narrow at 390 CSS px | 1,229 → 0 ms | 1,816 → 700 ms | 28,919 B |
 
 The dispatch gap is measured from the start of Plan view. The two pairs show that the serial wait was removed. Server conditions varied, so the samples do not establish a stable improvement to whole navigation. A fresh 390 px exact link still completed one 24,115 B snapshot during World selection and reached the settled card and picker in 1,123 ms. Focused tests exercised concurrent dispatch, held World verification, context-error precedence, and the existing exact-link history path.
+
+### Production standalone Statblock review boundary
+
+A signed-in check opened Sewer Meat Creature from Build's saved Statblocks picker and used its same pinned World, draft, and revision on the standalone reader. The 1280 px and 390 px full-document opens showed a single Opening saved statblock status before the saved heading, stats, and enabled Open creature review control. Neither sample overflowed horizontally or fetched a native Graph projection.
+
+| Viewport | Saved stats and enabled review control | Exact revision read | World lookup |
+| --- | ---: | ---: | ---: |
+| 1280 CSS px | 1,463 ms | 915 ms / 48,524 B | 149 ms / 548 B |
+| 390 CSS px | 1,263 ms | 767 ms / 48,524 B | 112 ms / 548 B |
+
+The exact response finished about 48–50 ms before the ready observation. These two samples continue to support keeping the current renderer. The separate review action has a production failure. At 390 px, Enter on Open creature review attempted the draft read and showed `hosted_world_route_policy_unverified`. The saved stats stayed visible, including 37 hit points. The same action remained available for retry.
+
+The reader has already admitted an exact saved mechanics packet. Its review button then calls the generic `GET /api/live/threat-drafts/{draft_id}`, which lacks a hosted World resolver. The existing native-creature routes use a separate hosted authorization path. Prioritize a World- and exact-revision-scoped review read with server-side owner and draft verification, plus foreign World and stale-revision denial coverage. Keep the reader available if that optional request fails.
