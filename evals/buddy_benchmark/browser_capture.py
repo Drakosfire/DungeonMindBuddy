@@ -934,7 +934,9 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                             require_starting_manifest(world, work)
                             if page_before["body"]["record"]["document_id"] != work["object_id"]:
                                 raise ValueError("Clarification starter page differs from the pinned target")
-                            inventory = client.get("/api/live/workspace-documents", params={"world_id": world})
+                            inventory = client.get("/api/live/workspace-documents", params={
+                                "world_id": world, "kind": "worldbuilding_source",
+                            })
                             records = inventory.raise_for_status().json()["records"]
                             starting = {
                                 "page": page_before["body"],
