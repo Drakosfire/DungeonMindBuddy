@@ -364,6 +364,9 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
                 _mark(candidate, "rejected", "relationship_not_entailed", assessment=assessed)
                 continue
         elif kind == "source_observation":
+            if record.subject_candidate_node_id in rejected_nodes:
+                _mark(candidate, "rejected", "observation_subject_rejected")
+                continue
             endpoint = endpoints.get(record.subject_candidate_node_id)
             if endpoint is None:
                 _mark(candidate, "deferred", "observation_subject_unavailable", pin=pin)

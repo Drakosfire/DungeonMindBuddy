@@ -981,6 +981,14 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         # Both nodes and the edge reuse one passage. Each node also cites its own interval.
         lane.payload["nodes"][0]["evidence_refs"][0]["anchor_quotes"].append("A traveller met Pippa")
         lane.payload["nodes"][1]["evidence_refs"][0]["anchor_quotes"].append("towér")
+        omitted = {**lane.payload["nodes"][0], "node_id": "omitted", "proposed_action": "ignore"}
+        lane.payload["nodes"].append(omitted)
+        lane.payload["version"] = "0.2"
+        lane.payload["source_observations"] = [{
+            "observation_id": "observation:omitted", "subject_candidate_node_id": "omitted",
+            "title": "Encounter", "description": "A traveller met Pippa", "confidence": "high",
+            "semantic_state": omitted["semantic_state"], "evidence_refs": omitted["evidence_refs"],
+        }]
     lane.payload["nodes"][0]["description"] = "Pippa commands a fleet."
     lane.payload["edges"][0]["relationship_type"] = "located_in"
     edge = lane.payload["edges"][0]
@@ -1044,10 +1052,19 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         lane.bound.update(native_world_id=space, binding_version=4)
     assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
     records = read_publication_candidates(work.work_id)
-    assert {key: value.state for key, value in records.items()} == {
+    expected_states = {
         ("node", "new"): "published", ("node", "existing"): "published", ("edge", "edge"): "published",
         ("edge", "reversed"): "rejected", ("edge", "unentailed"): "rejected",
-    }, {key: value.payload.get("reason") for key, value in records.items()}
+    }
+    if mode == "normal":
+        expected_states.update({
+            ("node", "omitted"): "rejected", ("source_observation", "observation:omitted"): "rejected",
+        })
+    assert {key: value.state for key, value in records.items()} == expected_states, {
+        key: value.payload.get("reason") for key, value in records.items()
+    }
+    if mode == "normal":
+        assert records["source_observation", "observation:omitted"].payload["reason"] == "observation_subject_rejected"
     assert records["edge", "reversed"].payload["reason"] == "endpoint_kind_not_admitted"
     assert records["edge", "unentailed"].payload["reason"] == "relationship_not_entailed"
     assert {item["client_op_id"] for item in records["node", "new"].payload["result"]["assertion_results"]} == {

@@ -4,6 +4,7 @@ from datetime import UTC, datetime
 from hashlib import sha256
 
 from dungeonmind.application.vnext import open_admitted_native_text_batch, publish_native_source_evidence_extension
+from dungeonmind.application.vnext.errors import NativeTextSourceAdmissionIntegrityError
 from dungeonmind.contracts.vnext.native_source import (
     MAX_NATIVE_TEXT_PASSAGE_BYTES, MAX_NATIVE_TEXT_SPANS,
     NativeSourceEvidenceExtensionV1, NativeTextEvidenceSpanRequestV1,
@@ -119,16 +120,24 @@ def register_candidate_support(repository, admission, spans, *, source_fence):
             extension_key = [admission.admission_id, [span.model_dump(mode="json") for span in missing]]
             extension_id = "automatic-markdown-support:" + sha256(transport.canonical(extension_key)).hexdigest()
             domain, profile = native.descriptors(repository, space, context["revision_id"])
-            receipt = publish_native_source_evidence_extension(
-                repository=repository, domain_contract=domain, semantic_profile=profile,
-                audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
-                request=NativeSourceEvidenceExtensionV1(
-                    space_id=space, extension_id=extension_id, original_admission_id=admission.admission_id,
-                    source_artifact_id=admission.source_artifact_id, source_revision_id=admission.source_revision_id,
-                    expected_body_sha256=admission.body_sha256, expected_parent_revision_id=context["revision_id"],
-                    expected_source_authority_epoch=context["source_epoch"], created_at=datetime.now(UTC), spans=missing,
-                ),
-            )
+            try:
+                receipt = publish_native_source_evidence_extension(
+                    repository=repository, domain_contract=domain, semantic_profile=profile,
+                    audience_labels=(native.GM_LABEL, native.PLAYER_LABEL),
+                    request=NativeSourceEvidenceExtensionV1(
+                        space_id=space, extension_id=extension_id, original_admission_id=admission.admission_id,
+                        source_artifact_id=admission.source_artifact_id, source_revision_id=admission.source_revision_id,
+                        expected_body_sha256=admission.body_sha256, expected_parent_revision_id=context["revision_id"],
+                        expected_source_authority_epoch=context["source_epoch"], created_at=datetime.now(UTC), spans=missing,
+                    ),
+                )
+            except NativeTextSourceAdmissionIntegrityError as exc:
+                if exc.reason != "extension_interval_already_registered":
+                    raise
+                current, _ = native.access_context(repository, space)
+                if current != context:
+                    raise
+                raise AutomaticSupportRoleConflict("Exact passage is reserved by native source storage") from exc
             if (receipt.space_id, receipt.original_admission_id, receipt.source_artifact_id, receipt.source_revision_id) != (
                 space, admission.admission_id, admission.source_artifact_id, admission.source_revision_id,
             ):
