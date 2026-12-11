@@ -665,7 +665,7 @@ export function IngestionModule({ campaignId: planCampaignId, session, managedWo
     loadedRun !== null ||
     Boolean(rawText.trim()) ||
     resultOwnsSelection;
-  const showRecapWelcome =
+  const emptyRecapEditor =
     selectionHydrated &&
     !readerMode &&
     !returnableDraft &&
@@ -673,7 +673,6 @@ export function IngestionModule({ campaignId: planCampaignId, session, managedWo
     !busy &&
     state.status !== "error" &&
     !matchingResult?.errors?.length;
-  const hasPriorIngestWork = resultOwnsSelection;
   const workflowNextAction = (() => {
     if (state.status === "running_full_ingest") {
       return "Processing recap and building World Graph context.";
@@ -1341,17 +1340,17 @@ export function IngestionModule({ campaignId: planCampaignId, session, managedWo
               {canReturnToDraft && !returnableDraft ? (
                 <button
                   type="button"
-                  onClick={() => showRecapWelcome ? rawRecapTextAreaRef.current?.focus() : startNewRecap()}
+                  onClick={() => emptyRecapEditor ? rawRecapTextAreaRef.current?.focus() : startNewRecap()}
                 >
-                  {showRecapWelcome ? "Paste recap" : "New recap"}
+                  {emptyRecapEditor ? "Paste recap" : "New recap"}
                 </button>
               ) : !canReturnToDraft ? (
                 <button
                   type="button"
                   className="ingest-local-nav__primary-action"
-                  onClick={() => showRecapWelcome ? rawRecapTextAreaRef.current?.focus() : startNewRecap()}
+                  onClick={() => emptyRecapEditor ? rawRecapTextAreaRef.current?.focus() : startNewRecap()}
                 >
-                  {showRecapWelcome ? "Paste recap" : "New recap"}
+                  {emptyRecapEditor ? "Paste recap" : "New recap"}
                 </button>
               ) : null}
             </>
@@ -1508,20 +1507,6 @@ export function IngestionModule({ campaignId: planCampaignId, session, managedWo
         ) : null}
       </nav>
 
-      {showRecapWelcome ? (
-        <section className="ingest-welcome-card ingest-welcome-card--world" aria-labelledby="ingest-first-recap-title">
-          <p className="ingest-welcome-kicker">
-            {hasPriorIngestWork ? "YOUR SESSION CANVAS" : "A NEW STORY STARTS HERE"}
-          </p>
-          <h2 id="ingest-first-recap-title">
-            Bring your table’s story into the World.
-          </h2>
-          <p className="ingest-welcome-intro">
-            Your recap will become a growing map of the people, places, events, and ties that shape your World.
-          </p>
-        </section>
-      ) : null}
-
       <div className={`ingestion-command-grid${readerMode ? " ingestion-command-grid--reading" : ""}`}>
         <section className={`ingestion-controls-pane${readerMode ? " ingestion-controls-pane--reading" : ""}`} aria-label={readerMode ? "Recap surface" : "Recap editor"}>
           {readerMode ? (
@@ -1576,6 +1561,7 @@ export function IngestionModule({ campaignId: planCampaignId, session, managedWo
                 <textarea
                   id="ingestion-raw-text"
                   aria-label="Write or paste a recap"
+                  aria-describedby="ingestion-raw-text-help"
                   ref={rawRecapTextAreaRef}
                   value={rawText}
                   onChange={(event) => {
@@ -1585,6 +1571,9 @@ export function IngestionModule({ campaignId: planCampaignId, session, managedWo
                   rows={18}
                   placeholder="Write or paste a session recap here…"
                 />
+                <p id="ingestion-raw-text-help" className="module-muted">
+                  Process this recap to find people, places, and events you can review for the World Graph.
+                </p>
               </div>
             </div>
             </>
