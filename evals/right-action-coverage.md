@@ -91,3 +91,21 @@ graded cases. Use `--case`, `--tier`, and `--surface` to filter the report.
 An unregistered case has no assigned surface. Registrations describe the
 supplied cohort, so an unregistered row can still have evidence in an older
 baseline or another cohort.
+
+## Execute a mounted cohort
+
+Run `python -m evals.buddy_benchmark.workflow right-action-capture --manifest execution.json --output out/right-action`.
+Use schema `dmb_right_action_execution_v1`, the same `matrix` pin, and
+`members` with an `id`, `variant`, and `capture` pin per mounted run.
+Each capture pin points to a single-case ordinary Build browser manifest
+with an isolated App template, a read-only Core fixture, and a pinned browser
+bundle. Supported variants are `primary` for `CLARIFY-1` and `CLARIFY-2`,
+and both `primary` and `stale_target` for `PAGE-EDIT-3`.
+
+The runner intersects `--case`, `--tier`, and `--surface` and validates all
+selected member pins before starting the first member. Each variant runs in
+its own worker and App clone. Inspect `members.json` for capture failures
+or members that did not start. Regrade the emitted `coverage-manifest.json`
+with `right-action-coverage`. This uses automatically observed clarification
+evidence. Relevance and other judgments that require review remain unproven
+until the assessment includes that review.

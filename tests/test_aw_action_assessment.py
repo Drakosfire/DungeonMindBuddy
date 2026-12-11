@@ -362,3 +362,36 @@ def test_right_action_coverage_regrades_pinned_evidence_and_preserves_denominato
     assessment.write_text("{}")
     with pytest.raises(ValueError, match="Evidence pin mismatch"):
         coverage_report(path)
+
+
+def test_mounted_execution_selects_all_required_variants_for_the_case(tmp_path):
+    from hashlib import sha256
+    import json
+    import pytest
+    from evals.buddy_benchmark.right_action_capture import selected_members
+    from evals.buddy_benchmark.right_action_coverage import MATRIX
+
+    manifest = tmp_path / "execution.json"
+    config = {
+        "schema": "dmb_right_action_execution_v1",
+        "matrix": {"path": str(MATRIX), "sha256": sha256(MATRIX.read_bytes()).hexdigest()},
+        "members": [
+            {"id": case, "variant": variant, "capture": {"path": f"{case}-{variant}.json", "sha256": "pin"}}
+            for case, variant in [("CLARIFY-1", "primary"), ("PAGE-EDIT-3", "primary"), ("PAGE-EDIT-3", "stale_target")]
+        ],
+    }
+
+    def select(**selectors):
+        manifest.write_text(json.dumps(config))
+        return selected_members(manifest, **selectors)[1]
+
+    assert [job[:2] for job in select(tier="workflow", surface="build")] == [
+        ("PAGE-EDIT-3", "primary"), ("PAGE-EDIT-3", "stale_target"),
+    ]
+    assert [job[:2] for job in select(case_id="CLARIFY-1")] == [("CLARIFY-1", "primary")]
+    with pytest.raises(ValueError, match="No registered mounted members"):
+        select(surface="plan")
+    config["members"].pop()
+    with pytest.raises(ValueError, match="Missing required mounted member PAGE-EDIT-3/stale_target"):
+        select(tier="workflow")
+    assert len(select(tier="direct")) == 1

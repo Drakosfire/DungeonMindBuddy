@@ -869,12 +869,13 @@ class BuildSequenceStopped(ValueError):
 
 
 def capture(manifest_path, output, *, context_only=False, writer_transport=False, detailed_trace=False,
-            browser_case=None, cohort_manifest_sha256=None, clone_app=False, cohort_app=None, build_fixture=False, live_build=False, live_plan=False):
+            browser_case=None, cohort_manifest_sha256=None, clone_app=False, cohort_app=None,
+            build_fixture=False, live_build=False, live_plan=False, expected_manifest_sha256=None):
     """Explicit live entry point; never invoked by offline reporting."""
     if live_plan and ((not clone_app and cohort_app is None) or browser_case is None or build_fixture or live_build
                       or context_only or writer_transport or detailed_trace):
         raise ValueError("Live Plan browser capture requires an owned App clone and selected case in response mode")
-    manifest, base = load_manifest(manifest_path, expected_sha256=cohort_manifest_sha256)
+    manifest, base = load_manifest(manifest_path, expected_sha256=expected_manifest_sha256 or cohort_manifest_sha256)
     if any("lore_confirmation" in case for case in manifest["cases"]) and (
             manifest.get("conversation_mode") != "build_sequence" or browser_case is not None
             or context_only or writer_transport or detailed_trace or (not clone_app and cohort_app is None)):
@@ -1951,7 +1952,7 @@ def action_report(manifest_path, *, expected_sha256=None):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("mode", choices=("report", "action-report", "right-action-coverage", "capture", "capture-context",
+    parser.add_argument("mode", choices=("report", "action-report", "right-action-coverage", "right-action-capture", "capture", "capture-context",
         "capture-context-cohort", "capture-cohort", "writer-prepare", "writer-capture", "context-tasting", "trace-report"))
     parser.add_argument("--manifest", required=True)
     parser.add_argument("--output", required=True)
@@ -1968,8 +1969,8 @@ def main(argv=None):
     parser.add_argument("--detailed-trace", action="store_true", help="Retain individual host timing intervals")
     parser.add_argument("--trace-input", type=Path, help="Retained detailed capture directory")
     parser.add_argument("--case", help="Manifest case ID for reports or isolated browser capture")
-    parser.add_argument("--tier", choices=("direct", "contrast", "workflow"), help="Right Action coverage tier")
-    parser.add_argument("--surface", help="Right Action coverage surface")
+    parser.add_argument("--tier", choices=("direct", "contrast", "workflow"), help="Right Action case tier")
+    parser.add_argument("--surface", help="Right Action case surface")
     parser.add_argument("--clone-app", action="store_true",
                         help="Own and drop a temporary clone of the pinned local App fixture")
     args = parser.parse_args(argv)
@@ -2002,10 +2003,10 @@ def main(argv=None):
         parser.error("--live-build requires --build-fixture")
     if args.build_fixture and (args.mode != "capture" or args.case is None or not args.clone_app):
         parser.error("--build-fixture requires capture, --case and --clone-app")
-    if (args.tier is not None or args.surface is not None) and args.mode != "right-action-coverage":
-        parser.error("--tier and --surface require right-action-coverage")
-    if args.case is not None and args.mode != "right-action-coverage" and not (args.mode == "capture-context" and args.writer_transport or args.mode == "capture" and (args.build_fixture or args.live_plan)):
-        parser.error("--case requires right-action-coverage, trace-report, Build fixture, or capture-context --writer-transport")
+    if (args.tier is not None or args.surface is not None) and args.mode not in {"right-action-coverage", "right-action-capture"}:
+        parser.error("--tier and --surface require a Right Action report or capture")
+    if args.case is not None and args.mode not in {"right-action-coverage", "right-action-capture"} and not (args.mode == "capture-context" and args.writer_transport or args.mode == "capture" and (args.build_fixture or args.live_plan)):
+        parser.error("--case requires a Right Action report or capture, trace-report, Build fixture, or capture-context --writer-transport")
     if args.mode == "report":
         immutable_save(Path(args.output), "report", report(args.manifest, oracle=args.oracle, citation_readback=args.citation_readback))
     elif args.mode == "action-report":
@@ -2015,6 +2016,10 @@ def main(argv=None):
 
         result = coverage_report(args.manifest, case_id=args.case, tier=args.tier, surface=args.surface)
         immutable_save(Path(args.output), "right-action-coverage", result)
+    elif args.mode == "right-action-capture":
+        from .right_action_capture import capture_right_action
+
+        capture_right_action(args.manifest, args.output, case_id=args.case, tier=args.tier, surface=args.surface)
     elif args.mode == "capture":
         options = {"browser_case": args.case, "build_fixture": True, "live_build": args.live_build} if args.build_fixture else {}
         if args.live_plan:
