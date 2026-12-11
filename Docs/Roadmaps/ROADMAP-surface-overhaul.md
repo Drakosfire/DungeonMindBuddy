@@ -40,6 +40,20 @@ Record click to readable content, click to first usable action, blocking request
 - [Shared startup](https://github.com/Drakosfire/DungeonMindBuddy/pull/6383) and [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48677667182). Three measured warm Build returns before deployment took 1.30–2.28 s and showed both module-loading messages. Five after deployment took 1.61–2.27 s with a 2.07 s median. None showed either module-loading message. The sample establishes fewer visible transitions. Elapsed times overlapped.
 - Fresh signed-in Home showed the Buddy app script in the browser asset inventory. Workspace and Build scripts appeared after opening Build. A warm 390 px return showed one editor for the saved page. Asset inventory establishes presence, while import overlap, request bytes, and first usable action timings still need a paired trace. Prep and Run retain their own mode-specific import boundaries.
 
+### Current Build entry and history verification
+
+A signed-in check on the [Statblock deferral release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275) used Tower Salvage Exchange. Readiness required the saved heading and the keyboard-accessible document selector. Each cell is one cached observation. Resource bytes exclude the HTML document.
+
+| Entry | Desktop ms / entries / bytes | 390 px ms / entries / bytes |
+| --- | ---: | ---: |
+| Exact saved URL | 852 / 97 / 25,367 | 1,835 / 97 / 25,367 |
+| Home → Build in the same World | 325 / 2 / 23,576 | 430 / 3 / 23,576 |
+| Back after switching Worlds | 1,044 / 6 / 39,885 | 840 / 6 / 39,885 |
+
+Every recorded entry in the table transferred the 23,576 B saved-page payload once. The same-World return transferred no module bytes. On the first in-app transition, the workspace and Build script starts were 2 ms apart and Build transferred 79,111 B of JavaScript. That first transition was inspected after settling and has no comparable readiness timestamp. The earlier 2.89–3.03 s baseline and 1.78 s median remain the paired evidence for the original resume fix. These current observations use different cache and timing conditions and do not count editor mounts.
+
+At both widths, keyboard selection of Buddy Cloud Pilot displayed its own page without Tower Salvage Exchange. Browser Back restored the exact Elderwyld page. The 390 px view showed no horizontal overflow. Four focused editor, autosave and recovery checks passed, including stable live editing and undo, suppression of autosave for protected recovery, and cancellation without overwriting either version. Production pages were opened read-only for this check. Live recovery of an edited disposable page and an account switch were outside this sample.
+
 ### Production Run admission evidence
 
 [Concurrent World Run reads](https://github.com/Drakosfire/DungeonMindBuddy/pull/6390) passed focused tests for overlap, manifest error precedence, and stale World admission. Signed-in reloads of the same Elderwyld Run before and after [deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48679264550) reached the current card in 2.80–3.52 s before and 2.22–2.98 s after. Median time was 3.04 s before and 2.46 s after, about 19% lower. The median visible exact-admission interval fell from 2.39 s to 1.60 s. Each sample had four reloads and used roughly 100 ms DOM sampling. The same current card was visible at 390 px. Browser resource timings were unavailable, so these measurements do not attribute the full difference to the overlapped reads. Request-level timing and a paired first-paint trace remain open.
