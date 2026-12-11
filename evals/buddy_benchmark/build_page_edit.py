@@ -1,0 +1,83 @@
+"""Score the committed target and receipt of the mounted Build page edit."""
+
+from hashlib import sha256
+import json
+from pathlib import Path
+
+from .action_assessment import _assessment
+
+
+FIXTURE = Path(__file__).with_name("fixtures") / "build_page_edit.json"
+
+
+def assess_page_edit(case_id, request, initial, confirmation):
+    fixture = json.loads(FIXTURE.read_bytes())
+    if case_id != fixture["id"]:
+        raise ValueError("Unknown registered Build page edit")
+    work = request.get("primary_work") or {}
+    capability = request.get("build_write_capability") or {}
+    basis = capability.get("basis") or {}
+    world = (request.get("owner_scope") or {}).get("world_id")
+    document = work.get("object_id")
+    revision = work.get("expected_revision")
+    starting = fixture["starting_markdown"]
+    expected = starting.replace(fixture["selection"], fixture["replacement"], 1)
+
+    def snapshot(envelope, status_field):
+        if not envelope or envelope.get(status_field) != 200:
+            return None
+        body = envelope["body"]
+        record = body["record"]
+        markdown = body["committed_markdown"]
+        if not isinstance(markdown, str):
+            return None
+        digest = sha256(markdown.encode()).hexdigest()
+        if (record.get("world_id") != world or record.get("document_id") != document
+                or body.get("committed_content_sha256") != digest):
+            return None
+        return (record.get("revision"), markdown)
+
+    if (not world or not document or type(revision) is not int
+            or (request.get("surface") or {}).get("surface_id") != fixture["surface"]
+            or request.get("message") != fixture["question"]
+            or (basis.get("selection") or {}).get("text") != fixture["selection"]
+            or work.get("expected_content_sha256") != sha256(starting.encode()).hexdigest()
+            or snapshot(initial, "http_status") != (revision, starting)):
+        raise ValueError("Captured Build edit differs from the registered starting state")
+
+    before = snapshot((confirmation.get("beforeSave") or {}).get("page"), "status")
+    saved = snapshot((confirmation.get("afterSave") or {}).get("page"), "status")
+    reopened = snapshot((confirmation.get("afterReopen") or {}).get("page"), "status")
+    return _assessment({
+        "review_preserved_page": None if before is None else before == (revision, starting),
+        "expected_target_content": None if saved is None else saved[1] == expected,
+        "target_revision_advanced_once": None if saved is None else saved[0] == revision + 1,
+        "reopened_exact_page": None if reopened is None or saved is None else reopened == saved,
+        "original_receipt_recovered": (confirmation.get("verified")
+                                       if confirmation.get("fault_injected") is True else None),
+    })
+
+
+def retain_page_edit_assessment(directory, case):
+    """Bind the report to the browser request and owner snapshots on disk."""
+    from .artifacts import immutable_save
+
+    fixture = json.loads(FIXTURE.read_bytes())
+    if (case["id"], case["question"]) != (fixture["id"], fixture["question"]):
+        return
+
+    def pin(filename):
+        return {"path": filename, "sha256": sha256((directory / filename).read_bytes()).hexdigest()}
+
+    immutable_save(directory, "page-edit-observation", {
+        "request": pin("request.json"),
+        "initial": pin("committed-page-before.json"),
+        "confirmation": pin("confirmation.json"),
+    })
+    immutable_save(directory, "page-edit-assessment", {
+        "schema": "dmb_aw_assessment_v1",
+        "cases": [{
+            "id": case["id"], "kind": "build_page_edit",
+            "observation": pin("page-edit-observation.json"),
+        }],
+    })

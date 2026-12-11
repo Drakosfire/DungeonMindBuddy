@@ -319,6 +319,16 @@ citation reopening.
 For authoring actions, conversation-only boundaries, and Build and Ingest
 workflows, see the [Buddy actions and authoring benchmark](plan-authoring-benchmark.md).
 
+For `PAGE-EDIT-3`, use the [registered page edit fixture](buddy_benchmark/fixtures/build_page_edit.json).
+Seed the committed Markdown in a disposable World. Use the registered case ID
+and question, and set `browser_capture.selection_text` to the exact selection.
+Enable both confirmation options below. The capture writes
+`page-edit-assessment.json` next to the owner snapshots. Pass that manifest to
+`action-report` to check the pre-confirmation page, the exact replacement and
+adjacent text, one target revision, and the original receipt after reopen.
+The grade covers the selected page and receipt. Other mutation owners and the
+stale-target contrast require their own evidence.
+
 To test recovery after a lost Build confirmation, use the live Build fixture
 with both `browser_capture.confirm_save` and `browser_capture.lose_confirm_ack`
 set to `true`. The browser drops the response to the bound confirmation

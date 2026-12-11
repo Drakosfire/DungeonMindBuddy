@@ -1206,6 +1206,10 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                                 artifacts.immutable_save(directory, "proposal-review-after",
                                                          workflow.response_envelope(review_after))
                             artifacts.immutable_save(directory, "confirmation", confirmation)
+                            if lose_confirm_ack:
+                                from .build_page_edit import retain_page_edit_assessment
+
+                                retain_page_edit_assessment(directory, case)
                         page_after = workflow.response_envelope(
                             client.get(page_route, params=page_params).raise_for_status())
                         artifacts.immutable_save(directory, "committed-page-after", page_after)
