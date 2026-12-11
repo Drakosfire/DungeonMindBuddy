@@ -387,11 +387,12 @@ describe("Play selected-World admission", () => {
     expect(screen.queryByTestId("play-start-run-submit")).not.toBeInTheDocument();
     expect(screen.queryByText(/No saved sessions yet/)).not.toBeInTheDocument();
   });
-  it("offers the selected World's Plan workflow and omits Load while already choosing", async () => {
-    window.history.replaceState({}, "", "/play?world=world-b&choose=1");
+  it.each(["choose=1", "plan="])("offers the selected World's Plan workflow without a selection (%s)", async query => {
+    window.history.replaceState({}, "", `/play?world=world-b&${query}`);
     render(<PlaySurfacePage/>);
     expect(await screen.findByTestId("play-run-chooser")).toBeInTheDocument();
     expect(screen.getByRole("link",{name:"Open a Plan →"})).toHaveAttribute("href","/adventure?world=world-b");
+    expect(listWorldPlayRuns).toHaveBeenCalledWith("world-b", { artifactId: null, signal: expect.any(AbortSignal) });
     expect(screen.queryByTestId("play-load-run")).not.toBeInTheDocument();
   });
   it("aborts the previous World's run inventory when navigation changes", async () => {

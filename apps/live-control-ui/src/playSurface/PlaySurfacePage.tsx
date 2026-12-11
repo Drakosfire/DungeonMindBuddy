@@ -115,7 +115,7 @@ function playRunQuery(search: string): string | null {
 
 function playPlanQuery(search: string): string | null {
   const params = new URLSearchParams(search);
-  return params.has("run") ? null : params.get("plan");
+  return params.has("run") ? null : params.get("plan") || null;
 }
 
 function playPlanRevisionPin(search: string): {
