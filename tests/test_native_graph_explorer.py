@@ -1147,9 +1147,9 @@ def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypat
     original = service.native_graph_inspection.presentation_records
     calls = []
 
-    def catalog(scope, principal):
+    def catalog(scope, principal, **kwargs):
         calls.append(scope)
-        return original(scope, principal)
+        return original(scope, principal, **kwargs)
 
     repository_reads = []
 
@@ -1172,6 +1172,25 @@ def test_presentation_read_uses_one_listing_and_never_writes(explorer, monkeypat
     assert len(calls) == 1
     assert len(repository_reads) == 1
     assert _snapshot(x.lane.repo) == before
+
+
+def test_projection_server_timing_is_opt_in_and_preserves_the_response(explorer):
+    _seed_objects(explorer)
+    normal = _read(explorer)
+    timed = explorer.client.post(
+        "/api/live/native-graph-explorer/graph",
+        json={"managed_world_id": "managed"},
+        headers={"X-Buddy-Graph-Timing": "1"},
+    )
+    assert normal.status_code == timed.status_code == 200
+    assert normal.json() == timed.json()
+    assert "server-timing" not in normal.headers
+    metrics = [metric.split(";dur=") for metric in timed.headers["server-timing"].split(", ")]
+    assert [name for name, _ in metrics] == [
+        "route_admission", "graph_head", "core_context", "entity_listing",
+        "projection_binding", "projection", "response_guard", "route_total",
+    ]
+    assert all(float(duration) >= 0 for _, duration in metrics)
 
 
 def test_presentation_read_skips_catalogue_serialization(explorer, monkeypatch):

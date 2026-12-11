@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from collections import OrderedDict
+from collections.abc import Callable
 from threading import Lock
 
 from dungeonmind.application.vnext import (
@@ -37,7 +38,7 @@ class InspectionUnavailable(ValueError):
 
 
 
-def _pinned(scope, principal, *, parsed_cache=None, verification_cache=None):
+def _pinned(scope, principal, *, parsed_cache=None, verification_cache=None, mark=None):
     require_native_graph_gm(principal)
     bound = native.binding(scope.managed_world_id)
     if verification_cache is None:
@@ -57,6 +58,8 @@ def _pinned(scope, principal, *, parsed_cache=None, verification_cache=None):
         if head is None:
             raise InspectionUnavailable("native_inspection_head_unavailable")
         revision = head.head_revision_id
+    if mark:
+        mark("graph_head")
     read, access, _, profile = native.read_context(
         repo,
         space,
@@ -67,6 +70,8 @@ def _pinned(scope, principal, *, parsed_cache=None, verification_cache=None):
         parsed_cache=parsed_cache,
         prefer_verified_source_rows=verification_cache is not None,
     )
+    if mark:
+        mark("core_context")
     pin = InspectionPin(
         managed_world_id=scope.managed_world_id,
         native_world_id=space,
@@ -99,11 +104,13 @@ def catalog(scope, principal):
     )
 
 
-def presentation_records(scope, principal):
+def presentation_records(scope, principal, *, mark: Callable[[str], None] | None = None):
     bound, read, access, pin, profile = _pinned(
-        scope, principal, parsed_cache=_shared_parsed_cache
+        scope, principal, parsed_cache=_shared_parsed_cache, mark=mark
     )
     listing = EntityReadService().list_entities(read)
+    if mark:
+        mark("entity_listing")
     return bound, pin, listing, access.parsed, profile
 
 
