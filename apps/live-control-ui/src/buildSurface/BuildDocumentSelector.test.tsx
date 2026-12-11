@@ -33,7 +33,7 @@ function record(documentId: string, title: string, campaignId: string): Workspac
 
 function openCategory(name: string) {
   fireEvent.click(screen.getByTestId("build-document-select"));
-  const dialog = screen.getByRole("dialog", { name: "Open document" });
+  const dialog = screen.getByRole("dialog", { name: "Switch Build document" });
   if (name !== "Recent") fireEvent.click(within(dialog).getByRole("button", { name, exact: true }));
   return dialog;
 }

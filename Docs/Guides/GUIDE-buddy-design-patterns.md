@@ -119,6 +119,7 @@ resolve it before implementing the shared interaction.
   World. If the workspace has no selected World, choose one inside the
   dialog. Keep the underlying workspace mounted when opening results and
   restore the query and result focus with Back.
+  Use Switch Build document for the picker that replaces the active Build page.
   Keep the empty Play fork action compact and reveal
   the form when the user asks to create a fork. Show party names and assigned
   locations at a glance. Reveal move and group controls on the selected row.
