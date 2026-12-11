@@ -162,9 +162,22 @@ def _resolve_binding(managed_world_id: str) -> dict[str, Any]:
     return bound
 
 
-def _assert_binding(expected: dict[str, Any], principal: NativeGraphPrincipal) -> None:
-    _require_access(principal, expected["managed_world_id"])
-    current = _resolve_binding(expected["managed_world_id"])
+def _assert_binding(
+    expected: dict[str, Any],
+    principal: NativeGraphPrincipal,
+    *,
+    authorize_after_read: bool = False,
+) -> None:
+    world_id = expected["managed_world_id"]
+    if not authorize_after_read:
+        _require_access(principal, world_id)
+    try:
+        current = _resolve_binding(world_id)
+    finally:
+        if authorize_after_read:
+            # A revoked principal must receive an access denial even if the
+            # binding changed or became unavailable during this final read.
+            _require_access(principal, world_id)
     if current != expected:
         raise NativeGraphExplorerError(
             "binding_changed",
@@ -481,6 +494,7 @@ def _graph_envelope(
     revision_id: str | None = None,
     reuse_graph_proof: bool = False,
     compact: bool = False,
+    authorize_after_binding: bool = False,
     mark: Callable[[str], None] | None = None,
     measure: Callable[[str, float], None] | None = None,
 ) -> dict[str, Any]:
@@ -523,7 +537,7 @@ def _graph_envelope(
     }
     if compact:
         envelope = _compact_graph_envelope(envelope)
-    _assert_binding(bound, principal)
+    _assert_binding(bound, principal, authorize_after_read=authorize_after_binding)
     return envelope
 
 
@@ -537,12 +551,10 @@ def graph(
     bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
-    envelope = _graph_envelope(
-        bound, principal, reuse_graph_proof=True, compact=request.compact, mark=mark, measure=measure,
+    return _graph_envelope(
+        bound, principal, reuse_graph_proof=True, compact=request.compact,
+        authorize_after_binding=True, mark=mark, measure=measure,
     )
-    # Close the gap where permission can change during the final binding read.
-    _require_access(principal, request.managed_world_id)
-    return envelope
 
 
 def _compact_graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
