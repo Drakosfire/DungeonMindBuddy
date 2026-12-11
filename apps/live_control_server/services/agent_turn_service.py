@@ -7825,10 +7825,13 @@ def execute_agent_turn(
                 code="conversation_graph_write_denied", status_code=403, provider_dispatched=False,
             )
         try:
+            graph_command_work = (
+                work_resolver(request, owner) if request.primary_work is not None else None
+            )
             local_turn = durable_turn or _accept_world_turn(
                 conversation_service, request, world_id=canonical_world_id,
                 provenance=_conversation_provenance(
-                    request, world_id=canonical_world_id, work=None,
+                    request, world_id=canonical_world_id, work=graph_command_work,
                 ).model_copy(update={"graph_write_root_turn_id": graph_write_root_turn_id}),
                 submitted_intent=submitted_intent,
                 expected_conversation_id=(

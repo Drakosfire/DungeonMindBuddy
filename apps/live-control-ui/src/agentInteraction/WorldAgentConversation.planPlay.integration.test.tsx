@@ -2162,6 +2162,25 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(screen.getByRole('button',{name:'Dismiss'}));cancelSurfaceConversationRequest('connected-failure');
   });
 
+  it("sends the explicit combined Graph command without a page proposal", async () => {
+    const capture = vi.fn(async () => { throw new Error("No caret"); });
+    const bridge: BuildComposeBridge = { captureContext: vi.fn(async () => draftSnapshot()), capture, insert: vi.fn() };
+    vi.mocked(postWorldBuildAgentTurn).mockImplementation(() => new Promise(() => {}));
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    const message = "Create a location named Lantern Vault and connect it to Mirathorn as located in.";
+    fireEvent.change(input, { target: { value: message } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message", exact: true }));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+      message, graph_request: { mode: "none" },
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Page proposal unavailable" })).not.toBeInTheDocument();
+  });
+
   it.each(['rejected','undefined'] as const)('preserves a Build placement request before dispatch when capture is %s',async mode=>{
     const capture=vi.fn(async()=>{throw new Error('Place the caret where the new text should go.');});
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture,insert:vi.fn()};
