@@ -112,6 +112,13 @@ it('activates for an empty recovery marker without changing its bytes',async()=>
  const key='dmb:world-play-pending-turn:v1:A';localStorage.setItem(key,'');
  render(<Fixture/>);await screen.findByRole('textbox',{name:'Draft A'});expect(localStorage.getItem(key)).toBe('');
 });
+it('activates closed Build for retained-only recovery', async () => {
+ const key = 'dmb:world-play-pending-turn:v1:A:retained:turn';
+ localStorage.setItem(key, 'exact retained copy');
+ render(<AgentInteractionProvider><Fixture surface="build" /></AgentInteractionProvider>);
+ await screen.findByTestId('controller');
+ expect(localStorage.getItem(key)).toBe('exact retained copy');
+});
 it('activates on a cross-tab malformed marker, leaving validation to the controller',async()=>{
  render(<Fixture/>);expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
  const key='dmb:world-agent-new-conversation:v1:A:command';localStorage.setItem(key,'{broken');

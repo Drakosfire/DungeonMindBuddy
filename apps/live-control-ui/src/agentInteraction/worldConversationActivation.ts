@@ -7,6 +7,7 @@ function isRecoveryKey(key: string, worldId: string): boolean {
   return key.startsWith(`dmb:world-plan-pending-ask:v1:${world}:`)
     || key.startsWith(`dmb:world-agent-new-conversation:v1:${world}:`)
     || key === `dmb:world-play-pending-turn:v1:${world}`
+    || key.startsWith(`dmb:world-play-pending-turn:v1:${world}:retained:`)
     || key.startsWith(`dmb:world-agent-pending:v2:${world}:`)
     || key.startsWith(`dmb:world-command-resolution:v1:${world}:`);
 }

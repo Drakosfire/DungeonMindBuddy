@@ -4,7 +4,7 @@ import { proposalReview, type BuildProposalReview } from '../../api/buildProposa
 import { BuildPageProposal, RetiredPlacementHistory } from '../../buildSurface/BuildPageProposal';
 import { PreparedBuildImage, listPreparedImages, type PreparedImage } from "../../media/PreparedBuildImage";
 import { useEffect, useRef, useState } from 'react';
-import { composeBuildProposal, getBuildProposal, getBuildProposalPrompt, listBuildProposals,
+import { composeBuildProposal, getBuildProposal, getBuildProposalPrompt, listBuildProposals, latestBuildPageProposal,
   type BuildProposalRecord } from '../../api/buildDocumentProposalApi';
 import { getAgentNativeBodyExcerpt, getWorldAgentConversationHistory, postWorldAgentNewConversation, getWorldAgentNewConversationStatus } from '../../api/liveApi';
 import type { WorldAgentConversationHistoryResponse } from '../../api/types';
@@ -230,7 +230,7 @@ export function useBuildCompose({ worldId, history, bridge, enabled, readHistory
   }
   const values=records.scope===scope?records.values:[];
   const selected=opened?.documentId===pageDocumentId?opened:null;
-  const latest=[...values].reverse().find(record=>record.proposal&&record.reservation.basis.editor_sha256&&record.reservation.basis.document_id===pageDocumentId);
+  const latest = latestBuildPageProposal(values, pageDocumentId);
   const active=values.find(record=>record.action_id===(selected?.action??latest?.action_id)&&record.reservation.basis.document_id===pageDocumentId);
   const building=construction?.scope===scope&&construction.sourceKey===sourceKey&&construction.viewEpoch===constructionView.current.epoch
     &&construction.progress.basis.document_id===pageDocumentId
