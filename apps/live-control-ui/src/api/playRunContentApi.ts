@@ -14,8 +14,11 @@ async function requestWorldRunContent(path: string, init: RequestInit = {}): Pro
   return body;
 }
 
-export async function getWorldPlayRunContent(runId: string, worldId: string): Promise<PlayRunContent> {
-  const body = await requestWorldRunContent(`/api/live/world-play-runs/v2/${encodeURIComponent(runId)}/content?world_id=${encodeURIComponent(worldId)}`);
+export async function getWorldPlayRunContent(runId: string, worldId: string, signal?: AbortSignal): Promise<PlayRunContent> {
+  const body = await requestWorldRunContent(
+    `/api/live/world-play-runs/v2/${encodeURIComponent(runId)}/content?world_id=${encodeURIComponent(worldId)}`,
+    { signal },
+  );
   try { return await validatePlayRunContent(body, { runId, worldId }); }
   catch (error) { throw new LiveApiError(error instanceof Error ? error.message : "Invalid session content.", 0); }
 }

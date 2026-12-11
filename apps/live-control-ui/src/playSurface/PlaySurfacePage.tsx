@@ -718,6 +718,7 @@ function PlayRuntimePage() {
     setAdmission(null);
     setPendingWorldRebase(null);
     setMutationStatus("idle");
+    let contentRequest: AbortController | undefined;
     try {
       const loaded = selectedWorldId
         ? resumedRun ?? await getWorldPlayRun(runId, selectedWorldId)
@@ -741,9 +742,8 @@ function PlayRuntimePage() {
         setLoadStatus("trashed");
         return;
       }
-      // Both reads depend on the admitted Run, and both must succeed before
-      // publishing a card. Capture the revision outcome while the manifest
-      // resolves so manifest failure retains its existing precedence.
+      // Start the scoped reads together, but keep admission and error precedence
+      // in manifest, pinned revision, then effective-content order.
       const pinnedRevision = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
         ? getWorldOwnedPinnedPlayableRevision(
           loaded.playable_artifact_id,
@@ -752,6 +752,18 @@ function PlayRuntimePage() {
           loaded.playable_content_sha256,
         ).then(
           revision => ({ ok: true as const, revision }),
+          (error: unknown) => ({ ok: false as const, error }),
+        )
+        : null;
+      if (selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2") {
+        contentRequest = new AbortController();
+      }
+      const effectiveContent = selectedWorldId && contentRequest
+        ? getWorldPlayRunContent(loaded.run_id, selectedWorldId, contentRequest.signal).then(
+          content => {
+            trace?.mark("effective content validated");
+            return { ok: true as const, content };
+          },
           (error: unknown) => ({ ok: false as const, error }),
         )
         : null;
@@ -817,14 +829,14 @@ function PlayRuntimePage() {
       trace?.mark("manifest and revision validated");
       let nextAdmission = admitNativeRunbook({ run: loaded, manifest, committed });
       trace?.mark("pinned deck checked");
-      if (selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
-        && isNativeRunbookReadyV2(nextAdmission)) {
+      if (effectiveContent && isNativeRunbookReadyV2(nextAdmission)) {
         try {
-          const content = await getWorldPlayRunContent(loaded.run_id, selectedWorldId);
-          trace?.mark("effective content validated");
+          const result = await effectiveContent;
+          contentRequest = undefined;
+          if (!result.ok) throw result.error;
           if (loadSerialRef.current !== serial) return;
           if(canceledGuidance())return;
-          nextAdmission = await admitEffectivePlayRunContent(nextAdmission, content);
+          nextAdmission = await admitEffectivePlayRunContent(nextAdmission, result.content);
           trace?.mark("effective deck checked");
           if (loadSerialRef.current !== serial) return;
           if(canceledGuidance())return;
@@ -958,6 +970,8 @@ function PlayRuntimePage() {
       setLoadStatus(classified);
       setDetail(error instanceof Error ? error.message : null);
       setAdmission(null);
+    } finally {
+      contentRequest?.abort();
     }
   }, [selectedWorldId,tourNavigation]);
 
