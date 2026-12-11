@@ -72,7 +72,13 @@ Before implementing a shared control, settle placement and focus behavior with t
   opened the 934-character guest Build fixture in 317.0, 299.2 and 264.3 ms
   (median 299.2). Escape restored focus in each. The signed-in illustrated
   page still needs equivalent cache-controlled timing and an independent
-  GM rehearsal. Delayed asset layout still needs live evidence.
+  GM rehearsal.
+- On revision `3df7de7cd8c5e2111a2b855c3e3dcc3557fd9a1f`, a disposable
+  guest browser used a synthetic map response to delay image metadata,
+  fail image delivery and then restore the image on retry. The Inventory
+  heading held its vertical position through all four states at 390 px
+  (509.5 px) and at 1,280 px (754.375 px). The inspect control stayed in
+  place, and Escape returned focus to Open document at both widths.
 
 ## Delivery order and acceptance
 
