@@ -3185,6 +3185,8 @@ it("retires outgoing Plan editing and canvas identity through pending and failed
   expect(screen.getByLabelText("Plan document")).toHaveValue(secondId);
   expect(screen.getByLabelText("Plan document")).toBeDisabled();
   expect(screen.queryByLabelText("Plan title")).not.toBeInTheDocument();
+  expect(screen.getByTestId("world-owned-plan-markdown-editor")).not.toBeVisible();
+  expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeVisible();
   expect(screen.getByRole("button", { name: "Retry Plan load" })).toBeEnabled();
 
   fireEvent.click(screen.getByRole("button", { name: "Retry Plan load" }));

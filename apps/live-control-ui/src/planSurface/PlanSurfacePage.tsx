@@ -3079,7 +3079,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
         )}
         {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
         {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
-        <div className="plan-cards-workspace" hidden={status === "loading"}
+        <div className="plan-cards-workspace" hidden={status !== "ready"}
           data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
