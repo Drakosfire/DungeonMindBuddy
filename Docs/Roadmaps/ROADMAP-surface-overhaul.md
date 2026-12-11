@@ -516,6 +516,14 @@ A later signed-in trace on the same serving release used the same Elderwyld Grap
 
 Ready snapshots on the three returns were 2,028, 3,802 and 1,825 ms respectively. The browser trace does not isolate server serialization and hashing from other time outside the measured route. Core context and entity listing were the largest observed server costs. Preserve fresh source admission and compare its work before investing in more response encoding or renderer changes. The phone and desktop results varied across runs, so the transfer savings remain the repeatable outcome.
 
+### Graph admission connection-cost probe
+
+The pinned Core path opens a connection for the verified head and revision together, then opens the source epoch and batch provenance on separate connections. The existing Core transport supports reusing a read-only connection while preserving separate transactions. Its ordinary transaction method, which these reads use, opens a new connection.
+
+A disposable loopback PostgreSQL 19 probe compared three separate read-only transactions on three connections with three separate read-only transactions on one connection. Each transaction read the same one-row fixture. Across 41 alternating samples per arm after warm-up, the median was 4.98 ms for three connections and 1.76 ms for one. The 90th percentiles were 5.42 and 2.13 ms. Backend identities verified the connection counts. On the reused connection, the next transaction observed an epoch update committed by a separate writer.
+
+This isolates connection setup on loopback. It excludes the production network, exact graph revision verification, and provenance evaluation or fingerprint checks. Keep the three fresh reads for now. Attribute connection acquisition and query or row verification separately on a production-shaped path before changing the Core read scope. A connection-only change would need to preserve historical pins, live withdrawal, and corrupt-row rejection. The probe's isolated database was stopped after the comparison.
+
 ### Production ordinary Ingest startup
 
 [Removal of the ordinary Plan view read](https://github.com/Drakosfire/DungeonMindBuddy/pull/6485) shipped in the same [production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48719172330/attempts/2). Signed-in cached reloads through the visible Elderwyld recap field observed 528 ms on desktop and 495 and 671 ms at 390 × 844. The previous observations were 1,121 ms and 1,029 ms respectively. Each new trace completed two API reads and 936 B of resource transfer through the shortcut, down from three reads and 1,480 B. The 544 B Plan view response was absent. Keyboard activation of Paste recap focused the field.
