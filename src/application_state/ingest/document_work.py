@@ -11,6 +11,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from application_state.cli import assert_connection_at_head
@@ -45,7 +46,9 @@ _CURRENT_INPUT = """
 
 def reconcile_document_work() -> int:
     """Recover missing work for current saved documents on a new process."""
-    with unit_of_work(load_runtime_dsn()) as conn:
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn:
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+        conn.execute("SET LOCAL lock_timeout = '3s'")
         assert_connection_at_head(conn)
         return conn.execute("SELECT ingest.schedule_document_revision(NULL)").fetchone()[0]
 
