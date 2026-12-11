@@ -242,6 +242,18 @@ Prioritize the remaining serial effective-content read and measure the result be
 
 A direct keyboard World switch from the active Run opened Buddy Cloud Pilot’s own saved Run without the prior Elderwyld card. Switching back restored the same Elderwyld Run and card. Stopping to Prep and activating Resume play returned to the same card in 1.04 s with the card ID in the URL. That warm route uses an explicit Run link and is separate from the active-pointer timing comparison.
 
+### Production visible Run transitions
+
+On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48850665250), signed-in full-document entries used the Elderwyld active-pointer Run route. The browser sampled visible headings, status messages, and availability of Stop play roughly every 50 ms, continuing for 650 ms after readiness. Each sample showed The welcome once with Stop play enabled and no horizontal overflow.
+
+| Entry | Observed startup before the saved card | Saved card and Stop play |
+| --- | --- | ---: |
+| 1280 CSS px | Sign-in check → Loading Buddy → Loading Run and Loading World conversation → no sampled status | 2,242 ms |
+| 390 CSS px, normal warming | Sign-in check → Loading Buddy → no sampled status | 2,574 ms |
+| 390 CSS px, Graph warming deferred | Sign-in check → Loading Buddy → no sampled status | 1,325 ms |
+
+On the normal phone entry the 464 B active-pointer read started at 539 ms. The 998 B exact Run read followed. The pinned revision, manifest, and content reads started within 1 ms of each other after it. The 728,285 B background Graph read started with the active-pointer read, then finished after the card appeared. The deferred diagnostic removed the Graph read from that sample. The exact Run read and the three dependent reads also completed faster in the deferred observation. This one pair does not isolate contention from ordinary server variance. The [earlier paired warming experiment](#production-graph-startup-evidence) found that warming benefited Run → Graph, so this observation leaves the shipping behavior in place. A decision to change the default needs paired Run-use and Run → Graph observations with comparable server conditions.
+
 ### Current Run Resume request counts
 
 On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275), the signed-in active-pointer route and the resulting exact route both showed the same Elderwyld current card, The welcome, with Stop play usable. These are individual cached-document observations.
