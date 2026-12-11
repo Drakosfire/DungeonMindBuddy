@@ -1,0 +1,175 @@
+"""Execute the existing Worldbuilding reader for current saved Markdown imports."""
+
+import asyncio
+import logging
+from pathlib import Path
+from uuid import NAMESPACE_URL, UUID, uuid5
+
+from application_state.content.pages import committed_page
+from application_state.ingest.document_work import (
+    DocumentRevisionWork,
+    claim_markdown_import_work,
+    complete_document_work,
+    current_markdown_import_work,
+    pending_document_work,
+)
+from apps.live_control_server.models.build_worldbuilding_launch import BuildWorldbuildingLaunchRequest
+from apps.live_control_server.services.build_worldbuilding_launch import (
+    execute_reserved_build_worldbuilding,
+    recover_build_worldbuilding_launch,
+    reserve_build_worldbuilding,
+)
+from apps.live_control_server.services.graph_run_registry import (
+    GraphRunRegistryError,
+    update_extraction_run_status,
+)
+from apps.live_control_server.services.tagged_document_context import graph_reference_hrefs
+from graph_memory.extraction.worldbuilding_extraction_profile import (
+    WORLDBUILDING_PROFILE_ID,
+    WORLDBUILDING_PROFILE_VERSION,
+)
+from graph_memory.ingestion.extraction_run import ExtractionRunStatus
+
+
+MAX_READER_ATTEMPTS = 3
+_LOG = logging.getLogger(__name__)
+_RETRYABLE_FAILURES = {"interrupted_reader", "model", "extraction", "incomplete"}
+_INTERRUPTED_STAGES = {
+    ExtractionRunStatus.PREPARED, ExtractionRunStatus.EXTRACTED, ExtractionRunStatus.VALIDATED,
+}
+
+
+def markdown_reader_request_id(work: DocumentRevisionWork, attempt: int) -> UUID:
+    return uuid5(NAMESPACE_URL, f"dungeonbuddy:markdown-reader:{work.revision_id}:{work.work_id}:{attempt}")
+
+
+def _recover(work: DocumentRevisionWork, attempt: int):
+    try:
+        return recover_build_worldbuilding_launch(
+            request_id=markdown_reader_request_id(work, attempt), document_id=work.source_id,
+            managed_world_id=work.world_id, automatic=True,
+        )
+    except GraphRunRegistryError as exc:
+        if exc.status_code != 404:
+            raise
+        return None
+
+
+def current_markdown_reader_status(world_id: str, document_id: UUID):
+    """Describe the reader only while its saved revision owns the document."""
+    work = current_markdown_import_work(world_id, document_id)
+    if work is None:
+        return {"state": "none"}
+    saved = committed_page(str(document_id), world_id=world_id)
+    revision = saved.revision
+    if revision is None or revision.work_revision_id != work.revision_id:
+        return {"state": "none"}
+    if next(graph_reference_hrefs(revision.markdown), None):
+        return {"state": "none"}
+    state = "failed"
+    run_id = None
+    run_document_revision = None
+    for attempt in range(1, MAX_READER_ATTEMPTS + 1):
+        run = _recover(work, attempt)
+        if run is None or run.status in {*_INTERRUPTED_STAGES, ExtractionRunStatus.DRAFT}:
+            state = "pending"
+            break
+        if run.status == ExtractionRunStatus.REVIEWABLE:
+            state, run_id = "complete", run.run_id
+            run_document_revision = run.lineage["build_launch"]["request"]["expected_revision"]
+            break
+        if run.status != ExtractionRunStatus.FAILED or run.lineage.get("failure_kind") not in _RETRYABLE_FAILURES:
+            break
+    if current_markdown_import_work(world_id, document_id) != work:
+        return {"state": "none"}
+    return {
+        "state": state, "run_id": run_id, "run_document_revision": run_document_revision,
+        "document_revision": saved.page.object_revision, "source_content_sha256": work.content_sha256,
+    }
+
+
+def _current(work: DocumentRevisionWork) -> bool:
+    return pending_document_work(
+        markdown_import_only=True, after_work_id=work.work_id - 1, through_work_id=work.work_id,
+    ) == [work]
+
+
+def read_markdown_import(root: Path, work: DocumentRevisionWork) -> bool:
+    """Run at most one attempt for current work and fence completion to its revision."""
+    with claim_markdown_import_work(work) as claimed:
+        if not claimed or not _current(work):
+            return False
+        saved = committed_page(str(work.source_id), world_id=work.world_id)
+        revision = saved.revision
+        if (saved.page.status != "active" or revision is None
+                or revision.work_revision_id != work.revision_id
+                or revision.content_sha256 != work.content_sha256):
+            return False
+        if next(graph_reference_hrefs(revision.markdown), None):
+            return complete_document_work(work, lambda *_: None)
+
+        for attempt in range(1, MAX_READER_ATTEMPTS + 1):
+            body = BuildWorldbuildingLaunchRequest(
+                request_id=markdown_reader_request_id(work, attempt), document_id=work.source_id,
+                managed_world_id=work.world_id, expected_revision=saved.page.object_revision,
+                expected_content_sha256=work.content_sha256,
+                profile_id=WORLDBUILDING_PROFILE_ID, profile_version=WORLDBUILDING_PROFILE_VERSION,
+            )
+            run = _recover(work, attempt)
+            if run is None:
+                run, _ = reserve_build_worldbuilding(root, body, automatic=True)
+            stored = BuildWorldbuildingLaunchRequest.model_validate(run.lineage["build_launch"]["request"])
+            if stored.model_copy(update={"expected_revision": body.expected_revision}) != body:
+                raise GraphRunRegistryError("Automatic reader reservation changed job identity", status_code=409)
+            if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES:
+                continue
+            if run.status in _INTERRUPTED_STAGES:
+                # This process holds the worker lease, so the previous owner is
+                # gone. Keep its evidence history and retry on the next pass.
+                update_extraction_run_status(
+                    root, run.run_id, status=ExtractionRunStatus.FAILED, expected_revision=run.revision,
+                    lineage={**run.lineage, "failure_kind": "interrupted_reader"},
+                )
+                return False
+            if run.status == ExtractionRunStatus.DRAFT:
+                if not _current(work):
+                    return False
+                # Reopen the exact persisted launch if title metadata changed
+                # while this same immutable content revision remained current.
+                run = execute_reserved_build_worldbuilding(root, stored, run)
+                if run.status == ExtractionRunStatus.FAILED and run.lineage.get("failure_kind") in _RETRYABLE_FAILURES:
+                    return False
+            break
+        return complete_document_work(work, lambda *_: None)
+
+
+async def run_markdown_import_reader(root: Path, stop: asyncio.Event, *, poll_seconds: float = 30) -> None:
+    """Drain a finite snapshot on each pass and revisit deferred imports."""
+    while not stop.is_set():
+        cursor = 0
+        try:
+            tail = await asyncio.to_thread(
+                pending_document_work, markdown_import_only=True, newest_first=True, limit=1,
+            )
+            through = tail[0].work_id if tail else 0
+            while cursor < through and not stop.is_set():
+                batch = await asyncio.to_thread(
+                    pending_document_work, markdown_import_only=True,
+                    after_work_id=cursor, through_work_id=through,
+                )
+                if not batch:
+                    break
+                for work in batch:
+                    if stop.is_set():
+                        return
+                    cursor = work.work_id
+                    try:
+                        await asyncio.to_thread(read_markdown_import, root, work)
+                    except Exception as exc:
+                        _LOG.warning("Markdown reader work %s deferred (%s)", cursor, type(exc).__name__)
+        except Exception as exc:
+            _LOG.warning("Markdown reader queue unavailable (%s)", type(exc).__name__)
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=poll_seconds)
+        except TimeoutError:
+            continue

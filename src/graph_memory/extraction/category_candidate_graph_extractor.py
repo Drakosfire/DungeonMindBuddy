@@ -1864,6 +1864,8 @@ class OpenAICategoryGraphPassClient:
             "elapsed_ms": elapsed_ms,
             "response_id": str(getattr(response, "id", "") or ""),
         }
+        if isinstance(returned_model := getattr(response, "model", None), str) and returned_model:
+            result["returned_model_id"] = returned_model
         if self._reasoning_effort is not None:
             result["reasoning_effort"] = self._reasoning_effort
         return result
@@ -2038,6 +2040,7 @@ def _run_category_pipeline_impl(
             "usage": result["usage"],
             "elapsed_ms": result["elapsed_ms"],
             "response_id": result["response_id"],
+            **({"returned_model_id": result["returned_model_id"]} if "returned_model_id" in result else {}),
             "progress_label": pass_spec.progress_label,
         }
         total_cost = None if total_cost is None or result["cost_usd"] is None else total_cost + result["cost_usd"]
@@ -2175,6 +2178,7 @@ def _run_category_pipeline_impl(
         "usage": edge_result["usage"],
         "elapsed_ms": edge_result["elapsed_ms"],
         "response_id": edge_result["response_id"],
+        **({"returned_model_id": edge_result["returned_model_id"]} if "returned_model_id" in edge_result else {}),
         "progress_label": edge.progress_label,
     }
     total_cost = None if total_cost is None or edge_result["cost_usd"] is None else total_cost + edge_result["cost_usd"]

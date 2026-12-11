@@ -30,3 +30,19 @@ async function read(path:string,init?:RequestInit):Promise<ExtractionRunStatusRe
 }
 export const launchBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)=>read('/api/live/graph-preview/build-worldbuilding-launches',{method:'POST',body:JSON.stringify(request)});
 export const recoverBuildWorldbuilding=(request:BuildWorldbuildingLaunchRequest)=>read(`/api/live/graph-preview/build-worldbuilding-launches/${encodeURIComponent(request.request_id)}?`+new URLSearchParams({document_id:request.document_id,managed_world_id:request.managed_world_id}));
+
+export type AutomaticMarkdownStatus = {state:"none"} | {
+  state:"pending"|"failed"|"complete"; run_id: string | null;
+  document_revision: number; run_document_revision: number | null; source_content_sha256: string;
+};
+
+export async function readAutomaticMarkdownStatus(
+  documentId: string, worldId: string, signal: AbortSignal,
+): Promise<AutomaticMarkdownStatus> {
+  const query = new URLSearchParams({document_id:documentId,managed_world_id:worldId});
+  const {response} = await authenticatedApiFetch(
+    `/api/live/graph-preview/automatic-markdown-reader?${query}`, {signal,cache:"no-store"},
+  );
+  if (!response.ok) throw new LiveApiError("Automatic extraction status is unavailable", response.status);
+  return response.json();
+}

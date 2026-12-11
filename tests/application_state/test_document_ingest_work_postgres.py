@@ -95,13 +95,24 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     saved = pages.snapshot_page(document, world_id=world)
     original, = pending_document_work()
     assert original.markdown_import
+    assert document_work.current_markdown_import_work(world, original.source_id) == original
+    assert document_work.current_markdown_import_work("world:other", original.source_id) is None
     assert original.revision_id == saved.committed_revision.work_revision_id
+    assert pending_document_work(markdown_import_only=True) == [original]
+    with document_work.claim_markdown_import_work(original) as claimed:
+        assert claimed
+        with document_work.claim_markdown_import_work(original) as duplicate:
+            assert not duplicate
+    with document_work.claim_markdown_import_work(original) as recovered:
+        assert recovered
     assert writer.commit_tiptap_markdown_write(root=tmp_path, request=request) == receipt
     assert pending_document_work() == [original]
     _, edited = _save(world, saved, "Corrected lore.\n")
     replacement, = pending_document_work()
     assert replacement.revision_id == edited.work_revision_id
     assert not replacement.markdown_import
+    assert document_work.current_markdown_import_work(world, original.source_id) is None
+    assert pending_document_work(markdown_import_only=True) == []
     assert not complete_document_work(original, lambda *_: pytest.fail("stale import applied"))
 
     competing = pages.create_page(world_id=world, title="Competing authorship")
@@ -118,6 +129,21 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
             ),
         )
     assert all(not row.markdown_import for row in pending_document_work())
+
+
+def test_locked_document_completion_defers_without_consuming_work(application_state_dsn):
+    world, page = _page()
+    _save(world, page, "Current lore.")
+    work, = pending_document_work()
+    with psycopg.connect(application_state_dsn) as locker:
+        locker.execute(
+            "SELECT 1 FROM content.work_object WHERE work_object_id = %s FOR UPDATE",
+            (work.source_id,),
+        )
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            complete_document_work(work, lambda *_: pytest.fail("locked revision applied"))
+    assert pending_document_work() == [work]
+    assert complete_document_work(work, lambda *_: None)
 
 
 def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):

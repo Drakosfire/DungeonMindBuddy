@@ -328,6 +328,7 @@ HOSTED_WORLD_SCOPE_RESOLVERS = {
     ("GET", "/api/live/source-statements/{world_id}/subjects/{entity_id}"): resolve_hosted_source_statement_subject,
     ("GET", "/api/live/graph-preview/build-recap-launches/{request_id}"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/graph-preview/build-worldbuilding-launches/{request_id}"): resolve_hosted_build_recap_recovery,
+    ("GET", "/api/live/graph-preview/automatic-markdown-reader"): resolve_hosted_build_recap_recovery,
     ("GET", "/api/live/media/images/preparations/list"): resolve_hosted_image_history,
     ("GET", "/api/live/rules/catalog"): resolve_hosted_rules_lookup,
     ("GET", "/api/live/rules/query"): resolve_hosted_rules_lookup,
@@ -559,17 +560,20 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     evidence_cleanup = None
     document_reconciliation = None
     support_reconciliation = None
+    markdown_reader = None
     stop_cleanup = asyncio.Event()
     if dms_http_client is not None:
         from apps.live_control_server.services.conversation_erasure import recover_conversation_erasures
 
         evidence_cleanup = asyncio.create_task(recover_conversation_erasures(stop_cleanup))
     from application_state.config import APPLICATION_STATE_DSN_ENV
-    from apps.live_control_server.config import world_graph_authority_database_url
+    from apps.live_control_server.config import repo_root, world_graph_authority_database_url
     if os.environ.get(APPLICATION_STATE_DSN_ENV, "").strip():
         from application_state.ingest.document_work import reconcile_document_work_on_startup
+        from apps.live_control_server.services.automatic_markdown_reader import run_markdown_import_reader
 
         document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
+        markdown_reader = asyncio.create_task(run_markdown_import_reader(repo_root(), stop_cleanup))
         if world_graph_authority_database_url():
             from apps.live_control_server.services.document_support_reconciliation import (
                 reconcile_document_support_until_stopped,
@@ -586,6 +590,8 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
             await document_reconciliation
         if support_reconciliation is not None:
             await support_reconciliation
+        if markdown_reader is not None:
+            await markdown_reader
         shutdown_hermes_graph_agent_host()
         _application.state.build_jev_runtime_factory = None
         if dms_http_client is not None:

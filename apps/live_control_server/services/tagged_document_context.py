@@ -9,14 +9,15 @@ from apps.live_control_server.services.plan_playable_body_target import _strip_f
 _MARKDOWN = MarkdownIt("commonmark", {"html": True, "store_labels": True}).enable("table")
 
 
-def has_graph_reference(markdown: str, hrefs: tuple[str, str]) -> bool:
-    """Match a real typed link, including the legacy graph-link spelling."""
+def graph_reference_hrefs(markdown: str):
+    """Yield real typed Graph links, including the legacy spelling."""
     for block in _MARKDOWN.parse(_strip_frontmatter(markdown)):
         tokens = block.children or ()
         for opening, label, closing in zip(tokens, tokens[1:], tokens[2:]):
+            href = opening.attrGet("href") if opening.type == "link_open" else None
             if (
-                opening.type == "link_open"
-                and opening.attrGet("href") in hrefs
+                href
+                and href.startswith(("#dmb-ref:graph-node:", "dmb-node:"))
                 and opening.attrGet("title") is None
                 and opening.markup != "autolink"
                 and "label" not in opening.meta
@@ -24,8 +25,11 @@ def has_graph_reference(markdown: str, hrefs: tuple[str, str]) -> bool:
                 and label.content.strip()
                 and closing.type == "link_close"
             ):
-                return True
-    return False
+                yield href
+
+
+def has_graph_reference(markdown: str, hrefs: tuple[str, str]) -> bool:
+    return any(href in hrefs for href in graph_reference_hrefs(markdown))
 
 
 def read_tagged_document_context(world_id: str, entity_id: str) -> list[dict[str, str]]:

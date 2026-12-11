@@ -6,7 +6,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 import * as liveApi from "../api/liveApi";
 import * as worldApi from "../api/buildWorldbuildingApi";
-vi.mock("../api/buildWorldbuildingApi", async (original) => ({...await original<typeof import("../api/buildWorldbuildingApi")>(), launchBuildWorldbuilding:vi.fn(),recoverBuildWorldbuilding:vi.fn()}));
+vi.mock("../api/buildWorldbuildingApi", async (original) => ({
+  ...await original<typeof import("../api/buildWorldbuildingApi")>(),
+  launchBuildWorldbuilding:vi.fn(), recoverBuildWorldbuilding:vi.fn(),
+  readAutomaticMarkdownStatus:vi.fn(),
+}));
 import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSession";
 import { DOCUMENT_SAVE_COMMAND_ID } from "../markdownCanvas/markdownCanvasTypes";
 import {
@@ -287,12 +291,38 @@ function extractionWrapper(documentId: string) {
 describe("useBuildExtraction", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    vi.mocked(worldApi.readAutomaticMarkdownStatus).mockResolvedValue({state:"none"});
     localStorage.clear();
     window.history.pushState({}, "", `/build?documentId=${DOC_A}`);
     writeCleanLocal(DOC_A, 2, "sha-a");
     vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(
       snapshotFor(DOC_A, 2, "sha-a"),
     );
+  });
+
+  it("surfaces the exact automatic result without manually launching and clears it on a document switch", async () => {
+    const sha = "a".repeat(64);
+    writeCleanLocal(DOC_A, 2, sha);
+    vi.mocked(liveApi.getWorkspaceDocumentSnapshot).mockResolvedValue(snapshotFor(DOC_A, 2, sha));
+    vi.mocked(worldApi.readAutomaticMarkdownStatus).mockResolvedValue({
+      state:"complete", run_id:RUN_A, document_revision:2, run_document_revision:1, source_content_sha256:sha,
+    });
+    vi.mocked(liveApi.getExtractionRunStatus).mockResolvedValue(
+      statusEnvelope({runId:RUN_A, artifactId:ARTIFACT_A, documentId:DOC_A, revision:1, sha}),
+    );
+    const {result, rerender} = renderHook(
+      ({documentId}) => useBuildExtraction({documentId, worldId:"managed-a"}),
+      {initialProps:{documentId:DOC_A}, wrapper:extractionWrapper(DOC_A)},
+    );
+    await waitFor(() => expect(result.current.statusLabel).toBe("Automatic extraction complete"));
+    expect(result.current.run?.run_id).toBe(RUN_A);
+    expect(result.current.canOpenGraphReview).toBe(true);
+    expect(worldApi.launchBuildWorldbuilding).not.toHaveBeenCalled();
+    expect(localStorage.getItem(`dmb.buildExtractionRun.${DOC_A}`)).toBeNull();
+    window.history.pushState({}, "", `/build?documentId=${DOC_B}`);
+    rerender({documentId:DOC_B});
+    expect(result.current.run).toBeNull();
+    expect(result.current.canOpenGraphReview).toBe(false);
   });
 
   it("retains a timed-out managed World request and recovers the exact run after remount", async () => {

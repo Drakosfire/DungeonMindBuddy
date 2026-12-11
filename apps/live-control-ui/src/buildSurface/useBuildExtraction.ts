@@ -15,6 +15,7 @@ import type {
 import {assertRecapQuoteChild, type BuildCorrectionReceipt, quoteDigest, RECAP_QUOTE_DERIVATION} from './buildRecapCorrection';
 import type {RecapSemanticDecisionReceipt} from '../api/recapSemanticReviewApi';
 import { useMarkdownCanvasSession } from "../markdownCanvas/MarkdownCanvasSession";
+import {guestBuildActive} from "../guestWorld/guestBuildSession";
 import { DOCUMENT_SAVE_COMMAND_ID } from "../markdownCanvas/markdownCanvasTypes";
 import { translateBuildDocumentCommandFailure } from "./buildAdmissionCopy";
 import {
@@ -24,7 +25,7 @@ import {
 import {assertRecapLaunchBinding, launchBuildRecap, recoverBuildRecap, recapRecoveryKey, recapHistoryKey, validRecapRequest,
   type BuildRecapLaunchRequest, type BuildRecapSettings} from "../api/buildRecapApi";
 
-import {assertWorldbuildingLaunchBinding, launchBuildWorldbuilding, recoverBuildWorldbuilding, validWorldbuildingRequest, worldbuildingRecoveryKey, type BuildWorldbuildingLaunchRequest} from "../api/buildWorldbuildingApi";
+import {assertWorldbuildingLaunchBinding, launchBuildWorldbuilding, readAutomaticMarkdownStatus, recoverBuildWorldbuilding, validWorldbuildingRequest, worldbuildingRecoveryKey, type BuildWorldbuildingLaunchRequest} from "../api/buildWorldbuildingApi";
 
 const RUN_STORAGE_PREFIX = "dmb.buildExtractionRun.";
 
@@ -274,9 +275,22 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     try{setPendingState({key:pendingKey,value:JSON.parse(localStorage.getItem(pendingKey)??"null")});}
     catch{setPendingState({key:pendingKey,value:{unavailable:true}});}
   },[pendingKey]);
-  const [run, setRun] = useState<ExtractionRunRecord | null>(null);
-  const [handoff, setHandoff] = useState<GraphReviewHandoffPayload | null>(null);
-  const [sourceContentSha256, setSourceContentSha256] = useState<string | null>(null);
+  const [manualRun, setRun] = useState<ExtractionRunRecord | null>(null);
+  const [manualHandoff, setHandoff] = useState<GraphReviewHandoffPayload | null>(null);
+  const [manualSourceContentSha256, setSourceContentSha256] = useState<string | null>(null);
+  const document = canvas.documentId === documentId ? canvas.record : null;
+  const documentRevision = document?.content_status === "committed" ? document.revision : null;
+  const automaticKey = JSON.stringify([worldId, documentId, documentRevision]);
+  const [automatic, setAutomatic] = useState<{
+    key: string;
+    phase: "pending" | "failed" | "complete";
+    result?: ExtractionRunStatusResponse;
+    handoff?: GraphReviewHandoffPayload;
+  } | null>(null);
+  const currentAutomatic = automatic?.key === automaticKey ? automatic : null;
+  const run = manualRun ?? currentAutomatic?.result?.run ?? null;
+  const handoff = manualRun ? manualHandoff : currentAutomatic?.handoff ?? null;
+  const sourceContentSha256 = manualRun ? manualSourceContentSha256 : currentAutomatic?.result?.source_content_sha256 ?? null;
   const currentRunRef = useRef(run);
   currentRunRef.current = run;
   const [error, setError] = useState<string | null>(null);
@@ -291,9 +305,41 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
   const committedClean = canvas.documentId === documentId
     ? canvas.getAdmittedDocument("committed_clean")
     : null;
-  const document = canvas.documentId === documentId ? canvas.record : null;
   const snapshot = canvas.documentId === documentId ? canvas.snapshot : null;
   const localCleanMatch = committedClean != null;
+
+  useEffect(() => {
+    if (!worldId || !documentId || documentRevision == null || guestBuildActive()) return;
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    async function poll() {
+      try {
+        const status = await readAutomaticMarkdownStatus(documentId, worldId!, controller.signal);
+        if (controller.signal.aborted || status.state === "none" || status.document_revision !== documentRevision) return;
+        if (status.state === "complete" && status.run_id && status.run_document_revision != null) {
+          const result = await getExtractionRunStatus(status.run_id);
+          if (controller.signal.aborted) return;
+          const validation = validateExactRunIdentity({
+            selectedDocumentId: documentId, requestedRunId: status.run_id, response: result,
+            expectedDocumentRevision: status.run_document_revision,
+            expectedContentSha256: status.source_content_sha256,
+          });
+          if (validation.ok && result.run.status === "reviewable") {
+            setAutomatic({key:automaticKey, phase:"complete", result, handoff:validation.handoff});
+            return;
+          }
+        } else if (status.state !== "complete") {
+          setAutomatic({key:automaticKey, phase:status.state});
+          if (status.state === "failed") return;
+        }
+      } catch {
+        // The saved page remains available while status reads retry.
+      }
+      if (!controller.signal.aborted) timer = setTimeout(() => void poll(), 5000);
+    }
+    void poll();
+    return () => {controller.abort(); clearTimeout(timer);};
+  }, [automaticKey, documentId, documentRevision, worldId]);
 
   const clearAdoptedRunState = useCallback(() => {
     setRun(null);
@@ -667,7 +713,7 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
     };
   },[documentId,handoff,run,sourceContentSha256]);
 
-  const canLaunch = Boolean(committedClean && !launching && pending===null && worldPending===null);
+  const canLaunch = Boolean(committedClean && !launching && currentAutomatic?.phase !== "pending" && pending===null && worldPending===null);
   const canRefresh = !launching;
   const canOpenGraphReview = Boolean(
     !launching
@@ -678,6 +724,9 @@ export function useBuildExtraction(args: UseBuildExtractionArgs): BuildExtractio
 
   let statusLabel = "No extraction run";
   if (launching) statusLabel = "Launching extraction…";
+  else if (!manualRun && currentAutomatic?.phase === "pending") statusLabel = "Automatic extraction in progress…";
+  else if (!manualRun && currentAutomatic?.phase === "failed") statusLabel = "Automatic extraction failed";
+  else if (!manualRun && currentAutomatic?.phase === "complete") statusLabel = "Automatic extraction complete";
   else if (run && !handoff && error) statusLabel = `Run ${run.run_id} · identity unresolved`;
   else if (run) statusLabel = `Run ${run.run_id} · ${run.status}`;
   else if (!localCleanMatch) statusLabel = "Commit a clean matching source to enable extraction";

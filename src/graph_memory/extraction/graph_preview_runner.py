@@ -475,6 +475,23 @@ def run_production_extraction(
             )}
         except Exception as retention:
             return _execution_reconciliation(request, prepared, span_payload, bounded, retention)
+    elif source.source_domain == "worldbuilding":
+        components = {
+            **components,
+            "pass_telemetry": _retain_private_json_component(
+                run=prepared, kind=ExtractionRunComponentKind.PASS_TELEMETRY,
+                payload={
+                    "schema": "dmb_worldbuilding_reader_usage_v1",
+                    "profile_id": profile.qualified_id,
+                    "requested_model_id": model_id,
+                    "total_cost_usd": extraction.total_cost_usd,
+                    "passes": {
+                        name: {key: telemetry[key] for key in ("usage", "cost_usd", "returned_model_id") if key in telemetry}
+                        for name, telemetry in extraction.pass_telemetry.items()
+                    },
+                },
+            ),
+        }
 
     if extraction.private_response_evidence is not None and bounded is None:
         # Validate the versioned success bundle before storing private evidence

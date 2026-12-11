@@ -939,23 +939,13 @@ export function useBuildWorkspaceDocumentController(): BuildWorkspaceDocumentCon
           committedRecord.kind === "worldbuilding_source" &&
           committedRecord.content_status === "committed"
         ) {
-          // Admission is a separate durable step. A failure must not roll back
-          // or hide the already-saved source; the toolbar exposes exact retry.
-          try {
-            const snapshot = await getCommittedPageSnapshot(committedRecord.document_id);
-            const pin = nativeWorldSourceAdmissionPin(
-              snapshot,
-              committedRecord.revision,
-              markdown,
-            );
-            await admitNativeWorldSource(
-              committedRecord.document_id,
-              pin.revision,
-              pin.bodySha256,
-            );
-          } catch {
-            // Status is reloaded from native authority when the selected source mounts.
-          }
+          // Open the saved document while its exact source admission runs.
+          // The toolbar can check or retry admission independently.
+          const imported = committedRecord;
+          void getCommittedPageSnapshot(imported.document_id).then(snapshot => {
+            const pin = nativeWorldSourceAdmissionPin(snapshot, imported.revision, markdown);
+            return admitNativeWorldSource(imported.document_id, pin.revision, pin.bodySha256);
+          }).catch(() => undefined);
         }
 
         try {

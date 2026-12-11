@@ -1190,7 +1190,7 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
       && typeof body.request_id === "string" && uuid.test(body.request_id)
       && typeof body.managed_world_id === "string" && /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(body.managed_world_id);
   }
-  const recapRecovery = /^\/api\/live\/graph-preview\/build-(?:recap|worldbuilding)-launches\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\?([^#]+)$/.exec(path);
+  const recapRecovery = /^\/api\/live\/graph-preview\/(?:build-(?:recap|worldbuilding)-launches\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|automatic-markdown-reader)\?([^#]+)$/.exec(path);
   if (recapRecovery) {
     const query = new URLSearchParams(recapRecovery[1]);
     const documentId = query.get("document_id");
