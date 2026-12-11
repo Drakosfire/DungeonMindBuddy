@@ -126,3 +126,7 @@ Using the same two local fixtures as the history check, a lightweight active-mes
 Reuse the transcript while its message page and full history are unchanged. Match receipts by ID and verify their contents once when merging. Bind saved metadata to the selected turn so a stale receipt cannot override a newer row.
 
 In a local 50-message Vitest fixture, 12 draft changes dropped from 12 projections, 15,300 saved-message comparisons and 28,800 recursive serialization calls to zero of each. The seventh fastest change of twelve went from 51.53 to 6.85 ms in this synthetic run. Browser checks retained 50 answers across Prep and Run and restored the Prep draft. Proposal endpoints were outside the fixture. Pagination must refresh the transcript, preserving scroll and unsent text.
+
+### Saved reply previews
+
+Skip reply-object parsing for Run and for ordinary answers with explicit null collaboration. Keep citation validation independent and fully validate placement receipts, which omit collaboration. A local Python benchmark projected reply objects and citations for 50 rows from the native citation fixture. Median time across seven batches of 50 pages fell from 2.02 to 1.06 ms per Run page, 2.02 to 1.08 ms for Prep and 2.03 to 1.06 ms for Build. These numbers exclude SQL, transport and rendering. The stored Build snapshot regression checks that the native completion is validated once and citations remain available.
