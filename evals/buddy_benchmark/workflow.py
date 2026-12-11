@@ -1924,7 +1924,14 @@ def action_report(manifest_path, *, expected_sha256=None):
     for case in cases:
         observation = json.loads(read_pin(case["observation"], path.parent))
         kind = case.get("kind", "conversation_only")
+        fixture_binding = None
         if kind == "clarification":
+            if "starting_evidence" in observation:
+                from .clarification_fixture import starting_binding
+
+                start = json.loads(read_pin(observation["starting_evidence"], path.parent))
+                fixture_binding = starting_binding(start, observation["conversation_id"])
+                fixture_binding["clarification_cases"] = observation["fixture_sha256"]
             observation = _clarification_assessment_input(case, observation)
         stale_fixture_sha256 = None
         if kind == "build_page_edit":
@@ -1941,6 +1948,8 @@ def action_report(manifest_path, *, expected_sha256=None):
         else:
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}
+        if fixture_binding is not None:
+            row["fixture_binding"] = fixture_binding
         if kind == "build_page_edit":
             initial = evidence["initial"]["body"]
             row["fixture_binding"] = {

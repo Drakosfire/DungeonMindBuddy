@@ -133,9 +133,10 @@ state, and compatible checks. Build page-edit assessments bind the registered
 starting page and the required variants. They compare the committed content
 digest and owner metadata including the World, title, revision, and
 visibility. Fresh page IDs and creation or update timestamps vary when an
-equivalent fixture is seeded in a new disposable App database. Clarification captures currently
-bind the prompt but do not bind the full starting state for comparison.
-Historical grades in the closed 90-case baseline remain contextual evidence
+equivalent fixture is seeded in a new disposable App database. New
+clarification captures also bind the registered starter page, the empty
+conversation, the Core inventory digest, and the configured provider routes.
+The older clarification captures lack this binding. Historical grades in the closed 90-case baseline remain contextual evidence
 until their fixtures and checks can be matched to the new run.
 
 The mounted runner uses PostgreSQL to produce Core inventory digests and
@@ -149,3 +150,12 @@ overlap of independent captures. Both modes wait for the authenticated
 smoke first. A case keeps its own App clone. When a submitted batch fails,
 the runner retains the other submitted results and leaves later batches
 unstarted. The selected worker count is recorded in `members.json`.
+
+
+For both clarification cases and the smoke, seed the disposable
+`test-right-action-page-edit` World with a single internal
+`Opening page` using the [registered Build starter Markdown](buddy_benchmark/fixtures/build_page_edit.json).
+The committed starter is at revision 2. The mounted setup checks the
+active page inventory and verifies that the conversation is empty before
+Send. This setup pin enables matched comparisons. The acquisition probes
+remain partial, so a lack of observed reads does not pass the effects check.
