@@ -144,7 +144,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
     let initialRun: ExtractionRunRecord | null = null;
     let nextSourceReview: typeof sourceReview = null;
     if (managedWorldId && handoff?.extractionRunId && handoff.errors.length === 0) {
-      const reusable = retryGeneration === 0 && accessGeneration.current === 0
+      const reusable = generation === 1 && accessGeneration.current === 0
         && admittedRun?.search === searchSnapshot
         && admittedRun.accessGeneration === getNativeGraphAccessGeneration()
         && admittedRun.run.run_id === handoff.extractionRunId;
@@ -187,7 +187,7 @@ function SelectedWorldMemoryIngestPage({ managedWorldId: selectedManagedWorldId 
       throw new Error(`Ingest context does not match selected World ${managedWorldId}.`);
     }
     return { planView: response, sourceReview: nextSourceReview, initialRun };
-  }, [admittedRun, managedWorldId, retryGeneration]);
+  }, [admittedRun, generation, managedWorldId]);
 
   useEffect(() => {
     let active = true;

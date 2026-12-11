@@ -1,11 +1,15 @@
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { useSyncExternalStore } from "react";
 
 import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocument, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
 import * as hostedAuth from "../auth/HostedAuthGate";
+import { getAppLocationSnapshot } from "../chrome/appNavigation";
 import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2 } from "../api/types";
 import { getWorldIdForCampaign } from "../worldGraph/worldGraphSurfaceContext";
 import {
+  announceSelectedWorldLocationChange,
+  SELECTED_WORLD_LOCATION_CHANGED_EVENT,
   SelectedWorldProvider,
   requestedWorldSelection,
   useAdmittedExtractionRun,
@@ -215,6 +219,42 @@ describe("selected managed World", () => {
     expect(screen.getByTestId("extraction-receipt")).toHaveTextContent("none");
     navigate(href);
     expect(screen.getByTestId("extraction-receipt")).toHaveTextContent("none");
+  });
+
+  it("publishes the canonical location and verified extraction record together", async () => {
+    const runId = "run-with-world-handoff";
+    vi.mocked(getExtractionRun).mockResolvedValue({
+      run_id: runId,
+      campaign_id: world.world_id,
+    } as Awaited<ReturnType<typeof getExtractionRun>>);
+    vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [world] });
+    const subscribe = (changed: () => void) => {
+      window.addEventListener(SELECTED_WORLD_LOCATION_CHANGED_EVENT, changed);
+      return () => window.removeEventListener(SELECTED_WORLD_LOCATION_CHANGED_EVENT, changed);
+    };
+    const observations: Array<string | null> = [];
+    function Receipt() {
+      const admission = useSelectedWorldAdmission();
+      const receipt = useAdmittedExtractionRun();
+      if (admission.kind === "managed") observations.push(receipt?.run.run_id ?? null);
+      return <output>{receipt?.run.run_id}</output>;
+    }
+    function AppLocation() {
+      const locationSnapshot = useSyncExternalStore(subscribe, getAppLocationSnapshot);
+      return <SelectedWorldProvider locationSnapshot={locationSnapshot}><Receipt /></SelectedWorldProvider>;
+    }
+    window.history.replaceState({}, "", `/ingest?extractionRunId=${runId}`);
+    render(<AppLocation />);
+    expect(await screen.findByText(runId)).toBeInTheDocument();
+    expect(observations.length).toBeGreaterThan(0);
+    expect(observations.every(value => value === runId)).toBe(true);
+    expect(listWorldContainers).toHaveBeenCalledTimes(1);
+    expect(getExtractionRun).toHaveBeenCalledTimes(1);
+    act(() => {
+      window.history.pushState({}, "", `/ingest?world=${world.world_id}`);
+      announceSelectedWorldLocationChange();
+    });
+    expect(screen.queryByText(runId)).not.toBeInTheDocument();
   });
 
   it("keeps exact C1/C2 extraction Run links on the legacy review route", async () => {
