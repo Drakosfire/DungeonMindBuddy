@@ -3869,12 +3869,11 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
         order=[]
         def authorize(*args,**kwargs):
             order.append('auth')
-        def pointer(world):
-            order.append('pointer')
-            return state.pointer
-        fake=SimpleNamespace(get_world_pointer=pointer,
-            get_active_conversation=lambda world: SimpleNamespace(conversation_id=completed.conversation_id),
-            list_turns=lambda *args,**kwargs:[completed],
+        def history_page(world, **kwargs):
+            order.append('history')
+            return state.pointer, SimpleNamespace(conversation_id=completed.conversation_id), [saved_turn]
+        saved_turn = completed
+        fake=SimpleNamespace(read_active_turn_page=history_page,
             conversation_draft_turn_ids=lambda *args:{completed.turn_id},
             reviewed_variant_turn_ids=lambda *args:set())
         monkeypatch.setattr(access,'require_conversation_access',authorize)
@@ -3890,15 +3889,15 @@ def test_pending_sixty_turn_context_produces_stored_maelthor_page_draft_without_
             assert body['turns'][0]['knowledge_context']['schema']=='dmb_agent_build_pending_context_response_v1'
             assert body['turns'][0]['knowledge_context']['completion']['collaboration']['destination']['title']=='Maelthor'
             assert body['turns'][0]['conversation_draft_available'] is True
-            assert order==['auth','pointer','pointer']
+            assert order==['auth','history']
             order.clear()
-            fake.list_turns = lambda *args, **kwargs: [shared_turn]
+            saved_turn = shared_turn
             fresh = client.get(f'/agent/worlds/{completed.world_id}/conversation',
                 params={'include_turn_correlation':'true'})
             assert fresh.status_code == 200, fresh.text
             context = fresh.json()['turns'][0]['knowledge_context']
             assert context == shared_replay.knowledge_context.model_dump(mode='json', by_alias=True)
-            assert order == ['auth', 'pointer', 'pointer']
+            assert order == ['auth', 'history']
             order.clear()
             def deny(*args,**kwargs):
                 order.append('denied')

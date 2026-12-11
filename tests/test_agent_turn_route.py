@@ -216,14 +216,8 @@ def test_play_graph_history_uses_play_context_projection(
     conversation = SimpleNamespace(conversation_id=turn.conversation_id)
 
     class HistoryService:
-        def get_world_pointer(self, _world_id: str):
-            return pointer
-
-        def get_active_conversation(self, _world_id: str):
-            return conversation
-
-        def list_turns(self, _world_id: str, _conversation_id: UUID, **_kwargs: Any):
-            return [turn]
+        def read_active_turn_page(self, _world_id: str, **_kwargs: Any):
+            return pointer, conversation, [turn]
 
     monkeypatch.setattr(route, "enforce_native_graph_gm", lambda _request: None)
     monkeypatch.setattr(route, "_verified_world_id", lambda world_id: world_id)

@@ -1213,3 +1213,35 @@ def test_historical_graph_operation_ask_reads_and_replays_unchanged(
     replayed = fresh.accept_turn(submission)
     assert replayed.model_dump(mode="json", by_alias=True) == frozen
     assert fresh.list_turns(basis.world_id, conversation.conversation_id)[-1].model_dump(mode="json", by_alias=True) == frozen
+
+
+def test_active_history_discards_page_if_pointer_rotates_during_read(application_state_dsn, monkeypatch):
+    from apps.live_control_server.routes.agent import _read_conversation_history_snapshot
+
+    service = AgentConversationService()
+    basis = _basis()
+    world = basis.world_id
+    pointer, active, turns = _read_conversation_history_snapshot(service, world, 1, None)
+    assert pointer.revision == 0 and active is None and turns == []
+
+    first = _new_conversation(service, world)
+    _add_turn(service, world, first.conversation_id, basis, sequence=1, question="Old conversation")
+    read_page = repo.list_turn_page
+    seen = []
+
+    def rotate_after_first_read(conn, world_id, conversation_id, **kwargs):
+        page = read_page(conn, world_id, conversation_id, **kwargs)
+        seen.append(conversation_id)
+        if len(seen) == 1:
+            assert len(page[0]) == 1
+            service.new_conversation(ConversationCommand(
+                world_id=world, command_id=uuid4(), expected_pointer_revision=1,
+                expected_active_conversation_id=first.conversation_id,
+            ))
+        return page
+
+    monkeypatch.setattr(repo, "list_turn_page", rotate_after_first_read)
+    pointer, active, turns = _read_conversation_history_snapshot(service, world, 1, 2)
+    assert seen == [first.conversation_id, active.conversation_id]
+    assert pointer.revision == 2 and pointer.active_conversation_id == active.conversation_id
+    assert active.conversation_id != first.conversation_id and turns == []

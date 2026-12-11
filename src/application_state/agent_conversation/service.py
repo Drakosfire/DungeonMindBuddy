@@ -142,6 +142,13 @@ def _world_id(world_id: str) -> str:
     return world_id
 
 
+def _validate_turn_page(limit: int, before_sequence: int | None) -> None:
+    if not 1 <= limit <= 100:
+        raise ApplicationStateValidationError("turn page limit must be between 1 and 100")
+    if before_sequence is not None and before_sequence < 1:
+        raise ApplicationStateValidationError("before_sequence must be positive")
+
+
 def _validate_turn_claim_lease(lease_seconds: int) -> None:
     if (
         isinstance(lease_seconds, bool)
@@ -876,6 +883,10 @@ class AgentConversationService:
         dsn = _ready_dsn()
         with self._transaction(dsn) as conn:
             pointer, active = repo.get_active_conversation_snapshot(conn, world_id)
+        return self._checked_active(pointer, active)
+
+    @staticmethod
+    def _checked_active(pointer: WorldPointer | None, active: Conversation | None) -> Conversation | None:
         if pointer is None or pointer.active_conversation_id is None:
             if active is not None:
                 raise ApplicationStateIntegrityError("active conversation exists without a World pointer")
@@ -883,6 +894,34 @@ class AgentConversationService:
         if active is None or active.conversation_id != pointer.active_conversation_id:
             raise ApplicationStateIntegrityError("World active pointer has no matching conversation")
         return active
+
+    def read_active_turn_page(
+        self, world_id: str, *, limit: int, before_sequence: int | None,
+    ) -> tuple[WorldPointer, Conversation | None, list[TurnReadModel]] | None:
+        """Return None if the active pointer changed during this read attempt."""
+        world_id = _world_id(world_id)
+        _validate_turn_page(limit, before_sequence)
+        with self._transaction() as conn:
+            with storage_phase("history_schema_readiness"):
+                assert_connection_at_head(conn)
+            with storage_phase("history_active_conversation"):
+                before, active = repo.get_active_conversation_snapshot(conn, world_id)
+                self._checked_active(before, active)
+            turns = []
+            if active is not None:
+                with storage_phase("history_full_turns"):
+                    turns, _ = repo.list_turn_page(
+                        conn, world_id, active.conversation_id, limit=limit,
+                        before_sequence=before_sequence, lookahead=False,
+                    )
+            # READ COMMITTED sees a concurrent rotation, including away and back.
+            with storage_phase("history_pointer"):
+                after = repo.get_world_state(conn, world_id)
+            if before != after:
+                return None
+            return after or WorldPointer(
+                world_id=world_id, active_conversation_id=None, revision=0
+            ), active, turns
 
     def get_conversation(self, world_id: str, conversation_id: UUID) -> Conversation:
         world_id = _world_id(world_id)
@@ -1689,10 +1728,7 @@ class AgentConversationService:
         connection=None,
     ) -> tuple[list[TurnReadModel], bool]:
         world_id = _world_id(world_id)
-        if not 1 <= limit <= 100:
-            raise ApplicationStateValidationError("turn page limit must be between 1 and 100")
-        if before_sequence is not None and before_sequence < 1:
-            raise ApplicationStateValidationError("before_sequence must be positive")
+        _validate_turn_page(limit, before_sequence)
         if connection is None:
             with self._transaction(_ready_dsn()) as conn:
                 return self.list_turn_page(
