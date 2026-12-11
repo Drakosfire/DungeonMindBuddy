@@ -64,7 +64,7 @@ Before implementing a shared control, settle placement and focus behavior with t
 - At 390 px, an anonymous Build guest saved a page in its disposable World,
   found it by title, read it with the guest's existing read-only document
   access, and restored focus to Open document with Escape.
-- A focused browser test rejected saved-page readback after a confirmed
+- A focused component test rejected saved-page readback after a confirmed
   write and exposed recovery in the same window. The test also keeps the
   draft intact while Save is pending, restores the passage and focus after
   an image error, and retires the inspected image when World access changes.
