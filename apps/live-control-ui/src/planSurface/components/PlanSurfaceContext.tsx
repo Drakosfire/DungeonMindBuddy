@@ -45,8 +45,11 @@ export interface WorldPlanSurfaceContextProps {
   worldId: string;
   worldName: string;
   documentId: string | null;
+  documentTitle?: string;
   localDraftId: string | null;
   records: WorldOwnedPlanRecordV2[];
+  inventoryStatus?: "loading" | "ready" | "error";
+  onRetryInventory?: () => void;
   disabled?: boolean;
   onSelect: (documentId: string) => void;
   onNewPlan: () => void;
@@ -56,8 +59,11 @@ export interface WorldPlanSurfaceContextProps {
 export function WorldPlanSurfaceContext({
   worldId,
   documentId,
+  documentTitle,
   localDraftId,
   records,
+  inventoryStatus = "ready",
+  onRetryInventory,
   disabled = false,
   onSelect,
   onNewPlan,
@@ -76,24 +82,37 @@ export function WorldPlanSurfaceContext({
           id="world-plan-document-select"
           data-testid="world-plan-document-select"
           aria-label="Plan document"
+          aria-busy={inventoryStatus === "loading"}
           value={documentId ?? ""}
           disabled={disabled}
           onChange={(event) => event.target.value ? onSelect(event.target.value) : onNewPlan()}
         >
           <option value="">New Plan</option>
+          {inventoryStatus === "loading" && <option disabled>Loading saved Plans…</option>}
+          {documentId && !records.some(record => record.document_id === documentId) && (
+            <option value={documentId}>{documentTitle || "Untitled Plan"}</option>
+          )}
           {records.map((record) => (
             <option key={record.document_id} value={record.document_id}>
               {record.title || "Untitled Plan"}
             </option>
           ))}
         </SurfaceContextSelect>
+        {inventoryStatus === "error" && (
+          <SurfaceContextStatus tone="warning">
+            <button type="button" disabled={disabled} onClick={event => {
+              event.currentTarget.closest(".plan-surface-context__row")?.querySelector("select")?.focus();
+              onRetryInventory?.();
+            }}>Retry loading saved Plans</button>
+          </SurfaceContextStatus>
+        )}
         {documentId ? (
           <SurfaceNavbarIconButton icon="new" label="New Plan" showLabel onClick={onNewPlan} disabled={disabled} />
         ) : null}
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, onNewPlan, onSelect, records, toolbar]);
+  ), [disabled, documentId, documentTitle, inventoryStatus, onNewPlan, onRetryInventory, onSelect, records, toolbar]);
 
   useSurfaceContextContribution({
     id: "plan-world-context",

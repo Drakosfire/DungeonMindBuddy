@@ -433,6 +433,49 @@ it("keeps current draft Agent Edit targeting separate from committed Ask authori
   expect(apis.prepare).not.toHaveBeenCalled(); expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it.each(["pending", "failed"] as const)("opens a saved card while Plan inventory is %s", async status => {
+  installApiMocks();
+  vi.mocked(liveApi.listWorldOwnedPlans).mockImplementationOnce(() => status === "pending"
+    ? new Promise(() => {})
+    : Promise.reject(new Error("Plan inventory unavailable")));
+  window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}`);
+  renderPlan();
+  await openCards();
+  expect(screen.getByRole("button", { name: "Show scene: Arrival" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveValue(documentId);
+  expect(liveApi.listWorldOwnedPlans).toHaveBeenCalledOnce();
+  if (status === "failed") {
+    fireEvent.click(await screen.findByRole("button", { name: "Retry loading saved Plans" }));
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Retry loading saved Plans" })).toBeNull());
+    expect(liveApi.listWorldOwnedPlans).toHaveBeenCalledTimes(2);
+    expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveValue(documentId);
+    expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveFocus();
+  }
+});
+
+it.each([
+  [-1, record.title],
+  [1, "Listed title"],
+])("reconciles a saved Plan with a delayed inventory revision offset %d", async (offset, expectedTitle) => {
+  const apis = installApiMocks();
+  type Inventory = Awaited<ReturnType<typeof liveApi.listWorldOwnedPlans>>;
+  let resolveInventory!: (value: Inventory) => void;
+  vi.mocked(liveApi.listWorldOwnedPlans).mockReturnValueOnce(new Promise(resolve => { resolveInventory = resolve; }));
+  window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}`);
+  renderPlan();
+  await openCards();
+  act(() => { liveEditor().commands.insertContent("New text"); });
+  await savePlan();
+  await act(async () => resolveInventory({
+    schema_version: "dmb_workspace_document_registry_v2",
+    scope_mode: "world",
+    world_id: worldId,
+    records: [{ ...record, title: "Listed title", revision: apis.readServer().savedRevision + offset }],
+  }));
+  const picker = screen.getByRole("combobox", { name: "Plan document" });
+  expect(within(picker).getByRole("option", { name: expectedTitle })).toHaveProperty("selected", true);
+});
+
 it("uses surface-owned card arrows without switching views", async () => {
   const { apis } = await mountOwner(navigationMarkdown); const scrolled: HTMLElement[] = [];
   originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView"); scrollIntoViewWasPatched = true;
