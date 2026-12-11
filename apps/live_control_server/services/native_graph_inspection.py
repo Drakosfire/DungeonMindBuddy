@@ -288,11 +288,14 @@ def inspect(
                 related_context["tagged_documents"] = read_tagged_document_context(
                     pin.managed_world_id, selection.entity_id,
                 )
+        entity = jsonable_encoder(result, sqlalchemy_safe=False)
+        for assertion in entity["assertions"]:
+            assertion["metadata"].pop("evidence_groups", None)
         return _response(
             bound,
             pin,
             schema="dmb_native_graph_entity_v1",
-            entity=jsonable_encoder(result, sqlalchemy_safe=False),
+            entity=entity,
             **related_context,
         )
     result = EvidenceReadService().get_assertion_evidence(read, selection.assertion_id)
