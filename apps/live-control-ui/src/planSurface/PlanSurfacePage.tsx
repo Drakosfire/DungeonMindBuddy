@@ -481,6 +481,35 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   });
   const initialLocalDraft = localDraft?.document_id === initialDocumentId ? localDraft : null;
   const [records, setRecords] = useState<WorldOwnedPlanRecordV2[]>([]);
+  const [inventoryStatus, setInventoryStatus] = useState<"loading" | "ready" | "error">("loading");
+  const inventoryRequest = useRef<Map<string, WorldOwnedPlanRecordV2> | null>(null);
+  const loadPlanInventory = useCallback(async () => {
+    const edits = new Map<string, WorldOwnedPlanRecordV2>();
+    inventoryRequest.current = edits;
+    setInventoryStatus("loading");
+    try {
+      const result = await listWorldOwnedPlans(worldId);
+      if (inventoryRequest.current !== edits) return false;
+      if (result.world_id !== worldId) throw new Error("Saved Plans do not match the selected World.");
+      const current = new Map(result.records.map(record => [record.document_id, record]));
+      for (const [id, record] of edits) current.set(id, record);
+      setRecords([...current.values()]);
+      setInventoryStatus("ready");
+      return true;
+    } catch (error) {
+      if (inventoryRequest.current !== edits) return false;
+      setInventoryStatus("error");
+      throw error;
+    } finally {
+      if (inventoryRequest.current === edits) inventoryRequest.current = null;
+    }
+  }, [worldId]);
+  const retainInventoryRecord = (record: WorldOwnedPlanRecordV2) => {
+    inventoryRequest.current?.set(record.document_id, record);
+    setRecords(current => current.some(item => item.document_id === record.document_id)
+      ? current.map(item => item.document_id === record.document_id ? record : item)
+      : [record, ...current]);
+  };
   const [documentId, setDocumentId] = useState<string | null>(initialDocumentId);
   const [localDraftId, setLocalDraftId] = useState(() => initialLocalDraft?.local_draft_id ?? createWorldPlanLocalDraftId(worldId));
   const [title, setTitle] = useState(initialLocalDraft?.title ?? "Plan");
@@ -556,12 +585,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const fidelityBlocked = fidelityWarnings.length > 0;
   const trashInventoryVersion = useWorkspaceInventoryVersion(worldId);
   useEffect(() => {
-    let cancelled = false;
-    void listWorldOwnedPlans(worldId).then(result => {
-      if (!cancelled && result.world_id === worldId) setRecords(result.records);
-    }).catch(() => undefined);
-    return () => { cancelled = true; };
-  }, [worldId, trashInventoryVersion]);
+    void loadPlanInventory().catch(() => undefined);
+    return () => { inventoryRequest.current = null; };
+  }, [loadPlanInventory, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
   useAdventureSelection(status === "ready" ? worldId : null, documentId);
   const adventureNavigation = useWorkspacePrimaryNavigation();
@@ -1431,7 +1457,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           setCreateUncertain(false);
           setUncertainCreateDraft(null);
           setDocumentId(exactId);
-          setRecords((current) => [created, ...current]);
+          retainInventoryRecord(created);
           const url = new URL(window.location.href);
           url.searchParams.set("world", worldId);
           url.searchParams.set("documentId", exactId);
@@ -1715,7 +1741,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           // Acknowledging these exact bytes must not reset the mounted editor
           // selection/undo history or the active Cards view.
         }
-        setRecords((current) => current.map((record) => record.document_id === exactId ? committed.committed_record : record));
+        retainInventoryRecord(committed.committed_record);
         setCreateUncertain(false);
         setRecoveryConflict(false);
         setServerDraft(null);
@@ -1786,7 +1812,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     );
     setAutoSavePaused(authoringHoldRef.current!==null || newerComposedDraft);
     setSavedBasis(worldPlanCardBasisFromSnapshot(snapshot));setLastSavedAt(durableTimestamp(snapshot.record.updated_at));
-    setRecords(current=>current.map(record=>record.document_id===exactId?snapshot.record:record));
+    retainInventoryRecord(snapshot.record);
     setRecoveryConflict(false);setServerDraft(null);setCreateUncertain(false);
     setMessage(newerComposedDraft ? 'Suggestion saved. Your newer draft is retained.' : 'Suggestion saved to this Plan.');
   };
@@ -1871,9 +1897,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     const epoch = selectionEpochRef.current;
     const selectedId = documentIdRef.current;
     try {
-      const inventory = await listWorldOwnedPlans(worldId);
-      if (!selectedViewIsCurrent(epoch, selectedId) || inventory.world_id !== worldId) return;
-      setRecords(inventory.records);
+      if (!await loadPlanInventory() || !selectedViewIsCurrent(epoch, selectedId)) return;
       setMessage("Saved Plans refreshed. Opening a candidate will not bind the recovered draft; you can choose that explicitly afterward.");
       setError(null);
     } catch (reason) {
@@ -2607,6 +2631,8 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         documentTitle={title}
         localDraftId={localDraftId}
         records={records}
+        inventoryStatus={inventoryStatus}
+        onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
         disabled={saving || status !== "ready"}
         onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}

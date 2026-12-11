@@ -48,6 +48,8 @@ export interface WorldPlanSurfaceContextProps {
   documentTitle?: string;
   localDraftId: string | null;
   records: WorldOwnedPlanRecordV2[];
+  inventoryStatus?: "loading" | "ready" | "error";
+  onRetryInventory?: () => void;
   disabled?: boolean;
   onSelect: (documentId: string) => void;
   onNewPlan: () => void;
@@ -60,6 +62,8 @@ export function WorldPlanSurfaceContext({
   documentTitle,
   localDraftId,
   records,
+  inventoryStatus = "ready",
+  onRetryInventory,
   disabled = false,
   onSelect,
   onNewPlan,
@@ -78,11 +82,13 @@ export function WorldPlanSurfaceContext({
           id="world-plan-document-select"
           data-testid="world-plan-document-select"
           aria-label="Plan document"
+          aria-busy={inventoryStatus === "loading"}
           value={documentId ?? ""}
           disabled={disabled}
           onChange={(event) => event.target.value ? onSelect(event.target.value) : onNewPlan()}
         >
           <option value="">New Plan</option>
+          {inventoryStatus === "loading" && <option disabled>Loading saved Plans…</option>}
           {documentId && !records.some(record => record.document_id === documentId) && (
             <option value={documentId}>{documentTitle || "Untitled Plan"}</option>
           )}
@@ -92,13 +98,18 @@ export function WorldPlanSurfaceContext({
             </option>
           ))}
         </SurfaceContextSelect>
+        {inventoryStatus === "error" && (
+          <SurfaceContextStatus tone="warning">
+            <button type="button" onClick={onRetryInventory}>Retry loading saved Plans</button>
+          </SurfaceContextStatus>
+        )}
         {documentId ? (
           <SurfaceNavbarIconButton icon="new" label="New Plan" showLabel onClick={onNewPlan} disabled={disabled} />
         ) : null}
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, documentTitle, onNewPlan, onSelect, records, toolbar]);
+  ), [disabled, documentId, documentTitle, inventoryStatus, onNewPlan, onRetryInventory, onSelect, records, toolbar]);
 
   useSurfaceContextContribution({
     id: "plan-world-context",
