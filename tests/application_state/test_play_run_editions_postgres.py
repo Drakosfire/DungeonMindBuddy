@@ -709,3 +709,34 @@ def test_reviewed_scene_commit_checks_run_revision_atomically_but_replay_is_hist
         progress={**progressed.run.progress, "notes_by_element_id": {"scene:gate": "Later note"}})
     assert save(run.run_id, fresh, command_id) == receipt
     assert read(run.run_id, revision_n=1).markdown.endswith("Reviewed edit\n")
+
+
+def test_session_read_checks_schema_once_on_its_own_connection(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.errors import ApplicationStateMigrationError
+    from application_state.play import repository
+
+    _, _, aggregate = create_source_run()
+    run_id = aggregate.run.run_id
+    connections = []
+    revision = cli._revision_from_connection
+    locks = []
+    lock = repository.lock_run
+
+    def observe_lock(conn, *args, **kwargs):
+        locks.append(conn)
+        return lock(conn, *args, **kwargs)
+
+    monkeypatch.setattr(repository, "lock_run", observe_lock)
+
+    def observe(conn):
+        connections.append(conn)
+        return revision(conn)
+
+    monkeypatch.setattr(cli, "_revision_from_connection", observe)
+    read(run_id)
+    assert len(connections) == 1 and connections == locks
+    monkeypatch.setattr(cli, "_alembic_head", lambda: "future_revision")
+    with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
+        read(run_id)
+    assert len(connections) == 2 and len(locks) == 1

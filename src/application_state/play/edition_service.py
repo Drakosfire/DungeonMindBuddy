@@ -7,8 +7,6 @@ import json
 from typing import NamedTuple
 from uuid import uuid4
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateIntegrityError,
@@ -30,7 +28,7 @@ from application_state.play.service import (
     _resolve_world_run_pin,
     require_persisted_aggregate_integrity,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 def sha(markdown: str) -> str:
@@ -200,9 +198,7 @@ def read_content(
         raise ApplicationStateValidationError(
             "revision_n must be a nonnegative integer"
         )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         return _content(_locked_state(conn, run_id, world_id, allow_trashed=True), world_id, revision_n)
 
 
@@ -226,9 +222,7 @@ def read_context_snapshot(
         type(historical_revision) is not int or historical_revision < 1
     ):
         raise ApplicationStateValidationError("Historical edition must be positive")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         state = _locked_state(conn, run_id, world_id, allow_trashed=historical_revision is not None)
         run, manifest, source, *_ = state
         return RunContextSnapshot(
@@ -240,9 +234,7 @@ def read_context_snapshot(
 def read_command(*, run_id: str, world_id: str, command_id: str) -> ContentReceipt:
     run_id, world_id = _coordinates(run_id, world_id)
     command_id = _as_uuid(command_id, field_name="command_id")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         state = _locked_state(conn, run_id, world_id, allow_trashed=True)
         row = next((row for row in state[-1] if row["command_id"] == command_id), None)
         if row is None:
@@ -262,9 +254,7 @@ def commit_content(
     # Also enforce strict DTO admission for non-HTTP callers.
     request = ContentCommit.model_validate(request.model_dump())
     digest = request_digest(world_id, run_id, command_id, request)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         state = _locked_state(conn, run_id, world_id, allow_trashed=True)
         run, manifest, source, structure, edition, history = state
         replay = next((row for row in history if row["command_id"] == command_id), None)

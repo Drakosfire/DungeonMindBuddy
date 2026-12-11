@@ -3,9 +3,7 @@ from uuid import UUID
 
 from psycopg.types.json import Jsonb
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 from application_state.content.playable_admission import admit_playable_revision
 from application_state.combat_encounters.scene_templates import _row, digest, read_snapshot
 from application_state.errors import (
@@ -128,8 +126,7 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
     from apps.live_control_server.services.play_run_registry import derive_v2_opening_beat_id
     world_id = _require_world_id(world_id)
     run_id = _as_uuid(run_id, field_name='run_id')
-    dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id, request)
         if receipt is not None:
@@ -172,16 +169,16 @@ def create_session(*, world_id: str, run_id: UUID | str, request: WorldSessionCr
 
 
 def inspect_creation(*, world_id, run_id):
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id)
         return _result(conn, world_id, run_id, receipt) if receipt else _canceled(conn, world_id, run_id)
 
 
 def cancel_creation(*, world_id, run_id, request, authorize=None):
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         _lock_creation(conn, run_id)
         receipt = _receipt(conn, world_id, run_id, request)
         if receipt:
@@ -274,8 +271,8 @@ def _captured_template(conn, *, world_id, run_id, scene_id, receipt):
 
 def preview_encounter(*, world_id, run_id, scene_id):
     from application_state.combat_encounters.access import lock_session
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         locked = lock_session(conn, world_id=world_id, run_id=run_id)
         record, preview = _captured_template(
             conn, world_id=world_id, run_id=run_id, scene_id=scene_id, receipt=locked.preparation,
@@ -330,8 +327,8 @@ def materialize_encounter(*, world_id, run_id, scene_id, request, authorize=None
     from application_state.combat_encounters import repository as encounters
     from application_state.combat_encounters.access import lock_session
     from application_state.combat_encounters.types import CombatEncounterRecord
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         owned_run = lock_session(conn, world_id=world_id, run_id=run_id)
         _operation_lock(conn, request.operation_id)
         existing = _existing_materialization(conn, world_id=world_id, run_id=run_id, scene_id=scene_id, request=request, preparation=owned_run.preparation)
@@ -371,8 +368,8 @@ def materialize_encounter(*, world_id, run_id, scene_id, request, authorize=None
 
 def cancel_materialization(*, world_id, run_id, scene_id, request, authorize=None):
     from application_state.combat_encounters.access import lock_session
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         owned_run = lock_session(conn, world_id=world_id, run_id=run_id)
         _operation_lock(conn, request.operation_id)
         existing = _existing_materialization(conn, world_id=world_id, run_id=run_id, scene_id=scene_id, request=request, preparation=owned_run.preparation)
@@ -401,8 +398,7 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
     from apps.live_control_server.services.plan_playable_body_target import (
         _strip_frontmatter, _line_blocks, _root_markers, _attached_heading, _heading_text,
     )
-    dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         admitted = admit_playable_revision(conn, request.playable_artifact_id,
             request.expected_playable_revision, request.expected_playable_content_sha256,
             expected_world_id=world_id, require_current=True, require_clean=True)
@@ -463,8 +459,8 @@ def preparation_preview(*, world_id, request, entry_scene_id=None):
 def read_encounter(*, world_id, run_id, scene_id):
     from application_state.combat_encounters.access import lock_session
     from application_state.combat_encounters import repository as encounters
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         locked = lock_session(conn, world_id=world_id, run_id=run_id)
         row = _row(conn, 'SELECT * FROM combat.run_scene_encounter WHERE world_id=%s AND run_id=%s AND scene_id=%s',
                    (world_id, run_id, scene_id))
@@ -480,8 +476,8 @@ def read_encounter(*, world_id, run_id, scene_id):
 
 def inspect_materialization(*, world_id, run_id, scene_id, request):
     from application_state.combat_encounters.access import lock_session
-    run_id = UUID(str(run_id)); dsn = load_runtime_dsn(); assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    run_id = UUID(str(run_id))
+    with checked_unit_of_work() as conn:
         owned_run = lock_session(conn, world_id=world_id, run_id=run_id)
         _operation_lock(conn, request.operation_id)
         return _existing_materialization(conn, world_id=world_id, run_id=run_id, scene_id=scene_id, request=request, preparation=owned_run.preparation)

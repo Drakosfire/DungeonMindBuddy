@@ -7,11 +7,9 @@ import json
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.errors import ApplicationStateConflictError, ApplicationStateValidationError
 from application_state.play.edition_service import _coordinates, _locked_state, _content
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 class ReviewCommand(BaseModel):
     model_config = ConfigDict(extra="forbid", strict=True)
@@ -39,9 +37,7 @@ def _head(conn, run_id):
 
 def read_review(*, run_id: str, world_id: str):
     run_id, world_id = _coordinates(run_id, world_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         state = _locked_state(conn, run_id, world_id)
         content = _content(state, world_id)
         head = _head(conn, run_id)
@@ -61,9 +57,7 @@ def commit_review(*, run_id: str, world_id: str, command_id: str, request: Revie
         if request.draft_markdown is None:
             digest_body["draft_markdown"] = ""
     digest = hashlib.sha256(json.dumps({"world_id": world_id, **digest_body}, sort_keys=True, ensure_ascii=False).encode()).hexdigest()
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         state = _locked_state(conn, run_id, world_id)
         run = state[0]
         with conn.cursor(row_factory=dict_row) as cur:
