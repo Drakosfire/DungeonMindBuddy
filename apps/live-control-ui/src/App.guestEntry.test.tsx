@@ -1058,6 +1058,29 @@ describe("canonical local guest entry", () => {
     expect(graphReads()).toHaveLength(1);
   });
 
+  it("keeps Graph deferred while opening and retrying a standalone Statblock", async () => {
+    vi.stubEnv("PROD", true);
+    window.history.replaceState({}, "", "/statblock?world=world-a&draft=draft-a&revision=revision-a");
+    const fetchMock = managedServerFetch({ authStatus: "authenticated" });
+    const exact = vi.fn(() => Promise.resolve(Response.json({ detail: "Saved revision unavailable." }, { status: 404 })));
+    vi.stubGlobal("fetch", (path: RequestInfo | URL, init?: RequestInit) =>
+      String(path) === "/api/live/threat-drafts/draft-a/mechanics-revisions/revision-a?world_id=world-a"
+        ? exact()
+        : fetchMock(path, init));
+    const graphReads = () => fetchMock.mock.calls.filter(([path]) => path === "/api/live/native-graph-explorer/graph");
+
+    render(<App />);
+    await userEvent.click(await screen.findByRole("button", { name: "Retry statblock" }, { timeout: 4000 }));
+    await screen.findByRole("button", { name: "Retry statblock" });
+    expect(exact).toHaveBeenCalledTimes(2);
+    expect(graphReads()).toHaveLength(0);
+
+    const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
+    await userEvent.click(navigation.getByRole("link", { name: "Graph", exact: true }));
+    expect(await screen.findByText("World · World A")).toBeInTheDocument();
+    expect(graphReads()).toHaveLength(1);
+  });
+
   it("warms the World graph from Build and reuses it across Graph visits", async () => {
     window.history.replaceState({}, "", "/build?world=world-a");
     const fetchMock = managedServerFetch({
