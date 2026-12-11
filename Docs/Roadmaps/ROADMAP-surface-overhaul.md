@@ -503,6 +503,19 @@ The [replacement App cutover](https://github.com/Drakosfire/DungeonMindBuddy/act
 
 The transfer saving was 727,985 B (99.96%). Each row is a single observation across release and server conditions. The fresh admission still took 3,210 ms for the desktop confirmation and 3,672 ms for the 390 px confirmation, and these samples establish no latency speedup. Switching to Sizzek showed its own small Graph. Back to Elderwyld fetched the full projection once, and the subsequent same-World phone return again transferred only the confirmation.
 
+### Production conditional Graph return stage timings
+
+A later signed-in trace on the same serving release used the same Elderwyld Graph. The fresh projection transferred 728,285 B and took 216 ms from response headers to decoded body. The three Home → Graph returns each transferred 300 B with an empty body. Use the request-relative timestamps below, since the initial page was inspected after its overview had already appeared.
+
+| Observation | Request to headers | Server route | Core context + entity listing | Projection | Browser validation after decode | Validation to frame |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fresh desktop | 1,282 ms | 1,119 ms | 775 ms | 119 ms | 8 ms | 378 ms |
+| 1200 px return | 1,525 ms | 1,034 ms | 786 ms | 85 ms | 5 ms | 365 ms |
+| 488 px return | 3,274 ms | 2,595 ms | 1,813 ms | 298 ms | 6 ms | 402 ms |
+| 390 px return | 1,289 ms | 1,102 ms | 852 ms | 89 ms | 5 ms | 418 ms |
+
+Ready snapshots on the three returns were 2,028, 3,802 and 1,825 ms respectively. The browser trace does not isolate server serialization and hashing from other time outside the measured route. Core context and entity listing were the largest observed server costs. Preserve fresh source admission and compare its work before investing in more response encoding or renderer changes. The phone and desktop results varied across runs, so the transfer savings remain the repeatable outcome.
+
 ### Production ordinary Ingest startup
 
 [Removal of the ordinary Plan view read](https://github.com/Drakosfire/DungeonMindBuddy/pull/6485) shipped in the same [production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48719172330/attempts/2). Signed-in cached reloads through the visible Elderwyld recap field observed 528 ms on desktop and 495 and 671 ms at 390 × 844. The previous observations were 1,121 ms and 1,029 ms respectively. Each new trace completed two API reads and 936 B of resource transfer through the shortcut, down from three reads and 1,480 B. The 544 B Plan view response was absent. Keyboard activation of Paste recap focused the field.
