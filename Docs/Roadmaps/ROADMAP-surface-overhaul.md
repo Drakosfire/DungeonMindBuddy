@@ -89,7 +89,20 @@ Keep current same-World projection warming. Every measured Build → Graph and R
 
 [Hosted Live Control recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/6413) reached production in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48688878788/attempts/2). Three signed-in Elderwyld reloads reached the previous raw route-policy error in 0.59, 1.25 and 1.20 s. Three reloads after deployment reached the visible Return to Home link in 0.49, 0.59 and 0.48 s. These are browser-observed reload-to-visible times with different end states. The browser asset list no longer showed either the operator app or the local workspace script.
 
-At 390 × 620 the Home link ended at y=397 with no horizontal overflow. Enter opened Buddy Home and rendered its Welcome back heading. A desktop reload displayed the signed-in navigation and recovery explanation. Later cached, signed-in reload snapshots at measured CSS widths of 1200, 488, and 320 px took 488, 498, and 492 ms respectively. Each recorded 11 completed resources and 936 transferred resource bytes, with two API reads for authentication and the selected World. Return to Home worked with Enter and browser Back restored recovery. The World selector landed on the selected World's Home. Same-World return time is still open.
+At 390 × 620 the Home link ended at y=397 with no horizontal overflow. Enter opened Buddy Home and rendered its Welcome back heading. A desktop reload displayed the signed-in navigation and recovery explanation. Later cached, signed-in reload snapshots at measured CSS widths of 1200, 488, and 320 px took 488, 498, and 492 ms respectively. Each recorded 11 completed resources and 936 transferred resource bytes, with two API reads for authentication and the selected World. Return to Home worked with Enter and browser Back restored recovery. The World selector landed on the selected World's Home.
+
+### Current Home, Ingest, and Live Control returns
+
+On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275), signed-in same-World browser navigation exposed the first usable action without additional transferred resource bytes. These are individual keyboard-driven snapshots. Timing starts at the in-app route transition and includes polling and shortcut overhead.
+
+| Destination and action | Desktop ms / entries / bytes | 390 px ms / entries / bytes |
+| --- | ---: | ---: |
+| Home, Continue Elderwyld | 20 / 1 / 0 | 21 / 3 / 0 |
+| Ingest, Paste recap | 25 / 1 / 0 | 22 / 1 / 0 |
+| Live Control, Return to Home after browser Back | 17 / 0 / 0 | 15 / 0 / 0 |
+| Live Control, Return to Home after a cached reload | 516 / 11 / 936 | 538 / 11 / 936 |
+
+Enter on Paste recap focused the recap field at both widths. From the Live Control recovery page, keyboard selection of Sizzek opened that World's Home in 749 ms on desktop and 227 ms at 390 px. Both switches transferred 609 B through that observation. Back restored Elderwyld's recovery action in 14 ms at each width with no resource entries. The supported hosted recovery path and ordinary World navigation worked without requesting the operator workspace.
 
 ### Production Combat picker
 
