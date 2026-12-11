@@ -151,6 +151,17 @@ def insert_manifest(conn: psycopg.Connection, manifest: PlayRunManifest) -> Play
     return loaded
 
 
+def list_manifests(conn: psycopg.Connection, run_ids: list[UUID]) -> dict[UUID, PlayRunManifest]:
+    if not run_ids:
+        return {}
+    with conn.cursor(row_factory=dict_row) as cur:
+        cur.execute(
+            f"SELECT {_MANIFEST_COLUMNS} FROM play.run_manifest WHERE run_id = ANY(%s)",
+            (run_ids,),
+        )
+        return {row["run_id"]: _manifest_from_row(row) for row in cur}
+
+
 def get_manifest(conn: psycopg.Connection, run_id: UUID) -> PlayRunManifest | None:
     with conn.cursor(row_factory=dict_row) as cur:
         cur.execute(
