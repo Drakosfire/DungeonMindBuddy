@@ -341,3 +341,16 @@ The signed-in Elderwyld projection contained 3,012 objects. All timings deferred
 Two immediate pre-release desktop reloads of the indexed version reached overview paint in 3,050 and 4,584 ms. The single post-release desktop reload was slower than both. The cold trace showed 64% less materialization time, while differences in server load and revision-read time prevent attributing the entire paint difference to this change. The phone projection still transferred 728,285 B. At 390 × 844, Find located Bonogo and Enter opened his node details. Switching to Sizzek replaced the World graph, Back restored Elderwyld, and Home → Graph returned to the same World on desktop.
 
 The implemented paths also matched exactly on a local synthetic fixture with 3,000 objects, 6,000 assertions and two evidence spans from one source. Seven alternating cold samples per arm measured context, entity listing, and projection together at 547 ms median indexed and 448 ms facts-only. Core's disposable PostgreSQL tests reopened source authority on an overview cache hit and denied a changed primary fingerprint. Both schema forms and admission denials passed focused parity checks. The next cold-start bottleneck in the deployed sample was the 1.28 s verified revision fetch; keep that verification intact while testing any further reduction.
+
+### Current Home and Ingest startup costs
+
+On the facts-only Graph release, signed-in Elderwyld reloads used a primed browser asset cache. Each surface was checked at 1280 px and 390 × 844. The shortcut was invoked immediately after the named control was visible. The observation includes browser automation time. Transfer excludes the 1,413 B HTML document.
+
+| Surface and ready control | Desktop | Phone | Completed entries | Resource transfer |
+| --- | ---: | ---: | ---: | ---: |
+| Home, Continue Elderwyld | 503 ms | 600 ms | 12 | 936 B |
+| Ingest, recap textbox | 1,121 ms | 1,029 ms | 72 | 1,480 B |
+
+Home completed the signed-in session and exact World lookup before Continue was visible. All other sampled resources were served from the browser cache. Ingest completed those two reads plus one 544 B Plan view request. That request took 596 ms on desktop and 477 ms on phone and finished shortly before the textbox became visible. Keyboard activation of Paste recap focused the field on the phone. Switching to Sizzek displayed its World-specific Open Build entry, and Back restored Elderwyld's recap field.
+
+The measured Plan view read gates the ordinary Ingest entry even though the route already uses the verified World to choose between the established Elderwyld recap workflow and the other-World Build entry. It supplies campaign/session details for agent context and exact-review routes. Prioritize isolating that request from ordinary entry, preserving exact extraction-run verification and avoiding any invented campaign context for other Worlds. The timings above measure the current path; they do not estimate the result of that change.
