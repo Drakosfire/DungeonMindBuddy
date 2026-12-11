@@ -9,6 +9,7 @@ import threading
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Literal, cast
 from uuid import uuid4
 
 import pytest
@@ -26,6 +27,13 @@ from apps.live_control_server.services import native_graph_explorer as service
 from apps.live_control_server.services.agent_graph_auth import (
     NativeGraphPrincipal,
 )
+from apps.live_control_server.services.graph_writer import (
+    CreateNamedObject,
+    GraphWriteBinding,
+    compile_graph_write,
+)
+
+
 from apps.live_control_server.services.hosted_native_graph_access import (
     native_graph_explorer_dependency,
 )
@@ -410,7 +418,7 @@ def test_create_review_confirm_replay_and_created_id_come_from_native_receipt(ex
     )
 
 
-def test_registered_connection_is_published_as_exact_native_predicate(explorer):
+def test_registered_connection_is_published_as_exact_native_predicate(explorer, monkeypatch):
     x = explorer
     ids = _seed_objects(x)
     graph = _read(x).json()["graph"]
@@ -425,7 +433,18 @@ def test_registered_connection_is_published_as_exact_native_predicate(explorer):
         "target_id": ids["tower"],
         "predicate": "located_in",
     }
+    catalogue_reads = []
+    presentation_records = service.native_graph_inspection.presentation_records
+
+    def count_catalogue_read(scope, principal, **kwargs):
+        catalogue_reads.append(scope)
+        return presentation_records(scope, principal, **kwargs)
+
+    monkeypatch.setattr(
+        service.native_graph_inspection, "presentation_records", count_catalogue_read,
+    )
     prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
+    assert len(catalogue_reads) == 1
     assert prepared.status_code == 200, prepared.text
     assert prepared.json()["status"] == "prepared"
     stored = InMemoryExplorerStore.rows[
@@ -1300,15 +1319,48 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
     evidence_id = case.root.bindings[0].evidence_ref_id
 
     def publish(operation_id, request):
-        request = request | {"managed_world_id": bound["managed_world_id"]}
+        request = request | {
+            "managed_world_id": bound["managed_world_id"],
+            "expected_revision_id": case.repo.get_head(case.space).head_revision_id,
+        }
         runtime = service.transport.runtime(
             case.repo, case.domain, case.profile, now=fixture.NOW,
             operation_id=service._publication_id(operation_id, "editor", bound),
         )
         intent = service._intent(
             request, evidence_id, case.space, case.profile, audience_schema=migrated,
+            principal_subject="editor",
         )
-        prepared = runtime.prepare_change(intent)
+        # Prepare the stored packet independently of the compiler under test.
+        metadata_fields = dict(
+            scope=(), visibility=wk.Visibility("labels_any", (GM_LABEL,)),
+            epistemic_basis="asserted", claim_mode="dungeonbuddy.claim:fact",
+            temporal_scope=wk.TemporalScope(kind="unknown"),
+            evidence_ref_ids=(evidence_id,),
+        )
+        metadata = (
+            wk.AudienceAssertionMetadata(**metadata_fields, lifecycle="active")
+            if migrated else wk.AssertionMetadata(**metadata_fields, standing="established")
+        )
+        if request["kind"] == "create_object":
+            kind = {"person": "dnd5e:npc", "location": "dnd5e:location"}[request["object_kind"]]
+            operation = wk.CreateObject("new-object", (
+                wk.CreateFact("new-object-name", "dnd5e:name",
+                              wk.LiteralFactValue.from_json(request["name"]), metadata),
+                wk.CreateFact("new-object-classification", "dnd5e:classification",
+                              wk.TermRefFactValue(kind), metadata),
+            ))
+        else:
+            operation = wk.CreateRelationship(
+                "new-relationship", wk.DurableObjectRef(request["source_id"]),
+                "dungeonbuddy.custom:visited", wk.DurableObjectRef(request["target_id"]), metadata,
+            )
+        legacy_intent = wk.WorldChangeIntent(
+            space_id=case.space, producer="dungeonbuddy:native-graph-explorer-v1",
+            operations=(operation,),
+        )
+        assert intent == legacy_intent
+        prepared = runtime.prepare_change(legacy_intent)
         packet = service.transport.encode_prepared(prepared)
         recovered = service._decode_prepared({
             **bound, "principal_subject": "editor", "operation_id": operation_id,
@@ -1335,4 +1387,15 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
         assert metadata["evidence_ref_ids"] == [evidence_id]
         assert metadata.get("lifecycle" if migrated else "standing") == (
             "active" if migrated else "established"
+        )
+
+
+@pytest.mark.parametrize("name, kind", [("  ", "person"), ("Witness", "unsupported")])
+def test_compile_rejects_invalid_object(name, kind):
+    binding = GraphWriteBinding("gm", "world", "parent", "evidence", True)
+    with pytest.raises(ValueError, match="supported kind"):
+        compile_graph_write(
+            CreateNamedObject(cast(Literal["person", "location"], kind), name),
+            binding,
+            producer="test",
         )

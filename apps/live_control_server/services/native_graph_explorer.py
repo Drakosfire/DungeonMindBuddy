@@ -32,7 +32,7 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
-from worldkeeper.application import contracts as wk
+from .graph_writer import ConnectObjects, CreateNamedObject, GraphWriteBinding, compile_graph_write
 from worldkeeper.application.commit import (
     CommitAuthorityIntegrityFailure,
     CommittedChangeOutcomeUnknown,
@@ -741,60 +741,24 @@ def _source_matches(
 
 def _intent(
     payload: dict[str, Any], evidence_ref_id: str, native_world_id: str, profile: Any,
-    *, audience_schema: bool,
-) -> wk.WorldChangeIntent:
-    if audience_schema:
-        model = wk.AudienceAssertionMetadata
-        state = {"lifecycle": "active"}
-    else:
-        model = wk.AssertionMetadata
-        state = {"standing": "established"}
-    metadata = model(
-        scope=(),
-        visibility=wk.Visibility("labels_any", (GM_LABEL,)),
-        epistemic_basis="asserted",
-        claim_mode="dungeonbuddy.claim:fact",
-        temporal_scope=wk.TemporalScope(kind="unknown"),
-        evidence_ref_ids=(evidence_ref_id,),
-        **state,
-    )
+    *, audience_schema: bool, principal_subject: str,
+):
+    operation: CreateNamedObject | ConnectObjects
     if payload["kind"] == "create_object":
-        classification = (
-            "dnd5e:npc" if payload["object_kind"] == "person" else "dnd5e:location"
-        )
-        operations = (
-            wk.CreateObject(
-                "new-object",
-                (
-                    wk.CreateFact(
-                        "new-object-name",
-                        "dnd5e:name",
-                        wk.LiteralFactValue.from_json(payload["name"]),
-                        metadata,
-                    ),
-                    wk.CreateFact(
-                        "new-object-classification",
-                        "dnd5e:classification",
-                        wk.TermRefFactValue(classification),
-                        metadata,
-                    ),
-                ),
-            ),
-        )
+        operation = CreateNamedObject(payload["object_kind"], payload["name"])
     else:
-        operations = (
-            wk.CreateRelationship(
-                "new-relationship",
-                wk.DurableObjectRef(payload["source_id"]),
-                _native_predicate(payload["predicate"], profile),
-                wk.DurableObjectRef(payload["target_id"]),
-                metadata,
-            ),
+        operation = ConnectObjects(
+            payload["source_id"],
+            _native_predicate(payload["predicate"], profile),
+            payload["target_id"],
         )
-    return wk.WorldChangeIntent(
-        space_id=native_world_id,
+    return compile_graph_write(
+        operation,
+        GraphWriteBinding(
+            principal_subject, native_world_id, payload["expected_revision_id"],
+            evidence_ref_id, audience_schema,
+        ),
         producer=PRODUCER,
-        operations=operations,
     )
 
 
@@ -830,6 +794,7 @@ def _decode_prepared(record: dict[str, Any], bound: dict[str, Any]) -> Any:
         expected_intent = _intent(
             payload, receipt["evidence_ref_id"], bound["native_world_id"], profile,
             audience_schema=record["prepared"]["schema"] == transport.AUDIENCE_CODEC,
+            principal_subject=record["principal_subject"],
         )
         if prepared.prepared_operations != expected_intent.operations:
             raise ValueError("prepared operations differ from exact submitted intent")
@@ -1459,6 +1424,7 @@ def prepare(
                     bound["native_world_id"],
                     profile,
                     audience_schema=access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA,
+                    principal_subject=principal.subject,
                 )
                 publication_id = _publication_id(operation_id, principal.subject, bound)
                 prepared = transport.runtime(
