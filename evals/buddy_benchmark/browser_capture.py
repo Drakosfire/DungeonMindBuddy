@@ -548,10 +548,11 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
         if live and path == "/__benchmark/browser-response-retained" and method == "GET":
             wire_path = directory / (wire_name + ".json")
             result = {"retained": wire_path.is_file()}
-            if (confirm_save or terminal_build_failure or move_digest or image_flow) and result["retained"] and browser_request is not None:
-                result["idempotency_key"] = str(uuid5(
-                    NAMESPACE_URL, f"dmb-agent-turn:{world}:{browser_request['turn_id']}"))
-                result["conversation_id"] = fresh["active_conversation_id"]
+            if (live_plan or confirm_save or terminal_build_failure or move_digest or image_flow) and result["retained"] and browser_request is not None:
+                if not live_plan:
+                    result["idempotency_key"] = str(uuid5(
+                        NAMESPACE_URL, f"dmb-agent-turn:{world}:{browser_request['turn_id']}"))
+                    result["conversation_id"] = fresh["active_conversation_id"]
                 wire = json.loads(wire_path.read_bytes())
                 try:
                     body, status = build_browser_terminal(bytes.fromhex(wire["raw_body_hex"]),
@@ -560,8 +561,13 @@ def browser_capture(application, manifest, case, output, token, inputs, owned_en
                     pass
                 else:
                     if status == 200 and body.get("turn_id") == browser_request["turn_id"]:
-                        completion = (body.get("knowledge_context") or {}).get("completion") or {}
-                        result["action_id"] = completion.get("action_id")
+                        if live_plan:
+                            proposal = body.get("plan_proposal")
+                            if proposal:
+                                result["plan_action_id"] = proposal["origin"]["action_id"]
+                        else:
+                            completion = (body.get("knowledge_context") or {}).get("completion") or {}
+                            result["action_id"] = completion.get("action_id")
             return await JSONResponse(result, headers={"Cache-Control": "no-store"})(scope, receive, send)
         if path == "/__benchmark/clock" and method == "GET":
             return await PlainTextResponse(str(monotonic_ns() / 1e6))(scope, receive, send)

@@ -41,7 +41,8 @@ async function setup(markdown = '# Plan\n\nExisting body.'){
 
 it('shows a retained native suggestion and calls the Save owner only after explicit Save',async()=>{
   const h=await setup();render(<PlanPageProposal {...h.props}/>);
-  await screen.findByRole('textbox',{name:'Suggestion text'});
+  const text=await screen.findByRole('textbox',{name:'Suggestion text'});
+  expect(text.closest('[data-proposal-placement]')?.getAttribute('data-proposal-placement')).toBe(`plan-proposal:${h.action}`);
   expect(h.bridge.saveAuthoring).not.toHaveBeenCalled();expect(h.command).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole('button',{name:'Save'}));
   await screen.findByText('Suggestion saved on the Plan.');

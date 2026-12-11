@@ -575,7 +575,7 @@ async function run() {
           const response = await fetch("/__benchmark/browser-response-retained", { cache: "no-store" });
           const checkpoint = await response.json();
           return checkpoint.retained === true ? checkpoint : false;
-        }), 75000, 250, "retained Build response");
+        }), 75000, 250, "retained response");
       } catch (error) {
         if (!imageFixture) throw error;
         writeFileSync(process.env.DMB_BENCHMARK_BROWSER_RESULT, JSON.stringify({
@@ -585,6 +585,22 @@ async function run() {
       }
     }
     const after = await calibrate();
+    let planReview;
+    if (keyboardSend && buildCheckpoint?.plan_action_id) {
+      const placement = JSON.stringify("plan-proposal:" + buildCheckpoint.plan_action_id);
+      const review = page.locator(`[data-proposal-placement=${placement}]`)
+        .getByRole("region", { name: "Suggestion review", exact: true });
+      const text = review.getByRole("textbox", { name: "Suggestion text", exact: true });
+      planReview = { action_id: buildCheckpoint.plan_action_id, visible: false };
+      try {
+        await text.waitFor({ state: "visible", timeout: 5000 });
+        planReview.visible = true;
+        planReview.text = await text.innerText();
+        planReview.save_enabled = await review.getByRole("button", { name: "Save", exact: true }).isEnabled();
+      } catch (error) {
+        if (error.name !== "TimeoutError") throw error;
+      }
+    }
     const browserMarks = await page.evaluate(() => {
       const click = performance.getEntriesByName("benchmark-browser-send").at(-1)?.startTime;
       const resources = performance.getEntriesByType("resource");
@@ -1075,6 +1091,7 @@ async function run() {
       playwrightVersion: require(require("node:path").join(process.env.DMB_BENCHMARK_PLAYWRIGHT, "package.json")).version,
       request: delivered.request().postDataJSON(), turnNetworkFailures,
       plan_keyboard_send: keyboardSend ? { turn_posts: turnPosts } : undefined,
+      plan_review: planReview,
     }, null, 2));
   } finally {
     await browser.close();
