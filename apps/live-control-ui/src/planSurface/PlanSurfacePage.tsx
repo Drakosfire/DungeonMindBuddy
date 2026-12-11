@@ -2644,14 +2644,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           guidedControl={documentId && !fidelityBlocked && !recoveryConflict ? "image" : undefined} />}
           {cardsViewActive && focusedCardEditable && <CardSceneNavigation
             scenes={navigationScenes} sceneId={navigationSceneId} onSelect={navigatePlanScene} />}
-          <WorkspaceTrashControl showTrash={false} worldId={worldId}
-            current={documentId && revisionRef.current ? {kind:"document", id:documentId, title, surface:"plan", revision:revisionRef.current} : null}
-            blocked={durableSaveState !== "saved" || startingPlay || pendingWriteRef.current !== null}
-            onTrashed={() => {
-              if (planTrashCacheBasis) clearTrashedPlanRecovery(worldId, planTrashCacheBasis);
-              window.location.assign(adventureHref("prep", new URLSearchParams({world:worldId})));
-            }}
-            />
           {status === "ready" && <PlanDocumentNavbarControls
             title={title} titleDisabled={fidelityBlocked} saving={saving}
             saveDisabled={saving || fidelityBlocked || createUncertain || recoveryConflict
@@ -2668,7 +2660,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             <SurfaceContextPopover title={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"} className="surface-context-popover--wide"
               open={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
               onOpenChange={open => { if (!open) setOutlinePreview(null); }}
-              trigger={<SurfaceNavbarIconButton icon="new" showLabel label={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"}
+              trigger={<SurfaceNavbarIconButton icon="outline" className="plan-compact-action" showLabel label={offerPlayPreparation ? "Build from outline" : "Edit cards and choices"}
                 aria-haspopup="dialog" aria-expanded={outlinePreview?.documentId === documentId && outlinePreview.worldId === worldId}
                 disabled={!editor || (offerPlayPreparation && playPreparationNeedsEditor) || structureProtectionRef.current}
                 onClick={() => {
@@ -2781,6 +2773,14 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
               )}
             </SurfaceContextPopover>
           )}
+          <WorkspaceTrashControl showTrash={false} worldId={worldId}
+            current={documentId && revisionRef.current ? {kind:"document", id:documentId, title, surface:"plan", revision:revisionRef.current} : null}
+            blocked={durableSaveState !== "saved" || startingPlay || pendingWriteRef.current !== null}
+            onTrashed={() => {
+              if (planTrashCacheBasis) clearTrashedPlanRecovery(worldId, planTrashCacheBasis);
+              window.location.assign(adventureHref("prep", new URLSearchParams({world:worldId})));
+            }}
+            />
           <AdventureTransport>
           {resumeRunHref && status === "ready" && !offerPlayPreparation
             ? <SurfaceNavbarIconButton ref={adventureNavigation?.focusTransport} icon="play" label="Resume play" className="world-plan-context-toolbar__start"
