@@ -617,6 +617,7 @@ def test_projected_inventory_preserves_hash_and_routing_keys():
     body = '{"world_id":"Élder","turn_id":null,"body":"private payload"}'
     digest = sha256(body.encode()).hexdigest()
     table = {"table_schema": "agent", "table_name": "turn"}
+    paths = []
 
     class Cursor:
         def __enter__(self):
@@ -628,9 +629,11 @@ def test_projected_inventory_preserves_hash_and_routing_keys():
         def execute(self, statement):
             query = statement.as_string()
             if self.itersize == 1:
+                paths.append("client")
                 assert "row_to_json(t)::text AS body" in query
                 self.rows = [{"body": body}]
             else:
+                paths.append("postgres")
                 assert "sha256(convert_to(row_to_json(t)::text, 'UTF8'))" in query
                 assert """json_build_object('world_id', "t"."world_id", 'turn_id', "t"."turn_id")""" in query
                 self.rows = [{"sha256": digest, "keys": '{"world_id":"Élder","turn_id":null}'}]
@@ -660,4 +663,5 @@ def test_projected_inventory_preserves_hash_and_routing_keys():
 
     client = row_inventory("unused", readonly=readonly)
     projected = row_inventory("unused", readonly=readonly, project_in_database=True)
+    assert paths == ["client", "postgres"]
     assert client == projected == {"agent.turn": [{"sha256": digest, "keys": {"world_id": "Élder", "turn_id": None}}]}

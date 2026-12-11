@@ -50,17 +50,22 @@ def row_inventory(dsn, *, readonly, keys=ROW_KEYS, project_in_database=False):
             name = table["table_schema"] + "." + table["table_name"]
             inventory = []
             with conn.cursor(name="benchmark_inventory") as rows:
-                rows.itersize = 1
-                rows.execute(sql.SQL("SELECT row_to_json(t)::text AS body FROM {}.{} t").format(
-                    sql.Identifier(table["table_schema"]),
-                    sql.Identifier(table["table_name"]),
-                ))
-                for row in rows:
-                    body = json.loads(row["body"])
-                    inventory.append({
-                        "sha256": sha256(row["body"].encode()).hexdigest(),
-                        "keys": {key: body[key] for key in keys if key in body},
-                    })
+                if project_in_database:
+                    rows.itersize = 128
+                    rows.execute(_projected_inventory_query(conn, table, keys))
+                    inventory.extend({"sha256": row["sha256"], "keys": json.loads(row["keys"])} for row in rows)
+                else:
+                    rows.itersize = 1
+                    rows.execute(sql.SQL("SELECT row_to_json(t)::text AS body FROM {}.{} t").format(
+                        sql.Identifier(table["table_schema"]),
+                        sql.Identifier(table["table_name"]),
+                    ))
+                    for row in rows:
+                        body = json.loads(row["body"])
+                        inventory.append({
+                            "sha256": sha256(row["body"].encode()).hexdigest(),
+                            "keys": {key: body[key] for key in keys if key in body},
+                        })
             result[name] = sorted(inventory, key=lambda row: row["sha256"])
     return result
 
