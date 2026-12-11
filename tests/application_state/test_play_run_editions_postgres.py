@@ -136,7 +136,8 @@ def test_context_snapshot_binds_run_progress_and_effective_edition(
     pinned = read(run_id)
     accepted = save(run_id, request_for(pinned, "Saved session-copy context"))
 
-    run, content = read_context_snapshot(run_id=str(run_id), world_id=WORLD)
+    snapshot = read_context_snapshot(run_id=str(run_id), world_id=WORLD)
+    run, content = snapshot.run, snapshot.content
 
     assert run.run_revision == progressed.run.run_revision
     assert run.progress["notes_by_element_id"]["scene:gate"] == "GM note bound to this Run revision."
@@ -170,6 +171,11 @@ def test_world_play_trash_preserves_history_replay_and_requires_explicit_restore
     assert get_world_play_run(world_id=WORLD, run_id=str(run_id)).lifecycle_status == "trashed"
     assert get_world_play_active_run(world_id=WORLD) is None
     assert read(run_id).markdown == request.markdown
+    with pytest.raises(ApplicationStateConflictError, match="Trash"):
+        read_context_snapshot(run_id=str(run_id), world_id=WORLD)
+    historical = read_context_snapshot(run_id=str(run_id), world_id=WORLD, historical_revision=1)
+    assert historical.content.markdown == request.markdown
+    assert historical.run.lifecycle_status == "trashed"
     assert read_command(run_id=str(run_id), world_id=WORLD, command_id=command_id) == receipt
     assert save(run_id, request, command_id) == receipt
     with pytest.raises(ApplicationStateConflictError, match="Trash"):

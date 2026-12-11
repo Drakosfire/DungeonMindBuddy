@@ -42,6 +42,8 @@ from apps.live_control_server.services.play_run_reference_manifest import (
     derive_play_run_reference_elements_v2,
     get_play_run_reference_manifest,
     get_world_play_run_reference_manifest,
+    parse_manifest_payload,
+    PlayRunReferenceManifestError,
 )
 from apps.live_control_server.services.play_run_registry import (
     PlayRunRegistryError,
@@ -54,7 +56,7 @@ from apps.live_control_server.services.workspace_document_registry import (
     WorkspaceDocumentRegistryError,
     get_committed_playable_revision,
 )
-from application_state.play.edition_service import read_content, read_context_snapshot
+from application_state.play.edition_service import RunContextSnapshot, read_context_snapshot
 
 PLAY_ELEMENT_TITLE_MAX_CHARS = 160
 PLAY_BEAT_BODY_MAX_CHARS = 320
@@ -703,6 +705,33 @@ def resolve_world_play_turn_snapshot(
     return _world_play_turn_context(world_id, resolved.world_name, receipt, resolved.beat, resolved.scene), receipt
 
 
+def _session_manifest(snapshot: RunContextSnapshot) -> PlayRunReferenceManifestV2:
+    run, content = snapshot.run, snapshot.content
+    origin = content.origin
+    try:
+        manifest = parse_manifest_payload(snapshot.manifest, run_id=str(run.run_id))
+    except PlayRunReferenceManifestError as exc:
+        raise WorldPlaySurfaceContextError("World Play Run reference manifest is unavailable") from exc
+    if (
+        run.world_id != content.world_id
+        or run.campaign_id is not None
+        or str(run.run_id) != content.run_id
+        or str(run.playable_work_object_id) != origin.playable_artifact_id
+        or run.playable_revision_n != origin.playable_revision
+        or str(run.playable_work_revision_id) != origin.playable_work_revision_id
+        or run.playable_content_sha256 != origin.playable_content_sha256
+        or not isinstance(manifest, PlayRunReferenceManifestV2)
+        or manifest.playable_artifact_id != origin.playable_artifact_id
+        or manifest.playable_revision != origin.playable_revision
+        or manifest.playable_content_sha256 != origin.playable_content_sha256
+        or compare_v2_sealed_structure(content.markdown, manifest) is not None
+    ):
+        raise WorldPlaySurfaceContextError(
+            "Saved session copy does not match the sealed Run structure"
+        )
+    return manifest
+
+
 def resolve_world_play_session_turn_snapshot(
     *, root: Path, world_id: str, run_id: str, run_revision: int,
     content_basis: PlayContentBasis,
@@ -715,13 +744,13 @@ def resolve_world_play_session_turn_snapshot(
 
     try:
         world = get_world_container(world_id)
-        record = get_world_play_run(world_id=world_id, run_id=run_id)
-        run, content = read_context_snapshot(run_id=run_id, world_id=world_id)
+        snapshot = read_context_snapshot(run_id=run_id, world_id=world_id)
+        run, content = snapshot.run, snapshot.content
     except Exception as exc:
         raise WorldPlaySurfaceContextError(
             "World Play session context is unavailable or stale"
         ) from exc
-    if world.world_id != world_id or record.world_id != world_id:
+    if world.world_id != world_id or run.world_id != world_id:
         raise WorldPlaySurfaceContextError(
             "World Play context does not match the selected managed World"
         )
@@ -729,11 +758,6 @@ def resolve_world_play_session_turn_snapshot(
         str(run.run_id) != run_id
         or run.lifecycle_status != "active"
         or run.run_revision != run_revision
-        or record.run_revision != run.run_revision
-        or str(run.playable_work_object_id) != record.playable_artifact_id
-        or run.playable_revision_n != record.playable_revision
-        or str(run.playable_work_revision_id) != record.playable_work_revision_id
-        or run.playable_content_sha256 != record.playable_content_sha256
     ):
         raise WorldPlaySurfaceContextError("World Play context Run revision is stale")
     if (
@@ -748,55 +772,9 @@ def resolve_world_play_session_turn_snapshot(
         raise WorldPlaySurfaceContextError(
             "Saved session copy changed; refresh Play context and try again"
         )
-    if (
-        content.origin.playable_artifact_id != record.playable_artifact_id
-        or content.origin.playable_revision != record.playable_revision
-        or content.origin.playable_work_revision_id != record.playable_work_revision_id
-        or content.origin.playable_content_sha256 != record.playable_content_sha256
-    ):
-        raise WorldPlaySurfaceContextError(
-            "Saved session copy origin does not match the Run pin"
-        )
     if run.progress.get("active_fork_id") is not None:
         raise WorldPlaySurfaceContextError("Rejoin a prepared Scene to ask Buddy about this Run")
-    try:
-        manifest = get_world_play_run_reference_manifest(
-            world_id=world_id, run_id=run_id
-        )
-    except Exception as exc:
-        raise WorldPlaySurfaceContextError(
-            "World Play Run reference manifest is unavailable"
-        ) from exc
-    if (
-        getattr(manifest, "schema_version", None) != PLAY_RUN_REFERENCE_MANIFEST_V2_SCHEMA
-        or compare_run_manifest_binding(record, manifest) is not None
-        or compare_v2_sealed_structure(content.markdown, manifest) is not None
-    ):
-        raise WorldPlaySurfaceContextError(
-            "Saved session copy does not match the sealed Run structure"
-        )
-    try:
-        committed = get_committed_playable_revision(
-            record.playable_artifact_id,
-            revision_n=record.playable_revision,
-            expected_sha256=record.playable_content_sha256,
-            kind=None,
-            expected_world_id=world_id,
-        )
-    except Exception as exc:
-        raise WorldPlaySurfaceContextError(
-            "World Play Run's exact pinned Runbook revision is unavailable"
-        ) from exc
-    if (
-        committed.kind not in {"plan", "runbook"}
-        or committed.document_id != record.playable_artifact_id
-        or committed.revision_n != record.playable_revision
-        or committed.work_revision_id != record.playable_work_revision_id
-        or committed.content_sha256 != record.playable_content_sha256
-    ):
-        raise WorldPlaySurfaceContextError(
-            "World Play Run's exact pinned Runbook identity does not match"
-        )
+    manifest = _session_manifest(snapshot)
     beat_id = run.progress.get("current_beat_id")
     scene_id = run.progress.get("current_scene_id")
     if not isinstance(beat_id, str) or not _manifest_has_beat(manifest, beat_id):
@@ -836,8 +814,8 @@ def resolve_world_play_session_turn_snapshot(
         "world_id": world_id,
         "run_id": str(run.run_id),
         "run_revision": run.run_revision,
-        "runbook_object_id": record.playable_artifact_id,
-        "runbook_object_revision": committed.object_revision,
+        "runbook_object_id": content.origin.playable_artifact_id,
+        "runbook_object_revision": snapshot.object_revision,
         "runbook_work_revision_id": content.origin.playable_work_revision_id,
         "runbook_revision_n": content.origin.playable_revision,
         "runbook_content_sha256": content.origin.playable_content_sha256,
@@ -927,22 +905,12 @@ def _resolve_historical_world_play_session_turn_snapshot(
             world_id=world_id, world=world, receipt=receipt,
         )
     try:
-        content = read_content(
-            run_id=receipt.run_id,
-            world_id=world_id,
-            revision_n=receipt.edition_revision,
+        snapshot = read_context_snapshot(
+            run_id=receipt.run_id, world_id=world_id,
+            historical_revision=receipt.edition_revision,
         )
-        record = get_world_play_run(world_id=world_id, run_id=receipt.run_id)
-        manifest = get_world_play_run_reference_manifest(
-            world_id=world_id, run_id=receipt.run_id
-        )
-        committed = get_committed_playable_revision(
-            receipt.runbook_object_id,
-            revision_n=receipt.runbook_revision_n,
-            expected_sha256=receipt.runbook_content_sha256,
-            kind=None,
-            expected_world_id=world_id,
-        )
+        content = snapshot.content
+        manifest = _session_manifest(snapshot)
     except Exception as exc:
         raise WorldPlaySurfaceContextError(
             "Historical Play session copy or its exact origin is unavailable"
@@ -960,37 +928,13 @@ def _resolve_historical_world_play_session_turn_snapshot(
         or content.origin.playable_revision != receipt.runbook_revision_n
         or content.origin.playable_work_revision_id != str(receipt.runbook_work_revision_id)
         or content.origin.playable_content_sha256 != receipt.runbook_content_sha256
-        or record.playable_artifact_id != receipt.runbook_object_id
-        or record.playable_revision != receipt.runbook_revision_n
-        or record.playable_work_revision_id != str(receipt.runbook_work_revision_id)
-        or record.playable_content_sha256 != receipt.runbook_content_sha256
-        or getattr(manifest, "schema_version", None) != PLAY_RUN_REFERENCE_MANIFEST_V2_SCHEMA
-        or compare_run_manifest_binding(record, manifest) is not None
-        or compare_v2_sealed_structure(content.markdown, manifest) is not None
-        or committed.kind not in {"plan", "runbook"}
-        or committed.document_id != receipt.runbook_object_id
-        or committed.revision_n != receipt.runbook_revision_n
-        or committed.work_revision_id != str(receipt.runbook_work_revision_id)
-        or committed.content_sha256 != receipt.runbook_content_sha256
     ):
         raise WorldPlaySurfaceContextError(
             "Historical Play session-copy identity or structure changed"
         )
-    try:
-        membership = derive_play_run_reference_elements_v2(content.markdown)
-    except ValueError as exc:
-        raise WorldPlaySurfaceContextError(
-            "Historical Play session-copy structure is invalid"
-        ) from exc
-    if (
-        not any(item.beat_id == receipt.beat_id for item in membership.beats)
-        or (
-            receipt.scene_id is not None
-            and not any(
-                item.scene_id == receipt.scene_id and item.beat_id == receipt.beat_id
-                for item in membership.scenes
-            )
-        )
+    if not _manifest_has_beat(manifest, receipt.beat_id) or (
+        receipt.scene_id is not None
+        and _manifest_scene_beat(manifest, receipt.scene_id) != receipt.beat_id
     ):
         raise WorldPlaySurfaceContextError(
             "Historical Play Scene does not belong to its accepted Beat"

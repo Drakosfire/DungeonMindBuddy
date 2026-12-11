@@ -46,7 +46,7 @@ def _source(conn, run, world_id):
     require_persisted_aggregate_integrity(run, repo.get_manifest(conn, run.run_id))
     source = resolve_pinned_playable_revision(conn, run.playable_work_object_id, run.playable_revision_n,
                                              run.playable_work_revision_id, run.playable_content_sha256,
-                                             expected_world_id=world_id)
+                                             expected_world_id=world_id).revision
     try:
         tables = read_prepared_tables(source.markdown)
     except ValueError as exc:

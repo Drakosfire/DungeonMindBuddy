@@ -51,8 +51,10 @@ class FakeRuntime:
         """Current ordinary native parent, with a captured no-lookup provider reply."""
         from apps.live_control_server.services.native_rules_capture import NativeProviderReply
 
-        body = json.dumps({"model":request_budget["model"],"input":[{"role":"user", "content":invocation.message}],
-            "max_output_tokens":request_budget["outputReserveTokens"]})
+        payload = {"model": request_budget["model"], "input": [{"role": "user", "content": invocation.message}]}
+        if request_budget["outputReserveTokens"] > 0:
+            payload["max_output_tokens"] = request_budget["outputReserveTokens"]
+        body = json.dumps(payload)
         view = {"provider":request_budget["provider"], "model":request_budget["model"],
             "apiMode":request_budget["apiMode"], "baseUrl":None, "payloadJson":body,
             "payloadSha256":hashlib.sha256(body.encode()).hexdigest(), "payloadUtf8Bytes":len(body.encode())}
@@ -257,6 +259,11 @@ def _mock_atomic_play_context_snapshot(monkeypatch: Any) -> None:
     from application_state.play.types import PlayRun
     from apps.live_control_server.services import agent_play_surface_context as play
 
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
+
     def snapshot(*, run_id: str, world_id: str):
         record = play.get_world_play_run(world_id=world_id, run_id=run_id)
         committed = play.get_committed_playable_revision(
@@ -286,7 +293,10 @@ def _mock_atomic_play_context_snapshot(monkeypatch: Any) -> None:
             committed_at=datetime.now(UTC), observed_run_revision=record.run_revision,
             structure_sha256="d" * 64,
         )
-        return run, content
+        manifest = play.get_world_play_run_reference_manifest(world_id=world_id, run_id=run_id)
+        return play.RunContextSnapshot(
+            run, content, manifest.model_dump(mode="json", exclude_none=True), committed.object_revision,
+        )
 
     monkeypatch.setattr(play, "read_context_snapshot", snapshot)
     monkeypatch.setattr("application_state.play.session_review.read_review", lambda **_: {"review":None,"source_changed":False}, raising=False)
@@ -392,10 +402,12 @@ def test_world_play_turn_rejects_missing_or_stale_content_basis_before_runtime(
             })
 
         original_snapshot = play.read_context_snapshot
-        monkeypatch.setattr(play, "read_context_snapshot", lambda **kwargs: (
-            original_snapshot(**kwargs)[0],
-            original_snapshot(**kwargs)[1].model_copy(update={"content_sha256": "e" * 64}),
-        ))
+
+        def stale_snapshot(**kwargs):
+            snapshot = original_snapshot(**kwargs)
+            return snapshot._replace(content=snapshot.content.model_copy(update={"content_sha256": "e" * 64}))
+
+        monkeypatch.setattr(play, "read_context_snapshot", stale_snapshot)
         request = AgentTurnRequest.model_validate(_play_turn_payload())
         with pytest.raises(AgentTurnServiceError, match="saved session context") as stale:
             route._work_resolver(request, {"kind": "world", "id": "world-a"})
@@ -501,14 +513,14 @@ def test_world_play_http_turn_replays_without_current_run_or_provider(
         assert len(runtime.invocations) == 1
         assert runtime.invocations[0].context_packet.surface_context.current_play.current_beat.element_id == "beat:hold-the-gate"
         assert runtime.invocations[0].context_packet.surface_context.current_play.saved_scene_note == "Keep the eastern gate clear."
-        assert get_run.call_count == 2  # legacy wrapper plus locked atomic snapshot
+        assert get_run.call_count == 1
         get_run.side_effect = AssertionError("completed retry read mutable Run")
         get_runbook.side_effect = AssertionError("completed retry read mutable Runbook")
         again = asyncio.run(request_turn(payload))
         assert again.status_code == 200, again.text
         assert again.json()["answer"]["text"] == first.json()["answer"]["text"]
         assert len(runtime.invocations) == 1
-        assert get_run.call_count == 2
+        assert get_run.call_count == 1
         altered = asyncio.run(request_turn({**payload, "message": "Changed question"}))
         assert altered.status_code == 409
         get_run.side_effect = None

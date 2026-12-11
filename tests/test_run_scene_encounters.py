@@ -121,7 +121,8 @@ def test_run_scoped_exact_adoption_reuses_existing_writer_and_offline_receipt(ad
     assert p.client.get(path).json()['receipts']==[applied.json()['receipt']]
     from application_state.play.edition_service import read_context_snapshot
     from application_state.play.session_review import commit_review,ReviewCommand
-    run,content=read_context_snapshot(run_id=str(run_id),world_id='elderwyld')
+    snapshot = read_context_snapshot(run_id=str(run_id),world_id='elderwyld')
+    run, content = snapshot.run, snapshot.content
     commit_review(run_id=str(run_id),world_id='elderwyld',command_id=str(uuid4()),request=ReviewCommand(action='end',expected_revision=0,expected_run_revision=run.run_revision,expected_content_sha256=content.content_sha256,final_thoughts='Rehearsal unresolved.'))
     assert p.client.get(path).json()['receipts']==[applied.json()['receipt']]
     assert p.client.get(path.replace('mechanics-adoptions?',f'mechanics-adoptions/{intent["operation_id"]}?')).json()['receipt']==applied.json()['receipt']
