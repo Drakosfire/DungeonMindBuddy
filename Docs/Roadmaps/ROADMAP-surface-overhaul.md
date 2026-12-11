@@ -106,3 +106,18 @@ Enter opened the compass, and Escape from a route returned focus to it. A subseq
 [Compact Prep toolbar](https://github.com/Drakosfire/DungeonMindBuddy/pull/6432) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48693562158). For the same saved Elderwyld Plan, at 390 × 844 the settled toolbar fell from 121 to 84 px and from three rows to two. The authored heading moved from y=501 to y=464. Tab from the Plan picker reached New Plan immediately. Escape closed the card outline and returned focus to its button. Next and Previous moved between the same two saved scenes. At 320 px the three rows fit with no horizontal overflow and the heading began at y=539. Desktop retained the New Plan and Edit cards and choices labels. The layout checks used a ready saved Plan. Inventory failure and save execution were covered by their existing focused tests rather than induced in production.
 
 A direct signed-in desktop Run on the same production image reached its current card in 2.33, 2.85 and 2.76 s over three reloads. Browser inventory showed the exact Run, pinned Plan revision, reference manifest, and effective content reads, plus review and proposal reads after admission. Those observations identify the requests present but do not attribute their individual times or transfer bytes.
+
+### Production Run request attribution
+
+[Run timing](https://github.com/Drakosfire/DungeonMindBuddy/pull/6435) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48694555389). Use an explicit saved Run URL with `runTiming=1`. The trace begins at exact admission dispatch and ends at the first frame opportunity with the card heading present. Ordinary Resume's earlier active-pointer work is outside this diagnostic. Four signed-in traces of the same Elderwyld Run, three desktop and one at 390 px, observed these same-origin Resource Timing requests.
+
+| Exact admission read | Elapsed | Transfer | Body |
+| --- | ---: | ---: | ---: |
+| Run record | 345–918 ms | 999 B | 699 B |
+| Reference manifest | 274–1,749 ms | 3,536 B | 3,236 B |
+| Pinned Plan revision | 299–2,384 ms | 8,046 B | 7,746 B |
+| Effective session content | 985–1,163 ms | 8,322 B | 8,022 B |
+
+The four reads totaled 20,903 transfer bytes and 19,703 body bytes in every trace. Manifest and pinned revision started together after the Run record validated. Effective content started only after both completed and the pinned deck checked. The two deck checks took 16–21 ms combined and the frame opportunity came 25–34 ms after admission was ready. Most request time elapsed before response headers. The browser trace alone does not separate network, server, and database waiting.
+
+Prioritize the remaining serial effective-content read and measure the result before changing rendering. The server content reader already binds the Run, manifest, pinned source and current edition under the Run's transaction. Preserve those checks and client error precedence when considering overlap or consolidating that read. Separately, before the Resume handoff optimization, three normal signed-in Resume loads to the same card took 2.82, 2.90 and 3.56 s. The active-pointer path verified the same Run record before and after canonicalizing the URL.
