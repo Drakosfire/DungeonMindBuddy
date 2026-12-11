@@ -450,7 +450,20 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
   const contextRailId = useId();
   const admission = useSelectedWorldAdmission();
-  const blockedHistoryRestore = useRef(false);
+  const [historyOwner] = useState(() => createWorldPlanLocalDraftId(worldId));
+  const historyPosition = useRef(0);
+  const historyRollback = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    window.history.replaceState({
+      ...window.history.state, prepHistoryOwner: historyOwner, prepHistoryPosition: 0,
+    }, "");
+  }, [historyOwner]);
+  const pushPlanHistory = (url: URL) => {
+    const position = ++historyPosition.current;
+    window.history.pushState({
+      prepHistoryOwner: historyOwner, prepHistoryPosition: position,
+    }, "", `${url.pathname}${url.search}`);
+  };
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -1094,7 +1107,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
             const url = new URL(window.location.href);
             url.searchParams.set("world", worldId);
             url.searchParams.set("documentId", initialDocumentId);
-            window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+            window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
           }
           persistWorldPlanLocalDraft(worldId, {
             document_id: initialDocumentId,
@@ -1218,7 +1231,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       url.searchParams.delete("card");
       url.searchParams.delete("fromRun");
       url.searchParams.delete("keepFork");
-      if (!restoreHistory) window.history.pushState({}, "", `${url.pathname}${url.search}`);
+      if (!restoreHistory) pushPlanHistory(url);
       documentIdRef.current = nextDocumentId;
       revisionRef.current = snapshot.loaded_revision;
       titleRef.current = snapshot.record.title;
@@ -1287,14 +1300,25 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       const exactDocumentId = selection.documentId;
       const sameWorld = !selection.explicit || selection.worldId === worldId;
       const prep = appRouteFromLocationSnapshot(location) === "plan";
-      if (blockedHistoryRestore.current) {
-        blockedHistoryRestore.current = false;
-        if (prep && sameWorld && exactDocumentId === documentIdRef.current) {
-          // The rejected Back never left the current editor. Keep the app
-          // admission and its save lease in place when the URL returns.
+      const position = event.state?.prepHistoryOwner === historyOwner
+        ? event.state.prepHistoryPosition : null;
+      if (historyRollback.current !== null) {
+        const expectedPosition = historyRollback.current;
+        historyRollback.current = null;
+        if (position === expectedPosition) {
           event.stopImmediatePropagation();
           return;
         }
+      }
+      if (Number.isInteger(position) && position !== historyPosition.current) {
+        if (savingRef.current || protectLayoutRecovery()) {
+          if (savingRef.current) setError("Wait for this Plan to finish saving before changing history.");
+          historyRollback.current = historyPosition.current;
+          event.stopImmediatePropagation();
+          window.history.go(historyPosition.current - position);
+          return;
+        }
+        historyPosition.current = position;
       }
       // The app observes all other selector transitions. It keeps this page
       // mounted when Back returns to the exact selector it already admitted.
@@ -1302,12 +1326,6 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         || !exactDocumentId || exactDocumentId === documentIdRef.current
         || admission.kind !== "managed" || admission.worldId !== worldId
         || admission.documentId !== exactDocumentId) return;
-      if (savingRef.current || protectLayoutRecovery()) {
-        if (savingRef.current) setError("Wait for this Plan to finish saving before going back.");
-        blockedHistoryRestore.current = true;
-        window.history.forward();
-        return;
-      }
       void openPlan(exactDocumentId, true, undefined, undefined, true);
     };
     window.addEventListener("popstate", restoreAdmittedPlan, true);
@@ -1351,7 +1369,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     url.searchParams.delete("documentId");
     url.searchParams.delete("view");
     url.searchParams.delete("card");
-    window.history.pushState({}, "", `${url.pathname}${url.search}`);
+    pushPlanHistory(url);
     setDocumentId(null);
     setTitle("Plan");
     setMarkdown("");
@@ -1507,7 +1525,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           const url = new URL(window.location.href);
           url.searchParams.set("world", worldId);
           url.searchParams.set("documentId", exactId);
-          window.history.replaceState({}, "", `${url.pathname}${url.search}`);
+          window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}`);
         }
       }
 

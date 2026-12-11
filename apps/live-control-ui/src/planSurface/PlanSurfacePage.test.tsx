@@ -235,15 +235,22 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   const first = mockSavedPlanForAgent();
   if (!explicitWorld) window.history.replaceState({}, "", `/plan?documentId=${first.document_id}`);
   const second = { ...first, document_id: "second-hosted-plan", title: "Second hosted Plan" };
+  const third = { ...first, document_id: "third-hosted-plan", title: "Third hosted Plan" };
   const { records: [world] } = await liveApi.listWorldContainers();
   const firstSnapshot = await liveApi.getWorldOwnedPlanSnapshot(first.document_id);
   const inventory = await liveApi.listWorldOwnedPlans(world.world_id);
-  vi.mocked(liveApi.listWorldOwnedPlans).mockResolvedValue({ ...inventory, records: [first, second] });
+  vi.mocked(liveApi.listWorldOwnedPlans).mockResolvedValue({ ...inventory, records: [first, second, third] });
   const read = vi.mocked(liveApi.getWorldOwnedPlanSnapshot);
   read.mockClear();
-  read.mockImplementation(async (id) => id === second.document_id
-    ? { ...firstSnapshot, record: second, markdown: "# Second hosted content\nThe watch arrives." }
-    : firstSnapshot);
+  read.mockImplementation(async (id) => {
+    if (id === second.document_id) return {
+      ...firstSnapshot, record: second, markdown: "# Second hosted content\nThe watch arrives.",
+    };
+    if (id === third.document_id) return {
+      ...firstSnapshot, record: third, markdown: "# Third hosted content\nThe guard returns.",
+    };
+    return firstSnapshot;
+  });
   vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
   vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
     status: "authenticated", subject: "plan-history-test", displayName: null, refreshWarning: false,
@@ -266,33 +273,38 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   });
   await screen.findByText("The watch arrives.");
   if (explicitWorld) {
+    fireEvent.change(screen.getByRole("combobox", { name: "Plan document" }), {
+      target: { value: third.document_id },
+    });
+    await screen.findByText("The guard returns.");
     fireEvent.click(await screen.findByRole("button", { name: "Compose layout" }));
     const insertRow = await screen.findByRole("button", { name: "Two-column row" });
     await waitFor(() => expect(insertRow).toBeEnabled());
     fireEvent.click(insertRow);
     const surface = screen.getByTestId("world-owned-plan-markdown-editor");
     const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
-    act(() => window.history.back());
+    act(() => window.history.go(-2));
     await screen.findByText("Save or resolve this Plan’s layout draft before opening another Plan.");
-    await waitFor(() => expect(new URLSearchParams(window.location.search).get("documentId")).toBe(second.document_id));
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("documentId")).toBe(third.document_id));
     expect(surface.querySelectorAll("[data-page-row]")).toHaveLength(1);
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     act(() => { editor.commands.undo(); });
   }
-  act(() => window.history.back());
+  act(() => window.history.go(explicitWorld ? -2 : -1));
   await screen.findByText("The keeper waits beneath the black arch.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();
   act(() => window.history.forward());
   await screen.findByText("The watch arrives.");
   expect(screen.queryByText("The keeper waits beneath the black arch.")).not.toBeInTheDocument();
   expect(read.mock.calls.map(([id]) => id)).toEqual([
-    first.document_id, second.document_id, first.document_id, second.document_id,
+    first.document_id, second.document_id, ...(explicitWorld ? [third.document_id] : []),
+    first.document_id, second.document_id,
   ]);
   fireEvent.click(screen.getByRole("button", { name: "New Plan", exact: true }));
   await waitFor(() => expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument());
   act(() => window.history.back());
   await screen.findByText("The watch arrives.");
-  expect(read).toHaveBeenCalledTimes(5);
+  expect(read).toHaveBeenCalledTimes(explicitWorld ? 6 : 5);
   expect(read).toHaveBeenLastCalledWith(second.document_id);
 });
 
