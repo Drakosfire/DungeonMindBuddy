@@ -1,12 +1,17 @@
 """C1 scheduling at the real Buddy document commit and PostgreSQL boundaries."""
 
+import asyncio
 import subprocess
 import sys
+import time
+from concurrent.futures import ThreadPoolExecutor
 
 import psycopg
 import pytest
+from psycopg.conninfo import make_conninfo
 
-from application_state.content import pages
+from application_state.content import pages, service
+from application_state.ingest import document_work
 from application_state.ingest.document_work import complete_document_work, pending_document_work
 from application_state.world_catalog.service import create_world
 
@@ -58,16 +63,18 @@ def test_document_work_reconciles_missing_save_after_restart_and_retries_failed_
     world, page = _page()
     _save(world, page, "First save.\n")
     job, = pending_document_work()
+    child = (
+        "from application_state.ingest.document_work import pending_document_work,reconcile_document_work;"
+        "print(len(pending_document_work())); print(reconcile_document_work());"
+        "print(reconcile_document_work())"
+    )
+    args = [sys.executable, "-c", child]
+    result = subprocess.run(args, check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == ["1", "0", "0"]
     with psycopg.connect(application_state_dsn) as conn:
         conn.execute("DELETE FROM ingest.document_revision_work WHERE work_id = %s", (job.work_id,))
-
-    result = subprocess.run(
-        [sys.executable, "-c",
-         "from application_state.ingest.document_work import reconcile_document_work;"
-         "print(reconcile_document_work()); print(reconcile_document_work())"],
-        check=True, capture_output=True, text=True,
-    )
-    assert result.stdout.splitlines() == ["1", "0"]
+    result = subprocess.run(args, check=True, capture_output=True, text=True)
+    assert result.stdout.splitlines() == ["0", "1", "0"]
     recovered, = pending_document_work()
     assert (recovered.revision_id, recovered.context_sha256) == (job.revision_id, job.context_sha256)
 
@@ -79,3 +86,52 @@ def test_document_work_reconciles_missing_save_after_restart_and_retries_failed_
     assert pending_document_work() == [recovered]
     assert complete_document_work(recovered, lambda *_: None)
     assert pending_document_work() == []
+
+
+def test_stale_completion_waiting_for_a_newer_save_never_applies(application_state_dsn, monkeypatch):
+    world, page = _page()
+    saved, _ = _save(world, page, "First save.\n")
+    work, = pending_document_work()
+    worker_dsn = make_conninfo(application_state_dsn, application_name="c1-stale-completion")
+    monkeypatch.setattr(document_work, "load_runtime_dsn", lambda: worker_dsn)
+    with ThreadPoolExecutor(max_workers=1) as workers:
+        with psycopg.connect(application_state_dsn) as author, psycopg.connect(
+            application_state_dsn, autocommit=True,
+        ) as monitor:
+            service._commit_in_connection(
+                author, str(saved.page.work_object_id), "Second save.\n",
+                kind="worldbuilding_source", expected_revision=saved.page.object_revision,
+            )
+            result = workers.submit(
+                complete_document_work, work, lambda *_: pytest.fail("stale result applied"),
+            )
+            deadline = time.monotonic() + 5
+            while not monitor.execute(
+                "SELECT EXISTS (SELECT FROM pg_stat_activity WHERE application_name=%s AND wait_event_type='Lock')",
+                ("c1-stale-completion",),
+            ).fetchone()[0]:
+                assert not result.done()
+                assert time.monotonic() < deadline, "completion never reached the document lock"
+                time.sleep(0.01)
+        assert result.result(timeout=5) is False
+
+
+def test_startup_reconciliation_retries_transient_database_failure(monkeypatch):
+    attempts = []
+
+    def reconcile():
+        attempts.append(None)
+        if len(attempts) == 1:
+            raise psycopg.OperationalError("database temporarily unavailable")
+        return 1
+
+    monkeypatch.setattr(document_work, "reconcile_document_work", reconcile)
+
+    async def run():
+        await asyncio.wait_for(
+            document_work.reconcile_document_work_on_startup(asyncio.Event(), retry_seconds=0.001),
+            timeout=1,
+        )
+
+    asyncio.run(run())
+    assert len(attempts) == 2

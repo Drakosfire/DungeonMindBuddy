@@ -565,20 +565,14 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
         evidence_cleanup = asyncio.create_task(recover_conversation_erasures(stop_cleanup))
     from application_state.config import APPLICATION_STATE_DSN_ENV
     if os.environ.get(APPLICATION_STATE_DSN_ENV, "").strip():
-        from application_state.ingest.document_work import reconcile_document_work
+        from application_state.ingest.document_work import reconcile_document_work_on_startup
 
-        async def reconcile_saved_documents():
-            try:
-                await asyncio.to_thread(reconcile_document_work)
-            except Exception:
-                logging.getLogger(__name__).exception("Document ingestion reconciliation failed")
-
-        document_reconciliation = asyncio.create_task(reconcile_saved_documents())
+        document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
     try:
         yield
     finally:
+        stop_cleanup.set()
         if evidence_cleanup is not None:
-            stop_cleanup.set()
             await evidence_cleanup
         if document_reconciliation is not None:
             await document_reconciliation

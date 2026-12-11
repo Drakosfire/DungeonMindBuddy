@@ -646,6 +646,7 @@
       "tests/application_state/test_agent_conversation_service.py",
       "tests/application_state/test_authored_page_adoption.py",
       "tests/application_state/test_authored_pages_postgres.py",
+      "tests/application_state/test_document_ingest_work_postgres.py",
       "tests/application_state/test_conversation_drafts.py",
       "tests/application_state/test_conversation_library.py",
       "tests/application_state/test_conversation_messages.py",

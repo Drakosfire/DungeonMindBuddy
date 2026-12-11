@@ -4,6 +4,8 @@ Document tags belong to the exact Markdown revision. Readers must resolve the
 saved revision by ID rather than using the current editor buffer.
 """
 
+import asyncio
+import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 from uuid import UUID
@@ -46,6 +48,20 @@ def reconcile_document_work() -> int:
     with unit_of_work(load_runtime_dsn()) as conn:
         assert_connection_at_head(conn)
         return conn.execute("SELECT ingest.schedule_document_revision(NULL)").fetchone()[0]
+
+
+async def reconcile_document_work_on_startup(stop: asyncio.Event, *, retry_seconds: float = 5) -> None:
+    """Retry unavailable App State without delaying startup or shutdown."""
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(reconcile_document_work)
+            return
+        except Exception:
+            logging.getLogger(__name__).exception("Document ingestion reconciliation failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=retry_seconds)
+        except TimeoutError:
+            continue
 
 
 def pending_document_work(*, limit: int = 100) -> list[DocumentRevisionWork]:
