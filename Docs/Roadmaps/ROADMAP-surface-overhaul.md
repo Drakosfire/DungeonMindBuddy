@@ -126,6 +126,8 @@ Three post-deploy reloads showed the saved option after 0.90, 1.70 and 5.15 s. T
 
 Opening Graph from Combat started one projection request. Its body decoded 2.97 s after dispatch. Returning to Combat in the same World exposed the saved picker option in an 848 ms snapshot without another projection request. Build and Run retain Graph warming. At 297 CSS px the populated encounter showed Edge Meat Mind at 207/207 HP with no horizontal overflow. Switching to Sizzek World excluded Old Bath House after the picker settled, and browser Back restored it.
 
+A follow-up on the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275) measured desktop World switching and a narrow same-World return. At 1280 px, the Sizzek picker settled in 526 ms, with one 302 B picker response and no Old Bath House option. Back restored the Elderwyld picker and its saved option in 315 ms, with one 560 B picker response. At 390 px, Home → Combat restored the option in 227 ms, with one 560 B picker response and 560 B of total resource transfer through the snapshot. None of the three snapshots included a native Graph projection. Enter on Open rendered Edge Meat Mind at 207/207 HP with no horizontal overflow. These are individual observations and include browser control overhead.
+
 ### Production saved Statblock request attribution
 
 Opened Sewer Meat Creature through Build's saved Statblocks picker, then measured the same exact revision on the standalone Statblock route with the shipped surface timing diagnostic. Both signed-in observations reached the matching heading and the Open creature review button.
