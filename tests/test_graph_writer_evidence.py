@@ -51,3 +51,21 @@ def test_group_cannot_create_a_new_object_with_only_a_supported_summary():
         compile_evidence_backed_group(
             "world", (wk.CreateObject("keeper", obj.facts),), frozenset({"claim-span"}), producer="corpus",
         )
+
+
+@pytest.mark.parametrize(("name", "kind"), [
+    (wk.LiteralFactValue("  "), wk.TermRefFactValue("dnd5e:npc")),
+    (wk.LiteralFactValue(42), wk.TermRefFactValue("dnd5e:npc")),
+    (wk.LiteralFactValue("Mara"), wk.LiteralFactValue("dnd5e:npc")),
+    (wk.LiteralFactValue("Mara"), wk.TermRefFactValue("  ")),
+])
+def test_new_object_requires_a_nonblank_literal_name_and_classification_term(name, kind):
+    obj, _ = _candidate_group()
+    metadata = obj.facts[0].metadata
+    operation = wk.CreateObject("keeper", (
+        wk.CreateFact("name", "dnd5e:name", name, metadata),
+        wk.CreateFact("kind", "dnd5e:classification", kind, metadata),
+    ))
+
+    with pytest.raises(ValueError, match="name and classification"):
+        compile_evidence_backed_group("world", (operation,), frozenset({"claim-span"}), producer="corpus")

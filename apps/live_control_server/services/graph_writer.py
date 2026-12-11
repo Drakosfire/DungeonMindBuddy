@@ -56,8 +56,17 @@ def compile_evidence_backed_group(
         else:
             assertions = operation.facts
         if isinstance(operation, wk.CreateObject):
-            predicates = {fact.predicate for fact in operation.facts}
-            if not {"dnd5e:name", "dnd5e:classification"} <= predicates:
+            named = any(
+                fact.predicate == "dnd5e:name" and isinstance(fact.value, wk.LiteralFactValue)
+                and isinstance(fact.value.value, str) and fact.value.value.strip()
+                for fact in operation.facts
+            )
+            classified = any(
+                fact.predicate == "dnd5e:classification" and isinstance(fact.value, wk.TermRefFactValue)
+                and fact.value.term.strip()
+                for fact in operation.facts
+            )
+            if not named or not classified:
                 raise ValueError("A new Graph object requires a supported name and classification")
         for assertion in assertions:
             refs = assertion.metadata.evidence_ref_ids
