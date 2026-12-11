@@ -9,6 +9,7 @@ import threading
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
+from typing import Literal, cast
 from uuid import uuid4
 
 import pytest
@@ -26,6 +27,13 @@ from apps.live_control_server.services import native_graph_explorer as service
 from apps.live_control_server.services.agent_graph_auth import (
     NativeGraphPrincipal,
 )
+from apps.live_control_server.services.graph_writer import (
+    CreateNamedObject,
+    GraphWriteBinding,
+    compile_graph_write,
+)
+
+
 from apps.live_control_server.services.hosted_native_graph_access import (
     native_graph_explorer_dependency,
 )
@@ -1379,4 +1387,15 @@ def test_editor_prepared_objects_and_connections_replay_on_pinned_schema(migrate
         assert metadata["evidence_ref_ids"] == [evidence_id]
         assert metadata.get("lifecycle" if migrated else "standing") == (
             "active" if migrated else "established"
+        )
+
+
+@pytest.mark.parametrize("name, kind", [("  ", "person"), ("Witness", "unsupported")])
+def test_compile_rejects_invalid_object(name, kind):
+    binding = GraphWriteBinding("gm", "world", "parent", "evidence", True)
+    with pytest.raises(ValueError, match="supported kind"):
+        compile_graph_write(
+            CreateNamedObject(cast(Literal["person", "location"], kind), name),
+            binding,
+            producer="test",
         )
