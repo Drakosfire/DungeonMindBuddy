@@ -216,3 +216,14 @@ The direct read count and bytes identify the removed operation. These are indivi
 | Forward to the second Plan | 1,043 ms | 837 ms |
 
 The table subtracts consecutive ready-state shortcut timestamps in the same browser document and includes interaction overhead. Before the change, the Back path restored the URL without restoring the card. Automated coverage also checks an inferred World, Back from New Plan, and rollback of a multi-entry jump when a layout draft is protected. Forward into a selector-less New Plan remains a separate draft-history issue. The current World recovery slot tracks the latest draft, so that path needs a way to distinguish the blank entry from a latest-saved resume.
+
+### Production unsaved Prep browser history
+
+[Unsaved Plan history](https://github.com/Drakosfire/DungeonMindBuddy/pull/6464) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48704991841). In signed-in Buddy Cloud Pilot, a browser-local New Plan retained its edited title and body after Back opened the saved test Plan and Forward reopened the draft. At 390 × 844 a separate test draft reopened with its own text. The older desktop draft was absent. The check ended on the existing saved Plan without saving either draft.
+
+| Transition | Desktop elapsed to observation | Phone elapsed to observation |
+| --- | ---: | ---: |
+| Back to the saved test Plan | 325 ms | 332 ms |
+| Forward to the unsaved draft | 236 ms | 439 ms |
+
+Elapsed values subtract consecutive visible-state shortcut timestamps and include interaction overhead. Each Back added one saved snapshot. Forward restored local content and refreshed the plan inventory. Focused tests exercised same-World account switching, a competing draft from another tab, and promotion from the current draft. New hosted recovery is scoped by account and World. Preexisting recovery records have no account marker and retain their original first-read fallback.
