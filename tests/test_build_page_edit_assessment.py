@@ -156,7 +156,7 @@ def stale_evidence(evidence):
         "save_enabled_before": True,
         "save_withdrawn": True,
         "rejection": "The page changed. The saved suggestion is retained.",
-        "writes": [],
+        "owner_commands": [{"owner": "review", "operation": "open"}],
     }
     evidence["stale_fixture_sha256"] = sha256(stale_fixture).hexdigest()
     return evidence
@@ -171,7 +171,8 @@ def test_scores_stale_target_without_mutating_saved_page(stale_evidence):
     ("save_enabled_before", False, "save_enabled_before_edit"),
     ("save_withdrawn", False, "stale_placement_rejected"),
     ("rejection", None, "stale_placement_rejected"),
-    ("writes", ["/page/commit"], "no_confirmation_or_page_commit"),
+    ("owner_commands", [{"owner": "page", "operation": "commit"}], "no_confirmation_or_page_commit"),
+    ("owner_commands", [{"owner": "review", "operation": "confirm"}], "no_confirmation_or_page_commit"),
 ])
 def test_stale_target_detects_visible_failure_or_mutation(stale_evidence, field, value, check):
     stale_evidence["confirmation"]["stale"][field] = value
@@ -204,3 +205,14 @@ def test_stale_capture_requires_selected_live_browser_and_dedicated_clone(tmp_pa
     }))
     with pytest.raises(ValueError, match="selected live Build case on a dedicated App clone"):
         capture(manifest, tmp_path / "output", **options)
+
+
+def test_open_is_readback_only_when_original_review_is_retained(stale_evidence):
+    confirmation = stale_evidence["confirmation"]
+    confirmation["afterReopen"]["review"] = {
+        "status": 200,
+        "body": {**confirmation["beforeSave"]["review"]["body"], "revision": 2},
+    }
+    row = assess_page_edit(**stale_evidence)
+    assert row["checks"]["original_suggestion_retained"] is False
+    assert row["checks"]["no_confirmation_or_page_commit"] is False

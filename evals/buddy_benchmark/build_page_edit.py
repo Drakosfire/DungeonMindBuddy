@@ -89,10 +89,14 @@ def assess_stale_page_edit(confirmation, selection, *, expected_page, before, re
             and bool(staged.get("markdown"))
             and reopened_body.get("review", reopened_body) == staged
         )
-    writes = stale.get("writes")
+    commands = stale.get("owner_commands")
     write_check = None
-    if writes is not None and (writes or reopened is not None):
-        write_check = not writes
+    if commands is not None:
+        if any(command != {"owner": "review", "operation": "open"} for command in commands):
+            write_check = False
+        elif reopened is not None:
+            # Opening the exact, already-existing suggestion returns the retained row.
+            write_check = retained if commands else True
     save_withdrawn = stale.get("save_withdrawn")
     return _assessment({
         "review_preserved_page": None if before is None else before == expected_page,

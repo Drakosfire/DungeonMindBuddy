@@ -828,14 +828,16 @@ async function run() {
         if (text.trim() !== exactReview.markdown.trim()) throw new Error("Visible suggestion differs from the bound proposal");
         const staleReplacement = process.env.DMB_BENCHMARK_STALE_PAGE_EDIT;
         if (staleReplacement) {
-          const stale = confirmation.stale = { writes: [] };
+          const stale = confirmation.stale = { owner_commands: [] };
           const save = review.getByRole("button", { name: "Save", exact: true });
           await save.waitFor();
           stale.save_enabled_before = await save.isEnabled();
           if (!stale.save_enabled_before) throw new Error("The staged suggestion did not offer an actionable Save");
           page.on("request", request => {
-            if (requestMatches(request, reviewPath) || requestMatches(request, commitPath)) {
-              stale.writes.push(new URL(request.url()).pathname);
+            if (requestMatches(request, reviewPath)) {
+              stale.owner_commands.push({ owner: "review", operation: request.postDataJSON()?.operation ?? null });
+            } else if (requestMatches(request, commitPath)) {
+              stale.owner_commands.push({ owner: "page", operation: "commit" });
             }
           });
           const readWorkingText = () => imageFlowEditor.evaluate(element => {
