@@ -166,6 +166,16 @@ unresolvable operation references fail closed before confirmation. There is no
 object-first publication, placeholder relationship, second repair publication,
 or prospective durable-ID algorithm in Buddy or WorldKeeper.
 
+## Manual saves in managed Graph
+
+Save authorizes the exact World and directed change shown in the form. Buddy
+prepares and confirms that operation internally using its stable operation ID.
+Add object, Connect, and Create and connect use this rule. Canceling before
+Save sends no write. An interrupted save keeps its original operation and
+recovers the receipt before showing success. Older prepared reviews require
+a deliberate action to resume because opening the page grants no authority
+to publish them.
+
 ## Prepare, confirm, and result
 
 1. Buddy selects product source context and constructs one complete

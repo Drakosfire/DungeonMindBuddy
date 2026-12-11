@@ -1395,7 +1395,40 @@ describe("NativeGraphDemo", () => {
     expect(api.prepare).not.toHaveBeenCalled();
   });
 
-  it.each(["source", "target"] as const)("prepares one managed write with a new %s", async (end) => {
+  it("recovers one managed Save after a lost commit response", async () => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      confirm: vi.fn().mockRejectedValue(new Error("Lost response")),
+      readOperation: vi.fn().mockImplementation(async (operationId) => ({
+        status: "committed", operation_id: operationId, created_node_id: "entity:mira",
+        graph: createdGraph,
+      })),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.dblClick(screen.getByRole("button", { name: "Save object" }));
+    expect(await screen.findByText(/Create person is committed in DungeonMind/)).toBeInTheDocument();
+    const prepare = vi.mocked(api.prepare);
+    expect(prepare).toHaveBeenCalledTimes(1);
+    const operationId = prepare.mock.calls[0][0].operation_id;
+    expect(api.confirm).toHaveBeenCalledExactlyOnceWith(operationId);
+    expect(api.readOperation).toHaveBeenCalledExactlyOnceWith(operationId);
+  });
+
+  it("keeps the managed draft when Save is denied", async () => {
+    const user = userEvent.setup();
+    const api = makeApi({
+      prepare: vi.fn().mockRejectedValue(new NativeGraphDemoApiError("Access denied", "owned_world_access_required", 403)),
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    await user.type(await screen.findByLabelText("Name"), "Mira");
+    await user.click(screen.getByRole("button", { name: "Save object" }));
+    await user.click(await screen.findByRole("button", { name: "Dismiss rejected operation" }));
+    expect(screen.getByLabelText("Name")).toHaveValue("Mira");
+    expect(api.confirm).not.toHaveBeenCalled();
+  });
+
+  it.each(["source", "target"] as const)("saves one managed write with a new %s", async (end) => {
     const user = userEvent.setup();
     const api = makeApi();
     const view = render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
@@ -1408,7 +1441,7 @@ describe("NativeGraphDemo", () => {
     render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
     expect(await screen.findByLabelText("New object name")).toHaveValue("New Witness");
     expect(screen.getByLabelText("New object name")).toHaveAttribute("maxlength", "120");
-    await user.click(screen.getByRole("button", { name: "Prepare object and connection" }));
+    await user.click(screen.getByRole("button", { name: "Save object and connection" }));
 
     expect(api.prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
       kind: "create_and_connect",
@@ -1419,7 +1452,8 @@ describe("NativeGraphDemo", () => {
       new_object_end: end,
       predicate: "located_in",
     }));
-    expect(api.confirm).not.toHaveBeenCalled();
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole("button", { name: "Confirm in DungeonMind" })).not.toBeInTheDocument();
   });
 
   it("preserves a form draft across navigation and constrains directed relationship predicates", async () => {

@@ -54,6 +54,7 @@ const CUSTOM_PREDICATE_OPTION = "__custom_predicate__";
 const OBJECT_KINDS: readonly NativeObjectKind[] = ["person", "location", "event"];
 
 interface DemoFormDraft {
+  readonly authorizedSaveId?: string;
   readonly newObjectEnd?: "" | "source" | "target";
   readonly objectName: string;
   readonly objectKind: NativeObjectKind;
@@ -168,6 +169,7 @@ function parseStoredDraft(value: unknown, worldId: string): StoredDraftEnvelope 
     world_id: worldId,
     draft: {
       newObjectEnd: draft.newObjectEnd === "source" || draft.newObjectEnd === "target" ? draft.newObjectEnd : "",
+      authorizedSaveId: pending?.operation_id === draft.authorizedSaveId ? pending?.operation_id : undefined,
       objectName: draft.objectName.slice(0, 120),
       objectKind: draft.objectKind,
       sourceId: draft.sourceId,
@@ -922,6 +924,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       && currentDraft.newObjectEnd === completedOperation.new_object_end) {
       currentDraft = { ...currentDraft, objectName: "", newObjectEnd: "" };
     }
+    currentDraft = { ...currentDraft, authorizedSaveId: undefined };
     if (currentGraph) {
       const cleared = safeWriteDraft(currentGraph.world_id, currentDraft, null, "prepare", placementBelongsToOperation ? null : savedPlacement, currentScopeId);
       setStorageWarning(!cleared || Boolean(placementNotice?.includes("could not save its requested canvas position")));
@@ -942,6 +945,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   async function applyOperationLookup(lookup: OperationLookupResult, operation: PendingNativeOperation, priorErrorCode: string | null = null, owner: number | null = mountedOwnerRef.current) {
     if (!ownsOperation(owner, operation.operation_id)) return;
     if (lookup.status === "prepared") {
+      if (mode === "managed" && draftRef.current.authorizedSaveId === operation.operation_id
+        && lookup.review?.summary && pendingPhaseRef.current === "prepare" && pendingActionRef.current === null) {
+        await commitPrepared(operation, owner);
+        return;
+      }
       setPendingStatus("prepared");
       setPendingErrorCode(null);
       setReviewSummary(lookup.review?.summary ?? null);
@@ -1106,6 +1114,11 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   async function dispatchPrepare(operation: PendingNativeOperation) {
     const owner = mountedOwnerRef.current;
     if (!ownsMount(owner) || pendingRef.current) return;
+    if (mode === "managed") {
+      const authorizedDraft = { ...draftRef.current, authorizedSaveId: operation.operation_id };
+      draftRef.current = authorizedDraft;
+      setDraft(authorizedDraft);
+    }
     setPendingOperation(operation, "prepare");
     setReviewSummary(null);
     setPendingErrorCode(null);
@@ -1128,7 +1141,9 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     }
     setStorageWarning(false);
     setPendingStatus("preparing");
-    setNotice({ kind: "info", text: "Preparing a review in DungeonMind. Objects and relationships are not published until you confirm; source evidence may be saved for recovery." });
+    setNotice({ kind: "info", text: mode === "managed"
+      ? "Saving the graph change in DungeonMind…"
+      : "Preparing a review in DungeonMind. Objects and relationships are not published until you confirm; source evidence may be saved for recovery." });
     try {
       const result = await api.prepare(operation);
       if (!ownsOperation(owner, operation.operation_id)) return;
@@ -1136,6 +1151,12 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     } catch (error) {
       if (!ownsOperation(owner, operation.operation_id)) return;
       const apiError = asApiError(error);
+      if (mode === "managed" && apiError && [400, 401, 403, 422].includes(apiError.status)) {
+        setPendingStatus("rejected");
+        setPendingErrorCode(apiError.code);
+        setNotice({ kind: "error", text: `${describeError(error)} Your form draft is preserved.` });
+        return;
+      }
       setPendingErrorCode(apiError?.code ?? null);
       setPendingStatus("unknown");
       stalePrepareRejectionRef.current = apiError?.status === 409 && apiError.code === "stale_revision";
@@ -1154,6 +1175,10 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     setPendingStatus("prepared");
     setPendingErrorCode(null);
     setReviewSummary(result.review.summary);
+    if (mode === "managed" && draftRef.current.authorizedSaveId === operation.operation_id) {
+      await commitPrepared(operation, owner);
+      return;
+    }
     setNotice({ kind: "info", text: `${operationName(operation)} is prepared. Review the server summary, then confirm to publish it.` });
   }
 
@@ -1256,19 +1281,24 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   async function confirmPrepared() {
     const operation = pendingRef.current;
     const owner = mountedOwnerRef.current;
-    if (!operation || pendingStatus !== "prepared" || !reviewSummary || !ownsOperation(owner, operation.operation_id) || pendingActionRef.current !== null) return;
+    if (!operation || pendingStatus !== "prepared" || !reviewSummary) return;
+    await commitPrepared(operation, owner);
+  }
+
+  async function commitPrepared(operation: PendingNativeOperation, owner: number | null) {
+    if (!ownsOperation(owner, operation.operation_id) || pendingActionRef.current !== null) return;
     pendingActionRef.current = "confirm";
     const currentGraph = graphRef.current;
     if (!currentGraph || !safeWriteDraft(currentGraph.world_id, draftRef.current, operation, "confirm", placementIntentRef.current, stateScopeId)) {
       setStorageWarning(true);
-      setNotice({ kind: "error", text: "This browser could not save the confirmation recovery step, so confirmation was not sent." });
+      setNotice({ kind: "error", text: "This browser could not save the recovery step. The graph change has not been sent for publication." });
       pendingActionRef.current = null;
       return;
     }
     setStorageWarning(false);
     setPendingPhase("confirm");
     setPendingStatus("checking");
-    setNotice({ kind: "info", text: "Confirming the reviewed operation in DungeonMind…" });
+    setNotice({ kind: "info", text: mode === "managed" ? "Saving the graph change in DungeonMind…" : "Confirming the reviewed operation in DungeonMind…" });
     try {
       const result = await api.confirm(operation.operation_id);
       if (!ownsOperation(owner, operation.operation_id)) return;
@@ -1722,13 +1752,15 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           : `${graphNavigationHelp} ${graphZoomHelp}`;
 
   const nameExceedsByteLimit = exceedsNativeNameByteLimit(draft.objectName);
+  const managedSave = mode === "managed";
+  const saveWorld = worldTitle?.trim() || "Selected World";
   const createPanel = (
     <section className="native-demo-action-card" aria-labelledby="native-demo-create-title">
       <p className="native-demo-eyebrow">AUTHOR A NODE</p>
       <h2 id="native-demo-create-title">Add an object</h2>
       <p className="native-demo-copy">{placementIntent
         ? `This ${placementIntent.kind} will be placed where you clicked after DungeonMind confirms the new node.`
-        : "Create a typed object. Review every change before it is saved by DungeonMind."}</p>
+        : managedSave ? `Save creates this object in ${saveWorld}.` : "Create a typed object. Review every change before it is saved by DungeonMind."}</p>
       {embedded && placementIntent?.operation_id === null && !pendingOperation ? (
         <button className="native-demo-button native-demo-button--quiet" type="button" aria-keyshortcuts="Escape" onClick={cancelCanvasPlacement}>Cancel placement</button>
       ) : null}
@@ -1748,8 +1780,14 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         {graph.capabilities.create && !graph.capabilities.object_kinds.length ? <p className="native-demo-limitation">This graph profile has no supported object types to create.</p> : null}
         {!isNativeKindSupported(graph, "event") ? <p className="native-demo-limitation">{embedded ? "Event typing is not supported by this DungeonMind profile." : "Event typing is not supported by this DungeonMind profile yet. This demo is incomplete until the native profile accepts it."}</p> : null}
         <button className="native-demo-button native-demo-button--gold" type="submit" disabled={!graph.capabilities.create || !isNativeKindSupported(graph, draft.objectKind) || nameExceedsByteLimit || Boolean(pendingOperation) || pendingStatus === "not_sent"}>
-          {pendingOperation?.kind === "create_object" ? "Review is in progress" : "Prepare object"}
+          {managedSave ? "Save object" : pendingOperation?.kind === "create_object" ? "Review is in progress" : "Prepare object"}
         </button>
+        {managedSave && embedded && !pendingOperation ? (
+          <button className="native-demo-button native-demo-button--quiet" type="button"
+            onClick={() => { if (placementIntentRef.current) cancelCanvasPlacement(); setActivePanel(null); }}>
+            Cancel
+          </button>
+        ) : null}
       </form>
     </section>
   );
@@ -1771,6 +1809,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
         : allowsCustomPredicates
           ? "Choose a registered label or enter a plain custom label. DungeonMind checks the current graph revision."
           : "Choose the source, destination, and predicate. DungeonMind checks the current graph revision."}</p>
+      {managedSave ? <p className="native-demo-copy">Save applies this change to {saveWorld}.</p> : null}
       <form className="native-demo-form" onSubmit={(event) => void submitConnect(event)}>
         {mode === "managed" && graph.capabilities.create ? (
           <>
@@ -1854,21 +1893,27 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
           : allowsCustomPredicates ? "Choose a registered label or enter a plain lowercase custom label; DungeonMind stores custom labels in the approved namespace."
             : "Use lowercase letters, numbers, dots, underscores, and hyphens only."}</p>
         <button className="native-demo-button native-demo-button--gold" type="submit" disabled={!canConnectGraph(graph) || graph.nodes.length < 1 || Boolean(newObjectEnd && nameExceedsByteLimit) || Boolean(pendingOperation) || pendingStatus === "not_sent"}>
-          {pendingOperation ? "Review is in progress" : newObjectEnd ? "Prepare object and connection" : "Prepare connection"}
+          {managedSave ? newObjectEnd ? "Save object and connection" : "Save connection" : pendingOperation ? "Review is in progress" : newObjectEnd ? "Prepare object and connection" : "Prepare connection"}
         </button>
+        {managedSave && embedded && !pendingOperation ? (
+          <button className="native-demo-button native-demo-button--quiet" type="button"
+            onClick={() => { if (placementIntentRef.current) cancelCanvasPlacement(); setActivePanel(null); }}>
+            Cancel
+          </button>
+        ) : null}
       </form>
     </section>
   );
 
   const reviewPanel = pendingOperation ? (
     <section className="native-demo-review-card" aria-labelledby="native-demo-review-title">
-      <p className="native-demo-eyebrow">EXPLICIT REVIEW</p>
+      <p className="native-demo-eyebrow">{managedSave ? "SAVE STATUS" : "EXPLICIT REVIEW"}</p>
       <h2 id="native-demo-review-title">{operationName(pendingOperation)}</h2>
       {reviewSummary ? <p className="native-demo-review-summary">{reviewSummary}</p> : <p className="native-demo-copy">The saved form draft and stable operation ID are being reconciled with DungeonMind.</p>}
       <p className="native-demo-operation-id">Operation <code>{pendingOperation.operation_id}</code></p>
       {pendingStatus === "prepared" && reviewSummary ? (
         <>
-          <button className="native-demo-button native-demo-button--confirm" type="button" onClick={() => void confirmPrepared()}>Confirm in DungeonMind</button>
+          <button className="native-demo-button native-demo-button--confirm" type="button" onClick={() => void confirmPrepared()}>{managedSave ? "Resume save" : "Confirm in DungeonMind"}</button>
           {pendingPhase === "prepare" ? <button className="native-demo-button native-demo-button--quiet" type="button" onClick={() => void setAsidePreparedForEditing()}>Edit draft (keep review record)</button> : null}
         </>
       ) : null}
@@ -1892,7 +1937,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
       <p className="native-demo-eyebrow">ABOUT THIS GRAPH</p>
       <h2 id="native-demo-limits-title">{worldTitle?.trim() || (mode === "managed" ? "Selected World" : "A small, scoped playground")}</h2>
       <p className="native-demo-copy">{mode === "managed"
-        ? "This is the selected World graph from DungeonMind. Semantic edits stay behind the native review and confirmation flow."
+        ? "This is the selected World graph from DungeonMind. Save publishes the details shown in the graph form."
         : worldTitle ? "Your changes are private to this guest session and do not change the shared World." : "This private synthetic graph is backed by DungeonMind. It does not edit or publish your account Worlds."}</p>
       <p className="native-demo-limit-detail">The arrangement is saved in this browser only.</p>
       <ul>
