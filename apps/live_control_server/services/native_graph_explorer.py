@@ -535,9 +535,12 @@ def graph(
     bound = _resolve_binding(request.managed_world_id)
     if mark:
         mark("route_admission")
-    return _graph_envelope(
+    envelope = _graph_envelope(
         bound, principal, reuse_graph_proof=True, compact=request.compact, mark=mark,
     )
+    # Close the gap where permission can change during the final binding read.
+    _require_access(principal, request.managed_world_id)
+    return envelope
 
 
 def _compact_graph_envelope(envelope: dict[str, Any]) -> dict[str, Any]:
