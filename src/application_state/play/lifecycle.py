@@ -6,14 +6,12 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateNotFoundError,
     ApplicationStateValidationError,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 def _world_id(value: str) -> str:
@@ -43,9 +41,7 @@ def current_world_play_revision(conn, run_id: UUID) -> int:
 
 def list_trashed_world_play_sessions(*, world_id: str) -> list[dict]:
     world = _world_id(world_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         rows = conn.execute(
             """
             SELECT r.run_id, COALESCE(w.title, 'Play session'), r.run_revision,
@@ -87,9 +83,7 @@ def set_world_play_session_trash(
     expected_content = _positive(
         expected_content_revision, "expected_content_revision", zero=True
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = conn.execute(
             "SELECT r.world_id,r.run_revision,r.lifecycle_status,r.updated_at,COALESCE(w.title,'Play session'),r.created_at "
             "FROM play.run r LEFT JOIN content.work_object w ON w.work_object_id=r.playable_work_object_id "

@@ -4,11 +4,9 @@ import json
 import re
 from urllib.parse import urlencode
 from psycopg.rows import dict_row
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.errors import ApplicationStateNotFoundError, ApplicationStateValidationError
 from application_state.play.service import _as_uuid, _require_world_id
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 MAX_SESSION_EVIDENCE_INDEX_BYTES = 24 * 1024
 
@@ -37,8 +35,7 @@ def evidence(payload, world_id, run_id, revision):
 def read_session_evidence(*,world_id,run_id,revision):
     world_id=_require_world_id(world_id);run_id=_as_uuid(run_id,field_name="run_id")
     if type(revision) is not int or revision<1:raise ApplicationStateValidationError("Evidence revision must be positive")
-    dsn=load_runtime_dsn();assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT e.payload FROM play.session_review_revision e JOIN play.run r USING(run_id) WHERE r.world_id=%s AND e.run_id=%s AND e.revision_n=%s",(world_id,run_id,revision));row=cur.fetchone()
         if not row:raise ApplicationStateNotFoundError("Session evidence not found in this World")
@@ -48,8 +45,7 @@ def read_session_evidence(*,world_id,run_id,revision):
 def recent_session_evidence(*,world_id,limit=3):
     world_id=_require_world_id(world_id)
     if type(limit) is not int or not 1<=limit<=20:raise ApplicationStateValidationError("Evidence limit must be 1 to20")
-    dsn=load_runtime_dsn();assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute("""SELECT run_id,revision_n,payload FROM (
               SELECT DISTINCT ON (e.run_id) e.run_id,e.revision_n,e.payload
@@ -64,9 +60,7 @@ def recent_session_evidence_index(*,world_id,limit=20):
     world_id = _require_world_id(world_id)
     if type(limit) is not int or not 1 <= limit <= 20:
         raise ApplicationStateValidationError("Evidence limit must be 1 to20")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(r"""SELECT heads.run_id,heads.revision_n,
               COALESCE(NULLIF(btrim(substring(heads.payload->'checkpoint'->'content'->>'markdown' FROM '(?m)^# (.+)')),''),'Played session') AS title,

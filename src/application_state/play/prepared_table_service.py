@@ -6,15 +6,13 @@ import re
 from pydantic import BaseModel, ConfigDict, Field, StrictInt
 from psycopg.rows import dict_row
 from psycopg.types.json import Jsonb
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.content.playable_admission import resolve_pinned_playable_revision
 from application_state.errors import ApplicationStateConflictError, ApplicationStateNotFoundError, ApplicationStateValidationError
 from application_state.play import repository as repo
 from application_state.play.prepared_tables import read_prepared_tables
 from application_state.play.service import _as_uuid, _require_world_id, require_persisted_aggregate_integrity
 from application_state.play.session_review import _head as review_head
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 
 class TableRollCommand(BaseModel):
@@ -64,9 +62,7 @@ def _record(run, world_id):
 def inventory(*, world_id: str, run_id: str):
     world_id = _require_world_id(world_id)
     run_id = _as_uuid(run_id, field_name="run_id")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = _owner(conn, run_id, world_id)
         tables, title = _source(conn, run, world_id)
         review = review_head(conn, run_id)
@@ -83,9 +79,7 @@ def record_roll(*, world_id: str, run_id: str, command_id: str, request: TableRo
         _as_uuid(getattr(request, field), field_name=field)
     digest = hashlib.sha256(json.dumps(dict(world_id=world_id, run_id=str(run_id), **request.model_dump()),
                                        sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()).hexdigest()
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = _owner(conn, run_id, world_id)
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT request_sha256,payload FROM play.prepared_table_receipt WHERE run_id=%s AND command_id=%s", (run_id, command_id))
@@ -128,9 +122,7 @@ def receipts(*, world_id: str, run_id: str, before: int | None = None, limit: in
     run_id = _as_uuid(run_id, field_name="run_id")
     if type(limit) is not int or not 1 <= limit <= 100 or (before is not None and (type(before) is not int or before < 1)):
         raise ApplicationStateValidationError("Invalid history page")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         _owner(conn, run_id, world_id)
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute("SELECT resulting_run_revision,payload FROM play.prepared_table_receipt WHERE run_id=%s AND (%s::bigint IS NULL OR resulting_run_revision<%s) ORDER BY resulting_run_revision DESC LIMIT %s", (run_id, before, before, limit + 1))

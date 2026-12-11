@@ -6,8 +6,6 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 from uuid import UUID
 
-from application_state.cli import assert_at_head
-from application_state.config import load_runtime_dsn
 from application_state.content.playable_admission import (
     PinnedPlayableRevision,
     admit_playable_revision,
@@ -28,7 +26,7 @@ from application_state.play.types import (
     PlayRunManifest,
     WorldPlayRunAggregate,
 )
-from application_state.unit_of_work import unit_of_work
+from application_state.unit_of_work import checked_unit_of_work
 
 EMPTY_PROGRESS: dict = {
     "current_scene_id": None,
@@ -343,9 +341,7 @@ def create_play_run(
     revision_n = _require_positive_revision(
         expected_playable_revision, field_name="expected_playable_revision"
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         existing = repo.get_run(conn, canonical_run_id)
         if existing is not None:
             _require_campaign_run(existing)
@@ -419,9 +415,7 @@ def create_world_play_run(*, world_id: str, run_id: UUID | str, request, authori
 
 def get_play_run_aggregate(run_id: UUID | str) -> PlayRunAggregate:
     canonical_run_id = _as_uuid(run_id, field_name="run_id")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = repo.get_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
@@ -434,9 +428,7 @@ def get_world_play_run_aggregate(
 ) -> WorldPlayRunAggregate:
     canonical_run_id = _as_uuid(run_id, field_name="run_id")
     canonical_world_id = _require_world_id(world_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = repo.get_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
@@ -474,9 +466,7 @@ def list_play_run_aggregates(
         if playable_artifact_id is None
         else _as_uuid(playable_artifact_id, field_name="playable_artifact_id")
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         runs = repo.list_runs(
             conn,
             campaign_id=campaign_id,
@@ -502,9 +492,7 @@ def list_world_play_run_aggregates(
         if playable_artifact_id is None
         else _as_uuid(playable_artifact_id, field_name="playable_artifact_id")
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         runs = repo.list_runs(
             conn,
             owner="world",
@@ -594,9 +582,7 @@ def _replace_play_run_progress(
     expected = _require_positive_revision(
         expected_run_revision, field_name="expected_run_revision"
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         # Keep Run-before-pointer order aligned with recoverable Trash.
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
@@ -710,9 +696,7 @@ def _rebase_play_run(
     target_n = _require_positive_revision(
         target_playable_revision, field_name="target_playable_revision"
     )
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         # Keep Run-before-pointer order aligned with recoverable Trash.
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
@@ -835,9 +819,7 @@ def _rebase_play_run(
 
 
 def get_play_active_run() -> PlayActiveRun | None:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         active = repo.get_active_run(conn)
         if active is None:
             return None
@@ -861,9 +843,7 @@ def get_play_active_run() -> PlayActiveRun | None:
 
 def get_world_play_active_run(*, world_id: str) -> PlayActiveRun | None:
     canonical_world_id = _require_world_id(world_id)
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         active = repo.get_active_run(conn, scope_key=f"world:{canonical_world_id}")
         if active is None:
             return None
@@ -882,9 +862,7 @@ def get_world_play_active_run(*, world_id: str) -> PlayActiveRun | None:
 
 def set_play_active_run(run_id: UUID | str) -> PlayActiveRun:
     canonical_run_id = _as_uuid(run_id, field_name="run_id")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
@@ -906,9 +884,7 @@ def set_world_play_active_run(
 ) -> PlayActiveRun:
     canonical_world_id = _require_world_id(world_id)
     canonical_run_id = _as_uuid(run_id, field_name="run_id")
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
@@ -933,7 +909,5 @@ def set_world_play_active_run(
 
 
 def clear_play_active_run() -> None:
-    dsn = load_runtime_dsn()
-    assert_at_head(dsn=dsn)
-    with unit_of_work(dsn) as conn:
+    with checked_unit_of_work() as conn:
         repo.delete_active_run(conn)

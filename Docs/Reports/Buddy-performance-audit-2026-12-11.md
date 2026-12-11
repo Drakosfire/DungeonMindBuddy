@@ -98,3 +98,9 @@ Local PostgreSQL 19, one synthetic Plan with a saved Scene note and one session 
 | Saved edition replay | 3 → 1 | 3 → 1 | 35.68 | 9.49 |
 
 Both paths also avoid separate document and committed-revision lookups. Counts cover this context resolver only. A turn can include additional work for access, retrieval, inference and persistence.
+
+### One database connection per session transaction
+
+All 35 Play service entry points that opened a connection solely to check the schema now perform that check at the start of their own transaction. Each still reads the live migration version before accessing session data. Stale schema must block the Run lock. No schema result or connection is cached across requests.
+
+Repeating the saved Adventure fixture above on the same local database, median current resolution moved from 8.71 to 6.05 ms and replay from 8.81 to 6.00 ms. Each path still read the schema once and opened one connection instead of two. These timings cover the resolver only.
