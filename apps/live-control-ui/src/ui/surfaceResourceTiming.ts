@@ -1,4 +1,5 @@
 import { appRouteFromLocationSnapshot, getAppLocationSnapshot, subscribeAppLocation } from "../chrome/appNavigation";
+import { SELECTED_WORLD_LOCATION_CHANGED_EVENT } from "../selectedWorld/SelectedWorldContext";
 import { recoveryDocumentPoints } from "../agentInteraction/recoveryStartupTiming";
 
 const round = (value: number) => Math.round(value);
@@ -29,6 +30,8 @@ export function installSurfaceResourceTiming(): () => void {
     active = next;
     started = performance.now();
   });
+  const syncCanonicalWorld = () => { active = currentSurface(); };
+  window.addEventListener(SELECTED_WORLD_LOCATION_CHANGED_EVENT, syncCanonicalWorld);
   const report = (event: KeyboardEvent) => {
     if (!event.altKey || !event.shiftKey || event.code !== "KeyY" || event.repeat) return;
     event.preventDefault();
@@ -61,6 +64,7 @@ export function installSurfaceResourceTiming(): () => void {
   document.addEventListener("keydown", report);
   return () => {
     document.removeEventListener("keydown", report);
+    window.removeEventListener(SELECTED_WORLD_LOCATION_CHANGED_EVENT, syncCanonicalWorld);
     unsubscribe();
   };
 }

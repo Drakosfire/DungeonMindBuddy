@@ -1,6 +1,7 @@
 // @vitest-environment jsdom
 import { App } from "./App";
 import { installSurfaceResourceTiming } from "./ui/surfaceResourceTiming";
+import { SELECTED_WORLD_LOCATION_CHANGED_EVENT } from "./selectedWorld/SelectedWorldContext";
 import { StrictMode } from "react";
 import { decodeLocalWorldPackageZipV1 } from "./localWorld/localWorldPackageZipV1";
 import { LOCAL_WORLD_NOTES_DOCUMENT_PATH } from "./localWorld/localWorldDocumentAuthoring";
@@ -1473,7 +1474,7 @@ it("snapshots early resource timing and resets at a surface or World transition"
   const now = vi.spyOn(performance, "now").mockReturnValue(40);
   const resource = vi.spyOn(performance, "getEntriesByType").mockImplementation(type => type === "resource" ? entries : []);
   const report = vi.spyOn(console, "info").mockImplementation(() => undefined);
-  window.history.replaceState({}, "", "/build?world=private-world&surfaceTiming=1");
+  window.history.replaceState({}, "", "/build?surfaceTiming=1");
   const uninstall = installSurfaceResourceTiming();
   const snapshot = () => document.dispatchEvent(new KeyboardEvent("keydown", { altKey: true, shiftKey: true, code: "KeyY" }));
   try {
@@ -1484,12 +1485,20 @@ it("snapshots early resource timing and resets at a surface or World transition"
       resources: [{ label: "api/workspace-documents", startMs: 10, endMs: 25, transferBytes: 942, bodyBytes: 642 }],
     });
     expect(first).not.toContain("private");
+    now.mockReturnValue(55);
+    window.history.replaceState({}, "", "/build?world=private-world&surfaceTiming=1");
+    window.dispatchEvent(new Event(SELECTED_WORLD_LOCATION_CHANGED_EVENT));
+    window.dispatchEvent(new PopStateEvent("popstate"));
+    snapshot();
+    expect(JSON.parse(report.mock.calls[1][1] as string)).toMatchObject({
+      route: "build", observedMs: 55, resources: [expect.objectContaining({ transferBytes: 942 })],
+    });
     now.mockReturnValue(80);
     window.history.pushState({}, "", "/build?world=other-world");
     window.dispatchEvent(new PopStateEvent("popstate"));
     now.mockReturnValue(120);
     snapshot();
-    expect(JSON.parse(report.mock.calls[1][1] as string)).toMatchObject({ route: "build", observedMs: 40, resources: [] });
+    expect(JSON.parse(report.mock.calls[2][1] as string)).toMatchObject({ route: "build", observedMs: 40, resources: [] });
   } finally {
     uninstall();
     window.history.replaceState({}, "", initialUrl);
