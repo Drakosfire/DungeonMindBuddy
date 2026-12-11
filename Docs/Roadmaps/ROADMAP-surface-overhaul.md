@@ -354,3 +354,21 @@ On the facts-only Graph release, signed-in Elderwyld reloads used a primed brows
 Home completed the signed-in session and exact World lookup before Continue was visible. All other sampled resources were served from the browser cache. Ingest completed those two reads plus one 544 B Plan view request. That request took 596 ms on desktop and 477 ms on phone and finished shortly before the textbox became visible. Keyboard activation of Paste recap focused the field on the phone. Switching to Sizzek displayed its World-specific Open Build entry, and Back restored Elderwyld's recap field.
 
 The measured Plan view read gates the ordinary Ingest entry even though the route already uses the verified World to choose between the established Elderwyld recap workflow and the other-World Build entry. It supplies campaign/session details for agent context and exact-review routes. Prioritize isolating that request from ordinary entry, preserving exact extraction-run verification and avoiding any invented campaign context for other Worlds. The timings above measure the current path; they do not estimate the result of that change.
+
+### Production Graph head and revision connection reuse
+
+[Core's combined read](https://github.com/Drakosfire/DungeonMind/pull/335) and [Buddy adoption](https://github.com/Drakosfire/DungeonMindBuddy/pull/6483) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48719172330/attempts/2). The current overview opens one PostgreSQL connection for the head and its exact revision. It retains the exact primary-row verification and a fresh source view. The disposable PostgreSQL test observed one connection for head and revision acquisition, and exercised historical pins, withdrawal after a cache hit, and primary row corruption.
+
+| Signed-in Elderwyld sample with warming deferred | Old head and revision phases combined | New binding and combined revision phases | Old overview paint opportunity | New overview paint opportunity |
+| --- | ---: | ---: | ---: | ---: |
+| First observed desktop entry after release | 1,423 ms | 1,706 ms | 5,505 ms | 6,359 ms |
+| Desktop reload | 713 ms | 641 ms | 5,543 ms | 5,519 ms |
+| 390 × 844 reload | 386 ms | 877 ms | 2,631 ms | 5,881 ms |
+
+The totals combine corresponding phases because the new diagnostic reports binding separately and counts head selection in the Core revision read. One connection setup was removed. These samples do not establish a production latency improvement. The phone rendered the overview, switching to Sizzek displayed its Graph, Back restored Elderwyld, and Home → Graph returned to the same World. A disposable loopback PostgreSQL probe on a 3.2 MB synthetic revision measured 8.6 ms for fetching text, 15.9 ms for decoding, 7.3 ms for the existing depth walk, and 15.3 ms for computing the canonical payload digest. These are phase medians from the synthetic probe and cannot apportion production wait. A server-side raw-text digest took about 8.1 ms on that fixture, close to fetching the full text locally. Keep the existing full-row proof until a production-shaped measurement demonstrates a benefit worth changing that mechanism.
+
+### Production ordinary Ingest startup
+
+[Removal of the ordinary Plan view read](https://github.com/Drakosfire/DungeonMindBuddy/pull/6485) shipped in the same [production release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48719172330/attempts/2). Signed-in cached reloads through the visible Elderwyld recap field observed 528 ms on desktop and 495 and 671 ms at 390 × 844. The previous observations were 1,121 ms and 1,029 ms respectively. Each new trace completed two API reads and 936 B of resource transfer through the shortcut, down from three reads and 1,480 B. The 544 B Plan view response was absent. Keyboard activation of Paste recap focused the field.
+
+Switching to Sizzek exposed its World-specific Build link while withholding Elderwyld's recap field. Back and a Home → Ingest return restored the Elderwyld field. The signed-in picker had no suitable saved run for a live exact-review open. Focused tests covered exact admission, invalid and foreign links, mismatched Plan World, stale results during navigation, and retry. The production timing sample is small and uses the warmed browser asset cache.
