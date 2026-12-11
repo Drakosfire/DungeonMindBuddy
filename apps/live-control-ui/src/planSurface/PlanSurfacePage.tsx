@@ -556,9 +556,10 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const fidelityBlocked = fidelityWarnings.length > 0;
   const trashInventoryVersion = useWorkspaceInventoryVersion(worldId);
   useEffect(() => {
-    if (trashInventoryVersion === 0) return;
     let cancelled = false;
-    void listWorldOwnedPlans(worldId).then(result => { if (!cancelled) setRecords(result.records); }).catch(() => undefined);
+    void listWorldOwnedPlans(worldId).then(result => {
+      if (!cancelled && result.world_id === worldId) setRecords(result.records);
+    }).catch(() => undefined);
     return () => { cancelled = true; };
   }, [worldId, trashInventoryVersion]);
   const [status, setStatus] = useState<LoadStatus>("loading");
@@ -993,10 +994,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
           || context.campaign_id !== null || context.session !== null) {
           throw new Error("Managed Plan context does not match the selected World.");
         }
-        const inventory = await listWorldOwnedPlans(worldId);
-        if (inventory.world_id !== worldId) throw new Error("World Plan inventory does not match the selected World.");
         if (cancelled) return;
-        setRecords(inventory.records);
         if (initialDocumentId) {
           const snapshot = await getWorldOwnedPlanSnapshot(initialDocumentId);
           if (snapshot.record.world_id !== worldId || snapshot.record.campaign_id !== null || snapshot.record.kind !== "plan") {
@@ -2606,6 +2604,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         worldId={worldId}
         worldName={worldName}
         documentId={documentId}
+        documentTitle={title}
         localDraftId={localDraftId}
         records={records}
         disabled={saving || status !== "ready"}

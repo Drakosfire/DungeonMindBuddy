@@ -45,6 +45,7 @@ export interface WorldPlanSurfaceContextProps {
   worldId: string;
   worldName: string;
   documentId: string | null;
+  documentTitle?: string;
   localDraftId: string | null;
   records: WorldOwnedPlanRecordV2[];
   disabled?: boolean;
@@ -56,6 +57,7 @@ export interface WorldPlanSurfaceContextProps {
 export function WorldPlanSurfaceContext({
   worldId,
   documentId,
+  documentTitle,
   localDraftId,
   records,
   disabled = false,
@@ -81,6 +83,9 @@ export function WorldPlanSurfaceContext({
           onChange={(event) => event.target.value ? onSelect(event.target.value) : onNewPlan()}
         >
           <option value="">New Plan</option>
+          {documentId && !records.some(record => record.document_id === documentId) && (
+            <option value={documentId}>{documentTitle || "Untitled Plan"}</option>
+          )}
           {records.map((record) => (
             <option key={record.document_id} value={record.document_id}>
               {record.title || "Untitled Plan"}
@@ -93,7 +98,7 @@ export function WorldPlanSurfaceContext({
         {toolbar}
       </div>
     </SurfaceContextModule>
-  ), [disabled, documentId, onNewPlan, onSelect, records, toolbar]);
+  ), [disabled, documentId, documentTitle, onNewPlan, onSelect, records, toolbar]);
 
   useSurfaceContextContribution({
     id: "plan-world-context",

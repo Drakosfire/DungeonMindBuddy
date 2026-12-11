@@ -433,6 +433,19 @@ it("keeps current draft Agent Edit targeting separate from committed Ask authori
   expect(apis.prepare).not.toHaveBeenCalled(); expect(apis.commit).not.toHaveBeenCalled();
 });
 
+it.each(["pending", "failed"] as const)("opens a saved card while Plan inventory is %s", async status => {
+  installApiMocks();
+  vi.mocked(liveApi.listWorldOwnedPlans).mockImplementation(() => status === "pending"
+    ? new Promise(() => {})
+    : Promise.reject(new Error("Plan inventory unavailable")));
+  window.history.replaceState({}, "", `/plan?world=${worldId}&documentId=${documentId}`);
+  renderPlan();
+  await openCards();
+  expect(screen.getByRole("button", { name: "Show scene: Arrival" })).toBeInTheDocument();
+  expect(screen.getByRole("combobox", { name: "Plan document" })).toHaveValue(documentId);
+  expect(liveApi.listWorldOwnedPlans).toHaveBeenCalledOnce();
+});
+
 it("uses surface-owned card arrows without switching views", async () => {
   const { apis } = await mountOwner(navigationMarkdown); const scrolled: HTMLElement[] = [];
   originalScrollIntoViewDescriptor = Object.getOwnPropertyDescriptor(HTMLElement.prototype, "scrollIntoView"); scrollIntoViewWasPatched = true;
