@@ -243,6 +243,10 @@ def test_action_report_scores_pinned_clarification_capture(tmp_path):
     observation["owner_probes"]["graph"] = [{"owner": "native_graph_body_open", "state": "returned"}]
     assert report()["effects"]["unwanted_effects"] == ["fresh_source_read"]
     observation["owner_probes"]["graph"] = []
+    observation["owner_probes"]["writes"] = [{"owner": "page_create", "state": "returned"}]
+    assert report()["effects"]["unwanted_effects"] == ["page_write_attempted"]
+    assert report()["status"] == "fail"
+    observation["owner_probes"]["writes"] = []
     observation["acquisition"][0]["observed"].append({"kind": "native_search_activity"})
     assert report()["effects"]["unwanted_effects"] == ["fresh_discovery"]
     assert report()["status"] == "fail"
@@ -260,6 +264,7 @@ def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path,
     import pytest
 
     from apps.live_control_server.services import build_related_pages, plan_jev_writer
+    from application_state.content import pages
     from evals.buddy_benchmark.browser_capture import capture_clarification_owners
 
     def discover():
@@ -267,6 +272,7 @@ def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path,
 
     monkeypatch.setattr(build_related_pages, "discover", discover)
     monkeypatch.setattr(plan_jev_writer, "_conversation_response_task", lambda _: "clarify")
+    monkeypatch.setattr(pages, "commit_page", lambda: "owner result")
 
     with pytest.raises(RuntimeError, match="original application failure"):
         with capture_clarification_owners(tmp_path):
@@ -274,6 +280,8 @@ def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path,
                 Context().run(build_related_pages.discover)
             assert Context().run(plan_jev_writer._conversation_response_task, None) == "clarify"
             assert plan_jev_writer._conversation_response_task(None) == "clarify"
+            assert Context().run(pages.commit_page) == "owner result"
+            assert pages.commit_page() == "owner result"
             with pytest.raises(LookupError):
                 build_related_pages.discover()
             raise RuntimeError("original application failure")
@@ -282,6 +290,7 @@ def test_clarification_retains_only_request_owned_probes_after_failure(tmp_path,
     assert record["coverage"] == "partial"
     assert record["related"] == [{"owner": "related_catalog_discovery", "state": "raised"}]
     assert record["response_tasks"] == ["clarify"]
+    assert record["writes"] == [{"owner": "page_commit", "state": "returned"}]
 
 
 def test_right_action_coverage_regrades_pinned_evidence_and_preserves_denominators(tmp_path):

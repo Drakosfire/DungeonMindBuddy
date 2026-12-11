@@ -725,3 +725,11 @@ snapshots through the terminal turn. The snapshot comparison covers the
 selected Plan's committed state. Observed additional source acquisition fails
 the source restriction. With only the partial turn trace, a quiet observation
 leaves the restriction unproven.
+
+The mounted clarification capture also records request-scoped attempts at
+Build proposal reservation, conversation draft creation, committed page
+creation, and page commit. An attempt at any of these write owners fails
+the clarification side-effect check, including when the owner raises or
+the selected page survives unchanged. Records contain the owner name and
+outcome without page or draft text. These probes cover selected owners.
+An empty record still leaves zero side effects unproven.
