@@ -18,6 +18,7 @@ export function BuildWorkPlanHost({session,bridge,children}:{session:MarkdownCan
   useEffect(()=>()=>{current.current={...current.current,epoch:-1};},[]);
   const host=useMemo<WorkPlanHost>(()=>({
     worldId,documentId,editable,canContinue:clean,
+    requestConversation:registry?.requestController,
     beginContinuation:plan=>{
       const start=current.current,snapshot=start.session.snapshot,editor=start.session.editor,pointer=start.registry?.history;
       if(!snapshot||!editor||!pointer||plan.world_id!==worldId||plan.document_id!==documentId
@@ -61,6 +62,6 @@ export function BuildWorkPlanHost({session,bridge,children}:{session:MarkdownCan
         turn?.scrollIntoView({block:'start'});turn?.focus({preventScroll:true});
       });
     },
-  }),[worldId,documentId,editable,clean,lifecycle.current.epoch,session.phase,session.activeCommand,registry?.pendingTurn,registry?.history?.conversation_id,registry?.history?.active_conversation_id,bridge]);
+  }),[worldId,documentId,editable,clean,lifecycle.current.epoch,session.phase,session.activeCommand,registry?.pendingTurn,registry?.history?.conversation_id,registry?.history?.active_conversation_id,registry?.requestController,bridge]);
   return <WorkPlanHostProvider host={host}>{children}</WorkPlanHostProvider>;
 }

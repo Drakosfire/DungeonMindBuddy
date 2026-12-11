@@ -13,12 +13,16 @@ const host=():WorkPlanHost=>({worldId:'world',documentId:'page',editable:true,bu
 beforeEach(()=>{vi.clearAllMocks();sessionStorage.clear();vi.stubGlobal('crypto',webcrypto);vi.mocked(getWorkPlan).mockResolvedValue(p);});
 afterEach(()=>{cleanup();vi.unstubAllGlobals();});
 it('keeps foreign references inert, without a read or continuation',()=>{
- render(<WorkPlanHostProvider host={{...host(),documentId:'other'}}><SurfaceWorkPlan reference={ref}/></WorkPlanHostProvider>);
+ const requestConversation = vi.fn();
+ render(<WorkPlanHostProvider host={{...host(),documentId:'other',requestConversation}}><SurfaceWorkPlan reference={ref}/></WorkPlanHostProvider>);
  expect(screen.getByText(/belongs to its original page/)).toBeInTheDocument();expect(getWorkPlan).not.toHaveBeenCalled();expect(continueWorkPlan).not.toHaveBeenCalled();
+ expect(requestConversation).not.toHaveBeenCalled();
 });
 it('restores the existing plan by digest and edits selection without executing or saving automatically',async()=>{
- render(<WorkPlanHostProvider host={host()}><SurfaceWorkPlan reference={ref}/></WorkPlanHostProvider>);
+ const requestConversation = vi.fn();
+ render(<WorkPlanHostProvider host={{...host(),requestConversation}}><SurfaceWorkPlan reference={ref}/></WorkPlanHostProvider>);
  fireEvent.click(await screen.findByRole('checkbox',{name:'Include step 1'}));
+ expect(requestConversation).toHaveBeenCalledOnce();
  expect(getWorkPlan).toHaveBeenCalledWith(expect.objectContaining({documentId:'page',sourceSha256:ref.source_answer_sha256}));
  expect(continueWorkPlan).not.toHaveBeenCalled();expect(saveWorkPlan).not.toHaveBeenCalled();
  vi.mocked(saveWorkPlan).mockResolvedValue({...p,revision:2,steps:[{...p.steps[0],selected:false}]});

@@ -12,6 +12,10 @@ export function SurfaceWorkPlan({reference,onTitleChange,moveHandle}:{reference:
   const [checkedIdentity,setCheckedIdentity]=useState<string|null>(null);
   const [receipt,setReceipt]=useState<WorkPlanPlacement|null>(null),[receiptError,setReceiptError]=useState<string|null>(null);
   const identity=workPlanIdentity(reference),belongs=!!host&&workPlanBelongsTo(reference,host);
+  const requestConversation = host?.requestConversation;
+  useEffect(() => {
+    if (belongs && observed === identity) requestConversation?.();
+  }, [belongs, identity, observed, requestConversation]);
   useEffect(()=>{
     if(!belongs||!root.current)return;
     if(typeof IntersectionObserver==='undefined'){setObserved(identity);return;}

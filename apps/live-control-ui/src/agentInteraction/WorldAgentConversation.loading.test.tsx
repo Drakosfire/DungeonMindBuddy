@@ -3,6 +3,8 @@ import {useEffect,useId,useLayoutEffect,useRef,useState} from 'react';
 import {afterEach,expect,it,vi} from 'vitest';
 import type {WorldPlanAgentConversationProps} from '../planSurface/components/WorldPlanAgentConversation';
 import {WorldAgentConversation,WorldAgentConversationProvider,WorldPlanConversationRegistration,useWorldAgentConversationState} from './WorldAgentConversation';
+import {AgentInteractionProvider,useAgentInteraction} from './AgentInteractionProvider';
+import {cancelSurfaceConversationRequest,queueSurfaceConversationRequest} from './surfaceConversationRequests';
 
 const moduleState=vi.hoisted(()=>{
  let resolve!:()=>void;const ready=new Promise<void>(r=>{resolve=r});
@@ -48,12 +50,38 @@ function Publish({world,document,surface,hold}:{world:string;document:string;sur
   registry!.registerPlay(token.current,null,hold);
   return()=>registry!.unregisterPlay(token.current);
  },[registry?.registerPlay,registry?.unregisterPlay,hold]);
+  useLayoutEffect(() => {
+   if (surface !== 'build') return;
+   registry!.registerBuild(token.current, { savedSource: {
+    worldId: world, documentId: document, revision: 1, contentSha256: 'fixture',
+    surfaceInstanceId: 'build-fixture', title: 'Saved source', dirty: false,
+   } });
+   return () => registry!.unregisterBuild(token.current);
+  }, [registry?.registerBuild, registry?.unregisterBuild, world, document, surface]);
  return null;
 }
-function Fixture({world='A',document='plan-A',surface='other',hold=null}:{world?:string;document?:string;surface?:'plan'|'play'|'build'|'other';hold?:string|null}){
+function Fixture({world='A',document='plan-A',surface='other',hold=null,withControls=false}:{world?:string;document?:string;surface?:'plan'|'play'|'build'|'other';hold?:string|null;withControls?:boolean}){
  return <WorldAgentConversationProvider worldId={world}><Publish world={world} document={document} surface={surface} hold={hold}/>
+  {withControls && <OpenControls />}
   <WorldAgentConversation surface={surface} worldId={world} worldName={world}/></WorldAgentConversationProvider>;
 }
+function OpenControls() {
+ const agent = useAgentInteraction();
+ const world = useWorldAgentConversationState();
+ return <>
+  <button onClick={() => agent.setPaneOpen(true)}>Open dock</button>
+  <button onClick={() => agent.setPaneOpen(false)}>Close dock</button>
+  <button onClick={world?.requestController}>Show Work Plan</button>
+ </>;
+}
+it('does not request the controller for closed Prep or a plain saved Build', async () => {
+ const view = render(<AgentInteractionProvider><Fixture surface="plan" /></AgentInteractionProvider>);
+ await act(async () => {});
+ view.rerender(<AgentInteractionProvider><Fixture surface="build" /></AgentInteractionProvider>);
+ await act(async () => {});
+ expect(moduleState.attempts).toBe(0);
+ expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
+});
 it('does not import inactive code; a suspended load uses latest World/context, then stays mounted across surfaces',async()=>{
  const view=render(<Fixture/>);await act(async()=>{});
  expect(moduleState.loads).toBe(0);expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
@@ -102,4 +130,35 @@ it('loads the same deferred component for a direct registration without a regist
  render(<WorldPlanConversationRegistration {...props('A','direct-plan')}/>);
  await screen.findByRole('textbox',{name:'Draft A'});
  expect(screen.getByTestId('controller')).toHaveAttribute('data-document','direct-plan');
+});
+it('opens on dock intent and keeps the controller mounted after closing', async () => {
+ render(<AgentInteractionProvider><Fixture surface="plan" withControls /></AgentInteractionProvider>);
+ expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button', { name: 'Open dock' }));
+ const mounted = await screen.findByTestId('controller');
+ fireEvent.click(screen.getByRole('button', { name: 'Close dock' }));
+ expect(screen.getByTestId('controller')).toBe(mounted);
+});
+it('loads a closed Build only for demand from its Work Plan or matching queued action', async () => {
+ const view = render(<AgentInteractionProvider><Fixture surface="build" withControls /></AgentInteractionProvider>);
+ expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
+ fireEvent.click(screen.getByRole('button', { name: 'Show Work Plan' }));
+ await screen.findByTestId('controller');
+ view.rerender(<AgentInteractionProvider><Fixture world="B" surface="build" withControls /></AgentInteractionProvider>);
+ expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
+ const command = {
+  id: 'surface-load-fixture', worldId: 'B', surfaceId: 'build', objectId: 'other',
+  message: 'Fixture request', clientThreadId: 'fixture', turnId: 'fixture', isCurrent: () => true,
+ };
+ try {
+  act(() => queueSurfaceConversationRequest(command));
+  expect(screen.queryByTestId('controller')).not.toBeInTheDocument();
+  act(() => queueSurfaceConversationRequest({ ...command, id: 'matching-load-fixture', objectId: 'plan-A' }));
+  await screen.findByTestId('controller');
+ } finally {
+  act(() => {
+   cancelSurfaceConversationRequest(command.id);
+   cancelSurfaceConversationRequest('matching-load-fixture');
+  });
+ }
 });
