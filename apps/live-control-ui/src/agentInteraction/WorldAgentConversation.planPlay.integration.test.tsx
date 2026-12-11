@@ -4670,20 +4670,36 @@ describe("one App-level World conversation host across Plan and Play", () => {
         revision_pin: null, focus: { kind: "none", session_id: null, campaign_id: null } },
       graph_selection: null, message: "Saved Graph question",
     };
-    const storageKey = `dmb:world-play-pending-turn:v1:${encodeURIComponent(WORLD)}`;
-    window.localStorage.setItem(storageKey, JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request }));
-    vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (posted) => ({
-      ...playResponse(posted),
-      graph: { ...playResponse(posted).graph, status: "replayed" as const },
-    }));
+    const storageKey = legacyPendingKey(WORLD);
+    const bytes = JSON.stringify({ schema: "dmb_world_play_pending_turn_v1", request });
+    window.localStorage.setItem(storageKey, bytes);
+    const pendingAtRefresh = vi.fn();
+    vi.mocked(postWorldPlayAgentTurn).mockImplementation(async (posted) => {
+      const response = playResponse(posted);
+      vi.mocked(getWorldAgentConversationHistory).mockImplementation(async () => {
+        pendingAtRefresh(pendingTurnEntries(localStorage, WORLD));
+        return history([
+          { ...turn("play", 1, response.answer.text), turn_id: posted.turn_id, user_text: posted.message },
+        ]);
+      });
+      return { ...response, graph: { ...response.graph, status: "replayed" as const } };
+    });
     render(<Harness initial="play" />);
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
     openConversationOptions();
-    fireEvent.click(await screen.findByRole("button", { name: "Retry exact saved turn" }));
+    const retained = await screen.findByLabelText("Requests kept for later");
+    fireEvent.click(within(retained).getByText(/Kept for later/));
+    fireEvent.click(within(retained).getByRole("button", { name: "Restore request" }));
+    const retry = await screen.findByRole("button", { name: "Retry exact saved turn" });
+    expect(postWorldPlayAgentTurn).not.toHaveBeenCalled();
+    fireEvent.click(retry);
     await waitFor(() => expect(postWorldPlayAgentTurn).toHaveBeenCalledWith(request));
-    await waitFor(() => expect(pendingTurnEntries(localStorage,WORLD)).toEqual([]));
-    expect(window.localStorage.getItem(storageKey)).not.toBeNull();
-    expect(window.localStorage.getItem(`${storageKey}:retained:${request.turn_id}`)).toBeNull();
+    await waitFor(() => expect(pendingTurnEntries(localStorage, WORLD)).toEqual([]));
+    await waitFor(() => expect(pendingAtRefresh).toHaveBeenNthCalledWith(1, []));
+    await screen.findByText("Original Play answer");
+    expect(postWorldPlayAgentTurn).toHaveBeenCalledTimes(1);
+    expect(window.localStorage.getItem(storageKey)).toBe(bytes);
+    expect(window.localStorage.getItem(`${storageKey}:retained:${request.turn_id}`)).toBe(bytes);
     expect(playResponse(request).graph.world_id).toBe("native-world-one");
     expect(request.owner_scope.world_id).toBe(WORLD);
   });
