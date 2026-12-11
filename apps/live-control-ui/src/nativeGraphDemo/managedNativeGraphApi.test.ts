@@ -61,6 +61,25 @@ function entityDetail(scope: unknown) {
 }
 
 describe("managed native graph API", () => {
+  it("rejects a bodyless response with a different validator or World", async () => {
+    const validator = "a".repeat(64);
+    const full = response(envelope());
+    full.headers.set("X-Buddy-Graph-Projection", validator);
+    const empty = (digest: string) => new Response(null, {
+      status: 204, headers: { "X-Buddy-Graph-Projection": digest },
+    });
+    const fetcher = vi.fn()
+      .mockResolvedValueOnce(full)
+      .mockResolvedValueOnce(empty("b".repeat(64)))
+      .mockResolvedValueOnce(empty(validator));
+    const projectionReuse = {};
+    await createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse }).api.readGraph();
+    await expect(createManagedNativeGraphApi("managed-a", { fetcher, projectionReuse }).api.readGraph())
+      .rejects.toMatchObject({ code: "invalid_managed_world_response" });
+    await expect(createManagedNativeGraphApi("managed-b", { fetcher, projectionReuse }).api.readGraph())
+      .rejects.toMatchObject({ code: "invalid_managed_world_response" });
+  });
+
   it("reuses only equivalent snapshots from the same managed client", async () => {
     const changed = { ...nativeGraph, limitations: ["partial coverage"] };
     const fetcher = vi.fn()

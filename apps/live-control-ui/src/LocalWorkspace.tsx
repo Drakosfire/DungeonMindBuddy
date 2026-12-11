@@ -2,6 +2,7 @@ import { guestBuildActive } from "./guestWorld/guestBuildSession";
 import {SavedStatblockProvider} from './statblocks/SavedStatblockSession';
 import { DocumentReferenceSurfaceHost } from './documentReference/DocumentReferenceSurfaceHost';
 import type { ReactNode } from "react";
+import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { WarmWorldGraphProvider } from "./appEntryShared";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
 import type { AppRouteKey } from "./chrome/appChromeConfig";
@@ -19,9 +20,10 @@ import {
   WorldGraphLensProjectionProvider,
 } from "./graphLens";
 
-export function LocalWorkspace({ route, pageAdmitted, children }: {
+export function LocalWorkspace({ route, pageAdmitted, projectionReuse, children }: {
   route: AppRouteKey;
   pageAdmitted: boolean;
+  projectionReuse?: GraphProjectionReuse;
   children: ReactNode;
 }) {
   const selectedWorld = useSelectedWorld();
@@ -49,7 +51,7 @@ export function LocalWorkspace({ route, pageAdmitted, children }: {
               <SurfaceContextProvider>
                 <PeekRegionProvider key={selectedWorld.kind === "managed" ? selectedWorld.worldId : "legacy"}>
                   <DocumentReferenceSurfaceHost worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} accountIdentity={graphOwner} editorAccount={auth.status === "authenticated" ? auth.subject : auth.status === "local_operator" ? "local-operator" : null} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null} surface={pageAdmitted ? route : "pending"}>
-                  <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} warmOnEntry={route !== "combat" && route !== "statblock"}>
+                  <WarmWorldGraphProvider key={JSON.stringify([graphOwner, worldId])} worldId={graphWorldId} projectionReuse={projectionReuse} warmOnEntry={route !== "combat" && route !== "statblock"}>
                     {children}
                   </WarmWorldGraphProvider>
                   {pageAdmitted ? <>

@@ -1,7 +1,7 @@
 import { createContext, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
 import { AgentInteractionProvider } from "./agentInteraction/AgentInteractionProvider";
 import { useHostedAuthStatus } from "./auth/HostedAuthGate";
-import { createManagedNativeGraphApi } from "./nativeGraphDemo/managedNativeGraphApi";
+import { createManagedNativeGraphApi, type GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { SurfaceContextProvider } from "./surfaceInteraction/contextHost";
 import { PeekRegionProvider } from "./surfaceInteraction/peekHost";
 import { deferredComponent } from "./ui/deferredComponent";
@@ -16,15 +16,16 @@ export const NativeGraphDemo = deferredComponent(
 type GraphClient = ReturnType<typeof createManagedNativeGraphApi>["api"];
 const WarmWorldGraph = createContext<GraphClient | null>(null);
 
-export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, children }: {
+export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, projectionReuse, children }: {
   worldId: string | null;
   warmOnEntry?: boolean;
+  projectionReuse?: GraphProjectionReuse;
   children: ReactNode;
 }) {
   const [current, setCurrent] = useState<{ worldId: string; api: GraphClient } | null>(null);
   useEffect(() => {
     if (!worldId) return;
-    const owned = createManagedNativeGraphApi(worldId);
+    const owned = createManagedNativeGraphApi(worldId, { projectionReuse });
     const lifetime = new AbortController();
     type GraphRead = ReturnType<GraphClient["readGraph"]>;
     let warmRead: { result: GraphRead; signal?: AbortSignal } | undefined;
@@ -65,7 +66,7 @@ export function WarmWorldGraphProvider({ worldId, warmOnEntry = true, children }
       lifetime.abort();
       owned.invalidate();
     };
-  }, [worldId]);
+  }, [worldId, projectionReuse]);
 
   useEffect(() => {
     if (warmOnEntry && !deferGraphWarmupForTiming && current?.worldId === worldId) {

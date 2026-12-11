@@ -4,6 +4,7 @@ import "./statblocks/render/statblockCampaignTheme.css";
 import "./selectedWorld/WorldStart.css";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
+import type { GraphProjectionReuse } from "./nativeGraphDemo/managedNativeGraphApi";
 import { createBuddyIndexGraphApi, type GuestSource } from "./nativeGraphDemo/buddyIndexGraphApi";
 import { AppChrome } from "./chrome/AppChrome";
 import { WorkspacePrimaryNavigation } from "./chrome/WorkspacePrimaryNavigation";
@@ -227,6 +228,11 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   const retrySelectedWorld = useRetrySelectedWorld();
   const toolbar = useWorkspacePrimaryNavigation()?.toolbarHost;
   const admission = useSelectedWorldAdmission();
+  const projectionAccount = auth.status === "authenticated" && !guestBuild ? auth.subject : null;
+  const projectionWorld = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
+  const projectionReuse = useMemo<GraphProjectionReuse | undefined>(() =>
+    projectionAccount && projectionWorld ? {} : undefined, [projectionAccount, projectionWorld]);
+
   const routeParams = new URL(locationSnapshot, "http://localhost").searchParams;
   useEffect(() => {
     if (guestBuild || auth.status !== "authenticated" || !auth.subject || admission.kind !== "managed") return;
@@ -327,5 +333,5 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   } else {
     content = <LiveControlApp />;
   }
-  return <LocalWorkspace route={route} pageAdmitted={pageAdmitted}>{content}</LocalWorkspace>;
+  return <LocalWorkspace route={route} pageAdmitted={pageAdmitted} projectionReuse={projectionReuse}>{content}</LocalWorkspace>;
 }
