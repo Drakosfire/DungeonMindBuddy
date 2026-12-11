@@ -130,7 +130,10 @@ or lost, and keeps missing evidence out of the measured changes.
 
 A matched case requires the same surface, complete variants, bound fixture
 state, and compatible checks. Build page-edit assessments bind the registered
-starting page and the required variants. Clarification captures currently
+starting page and the required variants. They compare the committed content
+digest and owner metadata including the World, title, revision, and
+visibility. Fresh page IDs and creation or update timestamps vary when an
+equivalent fixture is seeded in a new disposable App database. Clarification captures currently
 bind the prompt but do not bind the full starting state for comparison.
 Historical grades in the closed 90-case baseline remain contextual evidence
 until their fixtures and checks can be matched to the new run.

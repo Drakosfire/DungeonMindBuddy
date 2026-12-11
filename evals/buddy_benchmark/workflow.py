@@ -1940,7 +1940,13 @@ def action_report(manifest_path, *, expected_sha256=None):
             assessment = assess[kind](**observation)
         row = {"id": case["id"], "kind": kind, "observation": case["observation"], **assessment}
         if kind == "build_page_edit":
-            row["fixture_binding"] = {"page_edit": observation["fixture_sha256"]}
+            initial = evidence["initial"]["body"]
+            row["fixture_binding"] = {
+                "page_edit": observation["fixture_sha256"],
+                "starting_page": {key: value for key, value in initial["record"].items()
+                                  if key not in {"document_id", "created_at", "updated_at"}},
+                "starting_content_sha256": initial["committed_content_sha256"],
+            }
             if stale_fixture_sha256 is not None:
                 row["variant"] = "stale_target"
                 row["fixture_binding"]["stale_edit"] = stale_fixture_sha256

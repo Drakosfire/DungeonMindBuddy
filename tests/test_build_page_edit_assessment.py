@@ -245,3 +245,33 @@ def test_coverage_rejects_primary_evidence_labeled_with_null_stale_digest(tmp_pa
     })
     with pytest.raises(ValueError, match="Stale page edit requires a pinned fixture digest"):
         coverage_report(tmp_path / "coverage.json")
+
+
+def test_comparison_binds_starting_page_scope_with_clone_equivalence(tmp_path, evidence):
+    from copy import deepcopy
+    from evals.buddy_benchmark.artifacts import immutable_save
+    from evals.buddy_benchmark.build_page_edit import retain_page_edit_assessment
+    from evals.buddy_benchmark.right_action_comparison import compare_case
+    from evals.buddy_benchmark.workflow import action_report
+
+    def capture(name, document, title):
+        directory = tmp_path / name
+        data = deepcopy(evidence)
+        data["request"]["primary_work"]["object_id"] = document
+        pages = [data["initial"], *(data["confirmation"][stage]["page"]
+                                  for stage in ("beforeSave", "afterSave", "afterReopen"))]
+        for page in pages:
+            page["body"]["record"].update(document_id=document, title=title, created_at=name)
+        immutable_save(directory, "request", data["request"])
+        immutable_save(directory, "committed-page-before", data["initial"])
+        immutable_save(directory, "confirmation", data["confirmation"])
+        retain_page_edit_assessment(directory, {"id": data["case_id"], "question": data["request"]["message"]})
+        result, = action_report(directory / "page-edit-assessment.json")["cases"]
+        return {"id": data["case_id"], "tier": "workflow", "surface": "build", "status": result["status"],
+                "missing_variants": [], "evidence": [{**result, "variant": "primary"}]}
+
+    reference = capture("reference", "page-one", "Opening page")
+    clone = capture("clone", "clone-page", "Opening page")
+    different = capture("different", "another-page", "Different title")
+    assert compare_case(reference, clone)["disposition"] == "matched_unchanged"
+    assert compare_case(reference, different)["reason"] == "fixture_changed"
