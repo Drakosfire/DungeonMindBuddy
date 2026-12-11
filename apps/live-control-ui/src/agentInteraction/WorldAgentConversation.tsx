@@ -198,16 +198,11 @@ function ScopedWorldConversation({ surface, worldId, worldName, registry }: {
     const { signal } = controller;
     void (async () => {
       try {
-        const [{ readActiveConversationPointer }, { listBuildProposals, latestBuildPageProposal }] = await Promise.all([
-          import("../api/conversationLibraryApi"), import("../api/buildDocumentProposalApi"),
-        ]);
+        const { hasActiveBuildPageProposal } = await import("../api/buildDocumentProposalApi");
         if (signal.aborted) return;
-        const pointer = await readActiveConversationPointer(worldId, signal);
-        if (!pointer.conversation_id || signal.aborted) return;
-        const records = await listBuildProposals(worldId, pointer.conversation_id, signal);
-        const proposal = latestBuildPageProposal(records, buildDocumentId);
-        if (!signal.aborted && proposal && !proposal.inserted_in_draft
-          && proposal.reservation.expected_pointer_revision === pointer.pointer_revision) setProposalPage(buildDocumentId);
+        if (await hasActiveBuildPageProposal(worldId, buildDocumentId, signal) && !signal.aborted) {
+          setProposalPage(buildDocumentId);
+        }
       } catch {
         // Let the existing controller own retries and recovery when the check is inconclusive.
         if (!signal.aborted) setProposalPage(buildDocumentId);

@@ -1,5 +1,5 @@
 import {canonicalPendingKey, canonicalPendingPrefix, legacyPendingKey, pendingTurnEntries} from './pendingTurnSlot';
-import {changeConversationLifecycle, readActiveConversationMessages, readActiveConversationPointer, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
+import {changeConversationLifecycle, readActiveConversationMessages, readConversationMessages, readConversationTurns, resumeConversation} from '../api/conversationLibraryApi';
 import pendingBuildWire from '../test/pending-build-page-api.json';
 import * as hostedAuth from "../auth/HostedAuthGate";
 import * as guestSession from '../guestWorld/guestBuildSession';
@@ -21,7 +21,6 @@ import {getWorkPlan,continueWorkPlan} from '../api/conversationWorkPlanApi';
 vi.mock('../api/conversationWorkPlanApi',async original=>({...await original<typeof import('../api/conversationWorkPlanApi')>(),getWorkPlan:vi.fn(async()=>null),saveWorkPlan:vi.fn(),continueWorkPlan:vi.fn()}));
 vi.mock('../api/conversationLibraryApi',()=>({
  changeConversationLifecycle:vi.fn(), resumeConversation:vi.fn(),
- readActiveConversationPointer:vi.fn(async()=>({conversation_id:null,pointer_revision:0})),
  readActiveConversationMessages:vi.fn(async(world:string)=>{
    const page=await getWorldAgentConversationHistory(world);
    return {schema:'dmb_active_conversation_messages_v5',world_id:page.world_id,conversation_state:page.conversation_state,conversation_id:page.conversation_id,active_conversation_id:page.active_conversation_id,pointer_revision:page.pointer_revision,next_before_sequence:page.next_before_sequence,
@@ -34,9 +33,10 @@ vi.mock('../api/conversationLibraryApi',()=>({
 }));
 import {queueSurfaceConversationRequest,cancelSurfaceConversationRequest,claimSurfaceConversationRequest} from "./surfaceConversationRequests";
 import { COMPOSER_DRAFT_WRITE_WARNING } from "./conversationComposerDrafts";
-import { listBuildProposals } from "../api/buildDocumentProposalApi";
+import { hasActiveBuildPageProposal, listBuildProposals } from "../api/buildDocumentProposalApi";
 vi.mock("../api/buildDocumentProposalApi", async (original) => ({
-  ...await original<typeof import("../api/buildDocumentProposalApi")>(), listBuildProposals: vi.fn(async () => []),
+  ...await original<typeof import("../api/buildDocumentProposalApi")>(),
+  hasActiveBuildPageProposal: vi.fn(async () => false), listBuildProposals: vi.fn(async () => []),
 }));
 import type { BuildComposeBridge, CapturedBuildInsertion } from "../buildSurface/buildComposeBridge";
 import { nativePlayContextFixture, nativePlayProvenanceFixture, nativePlayRequestFixture, nativePlaySourceFixture } from '../test/nativePlayContextFixture';
@@ -1741,14 +1741,14 @@ describe("one App-level World conversation host across Plan and Play", () => {
     context.completion.context_receipt_sha256=context.receipt.context_receipt_sha256;
     wire.record.reservation.basis.content_sha256=SHA;
     vi.mocked(getWorldAgentConversationHistory).mockResolvedValue(wire.history);
-    vi.mocked(readActiveConversationPointer).mockResolvedValueOnce({
-      conversation_id:wire.history.active_conversation_id,pointer_revision:wire.history.pointer_revision,
-    });
+    vi.mocked(hasActiveBuildPageProposal).mockResolvedValueOnce(true);
     vi.mocked(listBuildProposals).mockResolvedValue([wire.record]);
     const bridge={captureContext:vi.fn(),capture:vi.fn(),restore:vi.fn(),insert:vi.fn(),insertProposal:vi.fn(),
       prepareProposal:vi.fn(),applyPrepared:vi.fn(),inspectProposal:vi.fn(),saveProposal:vi.fn()} as BuildComposeBridge;
     render(<Harness initial='build' buildBridge={bridge} buildSourceId={basis.document_id} buildSourceRevision={basis.registry_revision}/>);
     expect(await screen.findByText("The saved suggestion is retained.")).toBeVisible();
+    expect(hasActiveBuildPageProposal).toHaveBeenCalledExactlyOnceWith(WORLD, basis.document_id, expect.any(AbortSignal));
+    expect(listBuildProposals).toHaveBeenCalledExactlyOnceWith(WORLD, wire.history.conversation_id, expect.any(AbortSignal));
     expect(screen.getByRole('button',{name:'Open',exact:true})).toHaveAttribute('aria-expanded','false');
     fireEvent.click(await screen.findByRole('button',{name:'Open',exact:true}));
     await screen.findByText(row.user_text);

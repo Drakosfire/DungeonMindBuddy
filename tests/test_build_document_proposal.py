@@ -227,6 +227,51 @@ def test_routes_require_gm_before_storage(request_case,monkeypatch,method,suffix
         assert reply.status_code==403
 
 
+def test_exact_page_proposal_availability_uses_active_pointer_and_latest_result(request_case, monkeypatch):
+    from fastapi import FastAPI
+    from fastapi.testclient import TestClient
+    from application_state.agent_conversation.types import ConversationCommand
+    from apps.live_control_server.routes import agent
+
+    request, _, _ = request_case
+    world, document = request.basis.world_id, request.basis.document_id
+    request = request.model_copy(update={"basis": request.basis.model_copy(update={"editor_sha256": "e" * 64})})
+    monkeypatch.setattr(agent, "enforce_native_graph_gm", lambda _: None)
+    monkeypatch.setattr(agent, "_verified_world_id", lambda value: value)
+    app = FastAPI()
+    app.include_router(agent.router, prefix="/api/live")
+    route = f"/api/live/agent/worlds/{world}/build-proposals"
+    params = {"document_id": document}
+    store = BuildProposalService()
+    with TestClient(app) as client:
+        assert client.get(route, params=params).json()["available"] is False
+        first = asyncio.run(owner.compose(request, transport=Wire(request)))
+        # A newer unresolved reservation does not hide the reviewable proposal.
+        newer = request.model_copy(update={"idempotency_key": uuid4()})
+        store.reserve(newer.reservation_only())
+        positive = client.get(route, params=params)
+        assert positive.status_code == 200, positive.text
+        assert positive.headers["cache-control"] == "no-store"
+        assert positive.json() == {
+            "schema": "dmb_build_page_proposal_availability_v1", "world_id": world,
+            "document_id": document, "available": True,
+        }
+        assert client.get(route, params={"document_id": "other-page"}).json()["available"] is False
+        assert client.get(route, params=[("document_id", document), ("document_id", "other-page")]).status_code == 422
+        assert client.get(route, params={**params, "conversation_id": str(request.conversation_id)}).status_code == 422
+        latest = asyncio.run(owner.compose(request.model_copy(update={"idempotency_key": uuid4()}), transport=Wire(request)))
+        store.report_inserted(world, latest.action_id, expected_revision=latest.revision)
+        assert client.get(route, params=params).json()["available"] is False
+        assert store.get(world, first.action_id).inserted_in_draft is False
+        asyncio.run(owner.compose(request.model_copy(update={"idempotency_key": uuid4()}), transport=Wire(request)))
+        assert client.get(route, params=params).json()["available"] is True
+        AgentConversationService().new_conversation(ConversationCommand(
+            world_id=world, command_id=uuid4(), expected_pointer_revision=request.expected_pointer_revision,
+            expected_active_conversation_id=request.conversation_id,
+        ))
+        assert client.get(route, params=params).json()["available"] is False
+
+
 
 def test_strict_schema_failure_retains_raw_response_usage_and_never_repairs(request_case):
     request,_,_=request_case

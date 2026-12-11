@@ -84,14 +84,15 @@ export async function listBuildProposals(world: string, conversation: string, si
   if (reply.schema !== 'dmb_build_proposal_list_v1' || reply.world_id !== world || reply.conversation_id !== conversation) throw new Error('Proposal history scope changed.');
   return reply.records.map(record => checked(record, world, undefined, conversation));
 }
-export function latestBuildPageProposal(records: readonly BuildProposalRecord[], documentId: string | null) {
-  let latest: BuildProposalRecord | undefined;
-  for (const record of records) {
-    if (record.proposal && record.reservation.basis.editor_sha256
-      && record.reservation.basis.document_id === documentId
-      && (!latest || latest.created_at.localeCompare(record.created_at) <= 0)) latest = record;
+export async function hasActiveBuildPageProposal(world: string, documentId: string, signal?: AbortSignal): Promise<boolean> {
+  const query = new URLSearchParams({ document_id: documentId });
+  const reply = await request<{ schema: string; world_id: string; document_id: string; available: boolean }>(
+    `${root(world)}?${query}`, { signal, cache: "no-store" });
+  if (reply.schema !== "dmb_build_page_proposal_availability_v1" || reply.world_id !== world
+    || reply.document_id !== documentId || typeof reply.available !== "boolean") {
+    throw new Error("Build proposal availability scope changed.");
   }
-  return latest;
+  return reply.available;
 }
 export async function reportBuildInsertion(world: string, record: BuildProposalRecord): Promise<BuildProposalRecord> {
   const reply = await request<{ record: BuildProposalRecord }>(`${root(world)}/${encodeURIComponent(record.action_id)}/inserted?expected_revision=${record.revision}`, { method: 'POST' });
