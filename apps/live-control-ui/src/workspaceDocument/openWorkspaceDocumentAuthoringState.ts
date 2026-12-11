@@ -3,7 +3,7 @@ import "../tiptap/pageComposer/apiPresentation";
 import { hydratePresentation } from "../tiptap/pageComposer/presentation";
 import type { WorkspaceDocumentSnapshot } from "../api/types";
 import { tiptapJsonToSemanticMarkdown } from "../tiptap/markdown/calloutMarkdown";
-import { hasBlockingMarkdownImportDiagnostics, markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
+import { hasBlockingMarkdownImportDiagnostics, hasImportWarnings, markdownToTiptapDoc } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
 import {
   buildInitialWorkspaceDocumentLocalState,
@@ -86,12 +86,12 @@ function chooseEditorContent(args: {
   }
 
   if (snapshotMarkdown.trim()) {
-    const tiptapJson = markdownToTiptapDoc(snapshotMarkdown).doc;
+    const imported = markdownToTiptapDoc(snapshotMarkdown);
     return {
-      tiptapJson,
+      tiptapJson: imported.doc,
       exportedMarkdown: snapshotMarkdown,
       dirty: false,
-      exportedMarkdownAuthoritative: hasBlockingMarkdownImportDiagnostics(snapshotMarkdown),
+      exportedMarkdownAuthoritative: hasImportWarnings(imported),
     };
   }
 

@@ -1,3 +1,4 @@
+import * as markdownImport from "../tiptap/markdown/markdownToTiptap";
 import { act, renderHook, waitFor } from "@testing-library/react";
 import type { Editor } from "@tiptap/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -104,6 +105,36 @@ describe("useWorkspaceDocumentAuthoring", () => {
       file_fingerprint: "fp-committed",
       diagnostics: [],
     });
+  });
+
+  it("reuses saved source diagnostics until the Markdown changes", async () => {
+    const source = "A mill by the river.\n\n".repeat(3);
+    const unsafe = "```json\n{}\n```\n";
+    vi.mocked(getWorkspaceDocumentSnapshot)
+      .mockResolvedValueOnce(buildSnapshot({ markdown: source }))
+      .mockResolvedValueOnce(buildSnapshot({ markdown: unsafe }));
+    const editor = createEditor("Mill");
+    const { result } = renderHook(() => useWorkspaceDocumentAuthoring({
+      documentId: BUILD_DOC_ID, surface: "build", kind: "worldbuilding_source",
+    }));
+    await waitFor(() => expect(result.current.phase).toBe("ready_clean"));
+    act(() => result.current.setEditor(editor));
+    const update = () => act(() => result.current.handleEditorUpdate(editor.getJSON(), editor, { programmatic: false }));
+    const check = vi.spyOn(markdownImport, "hasBlockingMarkdownImportDiagnostics");
+    try {
+      for (let i = 0; i < 12; i++) {
+        editor.editTo("Mill " + i);
+        update();
+      }
+      expect(check.mock.calls.filter(([value]) => value === source).length).toBeLessThanOrEqual(1);
+    } finally {
+      check.mockRestore();
+    }
+    await act(async () => { await result.current.reloadFromSnapshot(); });
+    act(() => result.current.setEditor(editor));
+    update();
+    await waitFor(() => expect(result.current.saveDisabledReason).toMatch(/preserved source/i));
+    expect(JSON.parse(localStorage.getItem(workspaceDocumentStorageKey(BUILD_DOC_ID))!).exported_markdown).toBe(unsafe);
   });
 
   it("preserves the live editor document key on an ordinary verified save", async () => {
