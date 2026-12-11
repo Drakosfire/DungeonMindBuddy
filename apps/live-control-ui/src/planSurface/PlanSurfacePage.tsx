@@ -3078,7 +3078,9 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           }}>{sourceEditing ? "Finish Markdown repair" : "Repair Markdown"}</button>
         )}
         {planEditorControls && <MarkdownEditorToolbar model={planEditorControls} hiddenSections={HIDDEN_PLAN_TOOLBAR_SECTIONS} aria-label="Plan document controls" />}
-        <div className="plan-cards-workspace" data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
+        {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
+        <div className="plan-cards-workspace" hidden={status === "loading"}
+          data-plan-view={cardsViewActive ? "cards" : sourceEditing ? "source" : "document"}>
           {documentId && status === "ready" ? <PlanCardDeck key={navigationIdentity} flowMemoryKey={`adventure-flow:${worldId}:${documentId}`} visible={true} scenes={navigationScenes} nodes={navigationNodes}
             sceneId={navigationSceneId} onSelect={navigatePlanScene}
             onOpenFlowScene={sceneId => {
@@ -3377,7 +3379,6 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
           </div>
         </div>
         {cardEditNotice ? <p role="status">{cardEditNotice}</p> : null}
-        {status === "loading" ? <p role="status">Loading World Plan…</p> : null}
         {message ? <p role="status">{message}</p> : null}
         {error ? <p role="alert">{error}</p> : null}
         {status === "error" ? <button type="button" onClick={retryPlanLoad}>Retry Plan load</button> : null}
