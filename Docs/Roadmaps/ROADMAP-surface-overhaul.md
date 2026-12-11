@@ -637,3 +637,15 @@ An opt-in desktop trace on the [same serving release](https://github.com/Drakosf
 The verified revision time is included in Core context. Both measured returns decoded their confirmation within 1 ms of receiving headers. Elderwyld Find became usable at 1,740 ms and Sizzek Find at 1,322 ms. These observations identify which stages grew in this comparison. World size, connection conditions, and server load varied together, so the table cannot establish a scaling curve.
 
 The served conditional route builds the full projection and checks its byte size before encoding and hashing the wire representation for comparison. Its reported route total ends before the final encoding and hash. The pinned Core repository also fetches the full current revision payload and envelope as text on proof-cache hits, then compares all source fields. Preserve this proof and live provenance verification. Prioritize separating SQL execution and full-row transfer from proof comparison on the verified revision path, then measure the final encoding and hash independently before selecting a conditional shortcut. The small World exposes substantial latency outside those stages as well.
+
+### Production conditional Graph encoding cost
+
+[Opt-in conditional encoding timing](https://github.com/Drakosfire/DungeonMindBuddy/pull/6532) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48847472763). The signed-in Elderwyld Graph opened normally and both same-World returns still transferred 300 B. Find remained available without horizontal overflow. Each row is one observed request in the same browser. All values are milliseconds.
+
+| Entry | Conditional encoding and hash | Route total | Core context | Entity listing | Response guard | Find enabled |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Fresh desktop at 1280 px | 18 | 2,620 | 1,986 | 353 | 80 | 3,692 |
+| Desktop return at 1280 px | 28 | 2,979 | 747 | 1,279 | 416 | 3,695 |
+| Narrow return at 390 px | 47 | 4,335 | 1,053 | 1,638 | 916 | 6,151 |
+
+The final wire encoding and hash accounted for roughly 1% of the measured return route. The final guard interval groups compact conversion, binding revalidation, and fresh access checks. The projection's existing size check is in the earlier projection interval. Prioritize verified revision, entity listing, and separation of guard costs before reducing encoding work. Preserve the fresh authority checks and keep the 300 B response on matched returns. The new metric is diagnostic and the earlier route totals excluded this final interval.
