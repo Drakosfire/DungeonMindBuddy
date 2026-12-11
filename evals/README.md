@@ -13,7 +13,7 @@ Start with the suite that owns the question you are testing.
   including destination and side-effect checks.
 - [Right Action](right-action-intent.md): single-decision intent classification
   and model comparison.
-- [Play saved-scene contrast](../Docs/Design/DECISION-action-and-retrieval.md#saved-scene-play-answers)
+- [Play saved-scene contrast](../Docs/Reports/REPORT-send-to-saved-reply-observability.md#corrected-play-intent-live-acceptance)
   pairs chat grounded in the current scene with an allowed external lookup and
   checks the resulting source and Graph work.
 - [Right Action at the Right Time coverage matrix](right-action-coverage.md):
