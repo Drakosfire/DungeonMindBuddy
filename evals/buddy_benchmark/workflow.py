@@ -1840,11 +1840,14 @@ def _clarification_assessment_input(case, observation):
     probes = observation.get("owner_probes")
     selected_action = None
     if probes is not None:
+        from .clarification_writes import observed_write_effects
+
         from evals.negative_retrieval.native_graph_probe import summarize_records
         from evals.negative_retrieval.related_page_probe import acquisition_labels, catalog_discovery_count
 
         if probes.get("coverage") != "partial":
             raise ValueError("Unknown clarification owner probe coverage")
+        events.extend(observed_write_effects(probes.get("writes", [])))
         tasks = probes["response_tasks"]
         if not isinstance(tasks, list) or any(task not in ("clarify", "other", None) for task in tasks):
             raise ValueError("Invalid clarification response task evidence")

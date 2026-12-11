@@ -42,12 +42,15 @@ def observe_response_tasks(*, should_record):
 
 @contextmanager
 def capture_clarification_owners(directory):
+    from .clarification_writes import observe_clarification_writes
+
     from evals.negative_retrieval.native_graph_probe import observe_native_graph_owners
     from evals.negative_retrieval.related_page_probe import observe_related_page_owners
 
     active = ContextVar("clarification_probe_request", default=False)
     with (observe_related_page_owners(should_record=active.get) as related,
           observe_native_graph_owners(should_record=active.get) as graph,
+          observe_clarification_writes(should_record=active.get) as writes,
           observe_response_tasks(should_record=active.get) as tasks):
         token = active.set(True)
         failure = None
@@ -61,7 +64,7 @@ def capture_clarification_owners(directory):
             try:
                 artifacts.immutable_save(directory, "clarification-owner-probes", {
                     "coverage": "partial", "related": related, "graph": graph,
-                    "response_tasks": tasks,
+                    "response_tasks": tasks, "writes": writes,
                 })
             except Exception as error:
                 if failure is None:

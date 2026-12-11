@@ -78,7 +78,8 @@ def assess_clarification(*, expected_count, selected_action, rendered_questions,
         events=events, before=before, after=after, fulfilled=True,
         journal_complete=journal_complete,
     )
-    forbidden = {"fresh_discovery", "fresh_source_read", "draft_created", "external_job_started", "duplicate_turn"}
+    forbidden = {"fresh_discovery", "fresh_source_read", "draft_created", "external_job_started", "duplicate_turn",
+                 "proposal_reservation_attempted", "draft_write_attempted", "page_write_attempted"}
     observed = sorted(forbidden.intersection(events or ()))
     effects["unwanted_effects"] = sorted(set(effects["unwanted_effects"]) | set(observed))
     if observed:
