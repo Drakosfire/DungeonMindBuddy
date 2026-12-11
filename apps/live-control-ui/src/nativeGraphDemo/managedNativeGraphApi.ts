@@ -371,7 +371,7 @@ export function createManagedNativeGraphApi(
 
     if (path === "/api/prepare" && method === "POST") {
       const body = requestRecord(init);
-      if (!body || !binding || body.kind !== "create_object" && body.kind !== "connect"
+      if (!body || !binding || (body.kind !== "create_object" && body.kind !== "connect" && body.kind !== "create_and_connect")
         || !nonEmptyString(body.operation_id) || !nonEmptyString(body.expected_revision_id)) {
         return invalidResponse("The managed World must be read before a write can be prepared.");
       }

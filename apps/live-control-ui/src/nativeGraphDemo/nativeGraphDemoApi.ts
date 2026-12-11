@@ -74,7 +74,15 @@ export interface ConnectRequest {
   readonly predicate: string;
 }
 
-export type NativePrepareRequest = CreateObjectRequest | ConnectRequest;
+export interface CreateAndConnectRequest extends Omit<CreateObjectRequest, "kind" | "object_kind"> {
+  readonly kind: "create_and_connect";
+  readonly object_kind: "person" | "location";
+  readonly existing_id: string;
+  readonly new_object_end: "source" | "target";
+  readonly predicate: string;
+}
+
+export type NativePrepareRequest = CreateObjectRequest | ConnectRequest | CreateAndConnectRequest;
 
 export interface PreparedOperation {
   readonly status: "prepared";
