@@ -71,7 +71,7 @@ export function CompactAppNavigation({ activeRoute, adventureHref, localOnly = f
     }
   }
   const campaignTrash = useCampaignTrashScope();
-  const [expanded, setExpanded] = useState(true);
+  const [expanded, setExpanded] = useState(() => !window.matchMedia?.("(max-width: 600px)").matches);
   const routesId = useId();
   const launcher = useRef<HTMLButtonElement>(null);
   const routes = useRef<HTMLDivElement>(null);

@@ -30,6 +30,11 @@ locates its entry points.
 - Use the Adventure Toolbox in both Prep and Run. Keep rule lookup,
   scene encounters, and World statblocks in that drawer. Use the current
   scene and workspace to scope actions from a tool.
+- On entry at 600 px or narrower, show the current surface label and keep the
+  route list closed behind the compass. Keep World and account controls visible.
+  On wider entry, show the route list. Preserve the user's open or closed choice
+  during in-app navigation. Escape closes an open route list and returns focus
+  to the compass.
 - Review shared navigation and surface toolbars as one vertical stack. Place
   related actions together in the existing toolbar. Give a separate row to
   controls only when the workflow needs that space. Check desktop and narrow

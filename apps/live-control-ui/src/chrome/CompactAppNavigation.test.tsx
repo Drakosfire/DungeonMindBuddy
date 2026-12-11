@@ -106,6 +106,27 @@ describe("compact command-board navigation", () => {
     expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toBeVisible();
     expect(screen.getByRole("button", { name: "World graph: Elderwyld · Ready" })).toHaveAttribute("data-active-route", "plan");
   });
+  it("starts with only the active route label on a phone and restores focus when dismissed", async () => {
+    const matchMedia = vi.fn().mockReturnValue({ matches: true });
+    vi.stubGlobal("matchMedia", matchMedia);
+    try {
+      render(<CompactAppNavigation activeRoute="build" />);
+      expect(matchMedia).toHaveBeenCalledWith("(max-width: 600px)");
+      const compass = screen.getByRole("button", { name: "Open navigation" });
+      expect(compass).toHaveAttribute("aria-expanded", "false");
+      expect(screen.getByText("Build", { selector: ".app-nav-current" })).toBeVisible();
+      expect(screen.queryByRole("link", { name: "Build" })).not.toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Switch World: Elderwyld" })).toBeVisible();
+      compass.focus();
+      await userEvent.keyboard("{Enter}{Tab}");
+      expect(screen.getByRole("link", { name: "Home" })).toHaveFocus();
+      await userEvent.keyboard("{Escape}");
+      expect(compass).toHaveFocus();
+      expect(compass).toHaveAttribute("aria-expanded", "false");
+    } finally {
+      vi.unstubAllGlobals();
+    }
+  });
   it("scrolls only the route strip to reveal an offscreen active route", () => {
     const geometry = vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockImplementation(function (this: HTMLElement) {
       if (this.classList.contains("app-site-nav__routes")) return new DOMRect(0, 0, 180, 32);
