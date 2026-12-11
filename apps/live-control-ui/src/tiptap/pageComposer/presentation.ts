@@ -85,8 +85,15 @@ interface AdmittedBlock { node: JSONContent; byte_start: number; byte_end: numbe
 /** mdast owns structure. Raw slicing only preserves the bytes between its block starts. */
 export function admittedPresentationBlocks(markdown: string): AdmittedBlock[] {
   const split = splitLeadingYamlFrontmatter(markdown);
+  return reconstructBlocks(markdown, split, parseMarkdownAst(split.markdown));
+}
+
+function reconstructBlocks(
+  markdown: string,
+  split: ReturnType<typeof splitLeadingYamlFrontmatter>,
+  ast: ReturnType<typeof parseMarkdownAst>,
+): AdmittedBlock[] {
   const body = split.markdown;
-  const ast = parseMarkdownAst(body);
   if (!ast.children.length) return fail("add content before making a row");
   if (ast.children.some(node => !allowedSource.has(node.type))) return fail("unsupported source block");
   const whole = markdownToTiptapDoc(markdown);
@@ -187,8 +194,11 @@ export function preserveRootImageInsertion(markdown: string, editor: JSONContent
       ? [index] : []);
   if (!candidates.length) return null;
   try {
-    const original = admittedPresentationBlocks(markdown);
-    if (blocks.length !== original.length + 1) return null;
+    const split = splitLeadingYamlFrontmatter(markdown);
+    const ast = parseMarkdownAst(split.markdown);
+    // Admission reconstructs exactly one block per root child or fails.
+    if (blocks.length !== ast.children.length + 1) return null;
+    const original = reconstructBlocks(markdown, split, ast);
     const source = {type: 'doc', content: original.map(block => block.node)};
     const originalBody = tiptapJsonToSemanticMarkdown(source);
     const encoded = encoder.encode(markdown);

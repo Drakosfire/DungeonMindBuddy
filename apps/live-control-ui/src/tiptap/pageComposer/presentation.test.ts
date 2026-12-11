@@ -1,4 +1,5 @@
-import { describe, expect, it } from "vitest";
+import * as importer from "../markdown/markdownToTiptap";
+import { describe, expect, it, vi } from "vitest";
 import { createHash } from "node:crypto";
 import type { JSONContent } from "@tiptap/core";
 import { semanticMarkdownSerializationDiagnostics } from "../markdown/semanticMarkdownSafety";
@@ -11,6 +12,18 @@ function row(markdown=text): JSONContent {
   return {type:'doc',content:[{type:'pageRow',attrs:{id:'row-a',min_height:0,line_mode:'guide'},content:[{type:'pageSlot',attrs:{id:'left',width:6},content:doc.content?.slice(0,1)},{type:'pageSlot',attrs:{id:'right',width:6},content:doc.content?.slice(1)}]}]};
 }
 function payload(markdown=text):PagePresentation {return projectPresentation(row(markdown),markdown,markdownToTiptapDoc(markdown).doc).presentation!;}
+it('skips block reconstruction for text edits beside an existing root image', () => {
+  const original = 'Mill.\n\n'.repeat(2) + '![Art](dmb-media:11111111-1111-4111-8111-111111111111)';
+  const editor = markdownToTiptapDoc(original.replace('Mill.', 'Mill wheel.')).doc;
+  const parse = vi.spyOn(importer, "markdownToTiptapDoc");
+  try {
+    expect(preserveRootImageInsertion(original, editor)).toBeNull();
+    expect(parse).not.toHaveBeenCalled();
+  } finally {
+    parse.mockRestore();
+  }
+});
+
 it('keeps the exact saved bytes around a managed image insertion', () => {
   const original = 'Café roof.\r\n\r\n- Keep this\\.\r\n- Leave this list alone\\!';
   const image = '![Roof](dmb-media:11111111-1111-4111-8111-111111111111)';
