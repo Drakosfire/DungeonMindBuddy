@@ -1,0 +1,120 @@
+"""Durable intake for committed Buddy documents.
+
+Document tags belong to the exact Markdown revision. Readers must resolve the
+saved revision by ID rather than using the current editor buffer.
+"""
+
+import asyncio
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from uuid import UUID
+
+from psycopg import Connection
+from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
+
+from application_state.cli import assert_connection_at_head
+from application_state.config import load_runtime_dsn
+from application_state.unit_of_work import unit_of_work
+
+
+@dataclass(frozen=True)
+class DocumentRevisionWork:
+    work_id: int
+    world_id: str
+    source_id: UUID
+    revision_id: UUID
+    campaign_id: str | None
+    content_sha256: str
+    context_sha256: str
+    reader_version: str
+
+
+_WORK_FIELDS = """
+    work.work_id, work.world_id, work.source_id, work.revision_id,
+    work.campaign_id, work.content_sha256, work.context_sha256, work.reader_version
+"""
+_CURRENT_INPUT = """
+    input.world_id = work.world_id
+    AND input.source_id = work.source_id
+    AND input.revision_id = work.revision_id
+    AND input.context_sha256 = work.context_sha256
+    AND input.reader_version = work.reader_version
+"""
+
+
+def reconcile_document_work() -> int:
+    """Recover missing work for current saved documents on a new process."""
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn:
+        conn.execute("SET LOCAL statement_timeout = '15s'")
+        conn.execute("SET LOCAL lock_timeout = '3s'")
+        assert_connection_at_head(conn)
+        return conn.execute("SELECT ingest.schedule_document_revision(NULL)").fetchone()[0]
+
+
+async def reconcile_document_work_on_startup(stop: asyncio.Event, *, retry_seconds: float = 5) -> None:
+    """Retry unavailable App State without delaying startup or shutdown."""
+    while not stop.is_set():
+        try:
+            await asyncio.to_thread(reconcile_document_work)
+            return
+        except Exception:
+            logging.getLogger(__name__).exception("Document ingestion reconciliation failed")
+        try:
+            await asyncio.wait_for(stop.wait(), timeout=retry_seconds)
+        except TimeoutError:
+            continue
+
+
+def pending_document_work(*, limit: int = 100) -> list[DocumentRevisionWork]:
+    """Read eligible pending work without assigning process-local ownership."""
+    if not 1 <= limit <= 1000:
+        raise ValueError("limit must be between 1 and 1000")
+    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
+        assert_connection_at_head(conn)
+        cur.execute(
+            f"""SELECT {_WORK_FIELDS}
+                FROM ingest.document_revision_work work
+                JOIN ingest.current_document_ingest_input input ON {_CURRENT_INPUT}
+                WHERE work.completed_at IS NULL
+                ORDER BY work.work_id LIMIT %s""",
+            (limit,),
+        )
+        return [DocumentRevisionWork(**row) for row in cur.fetchall()]
+
+
+def complete_document_work(
+    work: DocumentRevisionWork,
+    apply: Callable[[Connection, DocumentRevisionWork], None],
+) -> bool:
+    """Apply a prepared APP-STATE result once, under the source revision lock.
+
+    The consumer may write through this transaction only. A remote publisher
+    needs its own revision gate and cannot use this callback for external writes.
+    """
+    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
+        assert_connection_at_head(conn)
+        owner = conn.execute(
+            """SELECT 1 FROM content.work_object
+               WHERE work_object_id = %s AND world_id = %s FOR UPDATE""",
+            (work.source_id, work.world_id),
+        ).fetchone()
+        if owner is None:
+            return False
+        cur.execute(
+            f"""UPDATE ingest.document_revision_work work SET completed_at = clock_timestamp()
+                FROM ingest.current_document_ingest_input input
+                WHERE {_CURRENT_INPUT}
+                AND work.work_id = %s AND work.world_id = %s AND work.source_id = %s
+                AND work.revision_id = %s AND work.context_sha256 = %s
+                AND work.reader_version = %s AND work.completed_at IS NULL
+                RETURNING {_WORK_FIELDS}""",
+            (work.work_id, work.world_id, work.source_id, work.revision_id,
+             work.context_sha256, work.reader_version),
+        )
+        matched = cur.fetchone()
+        if matched is None:
+            return False
+        apply(conn, DocumentRevisionWork(**matched))
+        return True

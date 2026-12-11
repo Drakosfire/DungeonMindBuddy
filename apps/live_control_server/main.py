@@ -557,17 +557,25 @@ async def lifespan(_application: FastAPI) -> AsyncIterator[None]:
     _application.state.build_jev_runtime_factory = prepare_default_build_runtime()
     get_hermes_graph_agent_host()
     evidence_cleanup = None
+    document_reconciliation = None
     stop_cleanup = asyncio.Event()
     if dms_http_client is not None:
         from apps.live_control_server.services.conversation_erasure import recover_conversation_erasures
 
         evidence_cleanup = asyncio.create_task(recover_conversation_erasures(stop_cleanup))
+    from application_state.config import APPLICATION_STATE_DSN_ENV
+    if os.environ.get(APPLICATION_STATE_DSN_ENV, "").strip():
+        from application_state.ingest.document_work import reconcile_document_work_on_startup
+
+        document_reconciliation = asyncio.create_task(reconcile_document_work_on_startup(stop_cleanup))
     try:
         yield
     finally:
+        stop_cleanup.set()
         if evidence_cleanup is not None:
-            stop_cleanup.set()
             await evidence_cleanup
+        if document_reconciliation is not None:
+            await document_reconciliation
         shutdown_hermes_graph_agent_host()
         _application.state.build_jev_runtime_factory = None
         if dms_http_client is not None:

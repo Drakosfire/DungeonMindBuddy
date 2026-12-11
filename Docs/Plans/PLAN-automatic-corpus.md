@@ -16,6 +16,21 @@ changes. Reuse content extraction by digest within authorized scope, keeping
 distinct citations. Prove crash recovery, repeated saves and out-of-order
 completion. Never let an older job overwrite the current revision.
 
+The authored page commit schedules work in the same App State transaction as
+the current revision change. Document context tags live in the saved Markdown
+and share that boundary. Each record keeps the owning World, document,
+immutable revision, campaign context, content digest and reader version.
+Startup reconciles missing records for current saved documents. Guest
+playground documents are excluded. Reconciliation registers work only and
+does not invoke a reader or change Graph.
+
+Consumers prepare results outside the write transaction. To apply an App
+State result, lock the document and verify the exact current work identity
+before recording completion in the same transaction. An old or completed
+job cannot apply again. Later readers can reuse authorized extraction by
+content digest while keeping citation provenance on each revision. A remote
+Graph publisher needs its own verified revision fence before publication.
+
 ### C2 — Project authored tags automatically
 
 Use [authored references](../../apps/live_control_server/services/build_authored_references.py)
