@@ -1,16 +1,15 @@
 """Names and bounded inspection; never activates or changes conversation history."""
 
+from contextlib import contextmanager
 from datetime import datetime
 from typing import Literal
 from uuid import UUID
 import unicodedata
 from psycopg.rows import dict_row
 from pydantic import BaseModel, ConfigDict, Field, field_validator
-from application_state.agent_conversation.service import (
-    AgentConversationService,
-    _ready_dsn,
-)
-from application_state.unit_of_work import unit_of_work
+from application_state.agent_conversation.service import AgentConversationService
+from application_state.cli import assert_connection_at_head
+from application_state.unit_of_work import checked_unit_of_work, unit_of_work
 from application_state.storage_observation import storage_phase
 from application_state.errors import (
     ApplicationStateIntegrityError,
@@ -82,7 +81,7 @@ def _one(conn, world, conversation):
 
 
 def get_name(world: str, conversation: UUID):
-    with unit_of_work(_ready_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         conn.row_factory = dict_row
         return _one(conn, world, conversation)
 
@@ -94,7 +93,7 @@ def list_library(
         raise ApplicationStateValidationError(
             "Invalid conversation library page selector"
         )
-    with unit_of_work(_ready_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         conn.row_factory = dict_row
         params = [world, world]
         clauses = ["c.world_id=%s"]
@@ -158,7 +157,7 @@ def list_library(
 
 
 def rename(world: str, conversation: UUID, change: NameChange, *, authorize_write=None):
-    with unit_of_work(_ready_dsn()) as conn:
+    with checked_unit_of_work() as conn:
         conn.row_factory = dict_row
         parent = conn.execute(
             "SELECT 1 FROM agent.conversation WHERE world_id=%s AND conversation_id=%s FOR KEY SHARE",
@@ -418,6 +417,16 @@ def _project_message_rows(page, world, conversation, metadata, references, linea
     return messages
 
 
+@contextmanager
+def _history_snapshot():
+    with unit_of_work() as conn:
+        # Set isolation before the first query, including schema validation.
+        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+        with storage_phase("history_schema_readiness"):
+            assert_connection_at_head(conn)
+        yield conn
+
+
 def _message_selector(limit, before_sequence):
     if not 1 <= limit <= 100 or (before_sequence is not None and before_sequence < 1):
         raise ApplicationStateValidationError("Invalid message page selector")
@@ -432,8 +441,7 @@ def read_messages(
 ):
     """Stored text grants no evidence, retry or authoring authority."""
     _message_selector(limit, before_sequence)
-    with unit_of_work(_ready_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with _history_snapshot() as conn:
         conn.row_factory = dict_row
         owner = conn.execute(
             "SELECT 1 FROM agent.conversation WHERE world_id=%s AND conversation_id=%s",
@@ -462,10 +470,7 @@ def read_active_messages(
     from application_state.errors import ApplicationStateIntegrityError
 
     _message_selector(limit, before_sequence)
-    with storage_phase("history_schema_readiness"):
-        dsn = _ready_dsn()
-    with unit_of_work(dsn) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with _history_snapshot() as conn:
         conn.row_factory = dict_row
         with storage_phase("history_active_pointer"):
             pointer, active = repo.get_active_conversation_snapshot(conn, world)
@@ -523,8 +528,7 @@ def read_turns(
     service = AgentConversationService()
     from .retry import library_contexts
 
-    with unit_of_work(_ready_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with _history_snapshot() as conn:
         turns, more = service.list_turn_page(
             world, conversation, limit=limit, before_sequence=before_sequence,
             connection=conn,
@@ -600,8 +604,7 @@ def read_saved_outcome(world: str, idempotency_key: UUID, *, expected_conversati
     """Read an exact turn by World key without a pointer requirement or dispatch."""
     from . import repository
 
-    with unit_of_work(_ready_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with _history_snapshot() as conn:
         saved = repository.get_turn_by_world_key(conn, world, idempotency_key)
         if saved is None:
             return None
@@ -620,8 +623,7 @@ def read_saved_turns(world: str, conversation: UUID, *, limit: int = 50, before_
     from . import repository
 
     _message_selector(limit, before_sequence)
-    with unit_of_work(_ready_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with _history_snapshot() as conn:
         owner = repository.get_conversation(conn, world, conversation)
         if owner is None:
             raise ApplicationStateNotFoundError("Conversation not found in this World")
@@ -646,8 +648,7 @@ def read_retry_attempts(
 
     if not 1 <= limit <= 50 or before_sequence is not None and before_sequence < 1:
         raise ApplicationStateValidationError("Invalid retry history cursor")
-    with unit_of_work(_ready_dsn()) as conn:
-        conn.execute("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY")
+    with _history_snapshot() as conn:
         anchor = repo.get_retry_history_anchor(conn, world, conversation, turn_id)
         if anchor is None:
             raise ApplicationStateNotFoundError(

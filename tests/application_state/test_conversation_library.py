@@ -12,6 +12,7 @@ from application_state.agent_conversation.types import (
 )
 from application_state.errors import (
     ApplicationStateConflictError,
+    ApplicationStateMigrationError,
     ApplicationStateNotFoundError,
 )
 from tests.application_state.test_agent_conversation_service import _provenance
@@ -401,7 +402,7 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
     assert observed == plain
     assert selects == original_selects
     assert measured["sql_select"].count == len(original_selects)
-    assert measured["connection"].count == connections == original_connections == 2
+    assert measured["connection"].count == connections == original_connections == 1
     assert measured["commit"].count == 1
     assert "sql_mutation" not in measured
     for phase in ("history_schema_readiness", "history_active_pointer", "history_message_fetch", "history_message_references",
@@ -424,6 +425,19 @@ def test_active_messages_never_select_or_decode_execution_and_keep_exact_cursor(
         for row in page["messages"]
     ]
     assert service.get_world_pointer("world-one") == pointer
+
+
+def test_library_refuses_stale_schema_before_loading_messages(application_state_dsn, monkeypatch):
+    from application_state import cli
+    from application_state.agent_conversation import repository
+
+    monkeypatch.setattr(cli, "_alembic_head", lambda: "newer-schema")
+    monkeypatch.setattr(repository, "get_active_conversation_snapshot",
+                        lambda *_: pytest.fail("read message owner before checking schema"))
+    with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
+        library.read_active_messages("world-one")
+    with pytest.raises(ApplicationStateMigrationError, match="behind Alembic head"):
+        library.list_library("world-one")
 
 
 def test_active_message_pointer_and_rows_are_one_snapshot(
