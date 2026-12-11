@@ -14,4 +14,23 @@
 }
 .app-chrome-header .surface-context-host .plan-surface-context .world-plan-context-toolbar__save { margin-left: 0; flex: 0 0 auto; }
 @media (max-width: 600px) {
+  /* Keep the phone toolbar's visual order in step with its keyboard order. */
+  .app-chrome-header .surface-context-host .plan-surface-context :is(
+    #world-plan-document-select,
+    .surface-navbar-icon--new,
+    .world-plan-context-toolbar > button,
+    .world-plan-context-toolbar__save,
+    button.workspace-trash-delete
+  ) { order: 0; }
+
+  .app-chrome-header .surface-context-host .plan-surface-context button.plan-compact-action {
+    flex: 0 0 2rem;
+    width: 2rem;
+    gap: 0;
+    padding: 0;
+  }
+
+  .app-chrome-header .surface-context-host .plan-surface-context button.plan-compact-action > span {
+    display: none;
+  }
 }

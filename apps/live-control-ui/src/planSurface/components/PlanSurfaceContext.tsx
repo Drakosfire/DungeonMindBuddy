@@ -107,7 +107,7 @@ export function WorldPlanSurfaceContext({
           </SurfaceContextStatus>
         )}
         {documentId ? (
-          <SurfaceNavbarIconButton icon="new" label="New Plan" showLabel onClick={onNewPlan} disabled={disabled} />
+          <SurfaceNavbarIconButton icon="new" label="New Plan" className="plan-compact-action" showLabel onClick={onNewPlan} disabled={disabled} />
         ) : null}
         {toolbar}
       </div>
