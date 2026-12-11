@@ -102,6 +102,13 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
       fireEvent.click(within(dialog).getByRole("button", { name: /Back to document/ }));
       expect(inspect).toHaveFocus();
       expect(pane.scrollTop).toBe(94);
+      fireEvent.click(inspect);
+      fireEvent.error(within(dialog).getByRole("img", { name: "Warehouse map" }));
+      expect(within(dialog).getByRole("alert")).toHaveTextContent("This image is unavailable.");
+      fireEvent.click(within(dialog).getByRole("button", { name: "Return to document" }));
+      expect(inspect).toHaveFocus();
+      expect(within(dialog).getByText("Saved prism.")).toBeVisible();
+      expect(pane.scrollTop).toBe(94);
       const url = window.location.href;
       fireEvent.click(within(dialog).getByText(/On this page/));
       fireEvent.click(within(dialog).getByRole("link", { name: "Inventory" }));
@@ -143,15 +150,24 @@ it.each([false, true])("reads only an unambiguous committed page without fetchin
         registry_revision: 1, target_relpath: "", target_display_path: "", file_exists: false,
         writer_ok: true, writer_confirm_token: "confirmed", warnings: [], diagnostics: [],
       });
-      vi.mocked(commitTiptapMarkdownWrite).mockResolvedValue({
+      const receipt: Awaited<ReturnType<typeof commitTiptapMarkdownWrite>> = {
         schema_version: "dmb_tiptap_markdown_write_commit_v1", document_id: record.document_id, title: record.title,
         target_relpath: "", target_display_path: "", registry_revision: 2, committed_revision: 2,
         committed_record: { ...record, revision: 2 }, normalized_content_sha256: "b".repeat(64),
         writer_ok: true, file_fingerprint: "postgres", diagnostics: [],
+      };
+      let finishSave!: () => void;
+      const pendingSave = new Promise<typeof receipt>(resolve => {
+        finishSave = () => resolve(receipt);
       });
+      vi.mocked(commitTiptapMarkdownWrite).mockReturnValueOnce(pendingSave);
       vi.mocked(getCommittedPageSnapshot).mockRejectedValueOnce(new Error("Saved page readback timed out."));
       await waitFor(() => expect(within(savedDialog).getByRole("button", { name: "Save page" })).toBeEnabled());
       fireEvent.click(within(savedDialog).getByRole("button", { name: "Save page" }));
+      await waitFor(() => expect(commitTiptapMarkdownWrite).toHaveBeenCalledOnce());
+      fireEvent.click(within(savedDialog).getByRole("button", { name: "Close reference" }));
+      expect(within(savedDialog).getByLabelText("Saved page body")).toHaveTextContent("Recovered directions.");
+      await act(async () => finishSave());
       expect(await within(savedDialog).findByRole("alert")).toHaveTextContent("Saved page readback timed out.");
       expect(commitTiptapMarkdownWrite).toHaveBeenCalledWith(expect.objectContaining({
         document_id: record.document_id, expected_revision: 1, markdown: expect.stringContaining("Recovered directions."),
