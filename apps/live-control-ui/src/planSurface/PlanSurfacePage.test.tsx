@@ -231,8 +231,9 @@ it("opens an exact hosted Plan with one snapshot read", async () => {
   expect(liveApi.getWorldOwnedPlanSnapshot).toHaveBeenCalledExactlyOnceWith(savedAgentPlanId);
 });
 
-it("reopens the exact hosted Plan on picker navigation, Back and Forward", async () => {
+it.each([true, false])("reopens the exact hosted Plan on Back and Forward (explicit World: %s)", async (explicitWorld) => {
   const first = mockSavedPlanForAgent();
+  if (!explicitWorld) window.history.replaceState({}, "", `/plan?documentId=${first.document_id}`);
   const second = { ...first, document_id: "second-hosted-plan", title: "Second hosted Plan" };
   const { records: [world] } = await liveApi.listWorldContainers();
   const firstSnapshot = await liveApi.getWorldOwnedPlanSnapshot(first.document_id);
@@ -264,6 +265,20 @@ it("reopens the exact hosted Plan on picker navigation, Back and Forward", async
     target: { value: second.document_id },
   });
   await screen.findByText("The watch arrives.");
+  if (explicitWorld) {
+    fireEvent.click(await screen.findByRole("button", { name: "Compose layout" }));
+    const insertRow = await screen.findByRole("button", { name: "Two-column row" });
+    await waitFor(() => expect(insertRow).toBeEnabled());
+    fireEvent.click(insertRow);
+    const surface = screen.getByTestId("world-owned-plan-markdown-editor");
+    const editor = (surface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+    act(() => window.history.back());
+    await screen.findByText("Save or resolve this Plan’s layout draft before opening another Plan.");
+    await waitFor(() => expect(new URLSearchParams(window.location.search).get("documentId")).toBe(second.document_id));
+    expect(surface.querySelectorAll("[data-page-row]")).toHaveLength(1);
+    expect(read).toHaveBeenCalledTimes(2);
+    act(() => { editor.commands.undo(); });
+  }
   act(() => window.history.back());
   await screen.findByText("The keeper waits beneath the black arch.");
   expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument();

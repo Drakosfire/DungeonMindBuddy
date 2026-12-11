@@ -80,7 +80,7 @@ import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWo
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
-import { useAdmittedPlanSnapshot, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
+import { requestedWorldSelection, useAdmittedPlanSnapshot, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
 import { isCanonicalUuid, CANONICAL_SHA256_RE } from "../playSurface/runbook/nativeRunbookProjection";
 import { WorldPlanSurfaceContext } from "./components/PlanSurfaceContext";
 import {
@@ -450,6 +450,7 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
   const contextRailId = useId();
   const admission = useSelectedWorldAdmission();
+  const blockedHistoryRestore = useRef(false);
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -1280,20 +1281,37 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   };
 
   useLayoutEffect(() => {
-    const restoreAdmittedPlan = () => {
-      const url = new URL(window.location.href);
-      const exactDocumentId = url.searchParams.get("documentId")?.trim();
+    const restoreAdmittedPlan = (event: PopStateEvent) => {
+      const location = window.location.pathname + window.location.search;
+      const selection = requestedWorldSelection(location);
+      const exactDocumentId = selection.documentId;
+      const sameWorld = !selection.explicit || selection.worldId === worldId;
+      const prep = appRouteFromLocationSnapshot(location) === "plan";
+      if (blockedHistoryRestore.current) {
+        blockedHistoryRestore.current = false;
+        if (prep && sameWorld && exactDocumentId === documentIdRef.current) {
+          // The rejected Back never left the current editor. Keep the app
+          // admission and its save lease in place when the URL returns.
+          event.stopImmediatePropagation();
+          return;
+        }
+      }
       // The app observes all other selector transitions. It keeps this page
       // mounted when Back returns to the exact selector it already admitted.
-      if (appRouteFromLocationSnapshot(`${url.pathname}${url.search}`) !== "plan"
-        || url.searchParams.get("world")?.trim() !== worldId
+      if (!prep || !sameWorld
         || !exactDocumentId || exactDocumentId === documentIdRef.current
         || admission.kind !== "managed" || admission.worldId !== worldId
         || admission.documentId !== exactDocumentId) return;
+      if (savingRef.current || protectLayoutRecovery()) {
+        if (savingRef.current) setError("Wait for this Plan to finish saving before going back.");
+        blockedHistoryRestore.current = true;
+        window.history.forward();
+        return;
+      }
       void openPlan(exactDocumentId, true, undefined, undefined, true);
     };
-    window.addEventListener("popstate", restoreAdmittedPlan);
-    return () => window.removeEventListener("popstate", restoreAdmittedPlan);
+    window.addEventListener("popstate", restoreAdmittedPlan, true);
+    return () => window.removeEventListener("popstate", restoreAdmittedPlan, true);
   });
 
   const resetBlankPlan = () => {
