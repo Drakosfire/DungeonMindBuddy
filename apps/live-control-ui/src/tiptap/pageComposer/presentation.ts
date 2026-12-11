@@ -100,14 +100,17 @@ export function admittedPresentationBlocks(markdown: string): AdmittedBlock[] {
     return lineStart;
   });
   starts[0] = 0;
+  // The slices partition the body, including whitespace between blocks.
+  let byteOffset = encoder.encode(split.frontmatter).length;
   const blocks = starts.map((start,i) => {
     const end = starts[i+1] ?? body.length;
     const slice = body.slice(start,end);
     const imported = markdownToTiptapDoc(slice);
     if (imported.diagnostics.some(d => d.level === "warning") || imported.doc.content?.length !== 1) return fail("block cannot be independently reconstructed");
-    const byte_start = encoder.encode(split.frontmatter + body.slice(0,start)).length;
-    const byte_end = encoder.encode(split.frontmatter + body.slice(0,end)).length;
-    return {node: imported.doc.content[0],byte_start,byte_end,sha256:presentationSha256(slice)};
+    const bytes = encoder.encode(slice);
+    const byte_start = byteOffset;
+    byteOffset += bytes.length;
+    return {node: imported.doc.content[0], byte_start, byte_end: byteOffset, sha256: presentationSha256(bytes)};
   });
   if (presentationCanonicalJson(blocks.map(b => b.node)) !== presentationCanonicalJson(whole.doc.content)) return fail("block reconstruction changed content");
   return blocks;
@@ -125,9 +128,14 @@ function object(value: unknown, keys: string[]): Record<string, unknown> {
 function array(value: unknown, max: number): unknown[] { if (!Array.isArray(value) || value.length > max) return fail("invalid presentation list"); return value; }
 function integer(value: unknown, min: number, max: number): number { if (typeof value !== "number" || !Number.isSafeInteger(value) || value < min || value > max) return fail("invalid presentation number"); return value; }
 export function hydratePresentation(markdown: string, presentation: PagePresentation | unknown): JSONContent {
+  return hydrateBlocks(markdown, presentation);
+}
+
+// Reuse blocks only inside the projection that admitted these exact bytes.
+function hydrateBlocks(markdown: string, presentation: unknown, admitted?: AdmittedBlock[]): JSONContent {
   const p = object(presentation,["schema_version","markdown_sha256","items"]);
-  const body = splitLeadingYamlFrontmatter(markdown).markdown;
-  const blocks = body === "" && p.schema_version === "dmb_page_presentation_v2" ? [] : admittedPresentationBlocks(markdown);
+  const blocks = admitted ?? (p.schema_version === "dmb_page_presentation_v2"
+    && splitLeadingYamlFrontmatter(markdown).markdown === "" ? [] : admittedPresentationBlocks(markdown));
   if (!["dmb_page_presentation_v1", "dmb_page_presentation_v2"].includes(String(p.schema_version)) || p.markdown_sha256 !== presentationSha256(markdown)) return fail("presentation belongs to different source bytes");
   const seen = new Set<string>(); let cursor = 0;
   const identity = (id: unknown) => { if (typeof id !== "string" || !identifier.test(id) || seen.has(id)) return fail("duplicate or invalid block identity"); seen.add(id); return id; };
@@ -251,7 +259,7 @@ export function projectPresentation(doc: JSONContent, originalMarkdown: string, 
       return {kind:"block",id,byte_start:binding.byte_start,byte_end:binding.byte_end,sha256:binding.sha256};
     });
     const presentation: PagePresentation = {schema_version:"dmb_page_presentation_v2",markdown_sha256:presentationSha256(markdown),items};
-    hydratePresentation(markdown,presentation);
+    hydrateBlocks(markdown, presentation, admitted);
     return {markdown,presentation};
   }
   if (retainPlainIdentities && existingPresentation == null)
@@ -287,6 +295,6 @@ export function projectPresentation(doc: JSONContent, originalMarkdown: string, 
   });
   const presentation:PagePresentation={schema_version:"dmb_page_presentation_v1",markdown_sha256:presentationSha256(markdown),items};
   // Reuse the same validation as cold hydration; malformed local wrappers never save.
-  hydratePresentation(markdown,presentation);
+  hydrateBlocks(markdown, presentation, admitted);
   return {markdown,presentation};
 }

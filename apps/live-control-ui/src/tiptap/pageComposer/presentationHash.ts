@@ -1,6 +1,6 @@
 /** Synchronous SHA-256 for exact UTF-8 source bindings (not an authentication primitive). */
-export function presentationSha256(text: string): string {
-  const bytes = new TextEncoder().encode(text);
+export function presentationSha256(input: string | Uint8Array): string {
+  const bytes = typeof input === "string" ? new TextEncoder().encode(input) : input;
   const length = Math.ceil((bytes.length + 9) / 64) * 64;
   const buffer = new Uint8Array(length);
   buffer.set(bytes); buffer[bytes.length] = 0x80;

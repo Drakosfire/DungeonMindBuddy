@@ -24,6 +24,20 @@ it('keeps the exact saved bytes around a managed image insertion', () => {
 });
 
 describe('Page presentation exact-source mapper',()=>{
+  it('counts each UTF-8 block including its original whitespace after a multibyte header', () => {
+    const header = '---\r\ntitle: Café 🌲\r\n---\r\n';
+    const parts = ['山\r\n\r\n', 'Trail 🌳\r\n\r\n', 'Cafe\u0301'];
+    const blocks = admittedPresentationBlocks(header + parts.join(''));
+    let offset = Buffer.byteLength(header);
+    expect(blocks).toHaveLength(parts.length);
+    parts.forEach((part, i) => {
+      const start = offset;
+      offset += Buffer.byteLength(part);
+      expect(blocks[i]).toMatchObject({
+        byte_start: start, byte_end: offset, sha256: createHash('sha256').update(part).digest('hex'),
+      });
+    });
+  });
   it('retains enrolled plain identities and reserves them before allocating an inserted block',()=>{
     const source='First paragraph.\n\nSecond paragraph.\n';
     const existing:PagePresentation={schema_version:'dmb_page_presentation_v1',markdown_sha256:presentationSha256(source),
