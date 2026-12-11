@@ -5983,6 +5983,7 @@ class AgentConversationService:
                     conn, turn_id, conversation_id, capture.expected_pointer_revision, placement, capture.editor_json, admit=admit,
                 )
             close_unused_locked(conn, turn)
+            repo.finish_retrieval_checkpoint(conn, turn)
             updated = repo.complete_claimed_turn(
                 conn, world_id=world_id, turn_id=turn_id, expected_revision=expected_revision,
                 expected_attempt=turn.attempt, assistant_text=completion.answer_segments[0].text,
