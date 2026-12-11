@@ -240,3 +240,62 @@ The coverage manifest regrades the captured evidence without new turns.
 
 Fresh production Build evidence, coverage for additional surfaces, and full
 source and side-effect journals remain outstanding before broader promotion.
+
+## Current local Build and Plan baseline
+
+`RA-BUILD-PLAN-LOCAL-1` is the reference for the four registered local
+cases. The serial arm of the paired run supplies its reference grades. Both
+arms ran Buddy commit `f27277c4866941aed1887c0e79d1587354dca101` using the
+checked-in [lab runner](README.md#reproduce-the-registered-local-right-action-cohort),
+a bundle built from that checkout, the same recipe and read-only Core
+inventory, and the authenticated controller and Writer smoke. Each arm
+seeded fresh App state from the same empty template. The previous serial
+Build reference and the combined candidate remain available above.
+
+| Case | Local result | Change from the combined candidate |
+| --- | --- | --- |
+| CLARIFY-1 | Fail. Buddy selected clarification and showed two questions with the no-answer fallback. Relevance and side effects remain unproven. | The matched case moved from unproven to fail because the no-answer fallback appeared in this run. |
+| CLARIFY-2 | Fail. Buddy selected clarification and showed one question with the no-answer fallback. Relevance and side effects remain unproven. | Same result and check values. |
+| PAGE-EDIT-3 | Pass. Review preserved the page, the exact target advanced once, the original acknowledgement was recovered, and stale Save was rejected. | Both matched variants were unchanged. |
+| PLAN-CARDS-1 | Fail. The exact selected replacement was staged and rendered, and the saved Plan remained intact. The proposal lacked a typed playable scene. Source exclusivity remains unproven. | Same result and check values. |
+
+Four of 96 cases were observed and graded, with one pass, three failures,
+and 92 unregistered. Both arms completed five variants and replayed to
+identical check values, including the unproven checks inside failed cases.
+
+| Measure | One worker | Two workers |
+| --- | ---: | ---: |
+| Lab wall time | 256.776 s | 155.501 s |
+| First case collected after cohort admission | 50.567 s | 49.175 s |
+| Member duration p50 | 49.911 s | 50.354 s |
+| Member duration p95, nearest rank | 51.159 s | 51.538 s |
+| Provider calls | 16 | 16 |
+| Reported tokens | 25,521 | 25,438 |
+| Reported cost | Unavailable | Unavailable |
+
+Two workers saved 101.275 seconds, or 39.4% of elapsed time, with 29.638
+seconds of overlap between two post-smoke capture windows. Member durations
+include their fixture setup, capture, and cleanup. These measurements cover
+one serial-to-parallel pair. The small token difference does not establish
+a cost improvement. All ten member App clones had distinct identities and
+passed teardown. The verified Core inventory and all 20 member before and
+after inventory digests matched. The two seed clones and the outer lab
+fixture and Core reader also passed cleanup.
+
+The signed-in Plan witness above is production evidence for a separate
+fixture. This baseline covers local Build and Plan. Production cleanup,
+fresh signed-in Build verification, and qualification of additional
+surfaces remain open.
+
+The archive is
+`buddy-full-benchmarks-1210/scratch/right-action-lab-ab-4b321cb3df`.
+Replay either arm with `right-action-coverage` and its pinned coverage
+manifest. Run `right-action-compare` on the two coverage manifests to
+inspect the matched checks.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `lab-recipe.json` | `b0ebec5847197f52fe23b761a8baf3817625d325090add1d01e68c84e7bc6edf` |
+| `paired-evidence.json` | `221cbd683323a785bb619303f27bf4a9565f5411df28ab2cf32021229747bf71` |
+| `serial/execution/coverage-manifest.json` | `3a9645e913690c6556088b28be66d43f6704983048fe4a2a5ff68efe135ce14e` |
+| `parallel/execution/coverage-manifest.json` | `373ea9b65d125148fa6be5d56057eb2b8df498efd8df2b9a566dd2ba2f503d8d` |
