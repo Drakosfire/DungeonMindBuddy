@@ -12,7 +12,7 @@ def client_for(p,monkeypatch):
     from apps.live_control_server.routes import play_runs,combat_run_encounters,combat_encounters
     app=FastAPI();app.include_router(play_runs.router);app.include_router(combat_run_encounters.router);app.include_router(combat_encounters.router)
     app.dependency_overrides[authenticate_native_graph_principal]=lambda:NativeGraphPrincipal('test-gm','gm','local_session')
-    monkeypatch.setattr(play_runs,'_verified_world',lambda world_id:world_id)
+    monkeypatch.setattr(play_runs,'_verified_play_world',lambda world_id:world_id)
     monkeypatch.setattr(combat_run_encounters,'_verified_world',lambda world_id:world_id)
     monkeypatch.setattr(combat_encounters,'_verified_world',lambda world_id:world_id)
     token = "synthetic-run-encounter-local-operator-token"
@@ -30,7 +30,7 @@ def test_versioned_create_receipt_and_old_body_refusal(scene_case,monkeypatch):
     body=result.json();assert body['state']=='applied' and body['run']['run_id']==str(run_id)
     assert body['receipt']['request']==request.model_dump(mode='json')
     assert body['manifest']['schema_version']=='dmb_play_run_reference_manifest_v2'
-    assert client.put(f'/api/live/world-play-runs/v2/{run_id}/reference-manifest?world_id=elderwyld').status_code==405
+    assert client.put(f'/api/live/world-play-runs/v2/{run_id}/opening?world_id=elderwyld').status_code==405
     assert client.get(f'/api/live/world-play-runs/v2/{run_id}/creation?world_id=elderwyld').json()==body
     old={key:value for key,value in request.model_dump(mode='json').items() if key in ('playable_artifact_id','expected_playable_revision','expected_playable_content_sha256')}
     assert client.put(f'/api/live/world-play-runs/v2/{uuid4()}?world_id=elderwyld',json=old).status_code==422

@@ -1512,7 +1512,11 @@ def test_guest_play_run_is_bound_to_session(guests, monkeypatch, tmp_path):
     reopened = first.get(path, params={"world_id": world})
     assert reopened.status_code == 200
     assert reopened.json()["progress"]["selections"]["choice:route"] == "option:fire"
-    assert first.get(f"{path}/reference-manifest", params={"world_id": world}).status_code == 200
+    opening = first.get(f"{path}/opening", params={"world_id": world})
+    assert opening.status_code == 200, opening.text
+    assert opening.json()["run"] == reopened.json()
+    assert opening.json()["manifest"]["run_id"] == run
+    assert second.get(f"{path}/opening", params={"world_id": world}).status_code == 403
     assert first.get(f"{path}/content", params={"world_id": world}).status_code == 200
     assert second.get(path, params={"world_id": other_world}).status_code in (403, 404)
     # The actual Play turn work resolver must bind the exact Run and edition

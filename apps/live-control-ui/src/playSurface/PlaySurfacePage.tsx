@@ -26,7 +26,8 @@ import {
   getWorldOwnedRunbookCommittedRevision,
   getWorldPlayRun,
   getWorldPlayActiveRun,
-  getWorldPlayRunReferenceManifest,
+  getWorldPlayRunOpening,
+  type WorldPlayRunOpening,
   getPlayActiveRun,
   getPlayRun,
   getPlayRunReferenceManifest,
@@ -695,7 +696,7 @@ function PlayRuntimePage() {
   const activeWorldWriteFenceRef = useRef<{ key: string } | null>(null);
   const settledWorldWriteIntentRef = useRef<{ key: string; status: "succeeded" | "failed" } | null>(null);
   const resumedRunRef = useRef<{
-    run: WorldPlayRunRecordV2;
+    opening: WorldPlayRunOpening;
     href: string;
     generation: number;
   } | null>(null);
@@ -705,7 +706,7 @@ function PlayRuntimePage() {
   ), []);
 
   const tourNavigation=useTourNavigationRegistry();
-  const loadExactRun = useCallback(async (runId: string, resumedRun?: WorldPlayRunRecordV2, readOnly = false) => {
+  const loadExactRun = useCallback(async (runId: string, resumedRun?: WorldPlayRunOpening, readOnly = false) => {
     const destination=selectedWorldId?tourNavigation?.claimDestination('play',selectedWorldId,runId):null;
     const route = routeIdentityRef.current;
     retryableRouteRef.current = !destination && route.runId === runId ? route : null;
@@ -729,9 +730,10 @@ function PlayRuntimePage() {
     setMutationStatus("idle");
     let contentRequest: AbortController | undefined;
     try {
-      const loaded = selectedWorldId
-        ? resumedRun ?? await getWorldPlayRun(runId, selectedWorldId)
-        : await getPlayRun(runId, { ensureNativeReady: true });
+      const opening = selectedWorldId
+        ? resumedRun ?? await getWorldPlayRunOpening(runId, selectedWorldId)
+        : null;
+      const loaded = opening ? opening.run : await getPlayRun(runId, { ensureNativeReady: true });
       trace?.mark("run record validated");
       if (loadSerialRef.current !== serial) return;
       if(canceledGuidance())return;
@@ -780,7 +782,7 @@ function PlayRuntimePage() {
       let manifest;
       try {
         manifest = selectedWorldId && loaded.schema_version === "dmb_world_play_run_record_v2"
-          ? await getWorldPlayRunReferenceManifest(loaded.run_id, selectedWorldId)
+          ? opening?.manifest
           : loaded.schema_version === "dmb_play_run_record_v1"
             ? await getPlayRunReferenceManifest(loaded.run_id)
             : null;
@@ -1108,7 +1110,8 @@ function PlayRuntimePage() {
               setLoadStatus("chooser");
               return;
             }
-            const activeRun = await getWorldPlayRun(active.run_id, selectedWorldId);
+            const opening = await getWorldPlayRunOpening(active.run_id, selectedWorldId);
+            const activeRun = opening.run;
             if (loadSerialRef.current !== serial) return;
             if (
               activeRun.schema_version !== "dmb_world_play_run_record_v2"
@@ -1120,7 +1123,7 @@ function PlayRuntimePage() {
               return;
             }
             const href = playHref({ run: activeRun.run_id });
-            resumedRunRef.current = { run: activeRun, href, generation: routeIdentityRef.current.generation + 1 };
+            resumedRunRef.current = { opening, href, generation: routeIdentityRef.current.generation + 1 };
             replaceToRun(activeRun.run_id, href);
             return;
           }
@@ -1156,9 +1159,9 @@ function PlayRuntimePage() {
     // This is a handoff across the active-pointer URL rewrite, not a cache.
     const resumedRun = resumed?.generation === routeIdentityRef.current.generation
       && resumed.href === getAppLocationSnapshot()
-      && resumed.run.world_id === selectedWorldId
-      && resumed.run.run_id === runQuery
-        ? resumed.run : undefined;
+      && resumed.opening.run.world_id === selectedWorldId
+      && resumed.opening.run.run_id === runQuery
+        ? resumed.opening : undefined;
     void loadExactRun(runQuery, resumedRun);
     return () => {
       loadSerialRef.current += 1;

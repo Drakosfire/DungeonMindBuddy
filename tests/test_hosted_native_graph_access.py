@@ -527,7 +527,7 @@ def hosted(monkeypatch, request):
             ("GET", "/api/live/world-play-runs/v2/active"): access.resolve_hosted_play_read,
             ("PUT", "/api/live/world-play-runs/v2/active"): access.resolve_hosted_play_command,
             ("GET", "/api/live/world-play-runs/v2/{run_id}"): access.resolve_hosted_play_read,
-            ("GET", "/api/live/world-play-runs/v2/{run_id}/reference-manifest"): access.resolve_hosted_play_read,
+            ("GET", "/api/live/world-play-runs/v2/{run_id}/opening"): access.resolve_hosted_play_read,
             ("GET", "/api/live/world-play-runs/v2/{run_id}/review"): access.resolve_hosted_play_read,
             ("GET", "/api/live/world-session-evidence"): access.resolve_hosted_plan_world_context,
             ("GET", "/api/live/world-session-evidence/{run_id}/revisions/{revision}"): access.resolve_hosted_play_read,
@@ -3208,7 +3208,7 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
 
 
     commit_plan(plan.document_id, V2_SOURCE_MARKDOWN + "\nA newer Plan revision.\n", expected_world_id="managed", expected_revision=record["object_revision"])
-    manifest_path = f"{base}/reference-manifest?world_id=managed"
+    manifest_path = f"{base}/opening?world_id=managed"
     content_path = f"{base}/content?world_id=managed"
     pinned_path = f"/api/live/workspace-documents/{plan.document_id}/committed-revision/{record['revision_n']}"
     for path in (manifest_path, content_path, pinned_path):
@@ -3222,7 +3222,9 @@ def test_hosted_owner_prepares_exact_saved_plan_for_play(hosted, application_sta
     assert review.headers["cache-control"] == "no-store"
     assert hosted.client.request("GET", review_path, session="other-session").status_code == 403
     assert hosted.client.request("GET", review_path + "&world_id=foreign").status_code == 403
-    manifest = hosted.client.request("GET", manifest_path).json()
+    opening = hosted.client.request("GET", manifest_path).json()
+    assert opening["run"] == opened
+    manifest = opening["manifest"]
     assert manifest["playable_content_sha256"] == body["expected_playable_content_sha256"]
     pinned = hosted.client.request("GET", pinned_path).json()
     assert pinned["markdown"] == record["markdown"]

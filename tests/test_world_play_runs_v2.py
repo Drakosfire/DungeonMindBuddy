@@ -30,20 +30,26 @@ from tests.application_state.play_runtime_helpers import (
 
 pytest_plugins = ["tests.application_state.conftest"]
 
+TEST_OPERATOR_TOKEN = "synthetic-world-play-test-operator-credential"
 WORLD_RUN_ID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
 WORLD_RUN_ID_2 = "ffffffff-ffff-4fff-8fff-ffffffffffff"
 
 
 @pytest.fixture(autouse=True)
 def current_session_admission(monkeypatch):
+    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
+    monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", TEST_OPERATOR_TOKEN)
     # These tests own APP/HTTP identity; managed World admission has separate tests.
-    monkeypatch.setattr('apps.live_control_server.routes.play_runs._verified_world', lambda world_id: world_id)
+    monkeypatch.setattr('apps.live_control_server.routes.play_runs._verified_play_world', lambda world_id: world_id)
 
 
 def gm_client(app):
     from apps.live_control_server.services.agent_graph_auth import authenticate_native_graph_principal, NativeGraphPrincipal
     app.dependency_overrides[authenticate_native_graph_principal] = lambda: NativeGraphPrincipal('test-gm', 'gm', 'local_session')
-    return TestClient(app, client=("127.0.0.1", 50000))
+    return TestClient(app, client=("127.0.0.1", 50000), headers={"Authorization": f"Bearer {TEST_OPERATOR_TOKEN}"})
 
 
 @pytest.fixture
@@ -138,11 +144,11 @@ def test_world_plan_http_run_reopens_exact_pin_after_save_and_discard(
     assert pinned_run["playable_work_revision_id"] == str(
         pinned_revision.work_revision_id
     )
-    manifest_path = f"{path}/reference-manifest"
+    manifest_path = f"{path}/opening"
     initial_manifest = client.get(manifest_path, params={"world_id": world_id})
     assert initial_manifest.status_code == 200, initial_manifest.text
     assert (
-        initial_manifest.json()["playable_content_sha256"]
+        initial_manifest.json()["manifest"]["playable_content_sha256"]
         == pinned_revision.content_sha256
     )
 
@@ -514,14 +520,6 @@ def test_live_query_world_play_context_v2_is_world_run_and_pin_bound(
     from tests.test_play_run_reference_manifest import C2S27_SHAPED_V2_MARKDOWN
     from apps.live_control_server.services.play_run_edition_structure import structure_signature
 
-    token = "synthetic-world-play-retirement-operator-credential"
-    monkeypatch.setenv("DMB_DEPLOYMENT_ENVIRONMENT", "local")
-    monkeypatch.setenv("DMB_AUTH_MODE", "local_operator")
-    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_MODE", "local_operator")
-    monkeypatch.setenv("DMB_AGENT_GRAPH_AUTH_ENVIRONMENT", "local")
-    monkeypatch.setenv("DMB_AGENT_GRAPH_LOCAL_OPERATOR_TOKEN", token)
-    world_client.headers["Authorization"] = f"Bearer {token}"
-
     world_a = create_world_container(name="Play Context Owner A")
     world_b = create_world_container(name="Play Context Owner B")
     created = world_client.post(
@@ -585,7 +583,7 @@ def test_live_query_world_play_context_v2_is_world_run_and_pin_bound(
         },
     )
     assert world_run.status_code == 200, world_run.text
-    manifest_path = f"/api/live/world-play-runs/v2/{world_run_id}/reference-manifest"
+    manifest_path = f"/api/live/world-play-runs/v2/{world_run_id}/opening"
     seal = world_client.get(manifest_path, params={"world_id": world_a.world_id})
     assert seal.status_code == 200, seal.text
     progress = world_client.put(
@@ -695,7 +693,7 @@ def test_live_query_world_play_context_v2_is_world_run_and_pin_bound(
     assert matched_string.value.status_code == 409
 
     # Stored corruption blocks World reads and Play context before inference.
-    corrupt_manifest = seal.json()
+    corrupt_manifest = seal.json()["manifest"]
     corrupt_manifest["edges"].append(dict(corrupt_manifest["edges"][0]))
     corrupt_play_run_manifest_document(
         application_state_dsn, world_run_id, corrupt_manifest
@@ -749,17 +747,24 @@ def test_world_v2_create_replay_progress_manifest_and_campaign_v1_fence(
     assert listed.json() == {
         "schema_version": "dmb_world_play_runs_list_v2",
         "records": [created],
+        "source_titles": {created["playable_artifact_id"]: "Runbook demo-world-a"},
     }
     assert client.get(
         "/api/live/world-play-runs/v2", params={"world_id": "demo-world-b"}
     ).json()["records"] == []
     assert client.get(path, params={"world_id": "demo-world-b"}).status_code == 404
 
-    manifest_url = f"{path}/reference-manifest"
-    manifest = client.get(manifest_url, params={"world_id": "demo-world-a"})
+    manifest_url = f"{path}/opening"
+    from unittest.mock import patch
+    from application_state.play import service
+
+    with patch.object(service, "get_world_play_run_aggregate", wraps=service.get_world_play_run_aggregate) as read:
+        manifest = client.get(manifest_url, params={"world_id": "demo-world-a"})
+        read.assert_called_once()
     assert manifest.status_code == 200, manifest.text
-    assert manifest.json()["run_id"] == WORLD_RUN_ID
-    assert manifest.json()["playable_revision"] == _revision.revision_n
+    assert manifest.json()["manifest"]["run_id"] == WORLD_RUN_ID
+    assert manifest.json()["run"] == created
+    assert manifest.json()["manifest"]["playable_revision"] == _revision.revision_n
     assert client.get(manifest_url, params={"world_id": "demo-world-b"}).status_code == 404
     sealed = client.put(manifest_url, params={"world_id": "demo-world-a"})
     assert sealed.status_code == 405
@@ -985,10 +990,10 @@ def test_world_run_keeps_its_exact_pin_after_source_runbook_is_discarded(
     )
     assert progressed_record["playable_content_sha256"] == pinned_revision.content_sha256
 
-    manifest_path = f"{path}/reference-manifest"
+    manifest_path = f"{path}/opening"
     fetched_manifest = client.get(manifest_path, params={"world_id": world_id})
     assert fetched_manifest.status_code == 200, fetched_manifest.text
-    manifest = fetched_manifest.json()
+    manifest = fetched_manifest.json()["manifest"]
     assert manifest["run_id"] == WORLD_RUN_ID
     assert manifest["playable_revision"] == pinned_revision.revision_n
     assert manifest["playable_content_sha256"] == pinned_revision.content_sha256
@@ -1054,8 +1059,8 @@ def test_world_rebase_is_same_owner_newer_only_and_uses_run_revision_cas(
         second_revision.work_revision_id
     )
     sealed = client.get(
-        f"{path}/reference-manifest", params={"world_id": "demo-world-a"}
-    ).json()
+        f"{path}/opening", params={"world_id": "demo-world-a"}
+    ).json()["manifest"]
     assert sealed["playable_revision"] == second_revision.revision_n
 
     progressed = client.put(
@@ -1096,7 +1101,7 @@ def test_world_rebase_is_same_owner_newer_only_and_uses_run_revision_cas(
     after = client.get(path, params={"world_id": "demo-world-a"}).json()
     assert after == before
     assert client.get(
-        f"{path}/reference-manifest", params={"world_id": "demo-world-a"}
-    ).json() == sealed
+        f"{path}/opening", params={"world_id": "demo-world-a"}
+    ).json()["manifest"] == sealed
 
 pytestmark = pytest.mark.usefixtures("application_state_dsn")

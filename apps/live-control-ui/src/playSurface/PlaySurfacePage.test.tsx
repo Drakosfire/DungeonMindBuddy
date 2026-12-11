@@ -22,7 +22,8 @@ import {
   getWorldOwnedPlanCommittedRevision,
   getWorldOwnedRunbookCommittedRevision,
   getWorldPlayRun,
-  getWorldPlayRunReferenceManifest,
+  getWorldPlayRunOpening,
+  type WorldPlayRunOpening,
   listPlayRuns,
   listWorldPlayRuns,
   getWorldOwnedPlanSnapshot,
@@ -71,7 +72,7 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   listPlayRuns: vi.fn(),
   getWorldOwnedRunbookCommittedRevision: vi.fn(),
   getWorldPlayRun: vi.fn(),
-  getWorldPlayRunReferenceManifest: vi.fn(),
+  getWorldPlayRunOpening: vi.fn(),
   listWorldPlayRuns: vi.fn(),
   getWorldOwnedPlanSnapshot: vi.fn(),
   listWorldOwnedPlans: vi.fn(),
@@ -185,13 +186,21 @@ function worldCommitted(
   };
 }
 
+const manifestFixture = vi.fn<(id: string, world: string) => Promise<WorldPlayRunOpening["manifest"]>>();
+beforeEach(() => {
+  vi.mocked(getWorldPlayRunOpening).mockImplementation(async (id, world) => ({
+    run: await getWorldPlayRun(id, world),
+    manifest: await manifestFixture(id, world),
+  }));
+});
+
 function mockReadyWorldRuns(runIds: string[] = [runId]) {
   vi.mocked(listWorldPlayRuns).mockResolvedValue({
     schema_version: "dmb_world_play_runs_list_v2",
     records: runIds.map((selectedRunId) => worldRun({ run_id: selectedRunId })),
   });
   vi.mocked(getWorldPlayRun).mockImplementation(async (selectedRunId) => worldRun({ run_id: selectedRunId }));
-  vi.mocked(getWorldPlayRunReferenceManifest).mockImplementation(async (selectedRunId) => ({
+  manifestFixture.mockImplementation(async (selectedRunId) => ({
     schema_version: "dmb_play_run_reference_manifest_v2",
     run_id: selectedRunId,
     playable_artifact_id: artifactId,
@@ -359,7 +368,7 @@ describe("Play selected-World admission", () => {
   it.each(["<!-- dmb-playable-element:v1 kind=scene id=scene:gate -->\n## Gate\n\n<!-- dmb-playable-element:v1 kind=beat id=beat:approach -->\n### Approach\nLegacy scene.\n", "# Unmarked old source\n"])("rejects v1 manifest before publishing content, active-pointer, rebase, progress or Agent publication (%#)", async markdown => {
     vi.mocked(getWorldPlayRun).mockResolvedValue(worldRun());
     vi.mocked(getWorldOwnedRunbookCommittedRevision).mockResolvedValue(worldCommitted({ markdown }));
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v1", run_id: runId, playable_artifact_id: artifactId,
       playable_revision: 1, playable_content_sha256: shaA, sealed_at: "2026-09-30T00:00:00Z",
       elements: [{ kind: "scene", element_id: "scene:gate" }, { kind: "beat", element_id: "beat:approach", scene_id: "scene:gate" }],
@@ -504,7 +513,7 @@ describe("Play selected-World admission", () => {
       records: [worldRun()],
     });
     vi.mocked(getWorldPlayRun).mockResolvedValue(worldRun());
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v2",
       run_id: runId,
       playable_artifact_id: artifactId,
@@ -532,7 +541,7 @@ describe("Play selected-World admission", () => {
     expect(getWorldPlayRun).toHaveBeenCalledWith(runId, "world-b");
     expect(listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith("world-b", { artifactId, signal: expect.any(AbortSignal) });
     expect(listPlayRuns).not.toHaveBeenCalled();
-    expect(getWorldPlayRunReferenceManifest).toHaveBeenCalledWith(runId, "world-b");
+    expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b", 1, shaA);
     expect(getWorldOwnedRunbookCommittedRevision).toHaveBeenCalledWith(artifactId, "world-b");
     expect(getPlayRun).not.toHaveBeenCalled();
@@ -545,7 +554,7 @@ describe("Play selected-World admission", () => {
     window.history.replaceState({}, "", "/play?world=world-b");
     vi.mocked(getWorldPlayActiveRun).mockResolvedValue(worldActiveRun());
     vi.mocked(getWorldPlayRun).mockResolvedValue(worldRun());
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v2",
       run_id: runId,
       playable_artifact_id: artifactId,
@@ -563,6 +572,7 @@ describe("Play selected-World admission", () => {
     expect(await screen.findByTestId("play-surface-ready")).toBeInTheDocument();
     expect(await screen.findByRole("heading", { name: "Gate" })).toBeInTheDocument();
     expect(getWorldPlayActiveRun).toHaveBeenCalledExactlyOnceWith("world-b");
+    expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
     expect(getWorldPlayRun).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
     expect(window.location.search).toBe(`?world=world-b&run=${runId}&mode=run`);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
@@ -708,7 +718,7 @@ describe("Play selected-World admission", () => {
       target_relpath: null,
     };
     vi.mocked(getWorldPlayRun).mockResolvedValue(planRun);
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v2",
       run_id: runId,
       playable_artifact_id: artifactId,
@@ -822,7 +832,7 @@ describe("Play selected-World admission", () => {
 
     await waitFor(() => expect(getWorldPlayRun).toHaveBeenCalledWith(runId, "world-b"));
     expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
-    expect(getWorldPlayRunReferenceManifest).not.toHaveBeenCalled();
+    expect(getWorldPlayRunContent).not.toHaveBeenCalled();
     expect(getWorldOwnedRunbookCommittedRevision).not.toHaveBeenCalled();
     expect(getPlayRun).not.toHaveBeenCalled();
   });
@@ -837,7 +847,7 @@ describe("Play selected-World admission", () => {
       markdown: "# New Gate\n",
     });
     vi.mocked(getWorldPlayRun).mockResolvedValue(worldRun());
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v2",
       run_id: runId,
       playable_artifact_id: artifactId,
@@ -881,7 +891,7 @@ describe("Play selected-World admission", () => {
     });
     const pendingRebase = deferred<WorldPlayRunRecordV2>();
     vi.mocked(getWorldPlayRun).mockResolvedValueOnce(worldRun());
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v2",
       run_id: runId,
       playable_artifact_id: artifactId,
@@ -946,7 +956,7 @@ describe("Play selected-World admission", () => {
     vi.mocked(getWorldPlayRun)
       .mockResolvedValueOnce(worldRun())
       .mockReturnValueOnce(pendingReconciliation.promise);
-    vi.mocked(getWorldPlayRunReferenceManifest).mockResolvedValue({
+    manifestFixture.mockResolvedValue({
       schema_version: "dmb_play_run_reference_manifest_v2",
       run_id: runId,
       playable_artifact_id: artifactId,
@@ -1025,7 +1035,7 @@ function effectiveFixture(world = "world-b", id = runId) {
 }
 function mockEffectiveFixture() {
   vi.mocked(getWorldPlayRun).mockImplementation(async (id, world) => effectiveFixture(world, id).run);
-  vi.mocked(getWorldPlayRunReferenceManifest).mockImplementation(async (id, world) => effectiveFixture(world, id).manifest);
+  manifestFixture.mockImplementation(async (id, world) => effectiveFixture(world, id).manifest);
   vi.mocked(getWorldOwnedPlanCommittedRevision).mockImplementation(async () => effectiveFixture(selectedWorldHarness.worldId).committed);
   vi.mocked(getWorldPlayRunContent).mockImplementation(async (id, world) => effectiveFixture(world, id).content);
 }
@@ -1039,25 +1049,25 @@ describe("World session-copy projection", () => {
     window.history.replaceState({}, "", `/play?world=world-b&run=${runId}`);
     mockEffectiveFixture();
   });
-  it("starts the pinned revision and effective content reads while the World Run manifest is pending", async () => {
+  it("starts the pinned revision and effective content reads together after one opening read", async () => {
     const data = effectiveFixture();
-    const manifest = deferred<typeof data.manifest>();
-    vi.mocked(getWorldPlayRunReferenceManifest).mockReturnValueOnce(manifest.promise);
+    const revision = deferred<typeof data.committed>();
+    vi.mocked(getWorldOwnedPlanCommittedRevision).mockReturnValueOnce(revision.promise);
 
     render(<PlaySurfacePage />);
     await waitFor(() => expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId, 1));
-    expect(getWorldPlayRunReferenceManifest).toHaveBeenCalledWith(runId, "world-b");
+    expect(getWorldPlayRunOpening).toHaveBeenCalledExactlyOnceWith(runId, "world-b");
     expect(getWorldPlayRunContent).toHaveBeenCalledExactlyOnceWith(runId, "world-b", expect.any(AbortSignal));
     expect(screen.queryByText("Session prose.")).not.toBeInTheDocument();
 
-    await act(async () => { manifest.resolve(data.manifest); });
+    await act(async () => { revision.resolve(data.committed); });
     expect(await screen.findByText("Session prose.")).toBeInTheDocument();
   });
-  it("aborts pending effective content on navigation even while the manifest is held", async () => {
+  it("aborts pending effective content on navigation while the pinned revision is pending", async () => {
     const data = effectiveFixture();
-    const manifest = deferred<typeof data.manifest>();
+    const revision = deferred<typeof data.committed>();
     const content = deferred<PlayRunContent>();
-    vi.mocked(getWorldPlayRunReferenceManifest).mockReturnValueOnce(manifest.promise);
+    vi.mocked(getWorldOwnedPlanCommittedRevision).mockReturnValueOnce(revision.promise);
     vi.mocked(getWorldPlayRunContent).mockReturnValueOnce(content.promise);
 
     render(<PlaySurfacePage />);
@@ -1073,7 +1083,7 @@ describe("World session-copy projection", () => {
     expect(signal?.aborted).toBe(true);
 
     await act(async () => {
-      manifest.resolve(data.manifest);
+      revision.resolve(data.committed);
       content.resolve(data.content);
     });
     expect(screen.queryByTestId("play-surface-ready")).not.toBeInTheDocument();
@@ -1087,6 +1097,7 @@ describe("World session-copy projection", () => {
       transferSize: 195, encodedBodySize: 95, decodedBodySize: 400,
     };
     const resources = vi.spyOn(performance, "getEntriesByType").mockReturnValue([
+      { ...resource, name: `${location.origin}/api/live/world-play-runs/v2/${runId}/opening?world_id=world-b` },
       { ...resource, name: `${location.origin}/api/live/workspace-documents/${artifactId}/committed-revision/1` },
       { ...resource, name: `${location.origin}/api/live/world-play-runs/v2/${runId}/content?world_id=world-b` },
       { ...resource, name: `${location.origin}/api/live/world-play-runs/v2/another-run/content` },
@@ -1106,6 +1117,7 @@ describe("World session-copy projection", () => {
       ]));
       expect(points.slice(4)).toEqual(["effective deck checked", "admission ready", "first card frame opportunity"]);
       expect(timing.requests).toEqual([
+        expect.objectContaining({ kind: "run and manifest", transferBytes: 195 }),
         expect.objectContaining({ kind: "pinned Plan revision", transferBytes: 195, decodedBodyBytes: 400 }),
         expect.objectContaining({ kind: "effective content", encodedBodyBytes: 95 }),
       ]);
@@ -1144,17 +1156,12 @@ describe("World session-copy projection", () => {
     expect(getWorldPlayRunContent).toHaveBeenCalledTimes(2);
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
   });
-  it("reports the manifest failure when all overlapping reads fail", async () => {
-    vi.mocked(getWorldPlayRunReferenceManifest).mockRejectedValueOnce(new LiveApiError("Missing manifest", 404));
-    vi.mocked(getWorldOwnedPlanCommittedRevision).mockRejectedValueOnce(new LiveApiError("Revision conflict", 409));
-
-    vi.mocked(getWorldPlayRunContent).mockRejectedValueOnce(new LiveApiError("Edition conflict", 409));
-
+  it("blocks an invalid opening before loading content or selecting the Run", async () => {
+    vi.mocked(getWorldPlayRunOpening).mockRejectedValueOnce(new TypeError("World Play Run manifest does not match the requested Run."));
     render(<PlaySurfacePage />);
-    expect(await screen.findByText(/sealed Playable reference manifest is missing/)).toBeInTheDocument();
-    expect(screen.queryByRole("button", { name: "Retry exact Run" })).not.toBeInTheDocument();
-    expect(getWorldOwnedPlanCommittedRevision).toHaveBeenCalledWith(artifactId, 1);
-    expect(vi.mocked(getWorldPlayRunContent).mock.calls[0][2]?.aborted).toBe(true);
+    expect(await screen.findByText(/manifest does not match the requested Run/)).toBeInTheDocument();
+    expect(getWorldPlayRunContent).not.toHaveBeenCalled();
+    expect(getWorldOwnedPlanCommittedRevision).not.toHaveBeenCalled();
     expect(putWorldPlayActiveRun).not.toHaveBeenCalled();
   });
   it.each(["Plan", "Scene"] as const)("saves %s context in the active Run and shows it after reopening", async scope => {

@@ -7,7 +7,7 @@ import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Literal
+from typing import TYPE_CHECKING, Literal
 
 from pydantic import (
     BaseModel,
@@ -16,6 +16,9 @@ from pydantic import (
     field_validator,
     model_serializer,
 )
+
+if TYPE_CHECKING:
+    from application_state.play.types import WorldPlayRunAggregate
 
 PLAY_RUN_RECORD_SCHEMA = "dmb_play_run_record_v1"
 PLAY_RUNS_LIST_SCHEMA = "dmb_play_runs_list_v1"
@@ -841,19 +844,22 @@ def list_play_runs(
     return [_record_from_play_run(aggregate.run) for aggregate in aggregates]
 
 
-def get_world_play_run(*, world_id: str, run_id: str) -> WorldPlayRunRecord:
+def read_world_play_run_aggregate(*, world_id: str, run_id: str) -> WorldPlayRunAggregate:
     from application_state.errors import ApplicationStateError
     from application_state.play.service import get_world_play_run_aggregate
 
     canonical_run_id = _validate_run_id(run_id)
     canonical_world_id = _validate_world_id(world_id)
     try:
-        aggregate = get_world_play_run_aggregate(
+        return get_world_play_run_aggregate(
             canonical_run_id, world_id=canonical_world_id
         )
     except ApplicationStateError as exc:
         raise _map_application_state(exc) from exc
-    return _world_record_from_aggregate(aggregate)
+
+
+def get_world_play_run(*, world_id: str, run_id: str) -> WorldPlayRunRecord:
+    return _world_record_from_aggregate(read_world_play_run_aggregate(world_id=world_id, run_id=run_id))
 
 
 def list_world_play_runs(
