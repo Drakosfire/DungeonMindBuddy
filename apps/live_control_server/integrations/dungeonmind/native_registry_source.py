@@ -22,11 +22,14 @@ from apps.live_control_server import config
 from apps.live_control_server.services.managed_world_graph_projection import resolve_managed_world_binding
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL, resolve_dungeonbuddy_descriptors
 
+from .native_document_support import project_current_document_sources
+
 
 def repository(*, verification_cache=None):
     return PostgresNativeSourceEvidenceRepository(
         PostgresDatabase(config.world_graph_authority_database_url()),
         verification_cache=verification_cache,
+        source_read_projection=project_current_document_sources,
     )
 
 
@@ -102,7 +105,11 @@ def read_repository(*, verification_cache=None, measure=None):
     options = conninfo_to_dict(dsn).get("options", "")
     read_dsn = make_conninfo(dsn, options=(options + " -c default_transaction_read_only=on").strip())
     database = PostgresDatabase(read_dsn) if measure is None else _TimedReadDatabase(read_dsn, measure)
-    return PostgresNativeSourceEvidenceRepository(database, verification_cache=verification_cache)
+    return PostgresNativeSourceEvidenceRepository(
+        database,
+        verification_cache=verification_cache,
+        source_read_projection=project_current_document_sources,
+    )
 
 
 def _timed(method, name, measure):

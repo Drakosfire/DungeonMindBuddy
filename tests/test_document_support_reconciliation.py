@@ -1,6 +1,38 @@
 import pytest
 
 
+def test_current_document_support_restricts_only_registered_sources(monkeypatch):
+    from uuid import UUID
+
+    from dungeonmind.contracts.vnext.common import LabelsAllVisibility
+    from dungeonmind.contracts.vnext.native_source import NativeTextSourceOriginV1
+    from graph_memory.vnext.domain_runtime import GM_LABEL
+    from apps.live_control_server.integrations.dungeonmind import native_document_support as support
+
+    internal, public, gone = (UUID(int=number) for number in range(1, 4))
+
+    def current(world, ids):
+        assert world == "world:test"
+        assert ids == {internal, public, gone}
+        return {(internal, "current"): "internal", (public, "current"): "player_safe"}
+
+    monkeypatch.setattr(support, "current_document_support_visibility", current)
+
+    def origin(document, namespace=support.ORIGIN_NAMESPACE):
+        return NativeTextSourceOriginV1(
+            namespace=namespace, object_id=str(document), revision_id="registry-revision:1",
+        )
+
+    assert support.document_support_restrictions("world:test", (
+        (origin(internal), "current"),
+        (origin(internal), "old"),
+        (origin(public), "current"),
+        (origin(gone), "current"),
+        (origin("invalid"), "current"),
+        (origin(UUID(int=4), "unrelated"), "current"),
+    )) == (LabelsAllVisibility(labels=[GM_LABEL]), False, None, False, False, None)
+
+
 @pytest.mark.parametrize(
     ("status", "visibility", "expected"),
     [
