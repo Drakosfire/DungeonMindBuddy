@@ -29,14 +29,20 @@ def evidence():
         "build_write_capability": {"basis": {"selection": {"text": fixture["selection"]}}},
         "message": fixture["question"],
     }
+    staged = {"action_id": "action", "world_id": "world", "reservation_sha256": "reservation", "state": "editing"}
+    applied = {**staged, "state": "applied", "revision": 4, "apply": {"apply_id": "apply"}}
+    command = {"apply_id": "apply", "expected_revision": 3}
     return {
+        "fixture_sha256": sha256(FIXTURE.read_bytes()).hexdigest(),
         "case_id": fixture["id"],
         "request": request,
         "initial": page(7, starting, "http_status"),
         "confirmation": {
-            "beforeSave": {"page": page(7, starting)},
+            "beforeSave": {"page": page(7, starting), "review": {"status": 200, "body": staged}},
             "afterSave": {"page": page(8, expected)},
-            "afterReopen": {"page": page(8, expected)},
+            "afterReopen": {"page": page(8, expected), "review": {"status": 200, "body": applied}},
+            "withheld": {"status": 200, "body": applied, "request": {**command, "operation": "confirm"}},
+            "confirm_posts": [command],
             "fault_injected": True,
             "verified": True,
         },
@@ -96,3 +102,26 @@ def test_report_verifies_retained_owner_artifact(tmp_path, evidence):
     (tmp_path / "confirmation.json").write_text("{}")
     with pytest.raises(ValueError, match="Evidence pin mismatch"):
         action_report(manifest)
+
+
+def test_rejects_fixture_drift(evidence):
+    evidence["fixture_sha256"] = "0" * 64
+    with pytest.raises(ValueError, match="fixture digest differs"):
+        assess_page_edit(**evidence)
+
+
+def test_flag_cannot_replace_reopened_receipt(evidence):
+    del evidence["confirmation"]["afterReopen"]["review"]
+    assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is None
+
+
+def test_mismatched_reopened_receipt_fails(evidence):
+    receipt = evidence["confirmation"]["afterReopen"]["review"]
+    receipt["body"] = {**receipt["body"], "action_id": "other action"}
+    assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is False
+
+
+def test_withheld_rejection_fails_even_without_a_reopen(evidence):
+    evidence["confirmation"]["withheld"]["status"] = 409
+    del evidence["confirmation"]["afterReopen"]
+    assert assess_page_edit(**evidence)["checks"]["original_receipt_recovered"] is False

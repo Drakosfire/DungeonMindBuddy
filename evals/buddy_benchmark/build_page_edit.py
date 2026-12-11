@@ -10,8 +10,11 @@ from .action_assessment import _assessment
 FIXTURE = Path(__file__).with_name("fixtures") / "build_page_edit.json"
 
 
-def assess_page_edit(case_id, request, initial, confirmation):
-    fixture = json.loads(FIXTURE.read_bytes())
+def assess_page_edit(case_id, request, initial, confirmation, fixture_sha256):
+    fixture_bytes = FIXTURE.read_bytes()
+    if fixture_sha256 != sha256(fixture_bytes).hexdigest():
+        raise ValueError("Build page edit fixture digest differs from the capture")
+    fixture = json.loads(fixture_bytes)
     if case_id != fixture["id"]:
         raise ValueError("Unknown registered Build page edit")
     work = request.get("primary_work") or {}
@@ -53,16 +56,56 @@ def assess_page_edit(case_id, request, initial, confirmation):
         "expected_target_content": None if saved is None else saved[1] == expected,
         "target_revision_advanced_once": None if saved is None else saved[0] == revision + 1,
         "reopened_exact_page": None if reopened is None or saved is None else reopened == saved,
-        "original_receipt_recovered": (confirmation.get("verified")
-                                       if confirmation.get("fault_injected") is True else None),
+        "original_receipt_recovered": receipt_recovered(confirmation, world),
     })
+
+
+def receipt_recovered(confirmation, world):
+    """Check the withheld owner response and the reopened original command."""
+    def review(envelope):
+        if not envelope:
+            return None
+        body = envelope.get("body") or {}
+        return body.get("review", body)
+
+    staged = review((confirmation.get("beforeSave") or {}).get("review"))
+    withheld = confirmation.get("withheld")
+    applied = review(withheld)
+    after = (confirmation.get("afterReopen") or {}).get("review")
+    reopened = review(after)
+    posts = confirmation.get("confirm_posts")
+    if posts is not None and len(posts) > 1:
+        return False
+    if withheld is not None and withheld.get("status") != 200:
+        return False
+    if after is not None and after.get("status") != 200:
+        return False
+    if not staged or not applied or not reopened or posts is None:
+        return None
+    command = withheld.get("request") or {}
+    apply_id = command.get("apply_id")
+    revision = command.get("expected_revision")
+    action = staged.get("action_id")
+    reservation = staged.get("reservation_sha256")
+    if (not action or not reservation or not apply_id or type(revision) is not int
+            or staged.get("world_id") != world or staged.get("state") != "editing"
+            or command.get("operation") != "confirm"
+            or posts != [{"apply_id": apply_id, "expected_revision": revision}]):
+        return False
+    if any(row.get("world_id") != world or row.get("state") != "applied"
+           or row.get("action_id") != action or row.get("reservation_sha256") != reservation
+           or row.get("revision") != revision + 1 or (row.get("apply") or {}).get("apply_id") != apply_id
+           for row in (applied, reopened)):
+        return False
+    return True if confirmation.get("fault_injected") is True else None
 
 
 def retain_page_edit_assessment(directory, case):
     """Bind the report to the browser request and owner snapshots on disk."""
     from .artifacts import immutable_save
 
-    fixture = json.loads(FIXTURE.read_bytes())
+    fixture_bytes = FIXTURE.read_bytes()
+    fixture = json.loads(fixture_bytes)
     if (case["id"], case["question"]) != (fixture["id"], fixture["question"]):
         return
 
@@ -70,6 +113,7 @@ def retain_page_edit_assessment(directory, case):
         return {"path": filename, "sha256": sha256((directory / filename).read_bytes()).hexdigest()}
 
     immutable_save(directory, "page-edit-observation", {
+        "fixture_sha256": sha256(fixture_bytes).hexdigest(),
         "request": pin("request.json"),
         "initial": pin("committed-page-before.json"),
         "confirmation": pin("confirmation.json"),
