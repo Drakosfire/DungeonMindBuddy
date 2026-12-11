@@ -115,7 +115,7 @@ function playRunQuery(search: string): string | null {
 
 function playPlanQuery(search: string): string | null {
   const params = new URLSearchParams(search);
-  return params.has("run") ? null : params.get("plan");
+  return params.has("run") ? null : params.get("plan") || null;
 }
 
 function playPlanRevisionPin(search: string): {
@@ -485,7 +485,7 @@ function PlayChooser({
       setRecords([]);
       try {
         const listed = selectedWorldId
-          ? await listWorldPlayRuns(selectedWorldId, controller.signal)
+          ? await listWorldPlayRuns(selectedWorldId, { artifactId: requestedPlanId, signal: controller.signal })
           : await listPlayRuns({}, controller.signal);
         if (cancelled) return;
         if ("source_titles" in listed) setTitles(listed.source_titles ?? {});
@@ -513,9 +513,9 @@ function PlayChooser({
       cancelled = true;
       controller.abort();
     };
-  }, [selectedWorldId, trashInventoryVersion]);
+  }, [selectedWorldId, requestedPlanId, trashInventoryVersion]);
 
-  const ordered = [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
+  const ordered = selectedWorldId || initialPlanId ? [] : [...records].sort((a, b) => b.updated_at.localeCompare(a.updated_at));
   const recommended = recoveryRunId
     ? records.find(record => record.run_id === recoveryRunId && record.playable_artifact_id === initialPlanId)
     : initialPlanId ? latestAdventureRun(records, initialPlanId)

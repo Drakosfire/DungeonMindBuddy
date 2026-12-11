@@ -702,7 +702,7 @@ describe("StartRunPanel", () => {
       }} />);
 
     await waitFor(() => expect(onStarted).toHaveBeenCalledExactlyOnceWith(existing.run_id));
-    expect(liveApi.listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith(WORLD_ID);
+    expect(liveApi.listWorldPlayRuns).toHaveBeenCalledExactlyOnceWith(WORLD_ID, { artifactId: DOC_A });
     expect(liveApi.putWorldPlayRun).not.toHaveBeenCalled();
     expect(localStorage.getItem(`dmb.session.creation:${WORLD_ID}`)).toBeNull();
   });
