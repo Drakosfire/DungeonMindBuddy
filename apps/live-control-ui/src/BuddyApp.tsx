@@ -255,7 +255,7 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
   if (route === "index") return <IsolatedEntry>{auth.status === "authenticated"
     ? <DocumentReferenceProvider worldName={selectedWorld.kind === "managed" ? selectedWorld.name : undefined} worldId={selectedWorld.kind === "managed" ? selectedWorld.worldId : null}
       sourceIdentity={auth.subject ?? ""} toolbar={toolbar} editorAccount={auth.subject}>
-      <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} />
+      <SignedInHome createWorld={locationSnapshot === CREATE_WORLD_HOME} requestedWorldId={routeParams.get("world")?.trim() ?? null} />
     </DocumentReferenceProvider> : <BuddyLandingPage />}</IsolatedEntry>;
   if (hostedLiveControl) return <IsolatedEntry>
     <AppChrome activeRoute="surface">

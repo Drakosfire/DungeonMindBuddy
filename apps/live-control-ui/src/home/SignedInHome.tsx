@@ -8,13 +8,17 @@ import { readHomeContinuation } from "./homeContinuation";
 import woodlandInn from "./woodland-inn.webp";
 import "./SignedInHome.css";
 
-export function SignedInHome({ createWorld }: { createWorld: boolean }) {
+export function SignedInHome({ createWorld, requestedWorldId }: { createWorld: boolean; requestedWorldId: string | null }) {
   const auth = useHostedAuthStatus();
   const world = useSelectedWorld();
   const remembered = auth.subject ? readHomeContinuation(auth.subject) : null;
-  const continuation = remembered ?? (world.kind === "managed"
-    ? { worldName: world.name, href: worldScopedSurfaceHref("/build", world.worldId) }
-    : null);
+  const continuation = requestedWorldId === null ? remembered
+    : world.kind === "managed" && world.worldId === requestedWorldId
+      ? {
+        worldName: world.name,
+        href: remembered?.worldId === world.worldId ? remembered.href : worldScopedSurfaceHref("/build", world.worldId),
+      }
+      : null;
 
   return <AppChrome activeRoute="index">
     <main className="signed-in-home" aria-labelledby="signed-in-home-title">

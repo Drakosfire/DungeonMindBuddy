@@ -7,7 +7,7 @@ it("remembers the exact Adventure separately for each signed-in account", () => 
   const href = homeDestination("/adventure?world=elderwyld&mode=run&run=run-a&card=scene%3Agate", "elderwyld");
   expect(href).toBe("/adventure?world=elderwyld&mode=run&run=run-a&card=scene%3Agate");
   rememberHomeContinuation("owner-a", "Elderwyld", href!);
-  expect(readHomeContinuation("owner-a")).toEqual({ worldName: "Elderwyld", href });
+  expect(readHomeContinuation("owner-a")).toEqual({ worldId: "elderwyld", worldName: "Elderwyld", href });
   expect(readHomeContinuation("owner-b")).toBeNull();
 });
 

@@ -784,6 +784,25 @@ describe("canonical local guest entry", () => {
     expect(window.location.pathname + window.location.search).toBe("/build?world=world-a");
   });
 
+  it("scopes Continue to the selected Home World and restores its saved destination on Back", async () => {
+    window.history.replaceState({}, "", "/?world=world-a");
+    const storageKey = "buddy:home-continuation:owner-a";
+    const remembered = JSON.stringify({ worldName: "World A", href: "/graph?world=world-a" });
+    localStorage.setItem(storageKey, remembered);
+    vi.stubGlobal("fetch", managedServerFetch({ authStatus: "authenticated" }));
+    const user = userEvent.setup();
+    render(<App />);
+
+    expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/graph?world=world-a");
+    await user.click(screen.getByRole("button", { name: "Switch World: World A" }));
+    await user.click(await screen.findByRole("button", { name: "World B", exact: true }));
+    expect(await screen.findByRole("link", { name: "Continue World B" })).toHaveAttribute("href", "/build?world=world-b");
+    expect(screen.queryByRole("link", { name: "Continue World A" })).not.toBeInTheDocument();
+    expect(localStorage.getItem(storageKey)).toBe(remembered);
+    act(() => window.history.back());
+    expect(await screen.findByRole("link", { name: "Continue World A" })).toHaveAttribute("href", "/graph?world=world-a");
+  });
+
   it("keeps Continue on the previous workspace after a denied same-World document", async () => {
     vi.stubEnv("PROD", true);
     window.history.replaceState({}, "", "/build?world=world-a");
