@@ -138,3 +138,21 @@ A direct keyboard World switch from the active Run opened Buddy Cloud Pilot’s 
 | Navigation to card frame, median | 2.67 | 2.56 |
 
 All samples used the same current card, including 390 × 844 with no horizontal overflow. The small, variable browser series supports removing the standalone serial wait. It does not establish a stable whole-navigation latency delta. Focused tests held the manifest pending, checked error precedence and canceled the content read immediately on navigation without publishing stale state.
+
+### Production Graph server attribution
+
+[Graph server timing](https://github.com/Drakosfire/DungeonMindBuddy/pull/6448) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48697375855). Use the existing `graphTiming=warm` or `graphTiming=deferred` diagnostic. Four signed-in Elderwyld requests covered two direct desktop starts, Build → Graph warming, and a direct 390 × 620 start. The same overview rendered on the phone without horizontal overflow. The handler took 1.56–2.37 s out of 1.89–2.72 s from browser request start to response headers.
+
+| Server route stage | Elapsed |
+| --- | ---: |
+| Initial route access and binding | 76–101 ms |
+| Read binding and head | 29–89 ms |
+| Core context read and admission | 905–1,113 ms |
+| List admitted entities | 337–699 ms |
+| Binding check before projection | 15–22 ms |
+| Final Graph projection | 89–117 ms |
+| Response access and binding checks | 105–226 ms |
+
+Browser response body receipt and decoding took 259–261 ms, snapshot validation took 4–7 ms, and validation to the first overview frame opportunity took 341–388 ms. The handler total begins after middleware and dependency authentication and ends before framework serialization. The gap to browser headers includes those boundaries and transport, so it does not isolate network time.
+
+Keep current warming and prioritize the Core context and entity listing path. The final projection is a smaller part of the observed server cost. Test any reuse of Core verification evidence against changed and corrupt data before relaxing repeated work or replacing this request with a snapshot cache.
