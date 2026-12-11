@@ -87,6 +87,19 @@ Three post-deploy reloads showed the saved option after 0.90, 1.70 and 5.15 s. T
 
 Opening Graph from Combat started one projection request. Its body decoded 2.97 s after dispatch. Returning to Combat in the same World exposed the saved picker option in an 848 ms snapshot without another projection request. Build and Run retain Graph warming. At 297 CSS px the populated encounter showed Edge Meat Mind at 207/207 HP with no horizontal overflow. Switching to Sizzek World excluded Old Bath House after the picker settled, and browser Back restored it.
 
+### Production saved Statblock request attribution
+
+Opened Sewer Meat Creature through Build's saved Statblocks picker, then measured the same exact revision on the standalone Statblock route with the shipped surface timing diagnostic. Both signed-in observations reached the matching heading and the Open creature review button.
+
+| CSS width | Ready observed | Completed resources | Resource transfer | Exact revision request |
+| --- | ---: | ---: | ---: | ---: |
+| 1280 px | 1,981 ms | 41 | 777,745 B | 1,477 ms / 48,524 B |
+| 390 px | 1,906 ms | 40 | 49,460 B | 1,426 ms / 48,524 B |
+
+The exact revision response finished 20–45 ms before the ready snapshot. This interval includes response handling, rendering and browser observation overhead. Source inspection confirms that the native reader starts after the selected World resolves and that the creature-draft review uses a separate user-triggered read. The desktop snapshot also captured a 728,285 B Graph projection that started 3 ms after the revision request. The phone snapshot ended before a Graph projection was recorded. These are two observations of a different creature from the prior Bath House Meatling series.
+
+Keep the existing renderer. Prioritize removing speculative Graph work from standalone Statblock entry, then measure the exact read's server stages if the route remains slow. Compare a complete idle window before and after any warming change and verify the ordinary Graph transition from Statblock.
+
 ### Production saved Statblock recovery
 
 [Saved Statblock recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/6420) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48690508779/attempts/2). At 390 × 620 the incomplete Elderwyld link offered Open Combat Tracker above the fold at y=447 with no horizontal overflow. Enter opened the same World's Combat picker with the saved options, and Back restored the incomplete link and its recovery action.
