@@ -28,11 +28,13 @@ def prepare_automatic_candidate(repository, context, candidate, operations, supp
     if candidate.state != "deferred":
         raise ValueError("Only an unpublished candidate can be prepared")
     space = context["space_id"]
-    if binding["native_world_id"] != space:
+    if binding["native_world_id"] != space or candidate.binding_version != binding["binding_version"]:
         raise AutomaticPublicationBindingChanged("Current World binding differs from the preparation pin")
     intent = compile_evidence_backed_group(space, tuple(operations), support_refs, producer=PRODUCER)
     domain, profile = native.descriptors(repository, space, context["revision_id"])
-    operation_keys = [space, candidate.work_id, candidate.kind, candidate.candidate_id, candidate.generation]
+    operation_keys = [
+        space, candidate.binding_version, candidate.work_id, candidate.kind, candidate.candidate_id, candidate.generation,
+    ]
     operation_id = f"automatic-markdown:{sha256(transport.canonical(operation_keys)).hexdigest()}"
     prepared = transport.runtime(
         repository, domain, profile, now=datetime.now(UTC), operation_id=operation_id,
@@ -51,7 +53,8 @@ def commit_automatic_candidate(repository, candidate: PublicationCandidate, *, b
     if candidate.state != "prepared":
         raise ValueError("Automatic publication requires a durable prepared packet")
     parent = candidate.payload["parent"]
-    if candidate.payload["binding"] != binding or parent["space_id"] != binding["native_world_id"]:
+    if (candidate.payload["binding"] != binding or parent["space_id"] != binding["native_world_id"]
+            or candidate.binding_version != binding["binding_version"]):
         raise AutomaticPublicationBindingChanged("Prepared publication belongs to a previous World binding")
     prepared = transport.decode_prepared(candidate.payload["prepared"])
     transport.verify_prepared_parent(prepared, parent)

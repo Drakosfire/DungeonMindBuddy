@@ -951,10 +951,12 @@ def world_lane(lane, application_state_dsn, monkeypatch, request):
     return lane
 
 
-@pytest.mark.parametrize("edit_before_commit", [False, True])
 @pytest.mark.parametrize("lane", ["automatic_markdown"], indirect=True)
-@pytest.mark.parametrize("world_lane", [None, "fixture-campaign"], indirect=True)
-def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, edit_before_commit):
+@pytest.mark.parametrize(("world_lane", "mode"), [
+    (None, "normal"), ("fixture-campaign", "normal"), (None, "edit"), ("fixture-campaign", "edit"),
+    (None, "rebind_prepared"), (None, "rebind_partial"),
+], indirect=["world_lane"])
+def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_lane, monkeypatch, mode):
     from application_state.ingest.document_work import pending_document_work
     from application_state.ingest.document_publication import read_publication_candidates
     from apps.live_control_server.services import automatic_markdown_publication as publisher
@@ -985,7 +987,8 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     })
     lane.payload["beats"] = []
     lane.refresh()
-    if edit_before_commit:
+    space = SPACE_ID
+    if mode == "edit":
         from application_state.content import pages
 
         native_commit = publisher.commit_automatic_candidate
@@ -1007,6 +1010,34 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
         prepared = transport.decode_prepared(candidate.payload["prepared"])
         assert lane.repo.get_publication_receipt(SPACE_ID, prepared.dungeonmind_publication_id) is None
         return
+    if mode.startswith("rebind"):
+        from dungeonmind.application.vnext import initialize_empty_knowledge_space
+        from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+        from tests.application_state.world_catalog_fixtures import change_binding
+
+        native_commit = publisher.commit_automatic_candidate
+        def interrupt(repository, candidate, *, binding, source_fence):
+            if mode == "rebind_prepared" or candidate.candidate_id == "existing":
+                raise TimeoutError("Worker stopped with a durable prepared packet")
+            return native_commit(repository, candidate, binding=binding, source_fence=source_fence)
+
+        with monkeypatch.context() as patch:
+            patch.setattr(publisher, "commit_automatic_candidate", interrupt)
+            with pytest.raises(TimeoutError, match="durable prepared packet"):
+                publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
+        old_records = read_publication_candidates(work.work_id, binding_version=3)
+        assert {row.state for row in old_records.values()} == (
+            {"prepared", "published"} if mode == "rebind_partial" else {"prepared"}
+        )
+        old_head = lane.repo.get_head(SPACE_ID)
+        space = "native-rebound-world"
+        initialize_empty_knowledge_space(
+            repository=lane.repo, space_id=space, initialization_id="fixture-c5-new-world",
+            created_at=datetime.now(UTC), domain_contract=lane.domain, semantic_profile=lane.profile,
+            graph_schema=NATIVE_AUDIENCE_GRAPH_SCHEMA,
+        )
+        change_binding(work.world_id, native_world_id=space, binding_version=4)
+        lane.bound.update(native_world_id=space, binding_version=4)
     assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
     records = read_publication_candidates(work.work_id)
     assert {key: value.state for key, value in records.items()} == {
@@ -1020,16 +1051,19 @@ def test_automatic_markdown_publishes_supported_fact_and_edge_and_replays(world_
     }
     assert records["edge", "edge"].payload["result"]["assertion_results"]
     edge_id = records["edge", "edge"].payload["result"]["assertion_results"][0]["durable_assertion_id"]
-    _, access = publisher.native.access_context(lane.repo, SPACE_ID)
+    _, access = publisher.native.access_context(lane.repo, space)
     edge_scope = access.parsed.get_assertion(edge_id).metadata.scope
     expected_campaign = lane.record.campaign_id if lane.record.campaign_id != work.world_id else None
     assert [(part.axis, part.value) for part in edge_scope] == (
         [(publisher.CAMPAIGN_SCOPE_AXIS, expected_campaign)] if expected_campaign else []
     )
-    head = lane.repo.get_head(SPACE_ID)
+    head = lane.repo.get_head(space)
     assert publisher.publish_markdown_run(lane.tmp_path, work, lane.run, lane.record.revision, is_current=lambda: True)
-    assert lane.repo.get_head(SPACE_ID) == head
+    assert lane.repo.get_head(space) == head
     assert read_publication_candidates(work.work_id) == records
+    if mode.startswith("rebind"):
+        assert lane.repo.get_head(SPACE_ID) == old_head
+        assert read_publication_candidates(work.work_id, binding_version=3) == old_records
 
 
 def test_current_worldbuilding_review_uses_same_native_graph_and_world_scope(world_lane):

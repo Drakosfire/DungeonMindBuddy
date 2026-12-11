@@ -25,6 +25,7 @@ class PublicationCandidate:
     state: CandidateState
     generation: int
     payload: dict
+    binding_version: int
 
 
 def read_publication_assessment(work_id: int, request_sha256: str) -> dict | None:
@@ -46,13 +47,15 @@ def save_publication_assessment(work_id: int, request_sha256: str, receipt: dict
         )
 
 
-def read_publication_candidates(work_id: int) -> dict[tuple[str, str], PublicationCandidate]:
+def read_publication_candidates(work_id: int, *, binding_version: int | None = None) -> dict[tuple[str, str], PublicationCandidate]:
     with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn, conn.cursor(row_factory=dict_row) as cur:
         assert_connection_at_head(conn)
         rows = cur.execute(
-            """SELECT work_id, kind, candidate_id, run_id, label, state, generation, payload
-               FROM ingest.document_publication_candidate WHERE work_id = %s""",
-            (work_id,),
+            """SELECT work_id, kind, candidate_id, run_id, label, state, generation, payload, binding_version
+               FROM ingest.document_publication_candidate WHERE work_id = %s
+                 AND binding_version = COALESCE(%s, (SELECT max(binding_version)
+                     FROM ingest.document_publication_candidate WHERE work_id = %s))""",
+            (work_id, binding_version, work_id),
         ).fetchall()
     return {(row["kind"], row["candidate_id"]): PublicationCandidate(**row) for row in rows}
 
@@ -71,6 +74,8 @@ def search_unresolved_document_mentions(world_id: str, query: str) -> list[dict[
                   = (work.world_id, work.source_id, work.revision_id, work.context_sha256, work.reader_version)
                JOIN content.work_object page ON page.work_object_id = work.source_id
                JOIN content.page_metadata metadata ON metadata.work_object_id = page.work_object_id
+               JOIN workspace.world_native_binding binding ON binding.world_id = work.world_id
+                 AND binding.status = 'active' AND binding.binding_version = candidate.binding_version
                WHERE work.world_id = %s AND metadata.visibility_state IN ('internal', 'player_safe')
                  AND candidate.kind = 'node' AND candidate.state = 'deferred'
                  AND candidate.payload->>'reason' IN ('ambiguous_identity', 'explicit_identity_unavailable')
@@ -87,23 +92,23 @@ def save_publication_candidate(candidate: PublicationCandidate) -> PublicationCa
         cur.execute("SET LOCAL statement_timeout = '15s'")
         cur.execute("SET LOCAL lock_timeout = '3s'")
         assert_connection_at_head(conn)
-        key = candidate.work_id, candidate.kind, candidate.candidate_id
+        key = candidate.work_id, candidate.binding_version, candidate.kind, candidate.candidate_id
         if candidate.generation == 0:
             row = cur.execute(
                 """INSERT INTO ingest.document_publication_candidate
-                    (work_id, kind, candidate_id, run_id, label, state, payload)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s)
-                   ON CONFLICT (work_id, kind, candidate_id) DO NOTHING
-                   RETURNING work_id, kind, candidate_id, run_id, label, state, generation, payload""",
+                    (work_id, binding_version, kind, candidate_id, run_id, label, state, payload)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
+                   ON CONFLICT (work_id, binding_version, kind, candidate_id) DO NOTHING
+                   RETURNING work_id, kind, candidate_id, run_id, label, state, generation, payload, binding_version""",
                 (*key, candidate.run_id, candidate.label, candidate.state, Jsonb(candidate.payload)),
             ).fetchone()
         else:
             row = cur.execute(
                 """UPDATE ingest.document_publication_candidate
                    SET state = %s, payload = %s, generation = generation + 1
-                   WHERE (work_id, kind, candidate_id) = (%s, %s, %s)
+                   WHERE (work_id, binding_version, kind, candidate_id) = (%s, %s, %s, %s)
                      AND run_id = %s AND generation = %s AND state NOT IN ('published', 'rejected')
-                   RETURNING work_id, kind, candidate_id, run_id, label, state, generation, payload""",
+                   RETURNING work_id, kind, candidate_id, run_id, label, state, generation, payload, binding_version""",
                 (candidate.state, Jsonb(candidate.payload), *key, candidate.run_id, candidate.generation),
             ).fetchone()
         if row is None:

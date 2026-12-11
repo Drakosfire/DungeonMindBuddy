@@ -22,7 +22,7 @@ from apps.live_control_server.services import automatic_markdown_commit as publi
 from apps.live_control_server.services import automatic_markdown_grounding as grounding
 from apps.live_control_server.services import automatic_markdown_publication as automatic
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
-from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, EvidenceRef, SemanticState
+from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, CorpusRef, EvidenceRef, SemanticState
 from graph_memory.source_span import build_source_span_index_for_text
 
 
@@ -147,12 +147,28 @@ def test_same_name_cannot_bridge_campaigns_and_corroboration_can_enrich_world_id
     ) == expected
 
 
+def test_only_a_saved_typed_link_can_supply_an_explicit_identity():
+    node = CandidateNode(
+        "node", "Pippa", "character", "Lighthouse keeper", "major", _DRAFT, (), "create", "high",
+        corpus_ref=CorpusRef("npc", "alice"),
+    )
+    identities = (
+        PublicationIdentity("alice", None, "character", ("Alice",)),
+        PublicationIdentity("pippa", None, "character", ("Pippa",)),
+    )
+    excerpt = "Pippa is the lighthouse keeper."
+    assert automatic._candidate_identity(node, identities, None, (excerpt,), (excerpt,)).state == "defer"
+    tagged = "[Pippa](#dmb-ref:graph-node:pippa) is the lighthouse keeper."
+    assert automatic._candidate_identity(node, identities, None, (excerpt,), (tagged,)).entity_id == "pippa"
+    assert "graph-node:pippa" not in grounding.model_visible_passage(tagged)
+
+
 def test_retry_recovers_a_committed_packet_without_requiring_current_source(monkeypatch):
     prepared = SimpleNamespace(space_id="world", dungeonmind_publication_id="stable-id", producer=publication.PRODUCER)
     parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
     candidate = PublicationCandidate(1, "node", "keeper", "run", "Keeper", "prepared", 1, {
         "parent": parent, "binding": _BINDING, "prepared": {"packet": "original"},
-    })
+    }, 3)
     receipt = None
     commits = []
     source_checks = []
@@ -194,7 +210,7 @@ def test_first_publication_cannot_commit_after_native_source_or_graph_pin_change
     parent = {"space_id": "world", "revision_id": "parent", "source_epoch": 2}
     candidate = PublicationCandidate(1, "edge", "edge", "run", "near", "prepared", 1, {
         "parent": parent, "binding": _BINDING, "prepared": {"packet": "original"},
-    })
+    }, 3)
     repository = SimpleNamespace(get_publication_receipt=lambda *_: None)
     monkeypatch.setattr(publication.transport, "decode_prepared", lambda _: prepared)
     monkeypatch.setattr(publication.transport, "verify_prepared_parent", lambda *_: None)
@@ -217,7 +233,7 @@ def test_first_publication_cannot_commit_after_native_source_or_graph_pin_change
 def test_rebinding_cannot_commit_a_prepared_packet_in_its_previous_space(world):
     candidate = PublicationCandidate(1, "node", "keeper", "run", "Keeper", "prepared", 1, {
         "parent": {"space_id": "world"}, "binding": _BINDING, "prepared": {"packet": "not-opened"},
-    })
+    }, 3)
     changed = {"native_world_id": world, "binding_version": 4}
     with pytest.raises(publication.AutomaticPublicationBindingChanged, match="previous World binding"):
         publication.commit_automatic_candidate(None, candidate, binding=changed, source_fence=None)
@@ -232,13 +248,13 @@ def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(
     node = SimpleNamespace(node_id="keeper", label="Keeper")
     journal = PublicationCandidate(1, "node", "keeper", run.run_id, "Keeper", "deferred", 1, {
         "reason": "ambiguous_identity", "pin": ["head", 2],
-    })
+    }, 1)
     head = {"revision_id": "head", "source_epoch": 2}
     monkeypatch.setattr(automatic, "load_reviewable_extraction_data", lambda *_: SimpleNamespace(run=run, source_artifact=artifact, source_bytes=raw))
     monkeypatch.setattr(automatic, "_reviewable_preview", lambda *_: SimpleNamespace(nodes=[node], edges=[], source_observations=[]))
-    monkeypatch.setattr(automatic, "read_publication_candidates", lambda *_: {("node", "keeper"): journal})
+    monkeypatch.setattr(automatic, "read_publication_candidates", lambda *_a, **_k: {("node", "keeper"): journal})
     monkeypatch.setattr(automatic, "initialize_empty_world_graph", lambda *_a, **_k: None)
-    monkeypatch.setattr(automatic.native, "binding", lambda *_: {"native_world_id": "native"})
+    monkeypatch.setattr(automatic.native, "binding", lambda *_: {"native_world_id": "native", "binding_version": 1})
     monkeypatch.setattr(automatic.native, "repository", lambda: None)
     monkeypatch.setattr(automatic.native, "access_context", lambda *_: (head, None))
     resumed = []

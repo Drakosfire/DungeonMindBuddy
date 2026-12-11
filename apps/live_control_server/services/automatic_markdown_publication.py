@@ -22,16 +22,21 @@ from apps.live_control_server.services.automatic_markdown_commit import (
 from apps.live_control_server.services.automatic_markdown_evidence import (
     checked_candidate_witness, exact_candidate_support, register_candidate_support,
 )
-from apps.live_control_server.services.automatic_markdown_grounding import assessment_passages, assess_markdown_claims
-from apps.live_control_server.services.automatic_markdown_identity import PublicationIdentity, resolve_automatic_identity
+from apps.live_control_server.services.automatic_markdown_grounding import (
+    assessment_passages, assess_markdown_claims, model_visible_passage,
+)
+from apps.live_control_server.services.automatic_markdown_identity import (
+    IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
+)
 from apps.live_control_server.services.automatic_markdown_relationships import (
     automatic_relationship_operation, contradicts_admitted_relationship, relationship_predicate_is_declared,
 )
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
 from apps.live_control_server.services.native_recap_preparation import _KINDS, _reviewable_preview
+from apps.live_control_server.services.tagged_document_context import graph_references
 from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
-from graph_memory.anchor_quotes import find_anchor_quote_matches
+from graph_memory.anchor_quotes import find_anchor_quote_matches, normalize_for_match
 from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS
 
 
@@ -113,11 +118,15 @@ def _committed_endpoint(candidate, record):
     return None
 
 
-def _candidate_identity(record, identities, campaign, quoted_passages):
-    ref = record.corpus_ref
-    explicit = ref.ref_id if ref and ref.resolution == "resolved" and any(
-        item.entity_id == ref.ref_id for item in identities
-    ) else None
+def _candidate_identity(record, identities, campaign, quoted_passages, source_blocks):
+    linked_ids = {
+        href.removeprefix("#dmb-ref:graph-node:").removeprefix("dmb-node:")
+        for block in source_blocks for href, label in graph_references(block)
+        if normalize_for_match(label) == normalize_for_match(record.label)
+    }
+    if len(linked_ids) > 1:
+        return IdentityDisposition("defer", "ambiguous_identity")
+    explicit = next(iter(linked_ids), None)
     corroborated = frozenset(
         entity.entity_id for entity in identities if any(
             find_anchor_quote_matches(passage, list(entity.summaries)) for passage in quoted_passages
@@ -153,8 +162,12 @@ def _ground_candidates(data, records, work_id):
         except (ExtractPromoteError, ValueError):
             continue
         excerpts = tuple(data.source_bytes[span.start_byte:span.end_byte].decode("utf-8") for span in spans)
-        context = {"excerpts": excerpts, "surrounding_blocks": assessment_passages(data.source_bytes, witness)}
-        support[kind, identifier] = (spans, excerpts)
+        source_blocks = assessment_passages(data.source_bytes, witness)
+        context = {
+            "excerpts": [model_visible_passage(text) for text in excerpts],
+            "surrounding_blocks": [model_visible_passage(text) for text in source_blocks],
+        }
+        support[kind, identifier] = (spans, excerpts, source_blocks)
         if kind == "node":
             claims.append({"assertion": {"name": label, "kind": record.node_type}, **context})
             keys.append((kind, identifier, "identity"))
@@ -181,7 +194,7 @@ def _ground_candidates(data, records, work_id):
     return support, dict(zip(keys, assess_markdown_claims(work_id, model, claims), strict=True))
 
 
-def _record_reader_rejections(work_id, run, prior):
+def _record_reader_rejections(work_id, run, prior, binding_version):
     ref = getattr(run, "components", {}).get("consolidation_diagnostics")
     if ref is None:
         return
@@ -190,7 +203,7 @@ def _record_reader_rejections(work_id, run, prior):
         identifier = f"reader-rejected-edge:{item['ordinal']}"
         if ("edge", identifier) not in prior:
             _mark(PublicationCandidate(
-                work_id, "edge", identifier, run.run_id, "Unresolved relationship endpoint", "deferred", 0, {},
+                work_id, "edge", identifier, run.run_id, "Unresolved relationship endpoint", "deferred", 0, {}, binding_version,
             ), "rejected", "unknown_candidate_endpoint")
 
 
@@ -205,18 +218,9 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         raise ValueError("Retained reader output does not belong to this document revision")
     preview = _reviewable_preview(data)
     campaign = work.campaign_id if work.campaign_id != work.world_id else None
-    prior = read_publication_candidates(work.work_id)
-    _record_reader_rejections(work.work_id, data.run, prior)
     records = [("node", item.node_id, item.label, item) for item in preview.nodes]
     records.extend(("edge", item.edge_id, item.label, item) for item in preview.edges)
     records.extend(("source_observation", item.observation_id, item.title, item) for item in preview.source_observations)
-    if all(
-        (candidate := prior.get((kind, identifier))) is not None
-        and candidate.run_id == run.run_id and candidate.state in {"published", "rejected"}
-        for kind, identifier, _, _ in records
-    ):
-        return True
-
     def authorize_world(world):
         if world != work.world_id or not is_current():
             raise AutomaticPublicationPinChanged("Saved document is no longer current")
@@ -224,6 +228,15 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     initialize_empty_world_graph(work.world_id, authorize_world=authorize_world)
     binding = native.binding(work.world_id)
     space = binding["native_world_id"]
+    binding_version = binding["binding_version"]
+    prior = read_publication_candidates(work.work_id, binding_version=binding_version)
+    _record_reader_rejections(work.work_id, data.run, prior, binding_version)
+    if all(
+        (candidate := prior.get((kind, identifier))) is not None
+        and candidate.run_id == run.run_id and candidate.state in {"published", "rejected"}
+        for kind, identifier, _, _ in records
+    ):
+        return True
     repository = native.repository()
 
     if prior and all(
@@ -252,7 +265,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             raise
         for kind, identifier, label, _ in records:
             candidate = prior.get((kind, identifier)) or PublicationCandidate(
-                work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {},
+                work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {}, binding_version,
             )
             if candidate.state == "deferred":
                 _mark(candidate, "rejected", exc.code)
@@ -269,7 +282,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     deferred = False
     for kind, identifier, label, record in records:
         candidate = prior.get((kind, identifier)) or PublicationCandidate(
-            work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {},
+            work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {}, binding_version,
         )
         if candidate.run_id != run.run_id:
             raise ValueError("Publication journal belongs to another retained run")
@@ -307,7 +320,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
             if kind == "node":
                 rejected_nodes.add(identifier)
             continue
-        spans, quoted_passages = evidence
+        spans, quoted_passages, source_blocks = evidence
         context, _ = native.access_context(repository, space)
         pin = [context["revision_id"], context["source_epoch"]]
         if candidate.payload.get("pin") == pin:
@@ -321,7 +334,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         supported_summary = getattr(record, "description", None) if assessed.get("summary") == "entailed" else None
         if kind == "node":
             identities, _, _ = _current_identities(repository, space, context["revision_id"], campaign)
-            identity = _candidate_identity(record, identities, campaign, quoted_passages)
+            identity = _candidate_identity(record, identities, campaign, quoted_passages, source_blocks)
             if identity.state == "defer":
                 _mark(candidate, "deferred", identity.reason, pin=pin)
                 deferred = True
@@ -368,7 +381,7 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         metadata = _metadata(evidence, campaign, access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
         if kind == "node":
             identities, _, _ = _current_identities(repository, space, current["revision_id"], campaign)
-            if _candidate_identity(record, identities, campaign, quoted_passages) != identity:
+            if _candidate_identity(record, identities, campaign, quoted_passages, source_blocks) != identity:
                 raise AutomaticPublicationPinChanged("Candidate identity changed during publication")
             operations = _node_operations(record, object_id, metadata, identity_scope=metadata.scope, supported_summary=supported_summary)
         elif kind == "edge":

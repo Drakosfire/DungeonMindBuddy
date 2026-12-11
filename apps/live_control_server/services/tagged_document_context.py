@@ -9,8 +9,8 @@ from apps.live_control_server.services.plan_playable_body_target import _strip_f
 _MARKDOWN = MarkdownIt("commonmark", {"html": True, "store_labels": True}).enable("table")
 
 
-def graph_reference_hrefs(markdown: str):
-    """Yield real typed Graph links, including the legacy spelling."""
+def graph_references(markdown: str):
+    """Yield typed Graph links and their visible labels, including legacy links."""
     for block in _MARKDOWN.parse(_strip_frontmatter(markdown)):
         tokens = block.children or ()
         for opening, label, closing in zip(tokens, tokens[1:], tokens[2:]):
@@ -25,7 +25,12 @@ def graph_reference_hrefs(markdown: str):
                 and label.content.strip()
                 and closing.type == "link_close"
             ):
-                yield href
+                yield href, label.content
+
+
+def graph_reference_hrefs(markdown: str):
+    """Yield just the destinations of the saved page's typed Graph links."""
+    return (href for href, _ in graph_references(markdown))
 
 
 def has_graph_reference(markdown: str, hrefs: tuple[str, str]) -> bool:

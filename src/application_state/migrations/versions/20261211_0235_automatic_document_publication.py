@@ -12,6 +12,7 @@ def upgrade():
     op.execute("""
         CREATE TABLE ingest.document_publication_candidate (
             work_id bigint NOT NULL REFERENCES ingest.document_revision_work(work_id) ON DELETE CASCADE,
+            binding_version bigint NOT NULL CHECK (binding_version > 0),
             kind text NOT NULL CHECK (kind IN ('node', 'edge', 'source_observation')),
             candidate_id text NOT NULL CHECK (length(candidate_id) > 0),
             run_id text NOT NULL CHECK (length(run_id) > 0),
@@ -19,7 +20,7 @@ def upgrade():
             state text NOT NULL CHECK (state IN ('deferred', 'rejected', 'prepared', 'published')),
             generation bigint NOT NULL DEFAULT 1 CHECK (generation > 0),
             payload jsonb NOT NULL CHECK (jsonb_typeof(payload) = 'object'),
-            PRIMARY KEY (work_id, kind, candidate_id)
+            PRIMARY KEY (work_id, binding_version, kind, candidate_id)
         );
         CREATE TABLE ingest.document_publication_assessment (
             work_id bigint NOT NULL REFERENCES ingest.document_revision_work(work_id) ON DELETE CASCADE,
