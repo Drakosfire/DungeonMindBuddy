@@ -310,7 +310,7 @@ function SavedGraphReference({ nodeId, label, searchable }: { nodeId: string; la
   const delta = deltaByNodeId?.[nodeId];
   return <GraphNodeHoverToken presentation={presentation} label={label || nodeId}
     pinned={activeNodeId === nodeId} onSelect={() => onSelectNode(nodeId)}
-    buttonProps={searchable ? { "data-graph-node-id": nodeId } : undefined}
+    buttonProps={searchable ? { "data-document-graph-tag": nodeId } : undefined}
     deltaStatus={delta?.status} deltaLabel={delta?.label} deltaSummary={delta?.summary} />;
 }
 

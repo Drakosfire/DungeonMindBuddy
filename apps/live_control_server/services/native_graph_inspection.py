@@ -286,13 +286,16 @@ def inspect(
         if not result.assertions:
             raise InspectionUnavailable("native_inspection_entity_unavailable")
         related_context = {}
-        # Hosted owner and local GM access was checked by the inspection route.
         if selection.include_tagged_documents and result.found and principal.auth_method != "hosted_guest":
-            from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
+            # Historical Graph evidence remains inspectable. Current documents
+            # only belong on the current Graph, where this object is admitted.
+            head = native.read_repository().get_head(pin.native_world_id)
+            if head is not None and head.head_revision_id == pin.revision_id:
+                from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
 
-            related_context["tagged_documents"] = read_tagged_document_context(
-                pin.managed_world_id, selection.entity_id,
-            )
+                related_context["tagged_documents"] = read_tagged_document_context(
+                    pin.managed_world_id, selection.entity_id,
+                )
         return _response(
             bound,
             pin,

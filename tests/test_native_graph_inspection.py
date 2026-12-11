@@ -153,13 +153,22 @@ def test_actual_catalogue_and_selected_details_preserve_native_records_without_b
 
 
 def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertions(inspection, monkeypatch):
+    from apps.live_control_server.models.native_graph_inspection import InspectionRead, InspectionScope
+    from apps.live_control_server.services.agent_graph_auth import NativeGraphPrincipal
     from apps.live_control_server.services import tagged_document_context
 
     x = inspection
-    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    principal = NativeGraphPrincipal("local_operator", "gm", "local_operator")
+    pin = service.catalog(InspectionScope(
+        managed_world_id="managed", scope_mode="campaign", campaign_id=x.lane.run.campaign_id,
+    ), principal)["scope"]
     target = x.objects["object:0"]
     selection = {"kind": "entity", "entity_id": target}
-    graph = read(x, pin, selection).json()
+    def inspect(**overrides):
+        request = InspectionRead.model_validate({"scope": pin, "selection": {**selection, **overrides}})
+        return service.inspect(request, principal)
+
+    graph = inspect()
     calls = []
     entries = [{"document_id": "00000000-0000-4000-8000-000000000001", "title": "GM notes"}]
 
@@ -169,9 +178,19 @@ def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertion
 
     monkeypatch.setattr(tagged_document_context, "read_tagged_document_context", read_context)
     selection["include_tagged_documents"] = True
-    assert read(x, pin, selection).json() == {**graph, "tagged_documents": entries}
-    assert read(x, pin, {**selection, "entity_id": x.objects["other-campaign"]}).status_code == 409
-    assert read(x, pin, {**selection, "entity_id": "ent:deleted"}).status_code == 409
+    assert inspect() == {**graph, "tagged_documents": entries}
+    for entity in [x.objects["other-campaign"], "ent:deleted"]:
+        with pytest.raises(service.InspectionUnavailable, match="native_inspection_entity_unavailable"):
+            inspect(entity_id=entity)
+    runtime = transport.runtime(x.lane.repo, x.lane.domain, x.lane.profile,
+                                now=datetime.now(UTC), operation_id="advance-tagged-context-head")
+    runtime.commit_prepared_change(
+        runtime.prepare_change(wk.WorldChangeIntent(
+            x.lane.bound["native_world_id"], "advance-tagged-context-head", (wk.CreateObject("later-object"),),
+        )),
+        confirmed_by="local_operator",
+    )
+    assert inspect() == graph
     assert calls == [("managed", target)]
 
 

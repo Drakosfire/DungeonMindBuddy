@@ -122,10 +122,11 @@ describe("useBuildWorkspaceDocumentController", () => {
     const selected = vi.spyOn(worldSelection, "useSelectedWorld").mockReturnValue({kind:"managed", worldId:"world", name:"World", documentId:DOC_A});
     try {
       vi.mocked(liveApi.getCommittedPageSnapshot).mockResolvedValue(mockSnapshot(DOC_A, {world_id:"world", campaign_id}));
-      window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}`);
+      window.history.replaceState({}, "", `/build?world=world&documentId=${DOC_A}#dmb-ref:graph-node:ent:gate`);
       const {result} = renderHook(() => useBuildWorkspaceDocumentController());
       await waitFor(() => expect(result.current.loadStatus).toBe("ready"));
       expect(result.current.activeRecord?.campaign_id).toBe(campaign_id);
+      expect(window.location.hash).toBe("#dmb-ref:graph-node:ent:gate");
       expect(liveApi.listWorkspacePageInventory).toHaveBeenCalledWith({worldId:"world"}, undefined);
       expect(liveApi.admitNativeWorldSource).not.toHaveBeenCalled();
     } finally { selected.mockRestore(); }

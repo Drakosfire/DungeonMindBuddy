@@ -96,7 +96,7 @@ describe('one surface document inspection capability',()=>{
     expect(screen.queryByText('The linked passage could not be found')).not.toBeInTheDocument();
   });
   it('opens the current saved page at the matching Graph tag', async () => {
-    const tagged = '[Other](#dmb-ref:graph-node:ent:other)\n\nRelevant: [Lantern](#dmb-ref:graph-node:ent:lantern)';
+    const tagged = '[Other](#dmb-ref:graph-node:ent:other)\n\n[**Formatted**](#dmb-ref:graph-node:ent:lantern)\n\nRelevant: [Lantern](#dmb-ref:graph-node:ent:lantern)';
     const load = vi.fn().mockResolvedValue({ ...saved, markdown: tagged });
     render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="graph" load={load}>
       <a data-document-reference href={taggedDocumentHref('elderwyld', A, 'ent:lantern')}>Lantern notes</a>
@@ -106,6 +106,7 @@ describe('one surface document inspection capability',()=>{
     const tag = await reader.findByRole('button', { name: 'Lantern' });
     expect(tag).toHaveAttribute('data-reference-target');
     expect(reader.getByRole('button', { name: 'Other' })).not.toHaveAttribute('data-reference-target');
+    expect(reader.getByRole('button', { name: 'Formatted' })).not.toHaveAttribute('data-reference-target');
     expect(load.mock.calls[0][0]).toMatchObject({ documentId: A, graphTag: 'ent:lantern' });
   });
   it('exposes only the visible entry’s measured passage across nested navigation', async () => {

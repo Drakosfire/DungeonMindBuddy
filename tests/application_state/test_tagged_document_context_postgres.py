@@ -19,6 +19,7 @@ def test_graph_tags_follow_only_the_current_saved_page_in_the_selected_world(app
     text += '\n[**Formatted**](#dmb-ref:graph-node:ent:lantern)\n'
     text += '\n[Title](#dmb-ref:graph-node:ent:lantern "not a typed reference")\n'
     text += '\n[A shortcut]\n\n[A shortcut]: #dmb-ref:graph-node:ent:lantern\n'
+    text = f"---\n{tag}---\n\n{text}"
 
     def save(state, body):
         obj = state.page

@@ -8,7 +8,7 @@ import { DocumentImageContext, type DocumentImage } from './documentImageContext
 import { DocumentImageInspector } from './DocumentImageInspector';
 import { DocumentTitleSearch } from './DocumentTitleSearch';
 import { deferredComponent } from '../ui/deferredComponent';
-import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
+import { findDocumentGraphTag, owningDocumentHref, parseDocumentReference, type ReferenceParse } from './documentReference';
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
 import './documentReference.css';
 
@@ -241,8 +241,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     try { id = decodeURIComponent(id); } catch { /* An invalid escape cannot match a generated heading. */ }
     const heading = id ? Array.from(body.querySelectorAll<HTMLElement>('h1,h2,h3,h4,h5,h6'))
       .find(element => (element.id || slugifyHeading(element.textContent ?? '')) === id) : undefined;
-    const tag = graphTag ? Array.from(body.querySelectorAll<HTMLElement>('[data-graph-node-id]'))
-      .find(element => element.getAttribute('data-graph-node-id') === graphTag) : undefined;
+    const tag = graphTag ? findDocumentGraphTag(body, graphTag) : undefined;
     const target = tag ?? heading;
     setMissingPassage((hint || graphTag) && !target ? active : null);
     if (target && active.scroll === null) {

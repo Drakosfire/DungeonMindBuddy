@@ -3,6 +3,7 @@
 from markdown_it import MarkdownIt
 
 from application_state.unit_of_work import unit_of_work
+from apps.live_control_server.services.plan_playable_body_target import _strip_frontmatter
 
 
 _MARKDOWN = MarkdownIt("commonmark", {"html": True, "store_labels": True}).enable("table")
@@ -10,7 +11,7 @@ _MARKDOWN = MarkdownIt("commonmark", {"html": True, "store_labels": True}).enabl
 
 def has_graph_reference(markdown: str, hrefs: tuple[str, str]) -> bool:
     """Match a real typed link, including the legacy graph-link spelling."""
-    for block in _MARKDOWN.parse(markdown):
+    for block in _MARKDOWN.parse(_strip_frontmatter(markdown)):
         tokens = block.children or ()
         for opening, label, closing in zip(tokens, tokens[1:], tokens[2:]):
             if (
