@@ -30,6 +30,11 @@ class NativeGraphExplorerGraphRequest(Closed):
     compact: bool = False
 
 
+class NativeGraphExplorerMentionSearch(Closed):
+    managed_world_id: ManagedWorldId
+    query: Annotated[str, Field(min_length=2, max_length=120)]
+
+
 class NativeGraphExplorerObjectDraft(Closed):
     managed_world_id: ManagedWorldId
     native_world_id: NativeWorldId

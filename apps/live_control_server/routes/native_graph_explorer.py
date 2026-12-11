@@ -11,6 +11,7 @@ from fastapi.responses import JSONResponse
 
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
+    NativeGraphExplorerMentionSearch,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
 )
@@ -19,6 +20,7 @@ from apps.live_control_server.services.agent_graph_auth import (
 )
 from apps.live_control_server.services import native_graph_explorer as service
 from apps.live_control_server.services.hosted_native_graph_access import (
+    HostedGuestGraphPrincipal,
     native_graph_explorer_dependency,
     require_explorer_access,
 )
@@ -28,6 +30,22 @@ router = APIRouter(
     prefix="/api/live/native-graph-explorer",
     tags=["native-graph-explorer"],
 )
+
+
+@router.post("/mentions/search")
+def search_mentions(
+    body: NativeGraphExplorerMentionSearch,
+    principal: Annotated[NativeGraphPrincipal, Depends(native_graph_explorer_dependency)],
+):
+    from application_state.ingest.document_publication import search_unresolved_document_mentions
+
+    if principal.role != "gm" or isinstance(principal, HostedGuestGraphPrincipal):
+        raise HTTPException(status_code=403, detail="Document mentions require World owner access")
+    query = body.query.strip()
+    return _call(lambda payload, _: {
+        "managed_world_id": payload.managed_world_id,
+        "matches": search_unresolved_document_mentions(payload.managed_world_id, query) if len(query) >= 2 else [],
+    }, body, principal)
 
 
 def _call(operation, body, principal, *, service_guards_read=False):

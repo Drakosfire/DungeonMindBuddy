@@ -27,6 +27,7 @@ import { nativeGraphPresentation } from "./nativeGraphPresentation";
 import { layoutGraphChronology, type ChronologyLayout } from "./graphChronologyLayout";
 import { GraphChronology, useGraphChronology } from "./GraphChronology";
 import { NativeGraphNodeExplorer } from "./GraphNodeExplorer";
+import { GraphUnresolvedMentions } from "./GraphUnresolvedMentions";
 import { compactNodeLabel } from "./graphNodeExplorerModel";
 import { buildSurfaceInteractionIdentity } from "../surfaceInteraction/surfaceIdentity";
 import {
@@ -1650,6 +1651,8 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
                 </button>
               </li>)}</ul>
               {!matchingObjects.length ? <p>No loaded objects match this search.</p> : null}
+              {mode === "managed" && openBuildHref && api.searchMentions
+                ? <GraphUnresolvedMentions query={objectQuery} search={api.searchMentions} buildHref={openBuildHref} /> : null}
               {lastObjectPage > 0 ? <div role="group" aria-label="Object search pages">
                 <button type="button" disabled={currentObjectPage === 0 || Boolean(pendingOperation)} onClick={() => setObjectPage(currentObjectPage - 1)}>Previous objects</button>
                 <span>Page {currentObjectPage + 1} of {lastObjectPage + 1}</span>

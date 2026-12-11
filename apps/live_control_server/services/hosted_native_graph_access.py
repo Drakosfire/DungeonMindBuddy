@@ -27,6 +27,7 @@ from application_state.world_catalog import service as catalog
 from apps.live_control_server.models.threat_query_hydration import ThreatQueryHydrationRequestV1
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
+    NativeGraphExplorerMentionSearch,
     NativeGraphExplorerOperationRequest,
     NativeGraphExplorerPrepareRequest,
 )
@@ -69,6 +70,7 @@ _REQUESTS = {
 
     INSPECTION_READ_PATH: TypeAdapter(InspectionRead),
     f"{EXPLORER_PREFIX}/graph": TypeAdapter(NativeGraphExplorerGraphRequest),
+    f"{EXPLORER_PREFIX}/mentions/search": TypeAdapter(NativeGraphExplorerMentionSearch),
     f"{EXPLORER_PREFIX}/prepare": TypeAdapter(NativeGraphExplorerPrepareRequest),
     f"{EXPLORER_PREFIX}/confirm": TypeAdapter(NativeGraphExplorerOperationRequest),
     f"{EXPLORER_PREFIX}/operations/read": TypeAdapter(

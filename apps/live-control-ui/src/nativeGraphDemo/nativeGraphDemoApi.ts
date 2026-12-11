@@ -126,9 +126,16 @@ type CapabilityReader = () => string;
 export type NativeGraphDecodedResponse = { status: number; ok: boolean; body: unknown };
 export type NativeGraphDemoTransport = (path: string, init: RequestInit) => Promise<Response | NativeGraphDecodedResponse>;
 
+export interface UnresolvedGraphMention {
+  readonly document_id: string;
+  readonly title: string;
+  readonly label: string;
+}
+
 export interface NativeGraphDemoApi {
   readInitialGraph?(): Promise<NativeGraph>;
   readGraph(signal?: AbortSignal): Promise<NativeGraph>;
+  searchMentions?(query: string, signal: AbortSignal): Promise<readonly UnresolvedGraphMention[]>;
   /** Read native records from this exact returned graph snapshot, when supported. */
   readChronology?(graph: NativeGraph, signal: AbortSignal): Promise<NativeGraphChronology>;
   inspectNode?(graph: NativeGraph, nodeId: string, signal?: AbortSignal): Promise<NativeGraphEntity>;

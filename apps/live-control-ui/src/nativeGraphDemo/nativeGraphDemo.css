@@ -334,6 +334,8 @@
 .native-demo-context__search p { margin: 0; font-size: .8rem; }
 .native-demo-context__search ul { list-style: none; padding: 0; margin: 0; max-height: min(45vh, 25rem); overflow: auto; }
 .native-demo-context__search li > button { width: 100%; text-align: left; white-space: normal; padding: .45rem; }
+.native-demo-context__search h3 { margin: .25rem 0; font-size: .85rem; }
+.native-demo-context__search li > a { display: block; padding: .45rem; color: inherit; overflow-wrap: anywhere; }
 .native-demo-context__search small { display: block; font-size: .7rem; overflow-wrap: anywhere; opacity: .75; }
 .native-demo-context__search [role="group"] { display: flex; align-items: center; gap: .4rem; font-size: .8rem; }
 .native-demo-graph-card.native-demo-graph-card--embedded { padding: 0; border: 0; background: transparent; box-shadow: none; }

@@ -38,6 +38,29 @@ def read_publication_candidates(work_id: int) -> dict[tuple[str, str], Publicati
     return {(row["kind"], row["candidate_id"]): PublicationCandidate(**row) for row in rows}
 
 
+def search_unresolved_document_mentions(world_id: str, query: str) -> list[dict[str, str]]:
+    """Return source links for current GM-only mentions in the already authorized World."""
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET LOCAL statement_timeout = '5s'")
+        assert_connection_at_head(conn)
+        return cur.execute(
+            """SELECT DISTINCT work.source_id::text AS document_id, page.title, candidate.label
+               FROM ingest.document_publication_candidate candidate
+               JOIN ingest.document_revision_work work USING (work_id)
+               JOIN ingest.current_document_ingest_input input
+                 ON (input.world_id, input.source_id, input.revision_id, input.context_sha256, input.reader_version)
+                  = (work.world_id, work.source_id, work.revision_id, work.context_sha256, work.reader_version)
+               JOIN content.work_object page ON page.work_object_id = work.source_id
+               JOIN content.page_metadata metadata ON metadata.work_object_id = page.work_object_id
+               WHERE work.world_id = %s AND metadata.visibility_state = 'internal'
+                 AND candidate.kind = 'node' AND candidate.state = 'deferred'
+                 AND candidate.payload->>'reason' IN ('ambiguous_identity', 'explicit_identity_unavailable')
+                 AND strpos(lower(candidate.label), lower(%s)) > 0
+               ORDER BY candidate.label, page.title, document_id LIMIT 20""",
+            (world_id, query),
+        ).fetchall()
+
+
 def save_publication_candidate(candidate: PublicationCandidate) -> PublicationCandidate:
     """Persist the initial decision or replace only its expected unpublished generation."""
     dsn = make_conninfo(load_runtime_dsn(), connect_timeout=5)

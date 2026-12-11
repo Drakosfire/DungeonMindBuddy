@@ -15,7 +15,7 @@ from application_state.cli import upgrade_to_head
 from application_state.content import pages, service
 from application_state.ingest import document_work
 from application_state.ingest.document_publication import (
-    PublicationCandidate, read_publication_candidates, save_publication_candidate,
+    PublicationCandidate, read_publication_candidates, save_publication_candidate, search_unresolved_document_mentions,
 )
 from application_state.ingest.document_work import complete_document_work, pending_document_work
 from application_state.ingest.document_support_work import (
@@ -56,6 +56,21 @@ def test_automatic_publication_journal_preserves_prepared_and_committed_records(
     with pytest.raises(ValueError, match="generation changed"):
         save_publication_candidate(replace(published, state="deferred"))
     assert read_publication_candidates(work.work_id) == {("node", "tower"): published}
+
+
+def test_unresolved_mentions_search_reads_only_current_authorized_world_sources(application_state_dsn):
+    world, page = _page()
+    saved, _ = _save(world, page, "Élodie guarded Tideglass.\n")
+    work, = pending_document_work()
+    save_publication_candidate(PublicationCandidate(
+        work.work_id, "node", "keeper", "run", "Élodie", "deferred", 0, {"reason": "ambiguous_identity"},
+    ))
+    assert search_unresolved_document_mentions(world, "lodie") == [{
+        "document_id": str(work.source_id), "title": "Corpus notes", "label": "Élodie",
+    }]
+    assert search_unresolved_document_mentions("another-world", "lodie") == []
+    _save(world, saved, "Current source has no such mention.\n")
+    assert search_unresolved_document_mentions(world, "lodie") == []
 
 
 def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(application_state_dsn):

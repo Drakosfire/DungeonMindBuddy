@@ -18,6 +18,7 @@ from apps.live_control_server.services.automatic_markdown_relationships import (
     automatic_relationship_operation, contradicts_admitted_relationship,
 )
 from apps.live_control_server.services import automatic_markdown_commit as publication
+from apps.live_control_server.services import automatic_markdown_publication as automatic
 from apps.live_control_server.services.extract_promote import ExtractPromoteError
 from graph_memory.candidate_graph_preview import CandidateEdge, CandidateNode, EvidenceRef, SemanticState
 from graph_memory.source_span import build_source_span_index_for_text
@@ -207,3 +208,36 @@ def test_first_publication_cannot_commit_after_native_source_or_graph_pin_change
     monkeypatch.setattr(publication, "commit_prepared_graph_write", commit)
     with pytest.raises(publication.AutomaticPublicationPinChanged, match="changed before publication"):
         publication.commit_automatic_candidate(repository, candidate, source_fence=source_fence)
+
+
+def test_ambiguous_mention_reopens_only_after_the_graph_or_source_epoch_changes(monkeypatch, tmp_path):
+    raw = b"A keeper guarded Tideglass.\n"
+    digest = sha256(raw).hexdigest()
+    work = SimpleNamespace(work_id=1, world_id="world", source_id="page", content_sha256=digest, campaign_id=None)
+    run = SimpleNamespace(run_id="saved-run")
+    artifact = SimpleNamespace(workspace_document_id="page", world_id="world", content_sha256=digest)
+    node = SimpleNamespace(node_id="keeper", label="Keeper")
+    journal = PublicationCandidate(1, "node", "keeper", run.run_id, "Keeper", "deferred", 1, {
+        "reason": "ambiguous_identity", "pin": ["head", 2],
+    })
+    head = {"revision_id": "head", "source_epoch": 2}
+    monkeypatch.setattr(automatic, "load_reviewable_extraction_data", lambda *_: SimpleNamespace(source_artifact=artifact, source_bytes=raw))
+    monkeypatch.setattr(automatic, "_reviewable_preview", lambda *_: SimpleNamespace(nodes=[node], edges=[], source_observations=[]))
+    monkeypatch.setattr(automatic, "read_publication_candidates", lambda *_: {("node", "keeper"): journal})
+    monkeypatch.setattr(automatic, "initialize_empty_world_graph", lambda *_a, **_k: None)
+    monkeypatch.setattr(automatic.native, "binding", lambda *_: {"native_world_id": "native"})
+    monkeypatch.setattr(automatic.native, "repository", lambda: None)
+    monkeypatch.setattr(automatic.native, "access_context", lambda *_: (head, None))
+    resumed = []
+
+    def validate_current_source(*_, **__):
+        resumed.append(True)
+        raise RuntimeError("reopened source under a fresh pin")
+
+    monkeypatch.setattr(automatic.sources, "admit_native_world_source", validate_current_source)
+    assert not automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
+    assert resumed == []
+    head["source_epoch"] += 1
+    with pytest.raises(RuntimeError, match="fresh pin"):
+        automatic.publish_markdown_run(tmp_path, work, run, 1, is_current=lambda: True)
+    assert resumed == [True]

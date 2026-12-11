@@ -139,6 +139,16 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         raise ValueError("Retained reader output does not belong to this document revision")
     preview = _reviewable_preview(data)
     campaign = work.campaign_id if work.campaign_id != work.world_id else None
+    prior = read_publication_candidates(work.work_id)
+    records = [("node", item.node_id, item.label, item) for item in preview.nodes]
+    records.extend(("edge", item.edge_id, item.label, item) for item in preview.edges)
+    records.extend(("source_observation", item.observation_id, item.title, item) for item in preview.source_observations)
+    if all(
+        (candidate := prior.get((kind, identifier))) is not None
+        and candidate.run_id == run.run_id and candidate.state in {"published", "rejected"}
+        for kind, identifier, _, _ in records
+    ):
+        return True
 
     def authorize_world(world):
         if world != work.world_id or not is_current():
@@ -147,6 +157,17 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
     initialize_empty_world_graph(work.world_id, authorize_world=authorize_world)
     binding = native.binding(work.world_id)
     space = binding["native_world_id"]
+    repository = native.repository()
+
+    if prior and all(
+        (candidate := prior.get((kind, identifier))) is not None and candidate.run_id == run.run_id
+        and (candidate.state in {"published", "rejected"} or candidate.payload.get("pin"))
+        for kind, identifier, _, _ in records
+    ):
+        head, _ = native.access_context(repository, space)
+        pin = [head["revision_id"], head["source_epoch"]]
+        if all(row.state in {"published", "rejected"} or row.payload.get("pin") == pin for row in prior.values()):
+            return False
 
     def authorize_native(world, native_world):
         authorize_world(world)
@@ -163,14 +184,9 @@ def publish_markdown_run(root, work, run, saved_revision, *, is_current):
         root, str(work.source_id), expected_revision=saved_revision,
         expected_body_sha256=work.content_sha256, authorize_world=authorize_native,
     )
-    repository = native.repository()
-    prior = read_publication_candidates(work.work_id)
     endpoints = {}
     rejected_nodes = set()
     deferred = False
-    records = [("node", item.node_id, item.label, item) for item in preview.nodes]
-    records.extend(("edge", item.edge_id, item.label, item) for item in preview.edges)
-    records.extend(("source_observation", item.observation_id, item.title, item) for item in preview.source_observations)
     for kind, identifier, label, record in records:
         candidate = prior.get((kind, identifier)) or PublicationCandidate(
             work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {},
