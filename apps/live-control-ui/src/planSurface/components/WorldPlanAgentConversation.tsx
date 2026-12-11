@@ -14,7 +14,7 @@ import { SavedStatblockPdfEvidence } from './SavedStatblockPdfEvidence';
 import { savedStatblockHref } from '../../statblocks/savedStatblockLocation';
 import {SavedCitationAnswer} from './SavedCitationAnswer';
 import {isBuildSourceBasis} from '../../shared/sourcePassageProtocol';
-import { readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
+import { isConversationGraphWriteReceipt, readActiveConversationMessages, type ActiveConversationMessages } from '../../api/conversationLibraryApi';
 import { BrowserReplyDiagnostics, ConversationReplyDetails, TraceEvidence, TraceDiagnostics } from './ConversationReplyDetails';
 import {isBuildPendingReceipt,isBuildPendingContext,isNativeSourceAuthority,isNativeProviderInput,isSurfaceNativeReceipt,isSurfaceNativeContext,isSurfaceNativeCompletion,isBuildAuthoringCompletion,isBuildImageCompletion,graphReferenceReply,imageMoveReply,generatedImageReply} from '../../shared/surfaceNativeProtocol';
 import { BuildGraphReferenceReview } from '../../buildSurface/BuildGraphReferenceReview';
@@ -1822,6 +1822,11 @@ function isHistoryTurn(
   worldId: string,
 ): boolean {
   if (!isRecord(value)) return false;
+  if (Object.hasOwn(value, 'graph_write_receipt')) {
+    const {graph_write_receipt: receipt, ...envelope} = value;
+    return value.lifecycle_status === 'completed' && isConversationGraphWriteReceipt(receipt)
+      && isHistoryTurn(envelope, schema, worldId);
+  }
   if (Object.hasOwn(value, 'lore_save_review')) {
     const {lore_save_review: reference, ...envelope} = value;
     return isLoreSaveReviewReference(reference) && reference.turn_id !== value.turn_id
@@ -7951,12 +7956,7 @@ export function WorldPlanAgentConversation({
               &&savedMessage.reply_object.source.document_id===activeReviewDocumentId)}</div>
       </article></BuddyTurnInspection>;
     const replyText = turn.assistant_text ?? '';
-    const graphWrite = turn.provenance.direct_graph_write
-      ? /\n\n\[Open saved node\]\((\/graph\?world=[^&\s()]+&node=[^&\s()]+)\) · \[Open saved relationship\]\((\/graph\?world=[^&\s()]+&edge=[^&\s()]+)\)$/.exec(replyText)
-      : null;
-    const savedGraphLinks = graphWrite && graphWrite.slice(1).every(href =>
-      new URLSearchParams(href.slice("/graph?".length)).get("world") === turn.provenance.world_id
-    ) ? graphWrite : null;
+    const graphWrite = turn.graph_write_receipt;
     const completed=graphContextForTurn(turn)?.completion;
     const sourcedCompletion = completed?.schema === 'dmb_build_graph_reference_completion_v1'
       || completed?.schema === 'dmb_build_image_move_completion_v1'
@@ -8037,9 +8037,13 @@ export function WorldPlanAgentConversation({
               </header>}
             </div>
             {!turn.assistant_text && !hasObjectOnlyBuildReply(turn) ? streamedReplyText : <>
-            {savedGraphLinks ? <>
-              <p>{replyText.slice(0, savedGraphLinks.index)}</p>
-              <p><a href={savedGraphLinks[1]}>Open saved node</a> · <a href={savedGraphLinks[2]}>Open saved relationship</a></p>
+            {graphWrite ? <>
+              <p>{replyText}</p>
+              <p>
+                <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, node: graphWrite.node_id})}>Open saved node</a>
+                {" · "}
+                <a href={"/graph?" + new URLSearchParams({world: turn.provenance.world_id, edge: graphWrite.assertion_id})}>Open saved relationship</a>
+              </p>
             </> :
             choiceWorkbook && contextualChoiceRequests ? null : reviewedDraftReply ? reviewedDraftReply : pageSuggestion ? pageSuggestion.element : turn.native_statement_context ? <NativeStatementAnswer context={turn.native_statement_context}
               worldId={turn.provenance.world_id} turnId={turn.turn_id}/> : hasSurfaceEvidence

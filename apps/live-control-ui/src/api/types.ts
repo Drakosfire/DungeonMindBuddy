@@ -1732,7 +1732,13 @@ export type AgentConversationTurnLifecycleV1 =
   | "failed"
   | "interrupted";
 
+export interface ConversationGraphWriteReceipt {
+  node_id: string;
+  assertion_id: string;
+}
+
 export interface WorldAgentConversationHistoryTurnV1 {
+  graph_write_receipt?: ConversationGraphWriteReceipt;
   lore_save_review?: LoreSaveReviewReference;
   conversation_draft_available?: true;
   variant_draft_reviewed?: true;

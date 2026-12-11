@@ -30,6 +30,7 @@ from application_state.agent_conversation.rules_authority_types import RulesAcce
 from application_state.agent_conversation.types import (
     BuildClarificationChoiceV1, RetryTurnReference, PlayContentBasis, PlayRunTurnContextReceiptV1, LoreSaveReviewReference,
     GraphContextReceipt,
+    ConversationGraphWriteReceipt,
     SurfaceNativeContextReceiptV1,  # noqa: F401 - resolves the shared receipt alias in this model namespace
     BuildGraphCompletionV1, BuildIntentionalResponseCompletionV1, BuildIntentionalResponseCompletionV2, BuildRelationshipReviewCompletionV2, BuildIntentionalResponseCompletionV3, BuildRelationshipReviewCompletionV3,
     BuildRelationshipReviewCompletionV1, BuildNamedGraphCompletionV3, BuildDraftContextCompletionV1, BuildRelatedPageCompletionV1, BuildCollaborationCompletionV1, BuildConnectedPageReviewCompletionV1,
@@ -1140,6 +1141,7 @@ class AgentNativeStatementTurnResponseV1(AgentTurnResponse):
 
 class AgentConversationHistoryTurn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    graph_write_receipt: ConversationGraphWriteReceipt | None = Field(default=None, exclude_if=lambda value: value is None)
     lore_save_review: LoreSaveReviewReference | None = Field(default=None, exclude_if=lambda value: value is None)
     plan_requested_operation: Literal["discuss", "write_current_page"] | None = Field(default=None,exclude_if=lambda value:value is None)
     authored_references: AuthoredReferenceInput | None = Field(default=None,exclude_if=lambda value:value is None)

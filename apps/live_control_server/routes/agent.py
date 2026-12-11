@@ -1613,6 +1613,7 @@ def _project_conversation_history(service, verified_world_id, pointer, conversat
             "lifecycle_status": turn.status,
             "user_text": turn.user_text,
             "assistant_text": turn.assistant_text,
+            "graph_write_receipt": getattr(turn, "graph_write_receipt", None),
             "provenance": turn.provenance,
         }
         if include_turn_correlation or source_only_play(turn) or isinstance(turn.graph_context_receipt, NativeStatementContextReceiptV1):

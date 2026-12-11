@@ -7873,7 +7873,9 @@ def execute_agent_turn(
                 ) from exc
             completed = conversation_service.complete_turn(TurnResult(
                 world_id=current.world_id, conversation_id=current.conversation_id,
-                turn_id=current.turn_id, expected_revision=current.revision, assistant_text=reply,
+                turn_id=current.turn_id, expected_revision=current.revision,
+                assistant_text=reply.text if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else reply,
+                graph_write_receipt=reply.receipt if isinstance(reply, conversation_graph_write.CommittedGraphWrite) else None,
             ))
         except ApplicationStateError as exc:
             raise AgentTurnServiceError(
