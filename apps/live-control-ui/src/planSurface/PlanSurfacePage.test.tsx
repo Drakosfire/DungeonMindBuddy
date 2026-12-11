@@ -327,6 +327,52 @@ it.each([true, false])("reopens the exact hosted Plan on Back and Forward (expli
   act(() => window.history.back());
   await screen.findByText("Notes for the next game.");
   expect(read).toHaveBeenCalledTimes(explicitWorld ? 7 : 6);
+  if (explicitWorld) {
+    const key = `dmb:world-plan-local-draft:v2:${world.world_id}`;
+    const current = JSON.parse(localStorage.getItem(key)!);
+    localStorage.setItem(key, JSON.stringify({
+      ...current, local_draft_id: `local-plan:${world.world_id}:other-tab`,
+      title: "Other tab draft", markdown: "Other tab notes.",
+    }));
+    const editorSurface = screen.getByTestId("world-owned-plan-markdown-editor");
+    const editor = (editorSurface.querySelector(".ProseMirror") as HTMLElement & { editor: Editor }).editor;
+    act(() => { editor.commands.insertContent(" More notes."); });
+    expect(JSON.parse(localStorage.getItem(key)!).local_draft_id).toBe(current.local_draft_id);
+    localStorage.setItem(key, JSON.stringify({
+      ...current, local_draft_id: `local-plan:${world.world_id}:other-tab`,
+      title: "Other tab draft", markdown: "Other tab notes.",
+    }));
+    const create = vi.spyOn(liveApi, "createWorldOwnedPlan").mockResolvedValue({
+      ...first, document_id: "newly-promoted-draft", title: "Unsaved history draft",
+    });
+    const prepare = vi.spyOn(liveApi, "prepareTiptapMarkdownWrite").mockRejectedValue(new Error("Stop after verifying promotion input"));
+    fireEvent.click(screen.getByRole("button", { name: "Save Plan", exact: true }));
+    await waitFor(() => expect(prepare).toHaveBeenCalled());
+    expect(create).toHaveBeenCalledWith(expect.objectContaining({ title: "Unsaved history draft" }));
+    expect(prepare).toHaveBeenCalledWith(expect.objectContaining({ markdown: expect.stringContaining("More notes.") }));
+  }
+});
+
+it("keeps another signed-in account's blank Plan recovery out of the current draft", async () => {
+  mockSavedPlanForAgent();
+  const { records: [world] } = await liveApi.listWorldContainers();
+  vi.spyOn(liveApi, "getHostedWorldContainer").mockResolvedValue(world);
+  vi.spyOn(hostedAuth, "useHostedAuthStatus").mockReturnValue({
+    status: "authenticated", subject: "current-account", displayName: null, refreshWarning: false,
+  });
+  const key = `dmb:world-plan-local-draft:v2:${world.world_id}`;
+  localStorage.setItem(key, JSON.stringify({
+    schema_version: "dmb_plan_promotion_recovery_v2", scope_mode: "world", world_id: world.world_id,
+    document_id: null, local_draft_id: `local-plan:${world.world_id}:foreign`, history_scope: "different-account",
+    title: "Foreign title", markdown: "Foreign body", revision: null, create_uncertain: true,
+    uncertain_create_draft: { title: "Foreign recovery", markdown: "Foreign recovery body", edit_generation: 1 },
+  }));
+  window.history.replaceState({}, "", `/plan?world=${world.world_id}`);
+  render(<SelectedWorldProvider locationSnapshot={getAppLocationSnapshot()}><AgentEnabledPlanPage /></SelectedWorldProvider>);
+  await waitFor(() => expect(screen.getByLabelText("Plan title")).toHaveValue("Plan"));
+  expect(JSON.parse(localStorage.getItem(key)!)).toMatchObject({
+    history_scope: "current-account", title: "Plan", uncertain_create_draft: null,
+  });
 });
 
 function savedWorldPlanConversation() {
