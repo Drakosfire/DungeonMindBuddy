@@ -6,6 +6,16 @@
 
 **Upgrading an existing PG16 authority:** complete the [local PG19 transition](RUNBOOK-buddy-local-postgres19-transition.md) before starting this Compose definition. It requires a separately restored and verified PG19 volume. Keep the shared PG16 server running for its other databases; never mount its volume under PG19.
 
+### Build image move review permissions
+
+After provisioning the App role and schema, verify the target host, App database,
+table owner and recovery posture. As the table owner, apply the idempotent
+[image move review grant](../../deploy/production/grant-build-image-move-review.sql)
+with psql error stopping enabled. Confirm the runtime can read, insert and update
+only revision and payload on this table. Check that identity updates and deletion
+remain denied. Verify a saved Build image move reaches Review and reloads before
+Apply. A successful test as the schema owner cannot establish runtime access.
+
 ### Native Graph operation journal permissions
 
 After the App schema and `dmb_app_runtime` role are provisioned, apply the
