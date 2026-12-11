@@ -263,7 +263,8 @@ function BuddySurface({ locationSnapshot, route, guestBuild }: {
         <h1 id="live-control-unavailable-title">Live Control is available in local operator mode</h1>
         <p>Use Adventure to run your session or Combat Tracker to open an encounter.</p>
         <div className="workspace-start__actions">
-          <a href="/" onClick={interceptPrimaryNavigationClick}>Return to Home</a>
+          <a href={worldScopedSurfaceHref("/", admission.kind === "managed" ? admission.worldId : null)}
+            onClick={interceptPrimaryNavigationClick}>Return to Home</a>
         </div>
       </main>
     </AppChrome>
