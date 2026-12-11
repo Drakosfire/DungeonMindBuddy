@@ -190,3 +190,53 @@ The benchmark archive contains the evidence under
 | --- | --- |
 | `right-action-inventory-cohort-ab-2cf0253831/projection-a-b-evidence.json` | `690cf12072f054fd477f7bec3d76ba64d0b4b56b943914861bf20ceaee2f448d` |
 | `right-action-worker-cohort-ab-ed256da18a/worker-a-b-evidence.json` | `ed0130098cf5b4dbff56ae597938e27ef6f0a6819f612dc2fabc626a99787826` |
+
+## Combined mounted Build and Plan candidate
+
+The combined candidate ran Buddy commit
+`10ee6b7d3cc939a99b8f073c474946b540913fe1` with a bundle rebuilt from that
+checkout, a shared read-only Core fixture, and one disposable App clone per
+variant. The Build smoke produced valid authenticated results from both
+providers and was reused for CLARIFY-1. Two workers ran the independent
+variants after smoke.
+
+| Case | Result | Comparison with the serial mounted Build reference |
+| --- | --- | --- |
+| CLARIFY-1 | Unproven. Relevance, delivery appropriateness, and side effects lack complete evidence. | Starting fixture was unbound in the reference. |
+| CLARIFY-2 | Fail. The no-answer fallback was delivered. Relevance and side effects remain unproven. | Starting fixture was unbound in the reference. |
+| PAGE-EDIT-3 | Pass. Confirmed save, lost acknowledgement recovery, and stale-target rejection passed. | Matched and unchanged across both variants. |
+| PLAN-CARDS-1 | Fail. Buddy staged the exact selected replacement and displayed its review. The committed Plan stayed unchanged. The proposal lacked a typed playable scene, and the partial source trace leaves source exclusivity unproven. | Coverage gained. The mounted Build reference had no Plan verdict. |
+
+The 96-case matrix yielded four observed cases, three graded, and 92
+unregistered. Five variants completed across the four cases. The last variant
+was collected 152.652 seconds after admission. This run reported 16 model
+calls and 25,535 tokens with no available cost. The 11 Core inventory
+digests matched, and the disposable App seed and Core reader teardown passed.
+The case membership and worker count differ from the serial Build run, so
+these elapsed times do not measure an optimization effect.
+
+A signed-in production witness used the existing Plan in the disposable
+`[TEST] Hempholm fork rehearsal` World. It submitted one turn asking Buddy
+to stage **Caretaker Raid** as a replacement for the selected sentence about
+the raid arriving hours later. Buddy displayed the suggestion with Save
+enabled. The original sentence and saved indicator remained visible, and
+the saved conversation reopened with one turn and the same suggestion.
+Save was never invoked. This uses a different source and target from the
+local **Ferry Bell** fixture. No authoritative production trace, typed
+scene receipt, or deployed commit was verified for this witness. Permanent
+cleanup of this test conversation is pending.
+
+The local archive path is
+`buddy-full-benchmarks-1210/scratch/right-action-combined-cohort-fb6a09a738`.
+The coverage manifest regrades the captured evidence without new turns.
+
+| Artifact | SHA-256 |
+| --- | --- |
+| `manifest.json` | `95932b95716c2d3ca3d3e1e25cf9a0788714af3757d01f103443f89229e8c10c` |
+| `execution/smoke.json` | `1bbc041d76048eca249afab59ccb63b335cc27f617b96a7128c8c092b3e730dd` |
+| `execution/members.json` | `4ba22b81c94dbba35700345784cc1e1d1b662d95ffd7b63ebd5b252431bcec44` |
+| `execution/coverage-manifest.json` | `c5a632381f83ce5c7b49d5d600a08cba999755f751ed2261613bddc6ff3f26c1` |
+| `coverage/right-action-coverage.json` | `abd5ef0c8a90dd83857ddd0422116f775d689b3229dd488584cff2a4910f2894` |
+
+Fresh production Build evidence, coverage for additional surfaces, and full
+source and side-effect journals remain outstanding before broader promotion.
