@@ -91,6 +91,12 @@ by an explicit mention/link assertion or a truthful projection rule.
 - DungeonMind remains the authority for source identity and provenance.
 - Evidence grounding does not imply occurrence or mention binding. That
   binding awaits a distinct DungeonMind write contract.
+- A saved Build Graph tag automatically lists its document under **Related
+  context** on the linked object. Graph checks object admission and World
+  access, then looks for authored references in active, current saved pages.
+  The document reader opens at the first matching occurrence. Saving a tag
+  removal withdraws that context immediately on the next read. This projection
+  uses no extraction, review, semantic relationship, or canon assertion.
 
 ## Explicit operations and identity choice
 

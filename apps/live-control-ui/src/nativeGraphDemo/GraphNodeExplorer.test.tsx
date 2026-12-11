@@ -10,6 +10,16 @@ const detail: NativeGraphEntity = { schema: "dmb_native_graph_entity_v1", scope:
 } };
 afterEach(() => { cleanup(); vi.clearAllMocks(); });
 describe("GraphNodeExplorer", () => {
+  it("lists tagged documents apart from relationships and links to the saved tag", () => {
+    const documentId = "bba72416-9dfe-49bb-add0-21a346e9a421";
+    render(<GraphNodeExplorer detail={{ ...detail, tagged_documents: [{ document_id: documentId, title: "Saved account" }] }}
+      node={{ id: "lysandra", name: "Lysandra", kind: "person" }} revision="rev" labels={new Map()}
+      onFocus={vi.fn()} onClose={vi.fn()} onExplore={vi.fn()} />);
+    const context = within(screen.getByRole("region", { name: "Related context" }));
+    expect(context.getByRole("link", { name: "Saved account" })).toHaveAttribute("href",
+      `/build?world=managed&documentId=${documentId}#dmb-ref:graph-node:lysandra`);
+    expect(screen.getByText(/1 relationship records/)).toBeInTheDocument();
+  });
   it("separates neighbors from records and navigates without writes or automatic source reads", () => {
     const navigate = vi.fn();
     render(<GraphNodeExplorer detail={detail} node={{ id: "lysandra", name: "Lysandra", kind: "person" }} revision="rev" onFocus={vi.fn()} onClose={vi.fn()} labels={new Map([["lysandra", "Lysandra"], ["stafl", "Stafl"]])} onExplore={navigate} partial />);

@@ -129,6 +129,9 @@ function isNativeGraphEntityForPin(value: unknown, pin: InspectionPin): value is
   if (!isRecord(value) || value.schema !== "dmb_native_graph_entity_v1"
     || !isInspectionPin(value.scope) || !sameInspectionPin(value.scope, pin)
     || !isRecord(value.entity) || typeof value.entity.found !== "boolean"
+    || (value.tagged_documents !== undefined && (!Array.isArray(value.tagged_documents)
+      || !value.tagged_documents.every(item => isRecord(item)
+        && nonEmptyString(item.document_id) && nonEmptyString(item.title))))
     || !Array.isArray(value.entity.assertions) || !value.entity.assertions.every(isNativeAssertion)
     || !Array.isArray(value.entity.evidence)
     || !value.entity.evidence.every((item) => isRecord(item)
@@ -560,7 +563,7 @@ export function createManagedNativeGraphApi(
         result = await send(INSPECTION_READ_PATH, {
           method: "POST",
           headers: { Accept: "application/json", "Content-Type": "application/json" },
-          body: JSON.stringify({ scope: pin, selection: { kind: "entity", entity_id: nodeId } }),
+          body: JSON.stringify({ scope: pin, selection: { kind: "entity", entity_id: nodeId, include_tagged_documents: true } }),
           signal,
         }, startedGeneration);
       } catch (error) {

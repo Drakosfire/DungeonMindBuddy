@@ -303,13 +303,14 @@ function renderImage(node: Image, ctx: RenderContext, key: string): ReactNode {
   );
 }
 
-function SavedGraphReference({ nodeId, label }: { nodeId: string; label: string }) {
+function SavedGraphReference({ nodeId, label, searchable }: { nodeId: string; label: string; searchable: boolean }) {
   const { nodeViews, activeNodeId, onSelectNode, deltaByNodeId } = useGraphNodeChipRuntime();
   // Only explicit durable node IDs qualify; ordinary names never become guessed graph links.
   const presentation = presentationForNodeId(nodeViews, nodeId, label);
   const delta = deltaByNodeId?.[nodeId];
   return <GraphNodeHoverToken presentation={presentation} label={label || nodeId}
     pinned={activeNodeId === nodeId} onSelect={() => onSelectNode(nodeId)}
+    buttonProps={searchable ? { "data-graph-node-id": nodeId } : undefined}
     deltaStatus={delta?.status} deltaLabel={delta?.label} deltaSummary={delta?.summary} />;
 }
 
@@ -317,6 +318,8 @@ function renderLink(node: Link, ctx: RenderContext, key: string): ReactNode {
   const nodeId = node.url.startsWith("dmb-node:") ? node.url.slice(9)
     : node.url.startsWith("#dmb-ref:graph-node:") ? node.url.slice(20) : null;
   if (nodeId && isValidGraphNodeId(nodeId)) return <SavedGraphReference key={key} nodeId={nodeId}
+    searchable={node.title == null && node.children.length === 1
+      && node.children[0]?.type === "text" && !!node.children[0].value.trim()}
     label={extractPlainTextFromPhrasing(node.children)} />;
   return renderSafeLink({
     url: node.url,

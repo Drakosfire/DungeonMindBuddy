@@ -35,6 +35,7 @@ class InspectionPin(InspectionScope):
 class EntitySelection(Closed):
     kind: Literal["entity"]
     entity_id: Text
+    include_tagged_documents: bool = False
 
 
 class SourceSelection(Closed):

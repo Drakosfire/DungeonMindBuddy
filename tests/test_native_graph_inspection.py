@@ -152,6 +152,29 @@ def test_actual_catalogue_and_selected_details_preserve_native_records_without_b
     assert {k: v for k, v in x.lane.repo.__dict__.items() if k != "_lock"} == before
 
 
+def test_tagged_documents_require_an_admitted_object_and_do_not_change_assertions(inspection, monkeypatch):
+    from apps.live_control_server.services import tagged_document_context
+
+    x = inspection
+    pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]
+    target = x.objects["object:0"]
+    selection = {"kind": "entity", "entity_id": target}
+    graph = read(x, pin, selection).json()
+    calls = []
+    entries = [{"document_id": "00000000-0000-4000-8000-000000000001", "title": "GM notes"}]
+
+    def read_context(world_id, entity_id):
+        calls.append((world_id, entity_id))
+        return entries
+
+    monkeypatch.setattr(tagged_document_context, "read_tagged_document_context", read_context)
+    selection["include_tagged_documents"] = True
+    assert read(x, pin, selection).json() == {**graph, "tagged_documents": entries}
+    assert read(x, pin, {**selection, "entity_id": x.objects["other-campaign"]}).status_code == 409
+    assert read(x, pin, {**selection, "entity_id": "ent:deleted"}).status_code == 409
+    assert calls == [("managed", target)]
+
+
 def test_entity_inspection_reads_only_selected_admitted_assertions(inspection, monkeypatch):
     x = inspection
     pin = catalog(x, scope_mode="campaign", campaign_id=x.lane.run.campaign_id)["scope"]

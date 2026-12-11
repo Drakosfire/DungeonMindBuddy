@@ -285,11 +285,20 @@ def inspect(
         # Catalog membership requires an admitted subject or incoming relationship.
         if not result.assertions:
             raise InspectionUnavailable("native_inspection_entity_unavailable")
+        related_context = {}
+        # Hosted owner and local GM access was checked by the inspection route.
+        if selection.include_tagged_documents and result.found and principal.auth_method != "hosted_guest":
+            from apps.live_control_server.services.tagged_document_context import read_tagged_document_context
+
+            related_context["tagged_documents"] = read_tagged_document_context(
+                pin.managed_world_id, selection.entity_id,
+            )
         return _response(
             bound,
             pin,
             schema="dmb_native_graph_entity_v1",
             entity=jsonable_encoder(result, sqlalchemy_safe=False),
+            **related_context,
         )
     result = EvidenceReadService().get_assertion_evidence(read, selection.assertion_id)
     if not result.available or result.completeness.status != "complete":
