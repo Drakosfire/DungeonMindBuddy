@@ -684,6 +684,7 @@ function PlayRuntimePage() {
   } | null>(null);
   const [mutationStatus, setMutationStatus] = useState<RunbookMutationStatus>("idle");
   const loadSerialRef = useRef(0);
+  const retryableRouteRef = useRef<PlayRouteIdentity | null>(null);
   const pendingEffectiveContentRef = useRef<AbortController | null>(null);
   const startupTraceRef = useRef<{ serial: number; trace: NonNullable<ReturnType<typeof startRunStartupTrace>> } | null>(null);
   const rebaseRequestRef = useRef(0);
@@ -701,15 +702,17 @@ function PlayRuntimePage() {
   ), []);
 
   const tourNavigation=useTourNavigationRegistry();
-  const loadExactRun = useCallback(async (runId: string, resumedRun?: WorldPlayRunRecordV2) => {
+  const loadExactRun = useCallback(async (runId: string, resumedRun?: WorldPlayRunRecordV2, readOnly = false) => {
     const destination=selectedWorldId?tourNavigation?.claimDestination('play',selectedWorldId,runId):null;
+    const route = routeIdentityRef.current;
+    retryableRouteRef.current = !destination && route.runId === runId ? route : null;
     const inspectionPin=destination?.pin;
     const inspectionParent=destination?.parent;
     const canceledGuidance=()=>{
       if(!destination||destination.isCurrent())return false;
       setAdmission(null);setLoadStatus('unavailable');setDetail('Guided navigation canceled. Choose a saved Run explicitly to open it normally.');return true;
     };
-    const skipWorldActiveWrite = Boolean(selectedWorldId && (resumedRun || inspectionPin));
+    const skipActiveWrite = readOnly || Boolean(selectedWorldId && (resumedRun || inspectionPin));
     const serial = loadSerialRef.current + 1;
     loadSerialRef.current = serial;
     pendingEffectiveContentRef.current?.abort();
@@ -834,13 +837,19 @@ function PlayRuntimePage() {
       let nextAdmission = admitNativeRunbook({ run: loaded, manifest, committed });
       trace?.mark("pinned deck checked");
       if (effectiveContent && isNativeRunbookReadyV2(nextAdmission)) {
+        const result = await effectiveContent;
+        if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
+        contentRequest = undefined;
+        if (loadSerialRef.current !== serial) return;
+        if(canceledGuidance())return;
+        if (!result.ok) {
+          const error = result.error;
+          setLoadStatus(error instanceof LiveApiError && [0, 404, 409, 422].includes(error.status)
+            ? "integrity_failure" : classifyLoadError(error));
+          setDetail(error instanceof Error ? error.message : "Effective session content could not be loaded.");
+          return;
+        }
         try {
-          const result = await effectiveContent;
-          if (pendingEffectiveContentRef.current === contentRequest) pendingEffectiveContentRef.current = null;
-          contentRequest = undefined;
-          if (!result.ok) throw result.error;
-          if (loadSerialRef.current !== serial) return;
-          if(canceledGuidance())return;
           nextAdmission = await admitEffectivePlayRunContent(nextAdmission, result.content);
           trace?.mark("effective deck checked");
           if (loadSerialRef.current !== serial) return;
@@ -911,7 +920,7 @@ function PlayRuntimePage() {
           ]);
           const sameIntentInFlight = activeWorldWriteFenceRef.current?.key === intentKey;
           const sameIntentSettled = settledWorldWriteIntentRef.current?.key === intentKey;
-          if (!skipWorldActiveWrite && !sameIntentInFlight && !sameIntentSettled) {
+          if (!skipActiveWrite && !sameIntentInFlight && !sameIntentSettled) {
             activeWorldWriteFenceRef.current = { key: intentKey };
             activeWriteQueueRef.current = activeWriteQueueRef.current
               .catch(() => undefined)
@@ -943,7 +952,7 @@ function PlayRuntimePage() {
                 }
               });
         }
-      } else if (!skipWorldActiveWrite && activeWriteRunRef.current !== loaded.run_id) {
+      } else if (!skipActiveWrite && activeWriteRunRef.current !== loaded.run_id) {
         activeWriteRunRef.current = loaded.run_id;
         activeWriteQueueRef.current = activeWriteQueueRef.current
           .catch(() => undefined)
@@ -1386,6 +1395,12 @@ function PlayRuntimePage() {
         >
           <h1>{statusCopy(loadStatus, detail).title}</h1>
           <p>{statusCopy(loadStatus, detail).body}</p>
+          {(loadStatus === "unavailable" || loadStatus === "recovery_pending")
+            && runQuery && retryableRouteRef.current === renderedRoute ? (
+            <button type="button" onClick={() => {
+              if (isCurrentRoute(renderedRoute)) void loadExactRun(runQuery, undefined, true);
+            }}>Retry exact Run</button>
+          ) : null}
           {loadStatus === "rebase_required" && pendingWorldRebase ? (
             <button
               type="button"
