@@ -81,6 +81,37 @@ and four Mirathorn council-room Markdown files did not match published body
 hashes. The Session 20 raw recap did match. Reconcile or publish those exact
 fixtures in isolation before comparing them to the historical scores.
 
+### Current-stack Campaign 1 breadcrumb baseline
+
+The 69 prompts from Sessions 1, 2, 3, and 13 were distinct from the Wave 3 cohort.
+Ordinary writer-off Build capture at `d556b0eb68c` used the same World revision
+and epoch as the Longmont diagnostic. All four original raw recaps resolved by
+body digest. Full-World capture leaves the historical per-session source windows
+unqualified.
+
+| Metric | Result |
+| --- | --- |
+| Verified writer-ready packets | 67/69 |
+| Exact citations reopened | 11,425 |
+| Expected recap cited | 67/67 of verified packets |
+| Authored terms present in exact excerpts from the expected recap | 249/291 across the 67 verified packets. All terms matched in 50 cases. |
+| Writer-ready median | 4.091 s |
+| Slowest verified packet | C1S1 party roster and origin, 9.482 s |
+
+Lexical coverage checks the reopened excerpt text, so it does not award
+semantic or answer-quality credit. The runner interruption left the Session 13
+escaped-meat split question without a verified packet. The Elite Guards versus
+City Guards question returned HTTP 503 at writer context preparation. The
+remaining undispatched cases ran on a fresh identical restore. Neither case
+was replayed, and all three disposable App clones and Core containers were
+verified absent. The private combined receipt SHA-256 is
+`0d4660a41c9f3f7f579195953f75bdd53f5fb11a017e74c6ac53c6e1fcbd70b3`.
+
+The novel Longmont Q11 case reached writer-ready in 4.773 s. Reopened exact
+witnesses cover the familiar loosening Ephanna’s bonds, the warehouse scouting,
+and the Sprite’s death. The Session 6 recap was cited, but no reopened range
+covered the heading establishing the secret summon and Torbin’s knowledge.
+
 ## Registered experiments
 
 | ID | Status | Protocol |
