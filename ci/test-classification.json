@@ -720,6 +720,7 @@
       "tests/test_index_graph.py",
       "tests/test_index_graph_storage.py",
       "tests/test_ingest_selection_context.py",
+      "tests/test_graph_writer_evidence.py",
       "tests/test_jev_retrieval_contract.py",
       "tests/test_live_combat_encounters.py",
       "tests/test_live_query_hermes_graph.py",
