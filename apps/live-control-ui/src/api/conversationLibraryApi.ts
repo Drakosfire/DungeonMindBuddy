@@ -195,6 +195,13 @@ export async function readActiveConversationMessages(world: string, before?: num
   finally { finishValidation?.(); }
 }
 
+/** Read the active pointer with at most one message for closed page startup. */
+export async function readActiveConversationPointer(world: string, signal?: AbortSignal) {
+  const page = validateActiveMessages(await read(path(world) + '/active/messages?limit=1', { signal }),
+    world, undefined, false);
+  return { conversation_id: page.active_conversation_id, pointer_revision: page.pointer_revision };
+}
+
 function validateActiveMessages(v: any, world: string, before: number | undefined, fallback: boolean): ActiveConversationMessages {
   if (fallback && v?.schema !== 'dmb_active_conversation_messages_v4') throw new Error('Fallback message projection differs from the previous server.');
   if (!exactObject(v, ['schema', 'world_id', 'conversation_state', 'conversation_id', 'active_conversation_id', 'pointer_revision', 'messages', 'next_before_sequence'])

@@ -8,6 +8,7 @@ export interface WorkPlanHost {
   onContinue:(plan:WorkPlan,dispatch:WorkDispatch,reference:ReviewedStepReference|null)=>void;
   openReply?:(turnId:string)=>void;
   openConversation?:(conversationId:string)=>void;
+  requestConversation?:()=>void;
 }
 const Context=createContext<WorkPlanHost|null>(null);
 export function WorkPlanHostProvider({host,children}:{host:WorkPlanHost;children:ReactNode}){

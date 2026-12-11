@@ -2,12 +2,15 @@ import { useConversationRequestOwner } from './useConversationRequestOwner';
 import { useConversationComposerDrafts } from "./conversationComposerDrafts";
 import type { PlaySceneEditBridge } from "../playSurface/agentEdit/playSceneEditBridge";
 import type { BuildComposeBridge } from "../buildSurface/buildComposeBridge";
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
+import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type Dispatch, type ReactNode, type SetStateAction } from "react";
 import type { PlanConversationPresentationHosts } from "../planSurface/components/PlanConversationDockAdapter";
 import type { WorldAgentConversationHistoryResponse } from "../api/types";
 import type { WorldPlanAgentConversationProps } from "../planSurface/components/WorldPlanAgentConversation";
 import { deferredComponent } from "../ui/deferredComponent";
 import { useWorldConversationActivation } from "./worldConversationActivation";
+import { useOptionalAgentInteraction } from "./AgentInteractionProvider";
+import { useSurfaceConversationRequests } from "./surfaceConversationRequests";
+import { guestBuildActive } from "../guestWorld/guestBuildSession";
 
 const WorldPlanAgentConversation = deferredComponent(
   () => import("../planSurface/components/WorldPlanAgentConversation").then(module => ({ default: module.WorldPlanAgentConversation })),
@@ -40,6 +43,8 @@ interface Registration<T> { token: symbol; value: T; unavailableReason?: string 
 
 interface WorldConversationRegistry {
   worldId: string | null;
+  controllerRequested: boolean;
+  requestController: () => void;
   sceneEditor: Registration<PlaySceneEditBridge> | null;
   registerSceneEditor: (token: symbol, bridge: PlaySceneEditBridge) => void;
   unregisterSceneEditor: (token: symbol) => void;
@@ -67,6 +72,9 @@ interface WorldConversationRegistry {
 const Registry = createContext<WorldConversationRegistry | null>(null);
 
 export function WorldAgentConversationProvider({ children, worldId }: { children: ReactNode; worldId: string | null }) {
+  const [controllerWorld, setControllerWorld] = useState<string | null>(null);
+  const controllerRequested = worldId !== null && controllerWorld === worldId;
+  const requestController = useCallback(() => setControllerWorld(worldId), [worldId]);
   const [sceneEditor, setSceneEditor] = useState<Registration<PlaySceneEditBridge> | null>(null);
   const registerSceneEditor = useCallback((token: symbol, value: PlaySceneEditBridge) => setSceneEditor({ token, value }), []);
   const unregisterSceneEditor = useCallback((token: symbol) => setSceneEditor(current => current?.token === token ? null : current), []);
@@ -84,9 +92,9 @@ export function WorldAgentConversationProvider({ children, worldId }: { children
   const unregisterPlan = useCallback((token: symbol) => setPlan((current) => current?.token === token ? null : current), []);
   const registerPlay = useCallback((token: symbol, value: AdmittedWorldPlayConversationContext | null, unavailableReason: string | null = null) => setPlay({ token, value, unavailableReason }), []);
   const unregisterPlay = useCallback((token: symbol) => setPlay((current) => current?.token === token ? null : current), []);
-  const value = useMemo(() => ({ worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay,
+  const value = useMemo(() => ({ worldId, controllerRequested, requestController, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay,
     composerDrafts, setComposerDrafts, composerDraftWarning, history, setHistory, requestOwner, pendingTurn, setPendingTurn, historyRefreshNonce, setHistoryRefreshNonce }),
-  [worldId, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay, composerDrafts, composerDraftWarning, history, requestOwner, pendingTurn, historyRefreshNonce]);
+  [worldId, controllerRequested, requestController, sceneEditor, registerSceneEditor, unregisterSceneEditor, plan, play, build, registerBuild, unregisterBuild, registerPlan, unregisterPlan, registerPlay, unregisterPlay, composerDrafts, composerDraftWarning, history, requestOwner, pendingTurn, historyRefreshNonce]);
   return <Registry.Provider value={value}>{children}</Registry.Provider>;
 }
 
@@ -169,7 +177,44 @@ function ScopedWorldConversation({ surface, worldId, worldName, registry }: {
   worldName?: string;
   registry: WorldConversationRegistry;
 }) {
-  const activated = useWorldConversationActivation(worldId, surface !== "other");
+  const agent = useOptionalAgentInteraction();
+  const requests = useSurfaceConversationRequests();
+  const documentSurface = surface === "plan" || surface === "build";
+  const buildSource = registry.build?.value.savedSource;
+  const buildDocumentId = buildSource?.worldId === worldId ? buildSource.documentId : undefined;
+  const buildReviewAvailable = Boolean(registry.build?.value.composeBridge)
+    && (!guestBuildActive() || import.meta.env.VITE_HOSTED_GUEST_BUILD_PROPOSALS === "1");
+  const [proposalPage, setProposalPage] = useState<string | null>(null);
+  const queuedBuild = surface === "build" && requests.some(request =>
+    request.worldId === worldId && request.surfaceId === "build" && request.objectId === buildDocumentId);
+  // Run's launcher is registered by its controller. Document workspaces
+  // already own a launcher and can wait for user intent or visible work.
+  const activated = useWorldConversationActivation(worldId, surface === "play"
+    || (documentSurface && (!agent || agent.paneState.isOpen || registry.controllerRequested || queuedBuild
+      || (surface === "build" && proposalPage === buildDocumentId))));
+  useEffect(() => {
+    if (activated || surface !== "build" || !buildDocumentId || !buildReviewAvailable) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void (async () => {
+      try {
+        const [{ readActiveConversationPointer }, { listBuildProposals, latestBuildPageProposal }] = await Promise.all([
+          import("../api/conversationLibraryApi"), import("../api/buildDocumentProposalApi"),
+        ]);
+        if (signal.aborted) return;
+        const pointer = await readActiveConversationPointer(worldId, signal);
+        if (!pointer.conversation_id || signal.aborted) return;
+        const records = await listBuildProposals(worldId, pointer.conversation_id, signal);
+        const proposal = latestBuildPageProposal(records, buildDocumentId);
+        if (!signal.aborted && proposal && !proposal.inserted_in_draft
+          && proposal.reservation.expected_pointer_revision === pointer.pointer_revision) setProposalPage(buildDocumentId);
+      } catch {
+        // Let the existing controller own retries and recovery when the check is inconclusive.
+        if (!signal.aborted) setProposalPage(buildDocumentId);
+      }
+    })();
+    return () => controller.abort();
+  }, [activated, surface, buildDocumentId, buildReviewAvailable, worldId]);
   const lastPlan = useRef<WorldPlanAgentConversationProps | null>(null);
   if (registry?.plan?.value.worldId === worldId) lastPlan.current = registry.plan.value;
   if (!activated) return null;

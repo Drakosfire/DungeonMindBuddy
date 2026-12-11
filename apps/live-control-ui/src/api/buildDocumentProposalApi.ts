@@ -84,6 +84,15 @@ export async function listBuildProposals(world: string, conversation: string, si
   if (reply.schema !== 'dmb_build_proposal_list_v1' || reply.world_id !== world || reply.conversation_id !== conversation) throw new Error('Proposal history scope changed.');
   return reply.records.map(record => checked(record, world, undefined, conversation));
 }
+export function latestBuildPageProposal(records: readonly BuildProposalRecord[], documentId: string | null) {
+  let latest: BuildProposalRecord | undefined;
+  for (const record of records) {
+    if (record.proposal && record.reservation.basis.editor_sha256
+      && record.reservation.basis.document_id === documentId
+      && (!latest || latest.created_at.localeCompare(record.created_at) <= 0)) latest = record;
+  }
+  return latest;
+}
 export async function reportBuildInsertion(world: string, record: BuildProposalRecord): Promise<BuildProposalRecord> {
   const reply = await request<{ record: BuildProposalRecord }>(`${root(world)}/${encodeURIComponent(record.action_id)}/inserted?expected_revision=${record.revision}`, { method: 'POST' });
   return checked(reply.record, world, record.action_id);
