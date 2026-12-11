@@ -1,7 +1,14 @@
 export type TrashedPlanCacheBasis = {document_id:string; revision:number; title:string; markdown:string; edit_generation:number};
+
+export function worldPlanLocalDraftKey(worldId: string, accountScope?: string): string {
+  return accountScope?.startsWith("account:")
+    ? `dmb:world-plan-local-draft:v3:${JSON.stringify([accountScope, worldId])}`
+    : `dmb:world-plan-local-draft:v2:${worldId}`;
+}
+
 /** Retire only the unchanged clean cache after the server confirms Trash. */
-export function clearTrashedPlanRecovery(worldId: string, expected: TrashedPlanCacheBasis): boolean {
-  const key=`dmb:world-plan-local-draft:v2:${worldId}`;
+export function clearTrashedPlanRecovery(worldId: string, expected: TrashedPlanCacheBasis, accountScope?: string): boolean {
+  const key = worldPlanLocalDraftKey(worldId, accountScope);
   try {
     const raw=localStorage.getItem(key);
     if (!raw) return false;

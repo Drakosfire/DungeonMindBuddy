@@ -32,7 +32,7 @@ import { PlanCardDeck, planScenePaths } from "./components/PlanCardDeck";
 import { KeepSessionForkPanel } from "./components/KeepSessionForkPanel";
 import { SurfaceNavbarIconButton } from "../surfaceInteraction/contextHost/SurfaceNavbarIconButton";
 import { useWorkspaceInventoryVersion } from "../workspaceLifecycle/workspaceInventoryChange";
-import { clearTrashedPlanRecovery } from "./clearTrashedPlanRecovery";
+import { clearTrashedPlanRecovery, worldPlanLocalDraftKey } from "./clearTrashedPlanRecovery";
 import { WorkspaceTrashControl } from "../workspaceLifecycle/WorkspaceTrashControl";
 import { preserveLeadingYamlFrontmatter, splitLeadingYamlFrontmatter } from "../tiptap/markdown/stripLeadingYamlFrontmatter";
 import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, removeSceneContextReference, updatePlanContextReference, addConnectedSceneChoice, addOpeningSceneToSingleBeat, attachSavedSceneCitation, canInsertAfterSceneCue, insertPreparedRollTable, insertSavedSceneStatblock, insertSceneWorldReference, insertPlanStructure, insertSceneOnPlanPath, insertSceneBeforeOutlineCard, keepPlayedFork, planStructureActions, promotePlanHeading, prepareUnstructuredPlanForPlay, previewPlanOutline, setPlanOptionDestinations, suggestOutlineRoutes } from "./planPlayableAuthoring";
@@ -216,7 +216,7 @@ async function verifyGuidedPlanSelection(snapshot:WorldOwnedPlanSnapshotV2,pin:i
 export function PlanWorkspace() {
   const selectedWorld = useSelectedWorld();
   const auth = useHostedAuthStatus();
-  const draftScope = auth.status === "authenticated" ? auth.subject ?? "" : auth.status;
+  const draftScope = auth.status === "authenticated" ? `account:${auth.subject ?? ""}` : auth.status;
   const managedWorldId = selectedWorld.kind === "managed" ? selectedWorld.worldId : null;
   const [historyDraft, setHistoryDraft] = useState(() => ({ entry: planDraftHistoryEntry(), visit: 0 }));
   useEffect(() => {
@@ -335,10 +335,6 @@ function clearPlanApplicationHold(hold:PlanApplicationHold){
   if(localStorage.getItem(key)!==null)throw new Error('The resolved application hold could not be cleared.');
 }
 
-function worldPlanLocalDraftKey(worldId: string): string {
-  return `dmb:world-plan-local-draft:v2:${worldId}`;
-}
-
 interface PlanDraftHistoryEntry { id: string; worldId: string; scope: string }
 
 function planDraftHistoryEntry(): PlanDraftHistoryEntry | null {
@@ -357,7 +353,11 @@ const inMemoryPlanHistory = new Map<string, string>();
 function readWorldPlanLocalDraft(worldId: string, scope: string, historyId?: string): WorldPlanLocalDraftV2 | null {
   let latest: WorldPlanLocalDraftV2 | null = null;
   try {
-    const stored = parseWorldPlanLocalDraft(worldId, localStorage.getItem(worldPlanLocalDraftKey(worldId)));
+    const currentKey = worldPlanLocalDraftKey(worldId, scope);
+    const legacyKey = worldPlanLocalDraftKey(worldId);
+    const raw = localStorage.getItem(currentKey)
+      ?? (currentKey !== legacyKey && historyId === undefined ? localStorage.getItem(legacyKey) : null);
+    const stored = parseWorldPlanLocalDraft(worldId, raw);
     if (stored?.history_scope === undefined || stored.history_scope === scope) latest = stored;
   } catch { /* An exact blank draft can still be available in this tab. */ }
   if (historyId === undefined) return latest;
@@ -478,7 +478,7 @@ function persistWorldPlanLocalDraft(worldId: string, scope: string, draft: PlanD
         inMemoryPlanHistory.set(key, value);
       }
     }
-    localStorage.setItem(worldPlanLocalDraftKey(worldId), value);
+    localStorage.setItem(worldPlanLocalDraftKey(worldId, scope), value);
   } catch {
     // Browser-local recovery is best effort; durable Save remains server-owned.
   }
@@ -2151,7 +2151,8 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
 
   const persistEditorDraft = (nextTitle: string, nextMarkdown: string, generation: number) => {
     if (statusRef.current !== "ready") return;
-    const saved = readDraft();
+    const latest = documentIdRef.current === null ? readMountedBlank() : readDraft();
+    const saved = latest?.document_id === documentIdRef.current ? latest : null;
     const existingRecovery = saved?.uncertain_create_draft ?? uncertainCreateDraftRef.current;
     const isPendingCreate = createUncertain || saved?.create_uncertain === true;
     const recoveryIsBoundHere = Boolean(documentIdRef.current)
@@ -2919,7 +2920,7 @@ function WorldOwnedPlanPage({ worldId, worldName, historyDraftId, draftScope }: 
             current={documentId && revisionRef.current ? {kind:"document", id:documentId, title, surface:"plan", revision:revisionRef.current} : null}
             blocked={durableSaveState !== "saved" || startingPlay || pendingWriteRef.current !== null}
             onTrashed={() => {
-              if (planTrashCacheBasis) clearTrashedPlanRecovery(worldId, planTrashCacheBasis);
+              if (planTrashCacheBasis) clearTrashedPlanRecovery(worldId, planTrashCacheBasis, draftScope);
               window.location.assign(adventureHref("prep", new URLSearchParams({world:worldId})));
             }}
             />
