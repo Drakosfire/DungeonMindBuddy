@@ -80,16 +80,29 @@ def test_native_history_projects_exact_noncompleted_receipt(status, correlation,
     assert offsets["history_projection_end"] <= offsets["handler_return"] <= offsets["response_start"]
 
 
-def test_native_history_stops_after_three_changed_pointer_reads():
+def test_native_history_stops_after_three_changed_pointer_reads(monkeypatch):
     turn = retained(status="accepted")
-    service = SimpleNamespace(read_active_turn_page=Mock(return_value=None))
+    service = storage.AgentConversationService()
+    monkeypatch.setattr(service, "_transaction", lambda: nullcontext(object()))
+    monkeypatch.setattr(storage, "assert_connection_at_head", Mock())
+    active = SimpleNamespace(conversation_id=turn.conversation_id)
+    # A switch away and back changes only the revision, never the observed ID.
+    pointers = [
+        storage.WorldPointer(world_id=turn.world_id, active_conversation_id=turn.conversation_id, revision=n)
+        for n in range(6)
+    ]
+    monkeypatch.setattr(storage.repo, "get_active_conversation_snapshot",
+                        Mock(side_effect=[(pointer, active) for pointer in pointers[::2]]))
+    monkeypatch.setattr(storage.repo, "get_world_state", Mock(side_effect=pointers[1::2]))
+    monkeypatch.setattr(storage.repo, "list_turn_page", Mock(return_value=([turn], False)))
 
     with pytest.raises(HTTPException) as rejected:
         agent._read_conversation_history_snapshot(service, turn.world_id, 1, turn.sequence + 1)
 
     assert rejected.value.status_code == 409
     assert rejected.value.detail["code"] == "conversation_changed"
-    assert service.read_active_turn_page.call_count == 3
+    assert storage.repo.get_active_conversation_snapshot.call_count == 3
+    assert storage.repo.get_world_state.call_count == storage.repo.list_turn_page.call_count == 3
 
 
 @pytest.mark.parametrize("field", ["world_id", "provenance", "play_context_receipt"])
