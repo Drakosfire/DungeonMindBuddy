@@ -109,6 +109,41 @@ describe('one surface document inspection capability',()=>{
     expect(reader.getByRole('button', { name: 'Formatted' })).not.toHaveAttribute('data-reference-target');
     expect(load.mock.calls[0][0]).toMatchObject({ documentId: A, graphTag: 'ent:lantern' });
   });
+  it('keeps the saved tag visible through late layout changes until the reader interacts', async () => {
+    let resize: (() => void) | undefined;
+    const disconnect = vi.fn(() => { resize = undefined; });
+    vi.stubGlobal('ResizeObserver', class {
+      constructor(callback: () => void) { resize = callback; }
+      observe() {}
+      disconnect = disconnect;
+    });
+    const markdown = '![Map](https://example.com/map.png)\n\nRelevant: [Lantern](#dmb-ref:graph-node:ent:lantern)';
+    const load = vi.fn().mockResolvedValue({ ...saved, markdown });
+    const view = render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="graph" load={load}>
+      <a data-document-reference href={taggedDocumentHref('elderwyld', A, 'ent:lantern')}>Lantern notes</a>
+    </DocumentReferenceProvider>));
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Lantern notes' }));
+      const pane = screen.getByRole('region', { name: 'Document reference' });
+      const tag = await within(pane).findByRole('button', { name: 'Lantern' });
+      const rect = (top: number, bottom: number): DOMRect => ({
+        top, bottom, height: bottom - top, left: 0, right: 500, width: 500, x: 0, y: top, toJSON: () => ({}),
+      });
+      vi.spyOn(pane, 'getBoundingClientRect').mockReturnValue(rect(0, 300));
+      vi.spyOn(tag, 'getBoundingClientRect').mockImplementation(() => rect(650 - pane.scrollTop, 675 - pane.scrollTop));
+      act(() => resize?.());
+      expect(pane.scrollTop).toBe(650);
+      expect(tag.getBoundingClientRect().bottom).toBeLessThan(300);
+      fireEvent.wheel(pane, { deltaY: -100 });
+      pane.scrollTop = 300;
+      act(() => resize?.());
+      expect(disconnect).toHaveBeenCalled();
+      expect(pane.scrollTop).toBe(300);
+    } finally {
+      view.unmount();
+      vi.unstubAllGlobals();
+    }
+  });
   it('exposes only the visible entry’s measured passage across nested navigation', async () => {
     const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
       const top = this.tagName === 'P' ? 80 : 0;

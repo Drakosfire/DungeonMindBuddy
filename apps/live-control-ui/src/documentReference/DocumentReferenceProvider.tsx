@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom';
 import { slugifyHeading } from '../markdownReader/markdownReaderHeadingId';
 import { getNativeGraphAccessGeneration, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from '../api/liveApi';
 import { createDocumentInspectionCache } from './documentInspectionCache';
+import { followSavedTagLayout } from './followSavedTagLayout';
 import { SurfaceWorldPicker } from '../shared/SurfaceWorldPicker';
 import { DocumentImageContext, type DocumentImage } from './documentImageContext';
 import { DocumentImageInspector } from './DocumentImageInspector';
@@ -243,12 +244,26 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
       .find(element => (element.id || slugifyHeading(element.textContent ?? '')) === id) : undefined;
     const tag = graphTag ? findDocumentGraphTag(body, graphTag) : undefined;
     const target = tag ?? heading;
+    const header = body.querySelector('header');
+    const reveal = () => {
+      if (!target) return;
+      body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top
+        - (header?.offsetHeight ?? 0);
+    };
     setMissingPassage((hint || graphTag) && !target ? active : null);
     if (target && active.scroll === null) {
-      body.scrollTop += target.getBoundingClientRect().top - body.getBoundingClientRect().top
-        - (body.querySelector('header')?.offsetHeight ?? 0);
+      reveal();
       target.setAttribute('data-reference-target', '');
     }
+    const content = body.querySelector<HTMLElement>('[data-document-reading-body]');
+    const stopFollowing = tag && content && active.scroll === null
+      ? followSavedTagLayout(content, body, () => {
+          const targetBounds = tag.getBoundingClientRect();
+          const viewport = body.getBoundingClientRect();
+          if (targetBounds.top < (header?.getBoundingClientRect().bottom ?? viewport.top)
+            || targetBounds.bottom > viewport.bottom) reveal();
+        })
+      : undefined;
     const sample = opening.current;
     let painted = 0;
     const frame = requestAnimationFrame(() => {
@@ -278,6 +293,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
       });
     });
     return () => {
+      stopFollowing?.();
+      if (positionedDocument.current === active) positionedDocument.current = null;
       cancelAnimationFrame(frame);
       cancelAnimationFrame(painted);
       target?.removeAttribute('data-reference-target');
