@@ -1,8 +1,9 @@
 """Authenticated selected-managed-World native graph explorer routes."""
 
+from time import perf_counter
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request, Response
 
 from apps.live_control_server.models.native_graph_explorer import (
     NativeGraphExplorerGraphRequest,
@@ -56,8 +57,26 @@ def graph(
     principal: Annotated[
         NativeGraphPrincipal, Depends(native_graph_explorer_dependency)
     ],
+    request: Request,
+    response: Response,
 ):
-    return _call(service.graph, body, principal)
+    if request.headers.get("x-buddy-graph-timing") != "1":
+        return _call(service.graph, body, principal)
+
+    start = previous = perf_counter()
+    metrics: list[str] = []
+
+    def mark(stage: str) -> None:
+        nonlocal previous
+        now = perf_counter()
+        metrics.append(f"{stage};dur={(now - previous) * 1000:.2f}")
+        previous = now
+
+    result = _call(lambda payload, owner: service.graph(payload, owner, mark=mark), body, principal)
+    mark("response_guard")
+    metrics.append(f"route_total;dur={(previous - start) * 1000:.2f}")
+    response.headers.append("Server-Timing", ", ".join(metrics))
+    return result
 
 
 @router.post("/prepare")

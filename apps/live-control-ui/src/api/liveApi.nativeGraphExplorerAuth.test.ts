@@ -165,6 +165,18 @@ it.each(hostedRoutes)("uses only secure same-origin cookies for hosted %s, never
   expect(JSON.parse(String(init?.body))).toEqual(body);
 });
 
+it("forwards the Graph timing sentinel only to the exact hosted projection route", async () => {
+  const api = await setup();
+  hostedOrigin();
+  const fetch = vi.spyOn(globalThis, "fetch").mockImplementation(async () => Response.json({}));
+  const [, path, body] = routes[0];
+  const post = { method: "POST", body: JSON.stringify(body) };
+  await api.authenticatedApiFetch(path, { ...post, headers: { "X-Buddy-Graph-Timing": "1" } });
+  await api.authenticatedApiFetch(path, { ...post, headers: { "X-Buddy-Graph-Timing": "other" } });
+  await api.authenticatedApiFetch("/api/live/world-containers", { headers: { "X-Buddy-Graph-Timing": "1" } });
+  expect(fetch.mock.calls.map(([, init]) => new Headers(init?.headers).get("X-Buddy-Graph-Timing"))).toEqual(["1", null, null]);
+});
+
 it("sends native first-Graph preparation and retained signed confirmation through the hosted client", async () => {
   await setup();
   hostedOrigin();

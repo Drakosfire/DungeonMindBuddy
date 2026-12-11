@@ -8,6 +8,7 @@ the supported typed create/connect intents.
 from __future__ import annotations
 
 from collections import Counter
+from collections.abc import Callable
 from contextlib import contextmanager
 from datetime import UTC, datetime
 import hashlib
@@ -478,6 +479,7 @@ def _graph_envelope(
     principal: NativeGraphPrincipal,
     *,
     revision_id: str | None = None,
+    mark: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     try:
         scope = (
@@ -490,11 +492,17 @@ def _graph_envelope(
                 revision_id=revision_id,
             )
         )
-        admitted_bound, pin, listing, parsed, profile = native_graph_inspection.presentation_records(scope, principal)
+        admitted_bound, pin, listing, parsed, profile = native_graph_inspection.presentation_records(
+            scope, principal, mark=mark,
+        )
         if native.binding(pin.managed_world_id) != admitted_bound:
             raise native_graph_inspection.InspectionUnavailable("native_inspection_binding_changed")
+        if mark:
+            mark("projection_binding")
         assertions = (parsed.get_assertion(identity) for identity in listing.admitted_assertion_ids)
         graph = _project_graph(bound, pin, listing, assertions, profile)
+        if mark:
+            mark("projection")
     except NativeGraphExplorerError:
         raise
     except Exception:
@@ -514,12 +522,15 @@ def _graph_envelope(
 
 
 def graph(
-    request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal
+    request: NativeGraphExplorerGraphRequest, principal: NativeGraphPrincipal,
+    *, mark: Callable[[str], None] | None = None,
 ) -> dict[str, Any]:
     _require_gm(principal)
     _require_access(principal, request.managed_world_id)
     bound = _resolve_binding(request.managed_world_id)
-    return _graph_envelope(bound, principal)
+    if mark:
+        mark("route_admission")
+    return _graph_envelope(bound, principal, mark=mark)
 
 
 def _normalize_request(

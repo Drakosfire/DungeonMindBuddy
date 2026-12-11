@@ -1,5 +1,5 @@
 import { authenticatedApiFetch } from "../api/liveApi";
-import { markGraphStartup } from "./graphStartupTiming";
+import { graphStartupTimingEnabled, markGraphStartup } from "./graphStartupTiming";
 import { sameInspectionPin, type InspectionPin, type NativeGraphChronology, type NativeGraphEntity } from "../api/nativeGraphInspection";
 import {
   createNativeGraphDemoApi,
@@ -323,7 +323,13 @@ export function createManagedNativeGraphApi(
         cache: "no-store",
         redirect: "error",
       });
-      if (path === GRAPH_PATH) markGraphStartup("projection headers received");
+      if (path === GRAPH_PATH) {
+        markGraphStartup("projection headers received");
+        if (graphStartupTimingEnabled) {
+          const timing = response.headers.get("server-timing");
+          if (timing) console.info("Graph server timing", timing);
+        }
+      }
       const body = await responseBody(response);
       if (path === GRAPH_PATH) markGraphStartup("projection body decoded");
       if (invalidated || startedGeneration !== generation) {
@@ -344,7 +350,11 @@ export function createManagedNativeGraphApi(
     if (path === "/api/graph" && method === "GET") {
       const { response, body } = await send(GRAPH_PATH, {
         method: "POST",
-        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        headers: {
+          Accept: "application/json",
+          "Content-Type": "application/json",
+          ...(graphStartupTimingEnabled ? { "X-Buddy-Graph-Timing": "1" } : {}),
+        },
         body: JSON.stringify({ managed_world_id: managedWorldId }),
         signal: init.signal,
       }, startedGeneration);

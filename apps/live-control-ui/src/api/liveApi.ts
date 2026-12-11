@@ -1426,8 +1426,9 @@ function apiRequestTarget(
 function hostedGraphHeaders(path: string, headers: Record<string, string>): Record<string, string> {
   // Do not allow local bearer/session credentials or caller identity headers into
   // this cookie-authenticated request. Ownership comes only from the server.
-  return Object.fromEntries(Object.entries(headers).filter(([key]) =>
+  return Object.fromEntries(Object.entries(headers).filter(([key, value]) =>
     ["accept", "content-type"].includes(key.toLowerCase())
+      || (key.toLowerCase() === "x-buddy-graph-timing" && value === "1" && path === "/api/live/native-graph-explorer/graph")
       || (key.toLowerCase() === "x-pdf-created-at" && HOSTED_PDF_UPLOAD_PATH.test(path))
       || (["x-buddy-reply-stream", "x-buddy-retrieval-stream"].includes(key.toLowerCase()) && path === "/api/live/agent/turn")));
 }
