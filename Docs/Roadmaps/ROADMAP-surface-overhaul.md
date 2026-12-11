@@ -254,6 +254,21 @@ On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/
 
 On the normal phone entry the 464 B active-pointer read started at 539 ms. The 998 B exact Run read followed. The pinned revision, manifest, and content reads started within 1 ms of each other after it. The 728,285 B background Graph read started with the active-pointer read, then finished after the card appeared. The deferred diagnostic removed the Graph read from that sample. The exact Run read and the three dependent reads also completed faster in the deferred observation. This one pair does not isolate contention from ordinary server variance. The [earlier paired warming experiment](#production-graph-startup-evidence) found that warming benefited Run → Graph, so this observation leaves the shipping behavior in place. A decision to change the default needs paired Run-use and Run → Graph observations with comparable server conditions.
 
+#### Paired Run → Graph warming on the current release
+
+On the [same serving image](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48850665250), four fresh signed-in documents used the exact same Elderwyld active pointer and current Run card. Each sample then used the visible Graph navigation in the same World. The sequences alternated warming modes. The browser sampled the readiness controls approximately every 50 ms, continued observation for 650 ms after Run readiness, and inspected route-scoped resource timing. Only the opt-in Graph warming mode differed in configuration.
+
+| CSS width | Warming | Run ready | Run → Graph Find ready | Projection during Run → on Graph |
+| --- | --- | ---: | ---: | ---: |
+| 390 px | Normal | 1,849 ms | 722 ms | 728,285 → 0 B |
+| 390 px | Deferred | 1,173 ms | 1,939 ms | 0 → 728,285 B |
+| 1280 px | Deferred | 4,118 ms | 1,926 ms | 0 → 728,285 B |
+| 1280 px | Normal | 3,779 ms | 722 ms | 728,285 → 0 B |
+
+In the warm phone sample, the projection began at 467 ms and completed at 2,225 ms, after the saved card was already readable. In the warm desktop sample, it finished just before the first observation of the ready card. Deferred entries fetched the projection once on Graph navigation. Each sample displayed the same saved card and Graph with no observed horizontal overflow.
+
+This confirms a concrete trade-off on the current release. Deferral avoids 728,285 B when the user stays in Run and adds about 1.2 s to the first Graph action in these two observed pairs. Run readiness moved in opposite directions by width. The small sequence does not isolate contention or estimate how often a Run visit continues to Graph. Retain the current default on this evidence. Consider shifting or suppressing speculative projection work only with usage evidence or a scheduling comparison that preserves the measured Run → Graph benefit.
+
 ### Current Run Resume request counts
 
 On the [serving release](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275), the signed-in active-pointer route and the resulting exact route both showed the same Elderwyld current card, The welcome, with Stop play usable. These are individual cached-document observations.
