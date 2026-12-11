@@ -4,6 +4,7 @@ from collections.abc import Callable
 from datetime import UTC, datetime
 import hashlib
 import json
+from typing import NamedTuple
 from uuid import uuid4
 
 from application_state.cli import assert_at_head
@@ -78,7 +79,8 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
     run = runs.lock_run(conn, run_id, allow_trashed=allow_trashed)
     if run is None:
         raise ApplicationStateNotFoundError("Play Run not found")
-    pinned = _resolve_world_run_pin(conn, run, world_id=world_id)
+    source = _resolve_world_run_pin(conn, run, world_id=world_id)
+    pinned = source.revision
     manifest = require_persisted_aggregate_integrity(
         run, runs.get_manifest(conn, run_id)
     )
@@ -94,7 +96,7 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
     if edition is None:
         if history:
             raise ApplicationStateIntegrityError("Run edition history has no head")
-        return run, manifest, pinned, structure, None, []
+        return run, manifest, source, structure, None, []
     if (
         edition["world_id"] != world_id
         or edition["origin_artifact_id"] != run.playable_work_object_id
@@ -140,11 +142,12 @@ def _locked_state(conn, run_id, world_id, *, allow_trashed=False):
         previous_sha = row["content_sha256"]
     if edition["created_at"] != history[0]["committed_at"]:
         raise ApplicationStateIntegrityError("Run edition creation time is corrupt")
-    return run, manifest, pinned, structure, edition, history
+    return run, manifest, source, structure, edition, history
 
 
 def _content(state, world_id, revision_n=None):
-    run, _manifest, pin, structure, edition, history = state
+    run, _manifest, source, structure, edition, history = state
+    pin = source.revision
     n = (
         (edition["head_revision"] if edition else 0)
         if revision_n is None
@@ -203,20 +206,35 @@ def read_content(
         return _content(_locked_state(conn, run_id, world_id, allow_trashed=True), world_id, revision_n)
 
 
-def read_context_snapshot(*, run_id: str, world_id: str) -> tuple[PlayRun, RunContent]:
-    """Read the locked Run and its effective content from one database snapshot.
+class RunContextSnapshot(NamedTuple):
+    run: PlayRun
+    content: RunContent
+    manifest: dict
+    object_revision: int
 
-    Agent context admission must bind progress (including current scene notes)
-    and the edition head together. Both are protected by the Run lock used by
-    progress writes and edition commits.
+
+def read_context_snapshot(
+    *, run_id: str, world_id: str, historical_revision: int | None = None,
+) -> RunContextSnapshot:
+    """Bind progress, notes, edition and sealed source under one Run lock.
+
+    Current turns require an active session. Replay may read a retained edition
+    in Trash. Revision zero is reconstructed from its original receipt instead.
     """
     run_id, world_id = _coordinates(run_id, world_id)
+    if historical_revision is not None and (
+        type(historical_revision) is not int or historical_revision < 1
+    ):
+        raise ApplicationStateValidationError("Historical edition must be positive")
     dsn = load_runtime_dsn()
     assert_at_head(dsn=dsn)
     with unit_of_work(dsn) as conn:
-        state = _locked_state(conn, run_id, world_id)
-        run = state[0]
-        return run, _content(state, world_id)
+        state = _locked_state(conn, run_id, world_id, allow_trashed=historical_revision is not None)
+        run, manifest, source, *_ = state
+        return RunContextSnapshot(
+            run, _content(state, world_id, historical_revision),
+            manifest.manifest, source.object_revision,
+        )
 
 
 def read_command(*, run_id: str, world_id: str, command_id: str) -> ContentReceipt:
@@ -248,7 +266,7 @@ def commit_content(
     assert_at_head(dsn=dsn)
     with unit_of_work(dsn) as conn:
         state = _locked_state(conn, run_id, world_id, allow_trashed=True)
-        run, manifest, pin, structure, edition, history = state
+        run, manifest, source, structure, edition, history = state
         replay = next((row for row in history if row["command_id"] == command_id), None)
         if replay is not None:
             if authorize_world is not None:
@@ -275,7 +293,7 @@ def commit_content(
         content_hash = sha(request.markdown)
         if content_hash == current.content_sha256:
             raise ApplicationStateValidationError("Run content edit has no changes")
-        _structure(pin.markdown, request.markdown, manifest.manifest)
+        _structure(source.revision.markdown, request.markdown, manifest.manifest)
         if validate_media is not None:
             validate_media(request.markdown)
         if authorize_world is not None:

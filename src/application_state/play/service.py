@@ -9,11 +9,11 @@ from uuid import UUID
 from application_state.cli import assert_at_head
 from application_state.config import load_runtime_dsn
 from application_state.content.playable_admission import (
+    PinnedPlayableRevision,
     admit_playable_revision,
     require_world_runbook_rebase_source,
     resolve_pinned_playable_revision,
 )
-from application_state.content.types import WorkRevision
 from application_state.errors import (
     ApplicationStateConflictError,
     ApplicationStateIntegrityError,
@@ -66,7 +66,7 @@ def _require_campaign_run(run: PlayRun) -> None:
         )
 
 
-def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> WorkRevision:
+def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> PinnedPlayableRevision:
     """Verify the run row against its canonical exact committed revision owner."""
     requested_world_id = _require_world_id(world_id)
     if run.world_id is None:
@@ -79,7 +79,7 @@ def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> WorkRevision
         raise ApplicationStateNotFoundError(
             f"Play Run not found in World {requested_world_id}: {run.run_id}"
         )
-    revision = resolve_pinned_playable_revision(
+    pin = resolve_pinned_playable_revision(
         conn,
         run.playable_work_object_id,
         run.playable_revision_n,
@@ -87,11 +87,11 @@ def _resolve_world_run_pin(conn, run: PlayRun, *, world_id: str) -> WorkRevision
         run.playable_content_sha256,
         expected_world_id=requested_world_id,
     )
-    if revision.world_id != requested_world_id:
+    if pin.revision.world_id != requested_world_id:
         raise ApplicationStateIntegrityError(
             "Play Run binding does not match its exact World-owned playable revision"
         )
-    return revision
+    return pin
 
 
 def _require_positive_revision(value: int, *, field_name: str) -> int:
@@ -440,14 +440,12 @@ def get_world_play_run_aggregate(
         run = repo.get_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        resolved_world_id = _resolve_world_run_pin(
-            conn, run, world_id=canonical_world_id
-        ).world_id
+        _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
         aggregate = _readable_aggregate(run, repo.get_manifest(conn, canonical_run_id))
         return WorldPlayRunAggregate(
             run=aggregate.run,
             manifest=aggregate.manifest,
-            world_id=resolved_world_id,
+            world_id=canonical_world_id,
         )
 
 
@@ -603,24 +601,21 @@ def _replace_play_run_progress(
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        resolved_world_id = (
-            None
-            if canonical_world_id is None
-            else _resolve_world_run_pin(conn, run, world_id=canonical_world_id).world_id
-        )
         if canonical_world_id is None:
             _require_campaign_run(run)
+        else:
+            _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
         manifest = require_persisted_aggregate_integrity(
             run, repo.get_manifest(conn, canonical_run_id)
         )
 
         def result(updated_run: PlayRun) -> PlayRun | WorldPlayRunAggregate:
-            if resolved_world_id is None:
+            if canonical_world_id is None:
                 return updated_run
             return WorldPlayRunAggregate(
                 run=updated_run,
                 manifest=manifest,
-                world_id=resolved_world_id,
+                world_id=canonical_world_id,
             )
 
         admitted = _admit_progress_payload(
@@ -633,7 +628,7 @@ def _replace_play_run_progress(
         if authorize_world is not None:
             authorize_world()
         if authorize_transaction is not None:
-            authorize_transaction(conn, resolved_world_id)
+            authorize_transaction(conn, canonical_world_id)
         if expected == run.run_revision and admitted == run.progress:
             return result(run)
         if expected == run.run_revision - 1 and admitted == run.progress:
@@ -722,13 +717,10 @@ def _rebase_play_run(
         run = repo.lock_run(conn, canonical_run_id)
         if run is None:
             raise ApplicationStateNotFoundError(f"Play Run not found: {canonical_run_id}")
-        resolved_world_id = (
-            None
-            if canonical_world_id is None
-            else _resolve_world_run_pin(conn, run, world_id=canonical_world_id).world_id
-        )
         if canonical_world_id is None:
             _require_campaign_run(run)
+        else:
+            _resolve_world_run_pin(conn, run, world_id=canonical_world_id)
         if conn.execute("SELECT 1 FROM play.session_preparation WHERE run_id=%s", (canonical_run_id,)).fetchone() is not None or conn.execute("SELECT 1 FROM combat.run_scene_encounter WHERE run_id=%s", (canonical_run_id,)).fetchone() is not None:
             raise ApplicationStateConflictError("Session with captured encounter preparation cannot be rebased")
         from application_state.play.edition_repository import get_edition
@@ -747,12 +739,12 @@ def _rebase_play_run(
         def result(
             updated_run: PlayRun, updated_manifest: PlayRunManifest
         ) -> PlayRunAggregate | WorldPlayRunAggregate:
-            if resolved_world_id is None:
+            if canonical_world_id is None:
                 return PlayRunAggregate(run=updated_run, manifest=updated_manifest)
             return WorldPlayRunAggregate(
                 run=updated_run,
                 manifest=updated_manifest,
-                world_id=resolved_world_id,
+                world_id=canonical_world_id,
             )
 
         same_target = (
@@ -793,7 +785,7 @@ def _rebase_play_run(
             )
         if (
             canonical_world_id is not None
-            and admitted.work_revision.world_id != resolved_world_id
+            and admitted.work_revision.world_id != canonical_world_id
         ):
             raise ApplicationStateConflictError(
                 "target Runbook revision does not belong to the Run World"

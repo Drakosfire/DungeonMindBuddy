@@ -839,7 +839,14 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
     from apps.live_control_server.services.play_run_registry import replace_world_play_run_progress
 
     assert application_state_dsn
-    world, _obj, _revision, run = _create_real_world_play_context(tmp_path)
+    from application_state.content import playable_admission
+    from application_state.content.service import update_plan_metadata
+    from application_state.play import repository
+
+    world, obj, _revision, run = _create_real_world_play_context(tmp_path)
+    obj = update_plan_metadata(
+        str(obj.work_object_id), title="Renamed after opening", expected_revision=obj.object_revision,
+    )
     with_note = run.progress.model_copy(update={
         "notes_by_element_id": {"scene:gate-line": "The eastern lantern is dark."},
     })
@@ -872,15 +879,23 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
             root=tmp_path, world_id=world.world_id, run_id=run.run_id,
             run_revision=run.run_revision + 1, content_basis=basis,
         )
-    context, receipt = resolve_world_play_session_turn_snapshot(
-        root=tmp_path, world_id=world.world_id, run_id=run.run_id,
-        run_revision=run.run_revision, content_basis=basis,
-    )
+    with (
+        patch.object(repository, "get_manifest", wraps=repository.get_manifest) as manifests,
+        patch.object(playable_admission, "_lock_work_revision_for_share",
+                     wraps=playable_admission._lock_work_revision_for_share) as pins,
+    ):
+        context, receipt = resolve_world_play_session_turn_snapshot(
+            root=tmp_path, world_id=world.world_id, run_id=run.run_id,
+            run_revision=run.run_revision, content_basis=basis,
+        )
+    manifests.assert_called_once()
+    pins.assert_called_once()
     rendered = render_agent_play_surface_context(context)
     assert rendered is not None
     assert "![Gate lantern](media:gate-lantern.png)" in rendered
     assert "Keep this fenced clue." in rendered
     assert "The eastern lantern is dark." in rendered
+    assert receipt.runbook_object_revision == obj.object_revision
     assert receipt.scene_note == "The eastern lantern is dark."
     provider_context = render_agent_surface_context(context)
     assert "Who gets through first?" in provider_context
@@ -927,9 +942,16 @@ def test_saved_session_turn_admits_exact_edition_and_scene_note_then_reconstruct
             "notes_by_element_id": {"scene:gate-line": "A later note."},
         }),
     )
-    historical = resolve_historical_world_play_turn_snapshot(
-        root=tmp_path, world_id=world.world_id, receipt=receipt,
-    )
+    with (
+        patch.object(repository, "get_manifest", wraps=repository.get_manifest) as manifests,
+        patch.object(playable_admission, "_lock_work_revision_for_share",
+                     wraps=playable_admission._lock_work_revision_for_share) as pins,
+    ):
+        historical = resolve_historical_world_play_turn_snapshot(
+            root=tmp_path, world_id=world.world_id, receipt=receipt,
+        )
+    manifests.assert_called_once()
+    pins.assert_called_once()
     historical_render = render_agent_play_surface_context(historical)
     assert historical_render is not None
     assert "Keep this fenced clue." in historical_render

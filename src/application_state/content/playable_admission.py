@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from typing import NamedTuple
 from uuid import UUID
 
 import psycopg
@@ -137,6 +138,11 @@ def admit_playable_revision(
     )
 
 
+class PinnedPlayableRevision(NamedTuple):
+    revision: WorkRevision
+    object_revision: int
+
+
 def resolve_pinned_playable_revision(
     conn: psycopg.Connection,
     work_object_id: UUID | str,
@@ -145,7 +151,7 @@ def resolve_pinned_playable_revision(
     expected_sha256: str,
     *,
     expected_world_id: str,
-) -> WorkRevision:
+) -> PinnedPlayableRevision:
     """Verify an existing World Run's exact retained immutable Runbook pin.
 
     Unlike admission for a new Run or rebase target, an existing binding remains
@@ -208,7 +214,7 @@ def resolve_pinned_playable_revision(
         raise ApplicationStateConflictError(
             "playable revision content SHA does not match its Markdown"
         )
-    return revision
+    return PinnedPlayableRevision(revision, obj.object_revision)
 
 
 def _lock_work_revision_for_share(

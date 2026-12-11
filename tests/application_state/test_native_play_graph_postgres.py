@@ -47,7 +47,8 @@ def make_submission(*,edition=False,world=None):
             schema_version='dmb_world_play_run_content_commit_v1',expected_origin=origin.origin,
             expected_edition_revision=origin.edition_revision,expected_content_sha256=origin.content_sha256,
             markdown=origin.markdown+'\nSaved session copy.\n'))
-    run,content=read_context_snapshot(run_id=str(created.run.run_id),world_id=world)
+    snapshot = read_context_snapshot(run_id=str(created.run.run_id),world_id=world)
+    run, content = snapshot.run, snapshot.content
     basis=t.PlayRunTurnContextReceiptV2(world_id=world,run_id=str(run.run_id),run_revision=run.run_revision,
         runbook_object_id=str(run.playable_work_object_id),runbook_object_revision=obj.object_revision,
         runbook_work_revision_id=run.playable_work_revision_id,runbook_revision_n=run.playable_revision_n,

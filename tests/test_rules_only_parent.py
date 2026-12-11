@@ -124,11 +124,12 @@ def case(tmp_path, monkeypatch, surface, *, note="Preserve my saved note.", hist
         replace_world_play_run_progress(world_id=world, run_id=run.run.run_id, expected_run_revision=run.run.run_revision,
             progress={"current_beat_id":"beat:arrival", "current_scene_id":"scene:gate", "resolved_beat_ids":[],
                 "selections":{}, "notes_by_element_id":{"scene:gate":note}})
-        current, content = read_context_snapshot(world_id=world, run_id=str(run.run.run_id))
+        snapshot = read_context_snapshot(world_id=world, run_id=str(run.run.run_id))
+        current, content = snapshot.run, snapshot.content
         primary = {"kind":"run", "object_id":str(current.run_id), "expected_revision":current.run_revision,
             "play_content_basis":{"edition_revision":content.edition_revision,
                 "edition_revision_id":content.edition_revision_id, "content_sha256":content.content_sha256}}
-        retained = (current, content)
+        retained = snapshot
         def read_retained():
             return read_context_snapshot(world_id=world,run_id=str(current.run_id))
     else:

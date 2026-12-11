@@ -196,7 +196,8 @@ def test_play_v2_edition_and_saved_note_receipt_round_trip_and_replay_binding(
         request=ContentCommit(schema_version="dmb_world_play_run_content_commit_v1", expected_origin=pinned.origin,
             expected_edition_revision=pinned.edition_revision, expected_content_sha256=pinned.content_sha256,
             markdown=pinned.markdown+"\nSaved session-copy detail.\n"))
-    run, content = read_context_snapshot(run_id=str(aggregate.run.run_id), world_id=world_id)
+    snapshot = read_context_snapshot(run_id=str(aggregate.run.run_id), world_id=world_id)
+    run, content = snapshot.run, snapshot.content
     basis = PlayContentBasis(edition_revision=content.edition_revision,
         edition_revision_id=UUID(content.edition_revision_id), content_sha256=content.content_sha256)
     receipt = PlayRunTurnContextReceiptV2(schema="dmb_play_run_turn_context_receipt_v2", world_id=world_id,

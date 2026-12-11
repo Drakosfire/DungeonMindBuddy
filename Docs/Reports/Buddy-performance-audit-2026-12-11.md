@@ -85,3 +85,16 @@ The browser carries the pair through the active Run URL change once. The pinned 
 ### Session content and Agent snapshots
 
 The Run owner check already locks the object, reads the exact retained revision for share and verifies its identity, World and Markdown digest. Use that verified revision in the same transaction to check session content. The Plan and Runbook PostgreSQL cases each observed two retained revision reads before the change and one after. This removes the second object lock query and duplicate digest computation as well. Never reuse a pin across transactions.
+
+### Agent context from a saved Adventure session
+
+Use the locked session snapshot for current turns and retained edition replay. It binds the sealed manifest, source object revision, progress, notes and saved text together. Current turns require an active Run. Historical replay can read retained editions in Trash. For edition zero keep reconstructing the accepted source from its receipt because a subsequent rebase can change the Run pin.
+
+Local PostgreSQL 19, one synthetic Plan with a saved Scene note and one session edit. Stubbed World container lookup. Median of 15 warm calls per path, excluding inference. Profiled read counts separately. The two paths produced the same context for this fixture.
+
+| Path | Manifest reads | Retained revision reads | Before ms | After ms |
+| --- | --- | --- | ---: | ---: |
+| Current turn | 3 → 1 | 3 → 1 | 35.81 | 9.45 |
+| Saved edition replay | 3 → 1 | 3 → 1 | 35.68 | 9.49 |
+
+Both paths also avoid separate document and committed-revision lookups. Counts cover this context resolver only. A turn can include additional work for access, retrieval, inference and persistence.
