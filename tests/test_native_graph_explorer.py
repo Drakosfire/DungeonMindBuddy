@@ -6,6 +6,7 @@ import copy
 import hashlib
 import json
 import threading
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from datetime import UTC, datetime
 from types import SimpleNamespace
@@ -839,10 +840,12 @@ def test_prepare_retry_action_requires_an_intact_pre_review_journal(status, part
     assert (result.get("recovery_action") == "retry_prepare") is expected
 
 
+@pytest.mark.parametrize("combined", [False, True])
 def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
-    explorer, monkeypatch
+    explorer, monkeypatch, combined
 ):
     x = explorer
+    ids = _seed_objects(x) if combined else {}
     graph = _read(x).json()["graph"]
     request = {
         "managed_world_id": "managed",
@@ -854,6 +857,11 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
         "name": "Lost reply",
         "object_kind": "person",
     }
+    if combined:
+        request.update(
+            kind="create_and_connect", existing_id=ids["tower"],
+            new_object_end="source", predicate="located_in",
+        )
     prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
     assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
     real_runtime = service.transport.runtime
@@ -898,6 +906,11 @@ def test_lost_commit_response_recovers_receipt_and_same_created_node_id(
     }
     again = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
     assert again.status_code == 200 and again.json()["created_node_id"] == created_id
+    if combined:
+        assertion_id = recovered.json()["assertion_id"]
+        assert again.json()["assertion_id"] == assertion_id
+        edges = _read(x).json()["graph"]["edges"]
+        assert sum(edge["id"] == assertion_id for edge in edges) == 1
     assert (
         x.lane.repo.get_head(x.bound["native_world_id"]).head_revision_id
         == recovered.json()["graph"]["graph"]["revision_id"]
@@ -1399,3 +1412,119 @@ def test_compile_rejects_invalid_object(name, kind):
             binding,
             producer="test",
         )
+
+
+def _combined_request(x, existing_id, new_end, revision_id):
+    return {
+        "managed_world_id": "managed",
+        "native_world_id": x.bound["native_world_id"],
+        "binding_version": x.bound["binding_version"],
+        "expected_revision_id": revision_id,
+        "operation_id": str(uuid4()),
+        "kind": "create_and_connect",
+        "name": "New Witness",
+        "object_kind": "person",
+        "existing_id": existing_id,
+        "new_object_end": new_end,
+        "predicate": "located_in",
+    }
+
+
+@pytest.mark.parametrize("new_end", ["source", "target"])
+def test_create_and_connect_commits_both_and_replays(explorer, new_end, monkeypatch):
+    x = explorer
+    ids = _seed_objects(x)
+    graph = _read(x).json()["graph"]
+    request = _combined_request(x, ids["tower"], new_end, graph["revision_id"])
+    prepared = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
+    assert prepared.status_code == 200, prepared.text
+    assert prepared.json()["status"] == "prepared"
+    body = {"managed_world_id": "managed", "operation_id": request["operation_id"]}
+    barrier = threading.Barrier(2)
+
+    def confirm():
+        barrier.wait(timeout=5)
+        return x.client.post("/api/live/native-graph-explorer/confirm", json=body)
+
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        calls = [workers.submit(confirm) for _ in range(2)]
+        confirmed, concurrent = [call.result(timeout=10) for call in calls]
+    assert confirmed.status_code == concurrent.status_code == 200
+    result = confirmed.json()
+    assert concurrent.json()["created_node_id"] == result["created_node_id"]
+    assert concurrent.json()["assertion_id"] == result["assertion_id"]
+    assert result["status"] == "committed", result
+    after = _read(x).json()["graph"]
+    assert sum(node["name"] == "New Witness" for node in after["nodes"]) == 1
+    edge = next(edge for edge in after["edges"] if edge["id"] == result["assertion_id"])
+    assert edge[f"{new_end}_id"] == result["created_node_id"]
+    assert edge["target_id" if new_end == "source" else "source_id"] == ids["tower"]
+    repeated = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
+    assert repeated.status_code == 200, repeated.text
+    assert repeated.json()["created_node_id"] == result["created_node_id"]
+    assert repeated.json()["assertion_id"] == result["assertion_id"]
+    changed = x.client.post(
+        "/api/live/native-graph-explorer/prepare", json=request | {"name": "Changed payload"},
+    )
+    assert changed.status_code == 409, changed.text
+    assert _read(x).json()["graph"]["revision_id"] == after["revision_id"]
+
+    graph_envelope = service._graph_envelope
+
+    def hide_edge(bound, principal, **kwargs):
+        envelope = graph_envelope(bound, principal, **kwargs)
+        if kwargs.get("revision_id") is None:
+            envelope["graph"]["edges"] = []
+        return envelope
+
+    monkeypatch.setattr(service, "_graph_envelope", hide_edge)
+    limited = x.client.post("/api/live/native-graph-explorer/confirm", json=body)
+    assert limited.status_code == 200 and limited.json()["status"] == "committed"
+    assert "created_node_id" not in limited.json()
+    assert "assertion_id" not in limited.json()
+
+
+
+@pytest.mark.parametrize(("changes", "status", "code"), [
+    ({"existing_id": "ent:missing"}, 409, "unknown_endpoint"),
+    ({"predicate": "not an allowed label"}, 422, "invalid_predicate"),
+    ({"expected_revision_id": "rev:old"}, 409, "stale_revision"),
+])
+def test_create_and_connect_invalid_request_changes_neither_record(explorer, changes, status, code):
+    x = explorer
+    ids = _seed_objects(x)
+    before = _read(x).json()["graph"]
+    request = _combined_request(x, ids["tower"], "source", before["revision_id"]) | changes
+    response = x.client.post("/api/live/native-graph-explorer/prepare", json=request)
+    assert response.status_code == status, response.text
+    assert response.json()["detail"]["code"] == code
+    assert _read(x).json()["graph"] == before
+
+
+def test_create_and_connect_stale_after_prepare_leaves_no_orphan(explorer):
+    x = explorer
+    ids = _seed_objects(x)
+    before = _read(x).json()["graph"]
+    request = _combined_request(x, ids["tower"], "source", before["revision_id"])
+    endpoint = "/api/live/native-graph-explorer"
+    prepared = x.client.post(f"{endpoint}/prepare", json=request)
+    assert prepared.status_code == 200 and prepared.json()["status"] == "prepared"
+    intervening = {
+        key: request[key]
+        for key in ("managed_world_id", "native_world_id", "binding_version")
+    } | {
+        "expected_revision_id": prepared.json()["parent_revision_id"],
+        "kind": "create_object",
+        "object_kind": "location",
+        "name": "Intervening location",
+        "operation_id": str(uuid4()),
+    }
+    other = x.client.post(f"{endpoint}/prepare", json=intervening)
+    assert other.status_code == 200 and other.json()["status"] == "prepared", other.text
+    body = {"managed_world_id": "managed", "operation_id": intervening["operation_id"]}
+    assert x.client.post(f"{endpoint}/confirm", json=body).json()["status"] == "committed"
+    advanced = _read(x).json()["graph"]
+    stale = x.client.post(f"{endpoint}/confirm", json=body | {"operation_id": request["operation_id"]})
+    assert stale.status_code == 200 and stale.json()["status"] == "rejected", stale.text
+    assert stale.json()["code"] == "stale_revision"
+    assert _read(x).json()["graph"] == advanced

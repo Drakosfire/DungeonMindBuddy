@@ -32,7 +32,7 @@ from dungeonmind.domain.errors import (
     PersistenceUnavailableError,
     StaleParentRevisionError,
 )
-from .graph_writer import ConnectObjects, CreateNamedObject, GraphWriteBinding, compile_graph_write
+from .graph_writer import ConnectObjects, CreateAndConnect, CreateNamedObject, GraphWriteBinding, compile_graph_write
 from worldkeeper.application.commit import (
     CommitAuthorityIntegrityFailure,
     CommittedChangeOutcomeUnknown,
@@ -539,7 +539,7 @@ def _normalize_request(
 ) -> dict[str, Any]:
     payload = request.model_dump(mode="json")
     payload["operation_id"] = _parse_operation_id(payload["operation_id"])
-    if payload["kind"] == "create_object":
+    if payload["kind"] != "connect":
         name = payload["name"].strip()
         try:
             encoded = name.encode("utf-8", errors="strict")
@@ -558,7 +558,7 @@ def _normalize_request(
                 422,
             )
         payload["name"] = name
-    else:
+    if payload["kind"] != "create_object":
         predicate = payload["predicate"].strip()
         if len(
             predicate.encode("utf-8")
@@ -576,7 +576,7 @@ def _validate_write_capability(
     payload: dict[str, Any], graph_value: dict[str, Any]
 ) -> None:
     capabilities = graph_value["graph"]["capabilities"]
-    if payload["kind"] == "create_object":
+    if payload["kind"] != "connect":
         if (
             not capabilities["create"]
             or payload["object_kind"] not in capabilities["object_kinds"]
@@ -586,7 +586,9 @@ def _validate_write_capability(
                 "The selected World descriptor does not support creating that typed object.",
                 409,
             )
-    elif not capabilities["connect"]:
+    if payload["kind"] == "create_object":
+        return
+    if not capabilities["connect"]:
         raise NativeGraphExplorerError(
             "write_capability_unavailable",
             "The selected World descriptor does not support graph relationships.",
@@ -601,11 +603,11 @@ def _validate_write_capability(
             "Choose a relationship label registered by the selected World descriptor.",
             409,
         )
-    elif payload["source_id"] not in {
-        node["id"] for node in graph_value["graph"]["nodes"]
-    } or payload["target_id"] not in {
-        node["id"] for node in graph_value["graph"]["nodes"]
-    }:
+    endpoint_ids = (
+        (payload["existing_id"],) if payload["kind"] == "create_and_connect"
+        else (payload["source_id"], payload["target_id"])
+    )
+    if not set(endpoint_ids).issubset(node["id"] for node in graph_value["graph"]["nodes"]):
         raise NativeGraphExplorerError(
             "unknown_endpoint",
             "Choose both relationship endpoints from the selected World graph.",
@@ -616,6 +618,12 @@ def _validate_write_capability(
 def _summary(payload: dict[str, Any]) -> str:
     if payload["kind"] == "create_object":
         return f"Create {payload['object_kind']} “{payload['name']}” in the selected World."
+    if payload["kind"] == "create_and_connect":
+        return (
+            f"Create {payload['object_kind']} “{payload['name']}” and connect it as the "
+            f"{payload['new_object_end']} of “{payload['predicate']}” with "
+            f"native object {payload['existing_id']} in the selected World."
+        )
     return (
         f"Connect native object {payload['source_id']} to {payload['target_id']} "
         f"with “{payload['predicate']}” in the selected World."
@@ -659,6 +667,12 @@ def _publication_id(
 
 
 def _source_body(payload: dict[str, Any]) -> str:
+    if payload["kind"] == "create_and_connect":
+        return (
+            f"Authored World graph object: {payload['name']} "
+            f"(classification: {payload['object_kind']}), as the {payload['new_object_end']} "
+            f"of a relationship with predicate {payload['predicate']} and the selected object.\n"
+        )
     if payload["kind"] == "create_object":
         return (
             f"Authored World graph object: {payload['name']} "
@@ -743,9 +757,16 @@ def _intent(
     payload: dict[str, Any], evidence_ref_id: str, native_world_id: str, profile: Any,
     *, audience_schema: bool, principal_subject: str,
 ):
-    operation: CreateNamedObject | ConnectObjects
+    operation: CreateNamedObject | ConnectObjects | CreateAndConnect
     if payload["kind"] == "create_object":
         operation = CreateNamedObject(payload["object_kind"], payload["name"])
+    elif payload["kind"] == "create_and_connect":
+        operation = CreateAndConnect(
+            CreateNamedObject(payload["object_kind"], payload["name"]),
+            payload["existing_id"],
+            _native_predicate(payload["predicate"], profile),
+            payload["new_object_end"],
+        )
     else:
         operation = ConnectObjects(
             payload["source_id"],
@@ -968,23 +989,25 @@ def _verify_existing_publication(
 def _expected_results(record: dict[str, Any], aggregate: Any) -> dict[str, Any]:
     request = record["request"]
     rows = aggregate.prospective_result.results
-    if request["kind"] == "create_object":
-        matches = [row for row in rows if row.client_op_id == "new-object"]
-        if len(matches) != 1 or matches[0].result_kind != "entity":
+    expected = {
+        "create_object": (("new-object", "entity", "created_node_id"),),
+        "connect": (("new-relationship", "assertion", "assertion_id"),),
+        "create_and_connect": (
+            ("new-object", "entity", "created_node_id"),
+            ("new-relationship", "assertion", "assertion_id"),
+        ),
+    }
+    results = {}
+    for client_op_id, result_kind, key in expected[request["kind"]]:
+        matches = [row for row in rows if row.client_op_id == client_op_id]
+        if len(matches) != 1 or matches[0].result_kind != result_kind:
             raise NativeGraphExplorerError(
                 "native_publication_integrity_failure",
-                "The native publication receipt does not contain the reviewed object result.",
+                f"The native publication receipt does not contain the reviewed {result_kind} result.",
                 503,
             )
-        return {"created_node_id": matches[0].durable_id}
-    matches = [row for row in rows if row.client_op_id == "new-relationship"]
-    if len(matches) != 1 or matches[0].result_kind != "assertion":
-        raise NativeGraphExplorerError(
-            "native_publication_integrity_failure",
-            "The native publication receipt does not contain the reviewed relationship result.",
-            503,
-        )
-    return {"assertion_id": matches[0].durable_id}
+        results[key] = matches[0].durable_id
+    return results
 
 
 def _record_commit(
@@ -1184,10 +1207,10 @@ def _committed_response(
     principal: NativeGraphPrincipal,
     aggregate: Any,
 ) -> dict[str, Any]:
-    _verify_committed_record(record, bound, aggregate)
+    receipt = _verify_committed_record(record, bound, aggregate)
     current = _graph_envelope(bound, principal)
     response = _status_response(record, "committed", graph_value=current)
-    if record["request"]["kind"] != "create_object":
+    if record["request"]["kind"] == "connect":
         return response
     created_node_id = (record.get("committed") or {}).get("created_node_id")
     if not isinstance(created_node_id, str):
@@ -1207,15 +1230,23 @@ def _committed_response(
     )
     current_ids = {node["id"] for node in current["graph"]["nodes"]}
     exact_ids = {node["id"] for node in exact["nodes"]}
+    assertion_id = receipt.get("assertion_id")
+    edge_visible = record["request"]["kind"] != "create_and_connect" or (
+        any(edge["id"] == assertion_id for edge in exact["edges"])
+        and any(edge["id"] == assertion_id for edge in current["graph"]["edges"])
+    )
     if (
         exact_complete
+        and edge_visible
         and created_node_id in exact_ids
         and created_node_id in current_ids
     ):
         response["created_node_id"] = created_node_id
+        if assertion_id is not None:
+            response["assertion_id"] = assertion_id
     else:
         response["message"] = (
-            "The object is committed, but the current native graph readback cannot safely identify it for canvas placement."
+            "The change is committed, but the graph readback cannot safely identify its results for canvas placement."
         )
     return response
 

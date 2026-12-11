@@ -31,8 +31,16 @@ class ConnectObjects:
     target_id: str
 
 
+@dataclass(frozen=True)
+class CreateAndConnect:
+    new_object: CreateNamedObject
+    existing_id: str
+    predicate: str
+    new_object_end: Literal["source", "target"]
+
+
 def compile_graph_write(
-    operation: CreateNamedObject | ConnectObjects,
+    operation: CreateNamedObject | ConnectObjects | CreateAndConnect,
     binding: GraphWriteBinding,
     *,
     producer: str,
@@ -43,8 +51,9 @@ def compile_graph_write(
         binding.expected_revision_id, binding.evidence_ref_id,
     )):
         raise ValueError("Graph write binding is incomplete")
-    if isinstance(operation, CreateNamedObject):
-        if not operation.name.strip() or operation.kind not in {"person", "location"}:
+    new_object = operation.new_object if isinstance(operation, CreateAndConnect) else operation
+    if isinstance(new_object, CreateNamedObject):
+        if not new_object.name.strip() or new_object.kind not in {"person", "location"}:
             raise ValueError("Graph objects require a name and a supported kind")
     if binding.audience_schema:
         model = wk.AudienceAssertionMetadata
@@ -61,18 +70,19 @@ def compile_graph_write(
         evidence_ref_ids=(binding.evidence_ref_id,),
         **state,
     )
-    if isinstance(operation, CreateNamedObject):
+    operations = []
+    if isinstance(new_object, CreateNamedObject):
         classification = (
-            "dnd5e:npc" if operation.kind == "person" else "dnd5e:location"
+            "dnd5e:npc" if new_object.kind == "person" else "dnd5e:location"
         )
-        operations = (
+        operations.append(
             wk.CreateObject(
                 "new-object",
                 (
                     wk.CreateFact(
                         "new-object-name",
                         "dnd5e:name",
-                        wk.LiteralFactValue.from_json(operation.name),
+                        wk.LiteralFactValue.from_json(new_object.name),
                         metadata,
                     ),
                     wk.CreateFact(
@@ -84,18 +94,27 @@ def compile_graph_write(
                 ),
             ),
         )
-    else:
-        operations = (
-            wk.CreateRelationship(
-                "new-relationship",
-                wk.DurableObjectRef(operation.source_id),
-                operation.predicate,
-                wk.DurableObjectRef(operation.target_id),
-                metadata,
-            ),
+    if isinstance(operation, CreateAndConnect):
+        if operation.new_object_end not in {"source", "target"}:
+            raise ValueError("The new object must be the source or target")
+        existing = wk.DurableObjectRef(operation.existing_id)
+        created = wk.ResultOf("new-object")
+        source, target = (
+            (created, existing) if operation.new_object_end == "source" else (existing, created)
         )
+        operations.append(wk.CreateRelationship(
+            "new-relationship", source, operation.predicate, target, metadata,
+        ))
+    elif isinstance(operation, ConnectObjects):
+        operations.append(wk.CreateRelationship(
+            "new-relationship",
+            wk.DurableObjectRef(operation.source_id),
+            operation.predicate,
+            wk.DurableObjectRef(operation.target_id),
+            metadata,
+        ))
     return wk.WorldChangeIntent(
         space_id=binding.native_world_id,
         producer=producer,
-        operations=operations,
+        operations=tuple(operations),
     )
