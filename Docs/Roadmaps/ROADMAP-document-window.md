@@ -71,8 +71,14 @@ Before implementing a shared control, settle placement and focus behavior with t
 - Three fresh anonymous Chromium contexts with HTTP caching disabled
   opened the 934-character guest Build fixture in 317.0, 299.2 and 264.3 ms
   (median 299.2). Escape restored focus in each. The signed-in illustrated
-  page still needs equivalent cache-controlled timing and an independent
-  GM rehearsal.
+  page still needs equivalent cache-controlled timing.
+- The GM confirmed the deployed workflow was working after opening the
+  Session 31 rehearsal. A separate signed-in check on
+  `cc600ccc966fa6c084473915f5bc791653795a61` opened the 8,132-character
+  Exchange page and observed 228.0 ms to readable content, including
+  209.1 ms for the saved-page read. Escape returned focus to the exact
+  reference on the same scene. The browser did not expose whether the
+  reader bundle came from its HTTP cache.
 - On revision `3df7de7cd8c5e2111a2b855c3e3dcc3557fd9a1f`, a disposable
   guest browser used a synthetic map response to delay image metadata,
   fail image delivery and then restore the image on retry. The Inventory
