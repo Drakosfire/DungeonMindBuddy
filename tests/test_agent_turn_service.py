@@ -7203,6 +7203,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     )
 
     def accept(*_args, **kwargs):
+        assert kwargs["provenance"].primary_work.object_id == "test-doc"
         assert kwargs["provenance"].graph_write_root_turn_id == root_id
         assert kwargs["submitted_intent"].graph_write_root_turn_id == root_id
         assert kwargs["expected_conversation_id"] == conversation_id
@@ -7218,7 +7219,7 @@ def test_explicit_graph_write_retry_of_retry_keeps_root_action(monkeypatch, tmp_
     assert service.execute_agent_turn(
         request, root=tmp_path, pointer_store=None,
         owner_resolver=lambda _: {"id": "test-world", "kind": "world"},
-        work_resolver=lambda *_: pytest.fail("unexpected work resolution"),
+        work_resolver=lambda *_: service.AgentTurnResolvedWork("build", "test-doc", 1, False, "world", "test-world"),
         graph_resolver=lambda *_: pytest.fail("unexpected Graph resolution"),
         conversation_service=durable,
         native_principal=SimpleNamespace(role="gm", auth_method="hosted_owner"),

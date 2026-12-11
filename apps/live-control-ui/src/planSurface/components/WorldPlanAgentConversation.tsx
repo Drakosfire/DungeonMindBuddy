@@ -329,6 +329,12 @@ function isSavedPlayGraphRequest(value: unknown, worldId: string): boolean {
     && value.focus.campaign_id === null;
 }
 
+// This only chooses the chat transport. The server independently parses the
+// entire current message and admits the write under the durable owner turn.
+function isDirectGraphCommand(message: string): boolean {
+  return /^(?:please )?create (?:a )?(?:person|location) .+ and connect (?:it to|from) /i.test(message);
+}
+
 function matchesPlayGraphResponse(value: unknown, request: WorldPlayAgentTurnRequestV1 | WorldBuildAgentTurnRequestV1): boolean {
   if (!isRecord(value)) return false;
   if (request.graph_request.mode === "none") return hasExactKeys(value,["status","world_id","campaign_id","scope_mode","revision_id","focus","selection_node_id","selection_found","head_revision_id","is_head"])
@@ -5291,7 +5297,10 @@ export function WorldPlanAgentConversation({
       const pendingBuild=isRecord(observed)&&isSharedBuildReceipt(pendingReceipt,request.owner_scope.world_id)
         &&observed.conversation_id===response.conversation.conversation_id
         &&matchesPlayGraphResponse(response.graph,{...request,graph_request:{mode:'none'}} as WorldBuildAgentTurnRequestV1);
-      const contextKeys = [...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' ? ['knowledge_context'] : []),
+      const directGraphReply = request.primary_work.kind === "build" && !guestBuildActive()
+        && isDirectGraphCommand(request.message)
+        && matchesPlayGraphResponse(response.graph, { ...request, graph_request: { mode: "none" } });
+      const contextKeys = [...(localLore ? ['lore_save_review'] : mixed ? ['rules_context'] : nativePlay ? ['play_context'] : request.graph_request.mode === 'world' && !directGraphReply ? ['knowledge_context'] : []),
         ...(sourcePlay ? ['play_source_context'] : [])];
       if (!hasExactKeys(response, ['schema', 'client_thread_id', 'turn_id', 'surface', 'owner_scope', 'primary_work',
         'client_work_state_reported', 'graph', 'conversation', 'answer', ...contextKeys]) || response.schema !== expectedSchema) {
@@ -5319,10 +5328,10 @@ export function WorldPlanAgentConversation({
         || response.primary_work.expected_revision !== request.primary_work.expected_revision
         || response.primary_work.revision_used !== request.primary_work.expected_revision
         || response.client_work_state_reported !== request.client_work_state
-        || !(nativePlay || localLore || pendingBuild || matchesPlayGraphResponse(response.graph, request))) {
+        || !(nativePlay || localLore || pendingBuild || directGraphReply || matchesPlayGraphResponse(response.graph, request))) {
         throw new Error("The reply did not match the saved request. Check World history before continuing.");
       }
-      if (request.primary_work.kind === "build" && request.graph_request.mode === "world" && !localLore) {
+      if (request.primary_work.kind === "build" && request.graph_request.mode === "world" && !localLore && !directGraphReply) {
         const context = mixed ? response.rules_context.base_context : "knowledge_context" in response ? response.knowledge_context : undefined;
         const unclaimed = mixed ? response.rules_context.unclaimed_context : null;
         if(unclaimed) {
@@ -5568,6 +5577,7 @@ export function WorldPlanAgentConversation({
     const ruling = !isBuild && isSceneRulingSubmit(event);
     if (ruling && (playEditMode || guestBuildActive())) return;
     const message = ruling && question ? sceneRulingRequest(question) : question;
+    const directGraphCommand = isBuild && !guestBuildActive() && isDirectGraphCommand(message);
     const composerGenerationAtSubmit = composerEditGenerationRef.current;
     if (!isBuild && playMode && playEditMode && questionOverride === undefined) {
       if(composerReferences.length){setError('Selected sources are available for Play questions. Switch to Ask before sending them. Nothing was sent.');return;}
@@ -5625,7 +5635,7 @@ export function WorldPlanAgentConversation({
         owner_scope: { kind: "world", world_id: source.worldId },
         primary_work: { kind: "build", object_id: source.documentId, expected_revision: source.revision, expected_content_sha256: source.contentSha256 },
         client_work_state: source.dirty ? "saved_dirty" : "saved_clean",
-        graph_request: useWorldGraphForAsk ? { mode: "world", world_id: source.worldId, campaign_id: null, revision_pin: null,
+        graph_request: useWorldGraphForAsk && (!directGraphCommand || retryQuestion || freshBuildRetry) ? { mode: "world", world_id: source.worldId, campaign_id: null, revision_pin: null,
           focus: { kind: "none", session_id: null, campaign_id: null } } : { mode: "none" }, graph_selection: null, message,
       };
       const token = requestOwner.begin(requestOwnerId.current, scopeKey, requestFenceKey, "build-turn-preparation");
@@ -5635,7 +5645,7 @@ export function WorldPlanAgentConversation({
       if (timing) captureReplyFollowOrigin(request.turn_id, "build");
       let buildStorageGuard=()=>latestRef.current.mounted&&surfaceVisibleRef.current
         &&latestRef.current.verifiedWorldId===source.worldId&&latestRef.current.buildDocumentId===source.documentId;
-      if (useWorldGraphForAsk && buildMode?.composeBridge) {
+      if (useWorldGraphForAsk && buildMode?.composeBridge && (!directGraphCommand || retryQuestion || freshBuildRetry)) {
         const placementFence = buildPlacementFenceKey;
         const epoch = buildPlacementEpoch;
         const bridge = buildMode.composeBridge;
@@ -5644,7 +5654,7 @@ export function WorldPlanAgentConversation({
         let initializedConversation=false;
         try {
           const workingContextReady = timing?.startSendWork("working-context");
-          const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
+          const prepared=await buildCompose.prepareHarnessTurn(request.turn_id,directGraphCommand||!!retryQuestion||guestBuildDiscussion||discussionOnly||explicitRequest?.reviewedKind==='discuss',
             freshBuildRetry?.context.author_interaction==='select_passage',!!freshBuildRetry?.context.reference_image_id,
             freshBuildRetry?.context.reference_image_id, !retryQuestion && !explicitRequest && !freshBuildRetry,
             !clarificationChoice && !retryQuestion && !guestBuild && !explicitRequest && !freshBuildRetry && !discussionOnly && !source.dirty);

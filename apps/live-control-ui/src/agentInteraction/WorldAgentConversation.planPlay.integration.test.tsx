@@ -2162,6 +2162,25 @@ describe("one App-level World conversation host across Plan and Play", () => {
     fireEvent.click(screen.getByRole('button',{name:'Dismiss'}));cancelSurfaceConversationRequest('connected-failure');
   });
 
+  it("sends the explicit combined Graph command without a page proposal", async () => {
+    const capture = vi.fn(async () => { throw new Error("No caret"); });
+    const bridge: BuildComposeBridge = { captureContext: vi.fn(async () => draftSnapshot()), capture, insert: vi.fn() };
+    vi.mocked(postWorldBuildAgentTurn).mockImplementation(() => new Promise(() => {}));
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    const input = await screen.findByLabelText("Message DungeonBuddy");
+    await waitFor(() => expect(input).toBeEnabled());
+    const message = "Create a location named Lantern Vault and connect it to Mirathorn as located in.";
+    fireEvent.change(input, { target: { value: message } });
+    fireEvent.click(screen.getByRole("button", { name: "Send message", exact: true }));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+      message, graph_request: { mode: "none" },
+    });
+    expect(capture).not.toHaveBeenCalled();
+    expect(screen.queryByRole("region", { name: "Page proposal unavailable" })).not.toBeInTheDocument();
+  });
+
   it.each(['rejected','undefined'] as const)('preserves a Build placement request before dispatch when capture is %s',async mode=>{
     const capture=vi.fn(async()=>{throw new Error('Place the caret where the new text should go.');});
     const bridge:BuildComposeBridge={captureContext:vi.fn(async()=>draftSnapshot()),capture,insert:vi.fn()};
@@ -3144,6 +3163,26 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(bridge.captureContext).toHaveBeenCalledTimes(1);
     expect(readDiscussionRetryInput).toHaveBeenCalledTimes(2);
     expect(input).toHaveValue('Keep my newer note');
+  });
+
+  it("retries a direct Graph command without an editor caret", async () => {
+    const prior = turn("plan", 1, "");
+    const message = "Create a location named Lantern Vault and connect it to Mirathorn as located in.";
+    const [terminal] = history([{ ...prior, user_text: message, lifecycle_status: "interrupted",
+      provenance: { ...prior.provenance, surface_id: "build",
+        primary_work: { ...prior.provenance.primary_work, kind: "build", object_id: "source-one" } } }]).turns;
+    setupExactBuildRetry(terminal, "authoring");
+    const bridge = retryBridge();
+    vi.mocked(bridge.capture).mockRejectedValue(new Error("No caret"));
+    vi.mocked(postWorldBuildAgentTurn).mockImplementation(() => new Promise(() => {}));
+    render(<Harness initial="build" buildBridge={bridge}/>);
+    fireEvent.click(await screen.findByRole("button", { name: "Open", exact: true }));
+    fireEvent.click(await screen.findByRole("button", { name: "Retry" }));
+    await waitFor(() => expect(postWorldBuildAgentTurn).toHaveBeenCalledTimes(1));
+    expect(vi.mocked(postWorldBuildAgentTurn).mock.calls[0][0]).toMatchObject({
+      message, retry_of: { turn_id: terminal.turn_id, revision: terminal.retry_context?.revision },
+    });
+    expect(bridge.capture).not.toHaveBeenCalled();
   });
 
   it.each(['transport', 'wrong-status'] as const)('does not dispatch a Build retry when the host probe fails: %s', async failure => {
