@@ -98,7 +98,9 @@ Opened Sewer Meat Creature through Build's saved Statblocks picker, then measure
 
 The exact revision response finished 20–45 ms before the ready snapshot. This interval includes response handling, rendering and browser observation overhead. Source inspection confirms that the native reader starts after the selected World resolves and that the creature-draft review uses a separate user-triggered read. The desktop snapshot also captured a 728,285 B Graph projection that started 3 ms after the revision request. The phone snapshot ended before a Graph projection was recorded. These are two observations of a different creature from the prior Bath House Meatling series.
 
-Keep the existing renderer. Prioritize removing speculative Graph work from standalone Statblock entry, then measure the exact read's server stages if the route remains slow. Compare a complete idle window before and after any warming change and verify the ordinary Graph transition from Statblock.
+[Standalone Statblock Graph deferral](https://github.com/Drakosfire/DungeonMindBuddy/pull/6492) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48819058275). A fresh signed-in desktop observation reached the saved heading and review action in 2,171 ms. At 390 CSS px, a cached reload reached them in 1,607 ms with 40 resource entries and 49,460 transferred resource bytes. The exact revision still transferred 48,524 B. One desktop reload took over 12 seconds to settle, so these observations do not establish a latency improvement.
+
+The desktop idle check recorded zero projection dispatches until clicking Graph. Graph rendered Compact overview after one projection dispatch. Browser Back restored the same saved heading and review action in a 1,553 ms snapshot with no further projection. The phone view fit without horizontal overflow. Switching to Sizzek showed the Statblock recovery state, withheld the prior creature, and Back restored the exact revision. The verified saving is the 728,285 B speculative projection. Keep the existing renderer. Attribute the exact read's server stages if it remains a priority.
 
 ### Production saved Statblock recovery
 
