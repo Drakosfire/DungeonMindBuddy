@@ -127,3 +127,14 @@ Prioritize the remaining serial effective-content read and measure the result be
 [Resume record handoff](https://github.com/Drakosfire/DungeonMindBuddy/pull/6439) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48695212701). The focused regression check verifies one exact World Run read for Resume, zero active-pointer writes, and a fresh exact read on direct reopen. The browser reached the same canonical URL and current card on three signed-in desktop entries in 7.49, 4.69 and 2.65 s, compared with the earlier 2.90, 3.56 and 2.82 s. One 390 px attempt took 2.85 s and showed no horizontal overflow. The small, variable series does not show a latency improvement. The browser check did not independently count duplicate requests.
 
 A direct keyboard World switch from the active Run opened Buddy Cloud Pilot’s own saved Run without the prior Elderwyld card. Switching back restored the same Elderwyld Run and card. Stopping to Prep and activating Resume play returned to the same card in 1.04 s with the card ID in the URL. That warm route uses an explicit Run link and is separate from the active-pointer timing comparison.
+
+### Production effective-content overlap
+
+[Overlap of the three verified World reads](https://github.com/Drakosfire/DungeonMindBuddy/pull/6442) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48696765076). Four traces on the same saved Run, three desktop and one phone, showed the pinned revision, manifest, and effective content dispatch within 1 ms of one another after the World Run record validated. Effective content finished 80–1,151 ms before the manifest and pinned revision join in every sample. The previous traces showed it beginning after that join and waiting 985–1,163 ms by itself. The same four responses still transferred 20,903 bytes.
+
+| Exact Run measure | Before, seconds | After, seconds |
+| --- | ---: | ---: |
+| Admission dispatch to card frame, median | 1.96 | 1.38 |
+| Navigation to card frame, median | 2.67 | 2.56 |
+
+All samples used the same current card, including 390 × 844 with no horizontal overflow. The small, variable browser series supports removing the standalone serial wait. It does not establish a stable whole-navigation latency delta. Focused tests held the manifest pending, checked error precedence and canceled the content read immediately on navigation without publishing stale state.
