@@ -41,6 +41,9 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opening = useRef<{ started: number; recorded: boolean; cached: boolean } | null>(null);
+  const [passageSample, setPassageSample] = useState<{
+    entry: Entry; data: DocumentInspection; ms: number; read: "reopen" | "uncached";
+  }>();
   const positionedDocument = useRef<Entry | null>(null);
   const restoredSearch = useRef<Entry | null>(null);
   const pane = useRef<HTMLElement | null>(null);
@@ -198,6 +201,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     if (parsed.kind === 'other') return;
     event.preventDefault(); event.stopPropagation();
     opening.current = { started: performance.now(), recorded: false, cached: false };
+
     generation.current += 1;
     if (!active) rememberOrigin(element);
     if (active) closeButton.current?.focus({ preventScroll: true });
@@ -245,18 +249,23 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     const frame = requestAnimationFrame(() => {
       painted = requestAnimationFrame(() => {
         if (!sample || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
-        if (heading) {
-          const next = heading.nextElementSibling;
-          const passage = next && !next.matches('h1,h2,h3,h4,h5,h6') && next.textContent?.trim() ? next : heading;
-          const bounds = passage.getBoundingClientRect();
-          const viewport = body.getBoundingClientRect();
-          const headerBottom = body.querySelector('header')?.getBoundingClientRect().bottom ?? viewport.top;
-          if (bounds.bottom <= headerBottom || bounds.top >= viewport.bottom) return;
-        }
+        const next = heading?.nextElementSibling;
+        const beginning = body.querySelector('[data-document-reading-body] p, [data-document-reading-body] li');
+        const passage = heading
+          ? next && !next.matches('h1,h2,h3,h4,h5,h6') && next.textContent?.trim() ? next : heading
+          : beginning;
+        if (!passage?.textContent?.trim()) return;
+        const bounds = passage.getBoundingClientRect();
+        const viewport = body.getBoundingClientRect();
+        const headerBottom = body.querySelector('header')?.getBoundingClientRect().bottom ?? viewport.top;
+        if (bounds.bottom <= headerBottom || bounds.top >= viewport.bottom) return;
         sample.recorded = true;
         const name = sample.cached ? 'buddy-document-reopen-passage' : 'buddy-document-uncached-passage';
         performance.clearMeasures(name);
-        performance.measure(name, { start: sample.started, end: performance.now() });
+        const duration = performance.measure(name, { start: sample.started, end: performance.now() }).duration;
+        if (outcome?.data) setPassageSample({
+          entry: active, data: outcome.data, ms: duration, read: sample.cached ? "reopen" : "uncached",
+        });
       });
     });
     return () => {
@@ -265,6 +274,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
       heading?.removeAttribute('data-reference-target');
     };
   }, [outcome, active]);
+  const observed = passageSample?.entry === active && passageSample?.data === data && !inspected && !currentEdit
+    ? passageSample : undefined;
   return <div className="document-reference-capability" onClickCapture={activate} onKeyDownCapture={activate}>
     {children}
     {toolbar && enabled && createPortal(
@@ -283,7 +294,9 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
           if (inspected) backFromMedia(); else requestClose();
         }}
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-      <section ref={pane} className="document-reference" aria-label="Document reference">
+      <section ref={pane} className="document-reference" aria-label="Document reference"
+        data-passage-ms={observed?.ms.toFixed(1)} data-passage-read={observed?.read}
+        data-passage-chars={observed?.data.markdown.length}>
         <header>
           {inspected && <button type="button" onClick={backFromMedia}>← Back to document</button>}
           {!inspected && !currentEdit && history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
@@ -317,10 +330,12 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
             }}>{pinned ? 'Edit current version' : active.target.surface === 'plan' ? 'Edit Plan' : 'Edit page'}</button>;
           })()}
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
+          <div data-document-reading-body>
           <DocumentImageContext.Provider value={openMedia}>
             <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll} worldId={effectiveWorldId ?? undefined}
               buildTitle={active.kind === 'document' && active.target.surface === 'build' ? data.title : undefined} />
           </DocumentImageContext.Provider>
+          </div>
           <details><summary>Source details</summary><p>SHA-256: {data.digest}</p></details>
           {active?.kind === 'document' && active.target.registryRevision === undefined && active.target.revisionN === undefined && !active.target.digest
             && <a href={owningDocumentHref(active.target)} target="_blank" rel="noopener noreferrer">Open owning surface in a new tab</a>}

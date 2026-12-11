@@ -36,6 +36,8 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
   onQueryChange: (query: string) => void;
   visible?: boolean;
 }) {
+  const requestedAt = useRef(performance.now());
+  const [searchMs, setSearchMs] = useState<number>();
   const input = useRef<HTMLInputElement>(null);
   useLayoutEffect(() => { if (visible) input.current?.focus({ preventScroll: true }); }, [visible]);
   const [attempt, setAttempt] = useState(0);
@@ -67,7 +69,13 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
   const results = current ? [...current.build.results, ...current.plan.results].sort((a, b) =>
     a.title.localeCompare(b.title) || b.updatedAt.localeCompare(a.updatedAt) || a.target.documentId.localeCompare(b.target.documentId)) : [];
   const incomplete = current?.build.failed || current?.plan.failed;
-  useLayoutEffect(() => { if (visible && current) onResultsReady(); }, [current, onResultsReady, visible]);
+  useLayoutEffect(() => {
+    if (!visible || !current) return;
+    onResultsReady();
+    if (searchMs !== undefined) return;
+    const frame = requestAnimationFrame(() => setSearchMs(performance.now() - requestedAt.current));
+    return () => cancelAnimationFrame(frame);
+  }, [current, onResultsReady, visible, searchMs]);
 
   async function loadMore() {
     const signal = pending.current?.signal;
@@ -90,15 +98,23 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
     setLoadingMore(false);
   }
 
-  return <div hidden={!visible}>
+  return <div hidden={!visible} data-document-search-ms={visible && !incomplete && results.length ? searchMs?.toFixed(1) : undefined}>
     <label>
       Document title
       <input ref={input} type="search" autoFocus value={query} maxLength={120}
-        onChange={event => onQueryChange(event.target.value)} />
+        onChange={event => {
+          requestedAt.current = performance.now();
+          setSearchMs(undefined);
+          onQueryChange(event.target.value);
+        }} />
     </label>
     {titleQuery && !current && <p role="status">Searching this World…</p>}
     {incomplete && <p role="status">Some saved documents could not be searched.{' '}
-      <button type="button" onClick={() => setAttempt(value => value + 1)}>Retry search</button>
+      <button type="button" onClick={() => {
+        requestedAt.current = performance.now();
+        setSearchMs(undefined);
+        setAttempt(value => value + 1);
+      }}>Retry search</button>
     </p>}
     {current && !results.length && !incomplete && <p role="status">No matching saved documents.</p>}
     {results.length ? <ul aria-label="Matching saved documents">
