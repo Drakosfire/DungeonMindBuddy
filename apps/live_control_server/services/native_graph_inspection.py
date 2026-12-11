@@ -117,14 +117,26 @@ def catalog(scope, principal):
 
 def presentation_records(
     scope, principal, *, reuse_graph_proof: bool = False, mark: Callable[[str], None] | None = None,
-    measure: Callable[[str, float], None] | None = None,
+    measure: Callable[[str, float], None] | None = None, conditional=None,
 ):
     bound, read, _, pin, profile = _pinned(
         scope, principal,
         parsed_cache=_shared_overview_cache if reuse_graph_proof else _shared_parsed_cache,
         reuse_graph_proof=reuse_graph_proof, mark=mark, measure=measure,
     )
+    if conditional is not None:
+        basis = (
+            pin.model_dump(mode="json"), read.parsed.graph_payload_sha256,
+            read.request.model_dump(mode="json"), read.parsed.domain_contract_ref,
+            read.parsed.semantic_profile_ref,
+        )
+        if conditional.matches(basis, read.source_reader):
+            if mark:
+                mark("verified_projection_reuse")
+            return bound, pin, None, None, profile
     listing, assertions = EntityReadService().list_entities_with_assertions(read)
+    if conditional is not None:
+        conditional.capture(basis, read.source_reader.proof)
     if mark:
         mark("entity_listing")
     return bound, pin, listing, assertions, profile

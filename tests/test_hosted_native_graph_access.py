@@ -1577,7 +1577,7 @@ def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(
 ):
     x = hosted
     binding = explorer_service.native.binding
-    pack = explorer_service._compact_graph_envelope
+    guard = explorer_service._assert_binding
     body = {**_payload(x, "graph"), "compact": True}
     first = x.client.post("graph", json=body, headers={"X-Buddy-Graph-Projection": "1"})
     assert first.status_code == 200, first.text
@@ -1590,11 +1590,11 @@ def test_compact_graph_withholds_result_on_revocation_during_final_binding_read(
             raise RuntimeError("binding unavailable")
         return result
 
-    def pack_and_schedule_revocation(envelope):
+    def guard_with_revocation(expected, principal, **kwargs):
         monkeypatch.setattr(explorer_service.native, "binding", revoke_during_binding)
-        return pack(envelope)
+        return guard(expected, principal, **kwargs)
 
-    monkeypatch.setattr(explorer_service, "_compact_graph_envelope", pack_and_schedule_revocation)
+    monkeypatch.setattr(explorer_service, "_assert_binding", guard_with_revocation)
     headers = {"X-Buddy-Graph-Projection": first.headers["x-buddy-graph-projection"]}
     if timing:
         headers["X-Buddy-Graph-Timing"] = "1"

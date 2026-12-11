@@ -1312,6 +1312,51 @@ def test_compact_graph_retains_exact_projection(explorer):
     assert len(compact.content) < len(full.content)
 
 
+def test_graph_return_can_recheck_provenance_without_listing_entities(explorer):
+    from apps.live_control_server.models.native_graph_inspection import InspectionScope
+    from apps.live_control_server.services.native_graph_inspection import _pinned
+
+    _seed_objects(explorer)
+    scope = InspectionScope(managed_world_id="managed")
+
+    def open_read():
+        _, read, _, _, _ = _pinned(scope, explorer.principal, reuse_graph_proof=True)
+        return read
+
+    original = open_read()
+    _, snapshot = original.evaluate_candidates(tuple(original.parsed.assertions_by_id))
+
+    def read_fingerprint():
+        fresh = open_read()
+        assert fresh.parsed.graph_payload_sha256 == original.parsed.graph_payload_sha256
+        return fresh.source_reader.get_provenance_snapshot(
+            artifact_ids=snapshot.requested_artifact_ids,
+            revision_ids=snapshot.requested_revision_ids,
+        ).fingerprint
+
+    from dataclasses import replace
+    from dungeonmind.application.vnext.errors import KnowledgeReadContextIntegrityError
+
+    proof = service.native.GraphProvenanceProof(
+        snapshot.requested_artifact_ids, snapshot.requested_revision_ids, snapshot.fingerprint,
+    )
+    malformed_reader = Mock()
+    malformed_reader.get_provenance_snapshot.return_value = replace(
+        snapshot, requested_artifact_ids=("unexpected-artifact",),
+    )
+    with pytest.raises(KnowledgeReadContextIntegrityError, match="requested_artifact_ids"):
+        proof.matches(malformed_reader)
+
+    assert read_fingerprint() == snapshot.fingerprint
+    source = explorer.lane.receipt
+    explorer.lane.repo.withdraw_native_source(
+        space_id=explorer.bound["native_world_id"],
+        source_artifact_id=source.source_artifact_id,
+        source_revision_id=source.source_revision_id,
+    )
+    assert read_fingerprint() != snapshot.fingerprint
+
+
 def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer):
     ids = _seed_objects(explorer)
     repo = explorer.lane.repo
@@ -1331,6 +1376,8 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
     assert same.status_code == 204 and same.content == b""
     assert same.headers["X-Buddy-Graph-Projection"] == validator
     metrics = dict(metric.split(";dur=") for metric in same.headers["server-timing"].split(", "))
+    assert "verified_projection_reuse" in metrics
+    assert "projection" not in metrics and "entity_listing" not in metrics
     response_phases = ["response_guard", "conditional_encoding", "route_total"]
     assert [key for key in metrics if key in response_phases] == response_phases
     assert 0 <= float(metrics["conditional_encoding"]) <= float(metrics["route_total"])
@@ -1361,6 +1408,10 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
     )
     assert after != before
     assert refreshed.headers["X-Buddy-Graph-Projection"] != validator
+    next_headers = {**headers, "X-Buddy-Graph-Projection": refreshed.headers["X-Buddy-Graph-Projection"]}
+    next_return = explorer.client.post(path, json=request, headers=next_headers)
+    assert next_return.status_code == 204
+    assert "verified_projection_reuse;" in next_return.headers["server-timing"]
     explorer.app.dependency_overrides[native_graph_explorer_dependency] = lambda: NativeGraphPrincipal(
         "local_operator", "player", "local_operator"
     )
