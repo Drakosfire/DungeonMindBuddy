@@ -1038,12 +1038,37 @@ describe("canonical local guest entry", () => {
     expect(within(header).getByRole("link", { name: "Graph" })).toHaveAttribute("aria-current", "page");
   }, 10000);
 
+  it("loads the Combat picker before any Graph projection and requests Graph on navigation", async () => {
+    vi.stubEnv("PROD", true);
+    window.history.replaceState({}, "", "/combat?world=world-a");
+    const fetchMock = managedServerFetch({ authStatus: "authenticated" });
+    vi.stubGlobal("fetch", (path: RequestInfo | URL, init?: RequestInit) =>
+      String(path).startsWith("/api/live/combat/encounters/picker?")
+        ? Promise.resolve(Response.json([{
+          encounter_id: "combat-a", revision: 1, world_id: "world-a", draft: { title: "Saved encounter" },
+        }]))
+        : fetchMock(path, init));
+    const graphReads = () => fetchMock.mock.calls.filter(([path]) => path === "/api/live/native-graph-explorer/graph");
+    render(<App />, { reactStrictMode: true });
+    expect(await screen.findByRole("option", { name: "Saved encounter · rev 1" })).toBeInTheDocument();
+    expect(graphReads()).toHaveLength(0);
+    const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
+    await userEvent.click(navigation.getByRole("link", { name: "Graph", exact: true }));
+    expect(await screen.findByText("World · World A")).toBeInTheDocument();
+    expect(graphReads()).toHaveLength(1);
+  });
+
   it("warms the World graph from Build and reuses it across Graph visits", async () => {
     window.history.replaceState({}, "", "/build?world=world-a");
     const fetchMock = managedServerFetch({
-      graphRead: (world, count) => count === 2
-        ? new Promise<Response>(() => {})
-        : Response.json(managedGraphEnvelope(world, count === 1 ? "Aster" : "Updated Aster")),
+      graphRead: (world, count) => {
+        if (count === 2) return new Promise<Response>(() => {});
+        const envelope = managedGraphEnvelope(world, count === 1 ? "Aster" : "Updated Aster");
+        return Response.json(count === 1 ? envelope : {
+          ...envelope,
+          graph: { ...envelope.graph, revision_id: "revision-world-a-updated", graph_sha256: "sha256:updated" },
+        });
+      },
     });
     const documentId = "792026bc-6600-4c2d-ae55-05c045d1502f";
     let finishDocumentRead!: (response: Response) => void;
@@ -1063,7 +1088,7 @@ describe("canonical local guest entry", () => {
     expect(await screen.findByText("Verifying page selection…")).toBeInTheDocument();
     navigate("/graph?world=world-a");
     await act(async () => finishDocumentRead(Response.json({}, { status: 404 })));
-    expect(await revealIsolatedObject(user, "Aster")).toBeInTheDocument();
+    expect((await screen.findAllByText("Aster")).length).toBeGreaterThan(0);
     navigate("/build?world=world-a");
     await waitFor(() => expect(screen.queryByText("World · World A")).not.toBeInTheDocument());
     navigate("/graph?world=world-a");
@@ -1075,7 +1100,7 @@ describe("canonical local guest entry", () => {
     navigate("/build?world=world-a");
     await waitFor(() => expect(screen.queryByText("World · World A")).not.toBeInTheDocument());
     navigate("/graph?world=world-a");
-    expect(await revealIsolatedObject(user, "Updated Aster")).toBeInTheDocument();
+    await waitFor(() => expect(screen.getByRole("main")).toHaveTextContent("Updated Aster"));
     expect(reads()).toHaveLength(3);
   });
 
