@@ -184,7 +184,7 @@ to publish them.
    accept a separate raw source-context argument or admit a source.
 2. WorldKeeper interprets semantic dependencies and returns a
    `PreparedWorldChange` without durable mutation.
-3. Buddy presents that exact prepared change and collects explicit confirmation.
+3. In managed Graph, the deliberate Save supplies authorization for the exact form intent. Other flows present the prepared change and collect explicit confirmation.
 4. WorldKeeper coordinates confirmation of that exact preparation.
 5. DungeonMind performs authority checks, durable-ID allocation, substitution,
    and atomic publication.

@@ -1395,6 +1395,58 @@ describe("NativeGraphDemo", () => {
     expect(api.prepare).not.toHaveBeenCalled();
   });
 
+  it("cancels a managed connection draft before saving and can then save it once", async () => {
+    const user = userEvent.setup();
+    const api = makeApi();
+    renderEmbeddedDemo({ api, mode: "managed", stateScopeId: "managed:test", worldTitle: "Test World" });
+    async function openConnect() {
+      await user.click(await screen.findByRole("button", { name: "Graph tools" }));
+      await user.click(screen.getByRole("button", { name: "Connect", exact: true }));
+    }
+    await openConnect();
+    await user.selectOptions(screen.getByLabelText("From"), "entity:mara");
+    await user.selectOptions(screen.getByLabelText("To"), "entity:inn");
+    await user.type(screen.getByLabelText("Relationship"), "located_in");
+    await user.click(screen.getByRole("button", { name: "Cancel", exact: true }));
+    expect(api.prepare).not.toHaveBeenCalled();
+    expect(api.confirm).not.toHaveBeenCalled();
+    await openConnect();
+    expect(screen.getByText("Save applies this change to Test World.")).toBeInTheDocument();
+    await user.click(screen.getByRole("button", { name: "Save connection" }));
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledTimes(1));
+    expect(api.prepare).toHaveBeenCalledExactlyOnceWith(expect.objectContaining({
+      kind: "connect", source_id: "entity:mara", target_id: "entity:inn", predicate: "located_in",
+    }));
+  });
+
+  it("can resume a recovered authorized Save if recording confirmation fails", async () => {
+    const user = userEvent.setup();
+    const operationId = "bb9c10ac-c94a-4693-b7bc-4d001c398770";
+    sessionStorage.setItem("dungeonmind-native-demo:draft:managed%3Atest:space%3Anative-demo", JSON.stringify({
+      version: 1, world_id: graph.world_id, pending_phase: "prepare",
+      draft: { objectName: "Mira", objectKind: "person", sourceId: "", targetId: "", predicate: "", authorizedSaveId: operationId },
+      pending: { kind: "create_object", object_kind: "person", name: "Mira",
+        operation_id: operationId, expected_revision_id: graph.revision_id },
+    }));
+    const api = makeApi({
+      readOperation: vi.fn().mockResolvedValue({
+        status: "prepared", operation_id: operationId, review: { summary: "Create Mira." },
+      }),
+    });
+    const setItem = Storage.prototype.setItem;
+    const storage = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (this: Storage, key, value) {
+      if (value.includes('"pending_phase":"confirm"')) throw new Error("storage full");
+      setItem.call(this, key, value);
+    });
+    render(<NativeGraphDemo api={api} mode="managed" stateScopeId="managed:test" />);
+    const resume = await screen.findByRole("button", { name: "Resume save" });
+    expect(api.confirm).not.toHaveBeenCalled();
+    storage.mockRestore();
+    await user.click(resume);
+    await waitFor(() => expect(api.confirm).toHaveBeenCalledExactlyOnceWith(operationId));
+    expect(api.prepare).not.toHaveBeenCalled();
+  });
+
   it("recovers one managed Save after a lost commit response", async () => {
     const user = userEvent.setup();
     const api = makeApi({

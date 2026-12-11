@@ -945,14 +945,14 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
   async function applyOperationLookup(lookup: OperationLookupResult, operation: PendingNativeOperation, priorErrorCode: string | null = null, owner: number | null = mountedOwnerRef.current) {
     if (!ownsOperation(owner, operation.operation_id)) return;
     if (lookup.status === "prepared") {
+      setPendingStatus("prepared");
+      setPendingErrorCode(null);
+      setReviewSummary(lookup.review?.summary ?? null);
       if (mode === "managed" && draftRef.current.authorizedSaveId === operation.operation_id
         && lookup.review?.summary && pendingPhaseRef.current === "prepare" && pendingActionRef.current === null) {
         await commitPrepared(operation, owner);
         return;
       }
-      setPendingStatus("prepared");
-      setPendingErrorCode(null);
-      setReviewSummary(lookup.review?.summary ?? null);
       setNotice(lookup.review?.summary
         ? { kind: "info", text: "A prepared review was recovered. Objects and relationships are not published until you confirm; source evidence may already be saved for recovery." }
         : { kind: "warning", text: "DungeonMind reports a prepared operation, but its review details are unavailable. Retry the same preparation to recover the review before confirming." });
@@ -1905,7 +1905,7 @@ export function NativeGraphDemo({ api: providedApi, embedded = false, mode = "pl
     </section>
   );
 
-  const reviewPanel = pendingOperation ? (
+  const reviewPanel = pendingOperation && !(managedSave && (pendingStatus === "preparing" || pendingStatus === "checking")) ? (
     <section className="native-demo-review-card" aria-labelledby="native-demo-review-title">
       <p className="native-demo-eyebrow">{managedSave ? "SAVE STATUS" : "EXPLICIT REVIEW"}</p>
       <h2 id="native-demo-review-title">{operationName(pendingOperation)}</h2>
