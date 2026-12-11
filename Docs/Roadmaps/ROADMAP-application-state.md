@@ -1,6 +1,6 @@
 # ROADMAP — Application State
 
-**Status:** ACTIVE APP-STATE IMPLEMENTATION — AS0 through AS5 and Agent Conversation storage/service (#822/#827) merged; Agent turn claim/receipt recovery in progress
+**Status:** Initial application-state delivery record. AS0–AS5, Agent Conversation storage/service and Agent turn claim/receipt recovery merged. Start current work from the architecture and a bounded handoff.
 **Line of work / flow:** `APP-STATE`  
 **Created:** 2026-08-24  
 **Updated:** 2026-10-02
@@ -20,7 +20,7 @@ AS3   PLAY RUNTIME           DONE — PR #646 merge 9c946cd8c24effccec8d06cfc1cb
 AS4   PLAY CONTINUITY        DONE — PR #649 merge 993f837b6f2fc601acf2ae3a4b7926af1858ac6c
 AS5   PLAY DEMOLITION        DONE — PR #650 merge cc016661f80416e0816f56349217cf33c53a195f
 DONE   WORLD AGENT CONVERSATION  STORAGE/SERVICE + WORLD RECEIPTS — PRs #822/#827 merged
-NEXT   APP-STATE TURN RECOVERY    CLAIM / RECEIPT RECOVERY ACTIVE — migration 20261002_0013
+DONE   APP-STATE TURN RECOVERY    CLAIM / RECEIPT RECOVERY — PR #867, migration 20261002_0013
 OTHER  CANDIDATE FAMILIES        UNSELECTED — evidence-driven only
 ```
 
@@ -119,10 +119,9 @@ in [`../Plans/HANDOFF-APP-STATE-world-agent-conversation-v1.md`](../Plans/HANDOF
 Design PR #821 merged at `16d5e549b34593d68c447ef18f1428128c3f46ba`; the initial
 storage/service and World-wide receipt slices merged in PRs #822 and #827.
 
-The active successor is the bounded Agent turn claim/receipt recovery in
-[`../Plans/HANDOFF-APP-STATE-agent-turn-claim-recovery-v1.md`](../Plans/HANDOFF-APP-STATE-agent-turn-claim-recovery-v1.md).
-Its exact implementation lease and PostgreSQL evidence are still in progress.
-No Agent runtime or UI successor lease is active.
+[PR #867](https://github.com/Drakosfire/DungeonMindBuddy/pull/867) merged the
+bounded [Agent turn claim and receipt recovery](../Plans/HANDOFF-APP-STATE-agent-turn-claim-recovery-v1.md)
+with its owning PostgreSQL evidence.
 
 The remaining candidates are migration families, **not pre-authorized PRs,
 schemas, or table names**.
@@ -141,10 +140,9 @@ Re-anchor from current product evidence before selecting any additional family:
 | Plan publish-to-corpus | explicit WorkRevision export | never silent publication |
 | Run mutation history | optional audit history if independently useful | not event sourcing by default |
 
-Migrations `20261001_0010` through `20261002_0012` are the completed initial
-storage/provenance sequence. Recovery migration `20261002_0013` is active under
-the claim/receipt recovery handoff. Do not mark recovery complete until its
-owning-service PostgreSQL evidence passes and the implementation PR merges.
+Migrations `20261001_0010` through `20261002_0012` introduced the initial
+storage and provenance sequence. Migration `20261002_0013` added claim and
+receipt recovery.
 
 ---
 
@@ -181,8 +179,6 @@ AS4 active-Run evidence measured PostgreSQL resume around `121 ms` p95. Treat fu
 
 ## 6. Collision / sequencing rules
 
-- CUTOVER may proceed in parallel when write leases are disjoint.
-- PLAY-SURFACE BF2/BF3 may proceed; APP-STATE has no active Play migration slice.
 - A newly selected family may begin only after re-anchor and independently useful product justification.
 - If a selected family shares bootstrap/root dependency files with another active lane, serialize that overlap explicitly.
 - No successor may reopen old Play filesystem authority as a convenience fallback.

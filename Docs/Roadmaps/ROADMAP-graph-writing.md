@@ -1,6 +1,6 @@
 # Graph writing and automatic corpus ingestion
 
-Proposed delivery sequence · 2026-12-06 · All slices pending
+Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.
 Graph and conversation should agree about the place, its residents and the
@@ -9,8 +9,8 @@ sources behind each claim. Saving or importing is the last routine user action.
 ## Delivery order
 
 Use serial PRs from freshly fetched main. Merge each before branching for the
-next. Each row links to the PR scopes, exclusions and tests. Start with G1.
-Track the merged PR, deployed revision and acceptance evidence beside each ID.
+next. Each row links to the PR scopes, exclusions and tests. Check the evidence
+below before selecting the next slice.
 
 | Order | Outcome | Exit condition |
 | --- | --- | --- |
@@ -21,6 +21,15 @@ Track the merged PR, deployed revision and acceptance evidence beside each ID.
 | [C4–C6](../Plans/PLAN-automatic-corpus.md#text-and-recaps) | Automatic text ingestion | An untagged import and a recap enrich the same identity with separate citations. |
 | [C7–C9](../Plans/PLAN-automatic-corpus.md#images-and-maps) | Visual sources | A depiction and a map region open from that object's evidence. |
 | [C10](../Plans/PLAN-automatic-corpus.md#retirement) | Simplification | Retire redundant entry points individually after replacement and recovery proof. |
+
+### Delivery evidence through 2026-12-11
+
+| Slice | Verified progress |
+| --- | --- |
+| G1–G2 | Shared writer and atomic create-and-connect merged. Signed-in Graph readback after reload showed one new object and one directed edge. [Shared writer #6458](https://github.com/Drakosfire/DungeonMindBuddy/pull/6458) · [Atomic write #6463](https://github.com/Drakosfire/DungeonMindBuddy/pull/6463) · [Hosted inline readback #6468](https://github.com/Drakosfire/DungeonMindBuddy/pull/6468) |
+| G3–G4 | Managed Graph uses one deliberate Save for Add, Connect and Create and connect. Hosted keyboard saves and narrow-layout checks passed, and objects and edges survived reload. [One-Save acceptance #6474](https://github.com/Drakosfire/DungeonMindBuddy/pull/6474) |
+| G5–G6 | A bounded combined command created one location and one directed edge from ordinary signed-in Build Send. Both survived full Graph reload. G6 still needs evidence for the full turn contract, including a fresh conversation lookup and hosted retry and lost-response recovery. [Command #6486](https://github.com/Drakosfire/DungeonMindBuddy/pull/6486) · [Hosted Send #6488](https://github.com/Drakosfire/DungeonMindBuddy/pull/6488) |
+| C1–C10 | The automatic corpus slices retain their separate [delivery plan](../Plans/PLAN-automatic-corpus.md) and acceptance criteria. |
 
 ## Product decision and ownership
 
