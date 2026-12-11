@@ -169,11 +169,26 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     from application_state.ingest.document_work import pending_document_work
     from application_state.unit_of_work import unit_of_work
     from apps.live_control_server.services import automatic_markdown_reader as reader, graph_preview_runner
+    from apps.live_control_server.services import automatic_markdown_publication as publication
     from apps.live_control_server.services.graph_run_registry import get_extraction_run
+
+    published = []
+
+    def capture_publication(root, work, run, revision, *, is_current):
+        assert is_current()
+        published.append((work.work_id, run.run_id, revision))
+        return True
+
+    monkeypatch.setattr(publication, "publish_markdown_run", capture_publication)
 
     class Provider:
         def run_pass(self, pass_name, **request):
             parsed = {"observation_edges": []} if pass_name == "edge_pass" else {"observation_nodes": []}
+            if pass_name == "edge_pass":
+                parsed["observation_edges"] = [{
+                    "edge_id": "broken", "from_node_id": "missing-subject", "to_node_id": "missing-object",
+                    "label": "Points to a missing destination", "relationship_type": "located_in", "evidence_refs": [],
+                }]
             if pass_name == "location_pass":
                 handle = re.search(r"\bS[0-9a-f]+_1\b", request["user_content"]).group()
                 parsed["observation_nodes"] = [{
@@ -202,6 +217,7 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     status = reader.current_markdown_reader_status(work.world_id, work.source_id)
     assert status["state"] == "complete"
     automatic = get_extraction_run(status["run_id"])
+    assert published == [(work.work_id, automatic.run_id, record.revision)]
     manual = service.launch_build_worldbuilding(tmp_path, BuildWorldbuildingLaunchRequest(
         request_id=uuid4(), document_id=work.source_id, managed_world_id=work.world_id,
         expected_revision=record.revision, expected_content_sha256=digest,
@@ -219,6 +235,9 @@ def test_automatic_and_manual_reader_retain_equivalent_candidate_spans_and_usage
     nodes = payload(automatic, "candidate_graph")["nodes"]
     assert nodes == payload(manual, "candidate_graph")["nodes"]
     assert any(node["label"] == "Mirathorn" and node["evidence_refs"] for node in nodes)
+    assert payload(automatic, "consolidation_diagnostics")["rejected_world_edge_endpoints"] == [
+        {"ordinal": 1, "reason": "unknown_candidate_endpoint"},
+    ]
     telemetry = payload(automatic, "pass_telemetry")
     assert telemetry == payload(manual, "pass_telemetry")
     assert telemetry["requested_model_id"] == automatic.lineage["model_id"]

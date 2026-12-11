@@ -28,6 +28,7 @@ def _committed_source(
     markdown: str = "# Source\n\nA private world source.\n",
     world=None,
     provisioned: bool = False,
+    campaign_id: str | None = None,
 ):
     if world is None:
         world = create_world_container(name="J1 Test World")
@@ -40,7 +41,7 @@ def _committed_source(
     record = create_page_fixture(
         root,
         title="Test Source",
-        campaign_id=world.world_id,
+        campaign_id=campaign_id or world.world_id,
         world_id=world.world_id,
         kind="worldbuilding_source",
         source_domain="worldbuilding",

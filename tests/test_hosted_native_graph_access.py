@@ -433,6 +433,7 @@ def hosted(monkeypatch, request):
                or key[1].startswith("/api/live/graph-authoring/document-relationship/")},
             **{("POST", f"{EXPLORER}/{operation}"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/{operation}")]
                for operation in OPERATIONS},
+            ("POST", f"{EXPLORER}/mentions/search"): HOSTED_WORLD_SCOPE_RESOLVERS[("POST", f"{EXPLORER}/mentions/search")],
             ("POST", INSPECTION): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/recap-page"): access.resolve_hosted_explorer_world,
             ("POST", "/api/live/native-graph-inspection/related-recaps"): access.resolve_hosted_explorer_world,
@@ -1007,6 +1008,26 @@ def test_introspected_owner_reads_actual_native_graph_without_writes(hosted):
     assert str(outbound.url) == f"{DMS_ORIGIN}{DMS_CURRENT_USER_PATH}"
     assert outbound.headers["cookie"] == f"{DMS_SESSION_COOKIE_NAME}=owner-session"
     _assert_unchanged(x, before, {})
+
+
+def test_unresolved_document_mentions_require_current_world_owner(hosted, monkeypatch):
+    from application_state.ingest import document_publication
+
+    calls = []
+
+    def find(world, query):
+        calls.append((world, query))
+        return [{"document_id": "fixture", "title": "Tideglass notes", "label": "Élodie"}]
+
+    monkeypatch.setattr(document_publication, "search_unresolved_document_mentions", find)
+    payload = {"managed_world_id": "managed", "query": "Élodie"}
+    path = "mentions/search"
+    owner = hosted.client.post(path, json=payload)
+    assert owner.status_code == 200, owner.text
+    assert owner.json()["matches"][0]["label"] == "Élodie"
+    assert hosted.client.post(path, json={**payload, "managed_world_id": "foreign"}).status_code == 403
+    assert hosted.client.post(path, json=payload, origin="https://foreign.example.test").status_code == 403
+    assert calls == [("managed", "Élodie")]
 
 
 def test_owner_prepare_confirm_recovery_use_native_receipt_and_subject_scope(hosted):

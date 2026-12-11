@@ -9,10 +9,12 @@ import {
   type NativeGraphDemoTransport,
   type NativeGraphDecodedResponse,
   type NativePrepareRequest,
+  type UnresolvedGraphMention,
 } from "./nativeGraphDemoApi";
 
 const BASE = "/api/live/native-graph-explorer";
 const GRAPH_PATH = `${BASE}/graph`;
+const MENTION_SEARCH_PATH = `${BASE}/mentions/search`;
 const PREPARE_PATH = `${BASE}/prepare`;
 const CONFIRM_PATH = `${BASE}/confirm`;
 const OPERATIONS_READ_PATH = `${BASE}/operations/read`;
@@ -509,6 +511,23 @@ export function createManagedNativeGraphApi(
 
   const baseApi = createNativeGraphDemoApi({ transport });
   const api: NativeGraphDemoApi = {
+    async searchMentions(query, signal) {
+      const { response, body } = await send(MENTION_SEARCH_PATH, {
+        method: "POST",
+        headers: { Accept: "application/json", "Content-Type": "application/json" },
+        body: JSON.stringify({ managed_world_id: managedWorldId, query }),
+        signal,
+      }, generation);
+      if (signal.aborted) throw abortError();
+      if (!response.ok) await throwInspectionResponseError(response, body);
+      if (!isRecord(body) || body.managed_world_id !== managedWorldId || !Array.isArray(body.matches)
+        || !body.matches.every((item): item is UnresolvedGraphMention => isRecord(item)
+          && nonEmptyString(item.document_id)
+          && nonEmptyString(item.title) && nonEmptyString(item.label))) {
+        throw invalidManagedGraph("The document mentions did not match the selected World.");
+      }
+      return body.matches;
+    },
     async readGraph(signal) {
       const startedGeneration = generation;
       const graph = await baseApi.readGraph(signal);

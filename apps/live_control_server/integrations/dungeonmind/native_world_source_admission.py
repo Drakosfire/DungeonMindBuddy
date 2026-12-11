@@ -75,6 +75,7 @@ SOURCE_CLASSIFICATION = "dungeonbuddy.source:worldbuilding"
 ORIGIN_NAMESPACE = "dungeonbuddy.workspace-document-registry"
 WHOLE_DOCUMENT_SPAN_REF = "whole-document-v1"
 MAX_ADMISSION_ATTEMPTS = 2
+_WORLD_SOURCE_SCOPE = object()
 
 
 class NativeWorldSourceAdmissionError(RuntimeError):
@@ -188,6 +189,8 @@ def _load_exact_snapshot(
     document_id: str,
     expected_revision: int | None,
     expected_body_sha256: str | None = None,
+    *,
+    expected_campaign_id=_WORLD_SOURCE_SCOPE,
 ) -> tuple[WorkspaceDocumentSnapshot, bytes, str, str, object]:
     try:
         snapshot = get_committed_page_snapshot(root, document_id)
@@ -205,11 +208,13 @@ def _load_exact_snapshot(
         raise NativeWorldSourceAdmissionError(
             "source_not_committed", "The worldbuilding source must be active and committed"
         )
-    if record.visibility_state != "internal":
+    allowed_visibility = {"internal"} if expected_campaign_id is _WORLD_SOURCE_SCOPE else {"internal", "player_safe"}
+    if record.visibility_state not in allowed_visibility:
         raise NativeWorldSourceAdmissionError(
             "unsupported_visibility", "This source must remain GM-private", status_code=422
         )
-    if not record.world_id or record.campaign_id != record.world_id:
+    campaign = record.world_id if expected_campaign_id is _WORLD_SOURCE_SCOPE else expected_campaign_id
+    if not record.world_id or record.campaign_id != campaign:
         raise NativeWorldSourceAdmissionError(
             "managed_world_missing", "The source is not attached to one managed World"
         )
@@ -504,7 +509,7 @@ def saved_source_write_fence(root, snapshot, binding, authorize_write):
         )
         saved = read_selected_page_body_in_transaction(
             conn, document, world_id=record.world_id, object_revision=snapshot.loaded_revision,
-            title=record.title, visibility="internal",
+            title=record.title, visibility=record.visibility_state,
         )
         if saved != (snapshot.markdown, snapshot.content_sha256):
             raise NativeWorldSourceAdmissionError(
@@ -515,12 +520,26 @@ def saved_source_write_fence(root, snapshot, binding, authorize_write):
         yield
 
 
+def bind_native_source_write(root, document_id, *, expected_revision, expected_body_sha256, expected_campaign_id, authorize_world):
+    """Resolve the exact source once and return its context manager factory."""
+    snapshot, _, _, _, binding = _load_exact_snapshot(
+        root, document_id, expected_revision, expected_body_sha256, expected_campaign_id=expected_campaign_id,
+    )
+
+    def authorize_write():
+        authorize_world(snapshot.record.world_id, binding.native_world_id)
+
+    authorize_write()
+    return lambda: saved_source_write_fence(root, snapshot, binding, authorize_write)
+
+
 def admit_native_world_source(
     root, document_id: str, *, expected_revision: int, expected_body_sha256: str,
     authorize_world: Callable[[str], None] | None = None,
+    expected_campaign_id=_WORLD_SOURCE_SCOPE,
 ) -> NativeWorldSourceAdmissionStatus:
     snapshot, body_bytes, body_sha256, admission_id, sealed_world_binding = _load_exact_snapshot(
-        root, document_id, expected_revision, expected_body_sha256
+        root, document_id, expected_revision, expected_body_sha256, expected_campaign_id=expected_campaign_id,
     )
     record = snapshot.record
     world_id = record.world_id

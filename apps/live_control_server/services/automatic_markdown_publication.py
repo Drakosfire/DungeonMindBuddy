@@ -1,0 +1,434 @@
+"""Publish verified groups from one current retained Markdown extraction."""
+
+from dataclasses import replace
+from hashlib import sha256
+import json
+
+from dungeonmind.application.vnext import EntityReadService
+from dungeonmind.application.vnext.builder import NATIVE_AUDIENCE_GRAPH_SCHEMA
+from worldkeeper.application import contracts as wk
+from worldkeeper.application.preparation import InvalidWorldChange
+
+from application_state.ingest.document_publication import (
+    PublicationCandidate, read_publication_candidates, save_publication_candidate,
+)
+from application_state.ingest.components import get_component_bytes
+from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+from apps.live_control_server.integrations.dungeonmind import native_world_source_admission as sources
+from apps.live_control_server.integrations.dungeonmind.assertion_qualification import CURRENT_WORLD_BUILDING_V6_TARGET
+from apps.live_control_server.services.automatic_markdown_commit import (
+    AutomaticPublicationBindingChanged, AutomaticPublicationPinChanged, commit_automatic_candidate, prepare_automatic_candidate,
+)
+from apps.live_control_server.services.automatic_markdown_evidence import (
+    checked_candidate_witness, exact_candidate_support, register_candidate_support,
+)
+from apps.live_control_server.services.automatic_markdown_grounding import (
+    assessment_passages, assess_markdown_claims, model_visible_passage,
+)
+from apps.live_control_server.services.automatic_markdown_identity import (
+    IdentityDisposition, PublicationIdentity, resolve_automatic_identity,
+)
+from apps.live_control_server.services.automatic_markdown_relationships import (
+    automatic_relationship_operation, contradicts_admitted_relationship, relationship_predicate_is_declared,
+)
+from apps.live_control_server.services.extract_promote import ExtractPromoteError
+from apps.live_control_server.services.graph_run_registry import load_reviewable_extraction_data
+from apps.live_control_server.services.native_recap_preparation import _KINDS, _reviewable_preview
+from apps.live_control_server.services.tagged_document_context import graph_references
+from apps.live_control_server.services.world_graph_binding import initialize_empty_world_graph
+from graph_memory.anchor_quotes import find_anchor_quote_matches, normalize_for_match
+from graph_memory.vnext.domain_runtime import CAMPAIGN_SCOPE_AXIS
+
+
+def _current_identities(repository, space, revision, campaign):
+    read, access, _, _ = native.read_context(
+        repository, space, revision, campaign, scope_mode="campaign" if campaign else "world",
+    )
+    listing = EntityReadService().list_entities_with_support(read).listing
+    if listing.completeness.status != "complete":
+        raise ValueError("Graph identity lookup was incomplete")
+    facts = {}
+    scoped_assertion_ids = []
+    for identifier in listing.admitted_assertion_ids:
+        assertion = access.parsed.get_assertion(identifier)
+        scope = next((part.value for part in assertion.metadata.scope if part.axis == CAMPAIGN_SCOPE_AXIS), None)
+        if scope is not None and scope != campaign:
+            continue
+        scoped_assertion_ids.append(identifier)
+        if assertion.predicate not in {"dnd5e:name", "dnd5e:classification", "dnd5e:summary"}:
+            continue
+        facts.setdefault((assertion.subject_entity_id, scope), []).append(assertion)
+    kinds = {term: kind for kind, term in _KINDS.items()}
+    kinds.update({"dnd5e:npc": "character", "dnd5e:pc": "character"})
+    rows = []
+    for (entity, scope), assertions in facts.items():
+        names, summaries, classifications = [], [], []
+        for item in assertions:
+            if item.predicate == "dnd5e:name" and item.value.kind == "literal" and isinstance(item.value.value, str):
+                names.append(item.value.value)
+            elif item.predicate == "dnd5e:summary" and item.value.kind == "literal" and isinstance(item.value.value, str):
+                summaries.append(item.value.value)
+            elif item.predicate == "dnd5e:classification" and item.value.kind == "term_ref":
+                classifications.append(kinds.get(item.value.term, item.value.term))
+        if names:
+            rows.append(PublicationIdentity(entity, scope, classifications[0] if len(set(classifications)) == 1 else "", tuple(names), tuple(summaries)))
+    return tuple(rows), access, tuple(scoped_assertion_ids)
+
+
+def _metadata(refs, campaign, audience_schema):
+    model = wk.AudienceAssertionMetadata if audience_schema else wk.AssertionMetadata
+    state = {"lifecycle": "active"} if audience_schema else {"standing": "provisional"}
+    return model(
+        scope=(wk.ScopeBinding(CAMPAIGN_SCOPE_AXIS, campaign),) if campaign else (),
+        visibility=wk.Visibility("labels_any", (native.GM_LABEL,)), epistemic_basis="asserted",
+        claim_mode="dungeonbuddy.claim:fact", evidence_ref_ids=tuple(sorted(refs)),
+        temporal_scope=wk.TemporalScope(kind="unknown"), **state,
+    )
+
+
+def _node_operations(record, entity_id, metadata, *, identity_scope, supported_summary):
+    facts = []
+    if entity_id is None:
+        identity_metadata = replace(metadata, scope=identity_scope)
+        facts.extend((
+            wk.CreateFact(f"{record.node_id}:name", "dnd5e:name", wk.LiteralFactValue.from_json(record.label), identity_metadata),
+            wk.CreateFact(f"{record.node_id}:kind", "dnd5e:classification", wk.TermRefFactValue(_KINDS[record.node_type]), identity_metadata),
+        ))
+    if supported_summary:
+        facts.append(wk.CreateFact(
+            f"{record.node_id}:summary", "dnd5e:summary", wk.LiteralFactValue.from_json(supported_summary), metadata,
+        ))
+    if entity_id:
+        return (wk.UseExisting(entity_id, tuple(facts)),)
+    return (wk.CreateObject(record.node_id, tuple(facts)),)
+
+
+def _mark(candidate, state, reason, **attrs):
+    return save_publication_candidate(replace(candidate, state=state, payload={"reason": reason, **attrs}))
+
+
+def _committed_endpoint(candidate, record):
+    payload = candidate.payload
+    if payload.get("entity_id"):
+        return payload["entity_id"], record.node_type
+    result = payload.get("result", {})
+    for entry in result.get("object_results", []):
+        if entry["client_op_id"] == record.node_id:
+            return entry["durable_object_id"], record.node_type
+    return None
+
+
+def _candidate_identity(record, identities, campaign, quoted_passages, source_blocks):
+    linked_ids = {
+        href.removeprefix("#dmb-ref:graph-node:").removeprefix("dmb-node:")
+        for block in source_blocks for href, label in graph_references(block)
+        if normalize_for_match(label) == normalize_for_match(record.label)
+    }
+    if len(linked_ids) > 1:
+        return IdentityDisposition("defer", "ambiguous_identity")
+    explicit = next(iter(linked_ids), None)
+    corroborated = frozenset(
+        entity.entity_id for entity in identities if any(
+            find_anchor_quote_matches(passage, list(entity.summaries)) for passage in quoted_passages
+        )
+    )
+    return resolve_automatic_identity(
+        record, identities, campaign_id=campaign, explicit_id=explicit, corroborated_ids=corroborated,
+    )
+
+
+def _literal_name_is_supported(name, passages):
+    for passage in passages:
+        for match in find_anchor_quote_matches(passage, [name]):
+            if ((match.char_start == 0 or not passage[match.char_start - 1].isalnum())
+                    and (match.char_end == len(passage) or not passage[match.char_end].isalnum())):
+                return True
+    return False
+
+
+def _ground_candidates(data, records, work_id):
+    node_labels = {identifier: label for kind, identifier, label, _ in records if kind == "node"}
+    support = {}
+    claims = []
+    keys = []
+    for kind, identifier, label, record in records:
+        if record.proposed_action in {"defer", "reject", "ignore"} or record.semantic_state.evidence_role in {
+            "contradiction", "contradicted",
+        }:
+            continue
+        try:
+            witness = checked_candidate_witness(data, record)
+            spans = exact_candidate_support(data.source_bytes, witness)
+        except (ExtractPromoteError, ValueError):
+            continue
+        excerpts = tuple(data.source_bytes[span.start_byte:span.end_byte].decode("utf-8") for span in spans)
+        source_blocks = assessment_passages(data.source_bytes, witness)
+        context = {
+            "excerpts": [model_visible_passage(text) for text in excerpts],
+            "surrounding_blocks": [model_visible_passage(text) for text in source_blocks],
+        }
+        support[kind, identifier] = (spans, excerpts, source_blocks)
+        if kind == "node":
+            claims.append({"assertion": {"name": label, "kind": record.node_type}, **context})
+            keys.append((kind, identifier, "identity"))
+            if (record.description or "").strip():
+                claims.append({"assertion": {"subject": label, "description": record.description}, **context})
+                keys.append((kind, identifier, "summary"))
+        elif kind == "edge":
+            if record.from_node_id in node_labels and record.to_node_id in node_labels:
+                claims.append({"assertion": {
+                    "source": node_labels[record.from_node_id], "predicate": record.relationship_type,
+                    "target": node_labels[record.to_node_id],
+                }, **context})
+                keys.append((kind, identifier, "relationship"))
+        elif record.subject_candidate_node_id in node_labels and record.description.strip():
+            claims.append({"assertion": {
+                "subject": node_labels[record.subject_candidate_node_id], "description": record.description,
+            }, **context})
+            keys.append((kind, identifier, "summary"))
+    if not claims:
+        return support, {}
+    model = data.run.lineage.get("model_id")
+    if not model:
+        raise ValueError("Saved reader run does not specify its assessment model")
+    return support, dict(zip(keys, assess_markdown_claims(work_id, model, claims), strict=True))
+
+
+def _record_reader_rejections(work_id, run, prior, binding_version):
+    ref = getattr(run, "components", {}).get("consolidation_diagnostics")
+    if ref is None:
+        return
+    diagnostics = json.loads(get_component_bytes(run_id=run.run_id, kind=ref.kind, content_sha256=ref.sha256))
+    for item in diagnostics.get("rejected_world_edge_endpoints", []):
+        identifier = f"reader-rejected-edge:{item['ordinal']}"
+        if ("edge", identifier) not in prior:
+            _mark(PublicationCandidate(
+                work_id, "edge", identifier, run.run_id, "Unresolved relationship endpoint", "deferred", 0, {}, binding_version,
+            ), "rejected", "unknown_candidate_endpoint")
+
+
+def publish_markdown_run(root, work, run, saved_revision, *, is_current):
+    """Drain source-backed candidates under the reader's existing per-work lease."""
+    data = load_reviewable_extraction_data(root, run.run_id)
+    if (data.source_artifact.workspace_document_id != str(work.source_id)
+            or data.source_artifact.world_id != work.world_id
+            or data.source_artifact.campaign_id != work.campaign_id
+            or data.source_artifact.content_sha256 != work.content_sha256
+            or sha256(data.source_bytes).hexdigest() != work.content_sha256):
+        raise ValueError("Retained reader output does not belong to this document revision")
+    preview = _reviewable_preview(data)
+    campaign = work.campaign_id if work.campaign_id != work.world_id else None
+    records = [("node", item.node_id, item.label, item) for item in preview.nodes]
+    records.extend(("edge", item.edge_id, item.label, item) for item in preview.edges)
+    records.extend(("source_observation", item.observation_id, item.title, item) for item in preview.source_observations)
+    def authorize_world(world):
+        if world != work.world_id or not is_current():
+            raise AutomaticPublicationPinChanged("Saved document is no longer current")
+
+    initialize_empty_world_graph(work.world_id, authorize_world=authorize_world)
+    binding = native.binding(work.world_id)
+    space = binding["native_world_id"]
+    binding_version = binding["binding_version"]
+    prior = read_publication_candidates(work.work_id, binding_version=binding_version)
+    _record_reader_rejections(work.work_id, data.run, prior, binding_version)
+    if all(
+        (candidate := prior.get((kind, identifier))) is not None
+        and candidate.run_id == run.run_id and candidate.state in {"published", "rejected"}
+        for kind, identifier, _, _ in records
+    ):
+        return True
+    repository = native.repository()
+
+    if prior and all(
+        (candidate := prior.get((kind, identifier))) is not None and candidate.run_id == run.run_id
+        and (candidate.state in {"published", "rejected"} or candidate.payload.get("pin"))
+        for kind, identifier, _, _ in records
+    ):
+        head, _ = native.access_context(repository, space)
+        pin = [head["revision_id"], head["source_epoch"]]
+        if all(row.state in {"published", "rejected"} or row.payload.get("pin") == pin for row in prior.values()):
+            return False
+
+    def authorize_native(world, native_world):
+        authorize_world(world)
+        if native_world != space or native.binding(world) != binding:
+            raise AutomaticPublicationPinChanged("Saved document Graph binding changed")
+
+    try:
+        admission = sources.admit_native_world_source(
+            root, str(work.source_id), expected_revision=saved_revision,
+            expected_body_sha256=work.content_sha256, expected_campaign_id=work.campaign_id,
+            authorize_world=authorize_world,
+        )
+    except sources.NativeWorldSourceAdmissionError as exc:
+        if exc.code not in {"source_too_large", "unsupported_visibility", "unsupported_source"}:
+            raise
+        for kind, identifier, label, _ in records:
+            candidate = prior.get((kind, identifier)) or PublicationCandidate(
+                work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {}, binding_version,
+            )
+            if candidate.state == "deferred":
+                _mark(candidate, "rejected", exc.code)
+        return not any(row.state == "prepared" for row in prior.values())
+    if admission.state != "admitted" or admission.space_id != space:
+        raise AutomaticPublicationPinChanged("Saved document source admission changed")
+    source_fence = sources.bind_native_source_write(
+        root, str(work.source_id), expected_revision=saved_revision,
+        expected_body_sha256=work.content_sha256, expected_campaign_id=work.campaign_id, authorize_world=authorize_native,
+    )
+    support, judgments = _ground_candidates(data, records, work.work_id)
+    endpoints = {}
+    rejected_nodes = set()
+    deferred = False
+    for kind, identifier, label, record in records:
+        candidate = prior.get((kind, identifier)) or PublicationCandidate(
+            work.work_id, kind, identifier, run.run_id, label, "deferred", 0, {}, binding_version,
+        )
+        if candidate.run_id != run.run_id:
+            raise ValueError("Publication journal belongs to another retained run")
+        if candidate.state == "prepared":
+            try:
+                candidate = commit_automatic_candidate(repository, candidate, binding=binding, source_fence=source_fence)
+            except AutomaticPublicationBindingChanged:
+                return False
+            except AutomaticPublicationPinChanged:
+                authorize_native(work.world_id, space)
+                candidate = _mark(candidate, "deferred", "native_pin_changed")
+        if candidate.state == "published":
+            if candidate.payload.get("binding") != binding:
+                return False
+            if kind == "node" and (endpoint := _committed_endpoint(candidate, record)):
+                endpoints[identifier] = endpoint
+            continue
+        if candidate.state == "rejected":
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
+        if record.proposed_action in {"defer", "reject", "ignore"}:
+            _mark(candidate, "rejected", "reader_did_not_propose_publication")
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
+        if record.semantic_state.evidence_role in {"contradiction", "contradicted"}:
+            _mark(candidate, "rejected", "candidate_evidence_contradicts_claim")
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
+        evidence = support.get((kind, identifier))
+        if evidence is None:
+            _mark(candidate, "rejected", "no_exact_candidate_support")
+            if kind == "node":
+                rejected_nodes.add(identifier)
+            continue
+        spans, quoted_passages, source_blocks = evidence
+        context, _ = native.access_context(repository, space)
+        pin = [context["revision_id"], context["source_epoch"]]
+        if candidate.payload.get("pin") == pin:
+            deferred = True
+            continue
+        object_id = None
+        assessed = {
+            field: judgments[kind, identifier, field] for field in ("identity", "summary", "relationship")
+            if (kind, identifier, field) in judgments
+        }
+        supported_summary = getattr(record, "description", None) if assessed.get("summary") == "entailed" else None
+        if kind == "node":
+            identities, _, _ = _current_identities(repository, space, context["revision_id"], campaign)
+            identity = _candidate_identity(record, identities, campaign, quoted_passages, source_blocks)
+            if identity.state == "defer":
+                _mark(candidate, "deferred", identity.reason, pin=pin)
+                deferred = True
+                continue
+            object_id = identity.entity_id
+            if object_id is None and (
+                record.node_type not in _KINDS or not _literal_name_is_supported(record.label, quoted_passages)
+                or assessed.get("identity") != "entailed"
+            ):
+                _mark(candidate, "rejected", "new_identity_not_supported", assessment=assessed)
+                rejected_nodes.add(identifier)
+                continue
+            if object_id is not None and not supported_summary:
+                candidate = _mark(candidate, "published", "existing_identity", entity_id=object_id, binding=binding, assessment=assessed)
+                endpoints[identifier] = _committed_endpoint(candidate, record)
+                continue
+        elif kind == "edge":
+            dependencies = {record.from_node_id, record.to_node_id}
+            if dependencies & rejected_nodes:
+                _mark(candidate, "rejected", "relationship_endpoint_rejected")
+                continue
+            if not dependencies <= endpoints.keys():
+                _mark(candidate, "deferred", "relationship_endpoint_unavailable", pin=pin)
+                deferred = True
+                continue
+            if assessed.get("relationship") != "entailed":
+                _mark(candidate, "rejected", "relationship_not_entailed", assessment=assessed)
+                continue
+        elif kind == "source_observation":
+            endpoint = endpoints.get(record.subject_candidate_node_id)
+            if endpoint is None:
+                _mark(candidate, "deferred", "observation_subject_unavailable", pin=pin)
+                deferred = True
+                continue
+            if not supported_summary:
+                _mark(candidate, "rejected", "observation_not_entailed", assessment=assessed)
+                continue
+            object_id = endpoint[0]
+
+        evidence_context, evidence = register_candidate_support(repository, admission, spans, source_fence=source_fence)
+        current, access = native.access_context(repository, space)
+        if current != evidence_context:
+            raise AutomaticPublicationPinChanged("Native source or Graph changed after evidence admission")
+        metadata = _metadata(evidence, campaign, access.parsed.graph_schema == NATIVE_AUDIENCE_GRAPH_SCHEMA)
+        if kind == "node":
+            identities, _, _ = _current_identities(repository, space, current["revision_id"], campaign)
+            if _candidate_identity(record, identities, campaign, quoted_passages, source_blocks) != identity:
+                raise AutomaticPublicationPinChanged("Candidate identity changed during publication")
+            operations = _node_operations(record, object_id, metadata, identity_scope=metadata.scope, supported_summary=supported_summary)
+        elif kind == "edge":
+            identities, read_access, admitted_ids = _current_identities(repository, space, current["revision_id"], campaign)
+            visible_kinds = {}
+            for identity_row in identities:
+                visible_kinds.setdefault(identity_row.entity_id, set()).add(identity_row.node_type)
+            verified_endpoints = {}
+            for key in (record.from_node_id, record.to_node_id):
+                entity, _ = endpoints[key]
+                kinds = visible_kinds.get(entity, set())
+                if len(kinds) == 1:
+                    verified_endpoints[key] = (entity, next(iter(kinds)))
+            try:
+                operations = (automatic_relationship_operation(
+                    record, verified_endpoints, metadata, target=CURRENT_WORLD_BUILDING_V6_TARGET,
+                ),)
+            except ValueError as exc:
+                _mark(candidate, "rejected", str(exc))
+                continue
+            _, profile = native.descriptors(repository, space, current["revision_id"])
+            if not relationship_predicate_is_declared(profile, operations[0].predicate):
+                _mark(candidate, "rejected", "relationship_predicate_not_admitted_by_world")
+                continue
+            if contradicts_admitted_relationship(operations[0], (read_access.parsed.get_assertion(i) for i in admitted_ids)):
+                _mark(candidate, "rejected", "contradicts_admitted_relationship")
+                continue
+        else:
+            operations = (wk.UseExisting(object_id, (wk.CreateFact(
+                identifier, "dnd5e:summary", wk.LiteralFactValue.from_json(record.description), metadata,
+            ),)),)
+        try:
+            candidate = prepare_automatic_candidate(
+                repository, current, candidate, operations, evidence, binding=binding, assessment=assessed, entity_id=object_id,
+            )
+        except InvalidWorldChange as exc:
+            if exc.reason == "durable_endpoint_absent":
+                _mark(candidate, "deferred", "relationship_endpoint_unavailable", pin=pin)
+                deferred = True
+                continue
+            if exc.reason in {"malformed_semantic_contract", "no_contribution_items"}:
+                _mark(candidate, "rejected", exc.reason, assessment=assessed)
+                if kind == "node":
+                    rejected_nodes.add(identifier)
+                continue
+            raise
+        candidate = commit_automatic_candidate(repository, candidate, binding=binding, source_fence=source_fence)
+        if kind == "node":
+            endpoints[identifier] = (object_id, record.node_type) if object_id else _committed_endpoint(candidate, record)
+    return not deferred

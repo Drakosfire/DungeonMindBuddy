@@ -5,6 +5,7 @@ import subprocess
 import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
+from dataclasses import replace
 
 import psycopg
 import pytest
@@ -13,6 +14,9 @@ from psycopg.conninfo import make_conninfo
 from application_state.cli import upgrade_to_head
 from application_state.content import pages, service
 from application_state.ingest import document_work
+from application_state.ingest.document_publication import (
+    PublicationCandidate, read_publication_candidates, save_publication_candidate, search_unresolved_document_mentions,
+)
 from application_state.ingest.document_work import complete_document_work, pending_document_work
 from application_state.ingest.document_support_work import (
     complete_document_support_work,
@@ -35,6 +39,53 @@ def _save(world, page, markdown):
         document, markdown, world_id=world, expected_revision=page.page.object_revision,
         expected_working_copy_revision=snapshot.working_copy_revision,
     )
+
+
+def test_automatic_publication_journal_preserves_prepared_and_committed_records(application_state_dsn):
+    world, page = _page()
+    _save(world, page, "Tideglass lighthouse.\n")
+    work, = pending_document_work()
+    decision = PublicationCandidate(work.work_id, "node", "tower", "run", "Tideglass", "deferred", 0, {}, 1)
+
+    saved = save_publication_candidate(decision)
+    prepared = save_publication_candidate(replace(saved, state="prepared", payload={"packet": "original"}))
+    assert read_publication_candidates(work.work_id) == {("node", "tower"): prepared}
+    with pytest.raises(ValueError, match="generation changed"):
+        save_publication_candidate(replace(saved, state="prepared", payload={"packet": "different"}))
+    published = save_publication_candidate(replace(prepared, state="published", payload={"child": "committed"}))
+    with pytest.raises(ValueError, match="generation changed"):
+        save_publication_candidate(replace(published, state="deferred"))
+    assert read_publication_candidates(work.work_id) == {("node", "tower"): published}
+    next_world_binding = save_publication_candidate(replace(decision, binding_version=2))
+    assert read_publication_candidates(work.work_id, binding_version=1) == {("node", "tower"): published}
+    assert read_publication_candidates(work.work_id, binding_version=2) == {("node", "tower"): next_world_binding}
+
+
+def test_unresolved_mentions_search_reads_only_current_authorized_world_sources(application_state_dsn):
+    from application_state.unit_of_work import unit_of_work
+
+    world, page = _page()
+    with unit_of_work() as conn:
+        conn.execute("""UPDATE workspace.world_native_binding SET status = 'active', validated_at = '2026-12-11T00:00:00Z',
+                        validated_head_revision_id = 'fixture', initialization_revision_id = 'fixture' WHERE world_id = %s""", (world,))
+    saved, _ = _save(world, page, "Élodie guarded Tideglass.\n")
+    work, = pending_document_work()
+    save_publication_candidate(PublicationCandidate(
+        work.work_id, "node", "keeper", "run", "Élodie", "deferred", 0, {"reason": "ambiguous_identity"}, 1,
+    ))
+    assert search_unresolved_document_mentions(world, "lodie") == [{
+        "document_id": str(work.source_id), "title": "Corpus notes", "label": "Élodie",
+    }]
+    assert search_unresolved_document_mentions("another-world", "lodie") == []
+    with unit_of_work() as conn:
+        conn.execute("UPDATE workspace.world_native_binding SET binding_version = 2 WHERE world_id = %s", (world,))
+    assert search_unresolved_document_mentions(world, "lodie") == []
+    save_publication_candidate(PublicationCandidate(
+        work.work_id, "node", "keeper", "run", "Élodie", "deferred", 0, {"reason": "ambiguous_identity"}, 2,
+    ))
+    assert search_unresolved_document_mentions(world, "lodie")
+    _save(world, saved, "Current source has no such mention.\n")
+    assert search_unresolved_document_mentions(world, "lodie") == []
 
 
 def test_committed_text_and_tag_changes_schedule_once_and_fence_older_work(application_state_dsn):

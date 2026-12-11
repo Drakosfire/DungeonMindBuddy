@@ -94,8 +94,21 @@ class WorldbuildingPromptAliases:
             result.append(item)
         return result
 
-    def resolve_output(self, payload: Mapping[str, Any], *, endpoints: bool = False) -> dict[str, Any]:
+    def resolve_output(
+        self, payload: Mapping[str, Any], *, endpoints: bool = False, rejected_edges: list[dict[str, Any]] | None = None,
+    ) -> dict[str, Any]:
         value = deepcopy(dict(payload))
+        if rejected_edges is not None and isinstance(value.get("observation_edges"), list):
+            kept = []
+            for ordinal, edge in enumerate(value["observation_edges"], 1):
+                if isinstance(edge, dict) and any(
+                    not isinstance(edge.get(key), str) or edge[key] not in self._handle_to_node
+                    for key in ("from_node_id", "to_node_id")
+                ):
+                    rejected_edges.append({"ordinal": ordinal, "reason": "unknown_candidate_endpoint"})
+                    continue
+                kept.append(edge)
+            value["observation_edges"] = kept
         def visit(item: Any) -> None:
             if isinstance(item, dict):
                 if "source_span_ref_id" in item:

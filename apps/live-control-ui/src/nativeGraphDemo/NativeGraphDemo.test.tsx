@@ -56,6 +56,21 @@ const createdGraph: NativeGraph = {
   nodes: [...graph.nodes, { id: "entity:mira", name: "Mira", kind: "person" }],
 };
 
+it("finds unresolved document mentions without presenting them as Graph objects", async () => {
+  const documentId = "9e5476f5-3a19-4568-8afa-c4573abdef00";
+  const searchMentions = vi.fn(async () => [{ document_id: documentId, label: "Élodie", title: "Tideglass notes" }]);
+  renderEmbeddedDemo({
+    api: makeApi({ searchMentions }), mode: "managed", stateScopeId: "managed:pilot", openBuildHref: "/build?world=pilot",
+  });
+  fireEvent.click(await screen.findByRole("button", { name: "Find an object · 3 loaded" }));
+  fireEvent.change(screen.getByLabelText("Search loaded objects"), { target: { value: "Élodie" } });
+
+  const link = await screen.findByRole("link", { name: "Élodie Tideglass notes" });
+  expect(link).toHaveAttribute("href", `/build?world=pilot&documentId=${documentId}`);
+  expect(searchMentions).toHaveBeenCalledWith("Élodie", expect.any(AbortSignal));
+  expect(screen.queryByRole("button", { name: /Explore Élodie/ })).toBeNull();
+});
+
 const initialCreateObjectURL = Object.getOwnPropertyDescriptor(URL, "createObjectURL");
 const initialRevokeObjectURL = Object.getOwnPropertyDescriptor(URL, "revokeObjectURL");
 
