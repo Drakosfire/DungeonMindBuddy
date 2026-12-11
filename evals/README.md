@@ -733,3 +733,30 @@ the clarification side-effect check, including when the owner raises or
 the selected page survives unchanged. Records contain the owner name and
 outcome without page or draft text. These probes cover selected owners.
 An empty record still leaves zero side effects unproven.
+
+## Reproduce the registered local Right Action cohort
+
+Run `python -m evals.buddy_benchmark.right_action_lab --recipe lab.json --output out/right-action --workers 2`
+inside the [isolated local lab](../scripts/run_local_lab.sh). Optional
+`--case`, `--tier`, and `--surface` select members. The runner seeds the
+current registered Build and Plan fixtures in an owned clone and invokes
+the ordinary cohort runner, including its authenticated Build smoke.
+
+The recipe uses schema `dmb_right_action_lab_v1`. Supply these entries:
+
+- `app_template` with the loopback host, port, empty fixture database name,
+  OID and PostgreSQL system identifier.
+- `native` with the same identity fields for the existing read-only Core
+  fixture and its `inventory` path and SHA-256.
+- `runtime` with the ordinary source tree and dependency pins.
+- `browser_capture` with the built bundle directory and its
+  `bundle_inventory` path and SHA-256.
+
+Resolve relative paths from the recipe. Supply the App and read-only Core
+DSNs, provider credentials, and browser executables through the existing
+harness environment. The App template can be an empty database. The runner
+applies migrations inside its disposable seed clone, which also keeps the
+source template empty. The output contains the generated execution
+manifest, per-member captures, the seed cleanup receipt, and the coverage
+report. Use `execution/coverage-manifest.json` to replay scoring without
+recreating databases or dispatching turns.

@@ -861,3 +861,73 @@ def test_plan_card_assessment_binds_title_source_and_saved_owner(tmp_path):
     comparison = compare_case(coverage_row(read), coverage_row(changed))
     assert comparison["disposition"] == "incomparable"
     assert comparison["reason"] == "fixture_changed"
+
+
+def test_local_right_action_recipe_builds_registered_members(tmp_path, monkeypatch):
+    import json
+
+    from apps.live_control_server.services import plan_jev_dispatch
+    from evals.buddy_benchmark.right_action_capture import selected_members
+    from evals.buddy_benchmark.right_action_lab import _write_execution
+
+    monkeypatch.setattr(plan_jev_dispatch, "request_budget", lambda: {"providerRoles": {}})
+    targets = {
+        "build": ("build-world", {"kind": "build", "object_id": "page"}),
+        "plan": ("plan-world", {"kind": "plan", "object_id": "plan"}),
+    }
+    _write_execution(tmp_path, {"runtime": {}, "browser_capture": {}}, targets, {})
+    _, jobs, registrations, smoke = selected_members(tmp_path / "execution-manifest.json", surface="plan")
+    assert [(job[0], job[1], job[2]) for job in jobs] == [("PLAN-CARDS-1", "primary", "plan_cards")]
+    assert registrations == [{"id": "PLAN-CARDS-1", "surface": "plan", "required_variants": ["primary"]}]
+    assert smoke[:3] == ("CLARIFY-1", "primary", "clarification")
+    plan_manifest = json.loads(jobs[0][3].read_bytes())
+    assert plan_manifest["conversation_mode"] == "fresh_per_case"
+    assert plan_manifest["request_template"]["primary_work"] == targets["plan"][1]
+    assert plan_manifest["browser_capture"]["selection_text"]
+
+
+def test_local_right_action_retains_executed_recipe_and_cleanup_on_failure(tmp_path, monkeypatch):
+    from contextlib import contextmanager
+    from hashlib import sha256
+    import json
+
+    import pytest
+
+    from evals.buddy_benchmark import cohort_capture, disposable_database, right_action_lab, workflow
+
+    recipe = tmp_path / "recipe.json"
+    app = {"host": "127.0.0.1", "port": 5432, "database": "empty", "oid": "9", "system_identifier": "42"}
+    core = dict(app, database="core", oid="10", inventory={"path": "inventory.json", "sha256": "fixture"})
+    body = {"schema": "dmb_right_action_lab_v1", "app_template": app, "native": core, "runtime": {},
+            "browser_capture": {"bundle": "browser", "bundle_inventory": {"path": "browser.json", "sha256": "bundle"}}}
+    original = json.dumps(body).encode()
+    recipe.write_bytes(original)
+    monkeypatch.setenv(cohort_capture.APP_DSN, "postgresql://127.0.0.1:5432/empty")
+    monkeypatch.setenv(cohort_capture.CORE_DSN, "postgresql://127.0.0.1:5432/core")
+    monkeypatch.setattr(cohort_capture, "_endpoint", lambda *args: None)
+    monkeypatch.setattr(cohort_capture, "require_read_only_core", lambda *_: None)
+    monkeypatch.setattr(workflow, "verify_runtime", lambda *_: recipe.write_text("{}"))
+    monkeypatch.setattr(workflow, "read_pin", lambda *_: None)
+
+    @contextmanager
+    def isolated(_, template, *, on_removed):
+        clone = dict(template, database="benchmark_run_owned", oid="11")
+        try:
+            yield clone
+        finally:
+            on_removed(clone)
+
+    monkeypatch.setattr(disposable_database, "disposable_benchmark_database", isolated)
+    monkeypatch.setattr(right_action_lab, "_seed_targets", lambda _: {})
+    monkeypatch.setattr(right_action_lab, "_write_execution", lambda *args: None)
+
+    def failed_capture(*args, **kwargs):
+        raise RuntimeError("selected member failed")
+
+    monkeypatch.setattr(right_action_lab, "capture_right_action", failed_capture)
+    output = tmp_path / "run"
+    with pytest.raises(RuntimeError, match="selected member failed"):
+        right_action_lab.run_lab(recipe, output)
+    assert json.loads((output / "recipe-pin.json").read_bytes())["sha256"] == sha256(original).hexdigest()
+    cleanup = json.loads((output / "seed-cleanup.json").read_bytes())
+    assert cleanup == {"app": dict(app, database="benchmark_run_owned", oid="11"), "status": "removed"}
