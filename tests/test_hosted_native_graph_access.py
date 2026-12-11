@@ -32,7 +32,7 @@ from apps.live_control_server.routes.agent import (
 )
 from application_state.errors import ApplicationStateUnavailableError
 from application_state.world_catalog import service as catalog
-from application_state.world_catalog.service import StoredWorld
+from application_state.world_catalog.service import StoredWorld, StoredWorldBinding
 from application_state.world_catalog.types import (
     NativeGraphBindingRecord,
     WorldAccessGrant,
@@ -222,12 +222,22 @@ def hosted(monkeypatch, request):
         record = records.get(world_id)
         return record.owner_subject if record else None
 
+    def get_world_binding(world_id):
+        catalog_reads.append(world_id)
+        record = records.get(world_id)
+        if record is None:
+            return None
+        return StoredWorldBinding(
+            record.world_id, record.source_root_relpath, copy.deepcopy(record.native_graph_binding)
+        )
+
     def list_worlds():
         catalog_reads.append("*")
         return [StoredWorld(copy.deepcopy(record), 1) for record in records.values()]
 
     monkeypatch.setattr(catalog, "get_world", get_world)
     monkeypatch.setattr(catalog, "get_world_owner", get_world_owner)
+    monkeypatch.setattr(catalog, "get_world_binding", get_world_binding)
     monkeypatch.setattr(catalog, "list_worlds", list_worlds)
     monkeypatch.setattr(catalog, "list_owned_worlds", lambda subject, ids: [
         stored for stored in list_worlds()
