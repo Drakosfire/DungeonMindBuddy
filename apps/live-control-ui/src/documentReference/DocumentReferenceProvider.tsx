@@ -42,6 +42,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
   const opening = useRef<{ started: number; recorded: boolean; cached: boolean; readReady?: number } | null>(null);
   const [passageSample, setPassageSample] = useState<{
     entry: Entry; data: DocumentInspection; ms: number; readMs: number; read: "reopen" | "uncached";
+    readerTransferBytes?: number;
+    readerEncodedBytes?: number;
   }>();
   const positionedDocument = useRef<Entry | null>(null);
   const restoredSearch = useRef<Entry | null>(null);
@@ -215,7 +217,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
   };
   const data = outcome && outcome.entry === active ? outcome.data : undefined;
   const error = outcome && outcome.entry === active ? outcome.error : undefined;
-  const restoreBodyScroll = useCallback(() => {
+  const restoreBodyScroll = useCallback((bundleUrl?: string) => {
     const body = pane.current;
     if (!body || !active || (active.kind !== 'search' && outcome?.entry !== active)) return;
     if (active.kind === 'search') {
@@ -264,8 +266,12 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         const name = sample.cached ? 'buddy-document-reopen-passage' : 'buddy-document-uncached-passage';
         performance.clearMeasures(name);
         const duration = performance.measure(name, { start: sample.started, end: performance.now() }).duration;
+        const readerResource = bundleUrl ? performance.getEntriesByName(bundleUrl, "resource")
+          .find(entry => entry.startTime >= sample.started) as PerformanceResourceTiming | undefined : undefined;
         if (outcome?.data) setPassageSample({
           entry: active, data: outcome.data, ms: duration, readMs: sample.readReady - sample.started, read: sample.cached ? "reopen" : "uncached",
+          readerTransferBytes: readerResource?.transferSize,
+          readerEncodedBytes: readerResource?.encodedBodySize,
         });
       });
     });
@@ -297,7 +303,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <section ref={pane} className="document-reference" aria-label="Document reference"
         data-passage-ms={observed?.ms.toFixed(1)} data-passage-read={observed?.read}
-        data-passage-chars={observed?.data.markdown.length} data-passage-read-ms={observed?.readMs.toFixed(1)}>
+        data-passage-chars={observed?.data.markdown.length} data-passage-read-ms={observed?.readMs.toFixed(1)}
+        data-reader-transfer-bytes={observed?.readerTransferBytes} data-reader-encoded-bytes={observed?.readerEncodedBytes}>
         <header>
           {inspected && <button type="button" onClick={backFromMedia}>← Back to document</button>}
           {!inspected && !currentEdit && history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
