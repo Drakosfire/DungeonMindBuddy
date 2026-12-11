@@ -1,5 +1,5 @@
 import { latestAdventureRun } from "../playSurface/adventureRun";
-import { adventureHref, navigatePrimaryAppHref } from "../chrome/appNavigation";
+import { adventureHref, appRouteFromLocationSnapshot, navigatePrimaryAppHref } from "../chrome/appNavigation";
 import { RailResizeHandle } from "../shared/RailResizeHandle";
 import { createPortal } from "react-dom";
 import { WorldContextPicker } from "../worldContext/WorldContextPicker";
@@ -39,7 +39,6 @@ import { addCardSceneButton, renameCardSceneButton, addSceneContextReference, re
 import { PlanDocumentNavbarControls } from "./components/PlanDocumentNavbarControls";
 import { PlanSavedSourcePicker } from "./components/PlanSavedSourcePicker";
 import { guestBuildActive } from "../guestWorld/guestBuildSession";
-import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { SceneChoiceForm } from "./components/SceneChoiceForm";
 import { indexPlayableStructureV2 } from "../tiptap/playable/playableStructureIndex";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ComponentProps, type ReactNode } from "react";
@@ -81,7 +80,7 @@ import { AdventureTransport, useAdventureCardFocus, useAdventureSelection, useWo
 import { SurfaceWorldPicker } from "../shared/SurfaceWorldPicker";
 import { markdownToTiptapDoc, type MarkdownImportDiagnostic } from "../tiptap/markdown/markdownToTiptap";
 import { semanticMarkdownSerializationDiagnostics } from "../tiptap/markdown/semanticMarkdownSafety";
-import { useAdmittedPlanSnapshot, useSelectedWorld } from "../selectedWorld/SelectedWorldContext";
+import { useAdmittedPlanSnapshot, useSelectedWorld, useSelectedWorldAdmission } from "../selectedWorld/SelectedWorldContext";
 import { isCanonicalUuid, CANONICAL_SHA256_RE } from "../playSurface/runbook/nativeRunbookProjection";
 import { WorldPlanSurfaceContext } from "./components/PlanSurfaceContext";
 import {
@@ -450,7 +449,7 @@ function ActivatingWorldPlanCards(props:Omit<ComponentProps<typeof WorldPlanCard
 
 function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName: string }) {
   const contextRailId = useId();
-  const hosted = useHostedAuthStatus().status === "authenticated";
+  const admission = useSelectedWorldAdmission();
  const guidance=useGuidedTour();
  const tourNavigation=useTourNavigationRegistry();
   const [localDraft] = useState(() => {
@@ -602,7 +601,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const resumeRunHref = guidance?.tracking ? undefined : adventureNavigation?.resumeRunHref;
   const [initialLoadAttempt, setInitialLoadAttempt] = useState(0);
   const [retryTarget, setRetryTarget] = useState<
-    { kind: "initial" } | { kind: "document"; documentId: string } | null
+    { kind: "initial" } | { kind: "document"; documentId: string; restoreHistory: boolean } | null
   >(null);
   const [saving, setSaving] = useState(false);
   const [autoSavePaused, setAutoSavePaused] = useState(false);
@@ -1174,7 +1173,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     return true;
   };
 
-  const openPlan = async (nextDocumentId: string, allowRetry = false, isCurrent:()=>boolean = ()=>true, expectedPin?:import('../guidedTour/protocol').TargetPin) => {
+  const openPlan = async (nextDocumentId: string, allowRetry = false, isCurrent:()=>boolean = ()=>true, expectedPin?:import('../guidedTour/protocol').TargetPin, restoreHistory = false) => {
     if(!isCurrent())return;
     if(!expectedPin)tourNavigation?.discardDestination('plan');
     if (savingRef.current || (statusRef.current !== "ready" && !allowRetry) || protectLayoutRecovery()) return;
@@ -1194,7 +1193,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     editorRef.current = null;
     setEditor(null);
     setStatus("loading");
-    setRetryTarget({ kind: "document", documentId: nextDocumentId });
+    setRetryTarget({ kind: "document", documentId: nextDocumentId, restoreHistory });
     setError(null);
     try {
       const snapshot = await getWorldOwnedPlanSnapshot(nextDocumentId);
@@ -1216,7 +1215,9 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
       url.searchParams.set("documentId", nextDocumentId);
       url.searchParams.delete("view");
       url.searchParams.delete("card");
-      window.history.pushState({}, "", `${url.pathname}${url.search}`);
+      url.searchParams.delete("fromRun");
+      url.searchParams.delete("keepFork");
+      if (!restoreHistory) window.history.pushState({}, "", `${url.pathname}${url.search}`);
       documentIdRef.current = nextDocumentId;
       revisionRef.current = snapshot.loaded_revision;
       titleRef.current = snapshot.record.title;
@@ -1269,7 +1270,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
   const retryPlanLoad = () => {
     if (statusRef.current !== "error" || !retryTarget) return;
     if (retryTarget.kind === "document") {
-      void openPlan(retryTarget.documentId, true);
+      void openPlan(retryTarget.documentId, true, undefined, undefined, retryTarget.restoreHistory);
       return;
     }
     tourNavigation?.discardDestination('plan');
@@ -1278,23 +1279,22 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
     setInitialLoadAttempt((attempt) => attempt + 1);
   };
 
-  const selectPlan = (nextDocumentId: string) => {
-    if (!hosted) {
-      void openPlan(nextDocumentId);
-      return;
-    }
-    if (nextDocumentId === documentIdRef.current || savingRef.current
-      || statusRef.current !== "ready" || protectLayoutRecovery()) return;
-    tourNavigation?.discardDestination("plan");
-    const params = new URLSearchParams(window.location.search);
-    params.set("world", worldId);
-    params.set("documentId", nextDocumentId);
-    params.delete("view");
-    params.delete("card");
-    // The route owns the hosted read and renders from the admitted snapshot.
-    // Publishing the location also lets Back distinguish the two exact Plans.
-    navigatePrimaryAppHref(adventureHref("prep", params));
-  };
+  useLayoutEffect(() => {
+    const restoreAdmittedPlan = () => {
+      const url = new URL(window.location.href);
+      const exactDocumentId = url.searchParams.get("documentId")?.trim();
+      // The app observes all other selector transitions. It keeps this page
+      // mounted when Back returns to the exact selector it already admitted.
+      if (appRouteFromLocationSnapshot(`${url.pathname}${url.search}`) !== "plan"
+        || url.searchParams.get("world")?.trim() !== worldId
+        || !exactDocumentId || exactDocumentId === documentIdRef.current
+        || admission.kind !== "managed" || admission.worldId !== worldId
+        || admission.documentId !== exactDocumentId) return;
+      void openPlan(exactDocumentId, true, undefined, undefined, true);
+    };
+    window.addEventListener("popstate", restoreAdmittedPlan);
+    return () => window.removeEventListener("popstate", restoreAdmittedPlan);
+  });
 
   const resetBlankPlan = () => {
     if (statusRef.current !== "ready" || savingRef.current || protectLayoutRecovery()) return;
@@ -2662,7 +2662,7 @@ function WorldOwnedPlanPage({ worldId, worldName }: { worldId: string; worldName
         inventoryStatus={inventoryStatus}
         onRetryInventory={() => { void loadPlanInventory().catch(() => undefined); }}
         disabled={saving || status !== "ready"}
-        onSelect={selectPlan}
+        onSelect={(nextId) => { void openPlan(nextId); }}
         onNewPlan={resetBlankPlan}
         toolbar={<div className="world-plan-context-toolbar" data-plan-toolbar-identity={editorIdentity} role="group" aria-label="Plan controls">
         {status === "ready" && <AdventureToolboxAction buttonRef={toolboxLauncherRef}

@@ -273,6 +273,12 @@ it("reopens the exact hosted Plan on picker navigation, Back and Forward", async
   expect(read.mock.calls.map(([id]) => id)).toEqual([
     first.document_id, second.document_id, first.document_id, second.document_id,
   ]);
+  fireEvent.click(screen.getByRole("button", { name: "New Plan", exact: true }));
+  await waitFor(() => expect(screen.queryByText("The watch arrives.")).not.toBeInTheDocument());
+  act(() => window.history.back());
+  await screen.findByText("The watch arrives.");
+  expect(read).toHaveBeenCalledTimes(5);
+  expect(read).toHaveBeenLastCalledWith(second.document_id);
 });
 
 function savedWorldPlanConversation() {
