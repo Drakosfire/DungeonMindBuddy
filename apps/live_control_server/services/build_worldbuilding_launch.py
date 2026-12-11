@@ -32,8 +32,9 @@ def recover_build_worldbuilding_launch(*, request_id: UUID, document_id: UUID, m
     return run
 
 
-def launch_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest, *,
-                               authorize: Callable[[], None] | None = None):
+def reserve_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest, *,
+                                authorize: Callable[[], None] | None = None):
+    """Return the exact retained run and whether this call allocated it."""
     request = body.model_dump(mode='json')
     fingerprint = hashlib.sha256(json.dumps(request, sort_keys=True, separators=(',', ':'), ensure_ascii=False).encode()).hexdigest()
     allowed = {*(tuple(key.split('@')) for key in PUBLISHABLE_WORLDBUILDING_PROFILES),
@@ -55,7 +56,7 @@ def launch_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest
 
     prior = existing()
     if prior is not None:
-        return prior
+        return prior, False
     record = get_workspace_document(root, str(body.document_id))
     if record.world_id != body.managed_world_id:
         raise GraphRunRegistryError('Build source belongs to another World', status_code=409)
@@ -84,14 +85,27 @@ def launch_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest
         winner = existing()
         if winner is None:
             raise
-        return winner
+        return winner, False
+    return reserved, True
+
+
+def execute_reserved_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest, reserved):
+    """Run the existing profile against an already bound, exact reservation."""
+    if reserved.lineage.get('build_launch', {}).get('request') != body.model_dump(mode='json'):
+        raise GraphRunRegistryError('Build execution does not match the reserved request', status_code=409)
     if body.profile_id == 'worldbuilding_gazetteer_v1' and body.profile_version in {'1.5', '1.6', '1.7', '1.8', '1.9', '1.10'}:
         from apps.live_control_server.services.worldbuilding_ge_execution import run_gazetteer_with_generation_engine
-        result = run_gazetteer_with_generation_engine(repo_root=root, source_artifact_id=artifact.source_artifact_id,
-            document_id=record.document_id, document_revision=record.revision,
+        result = run_gazetteer_with_generation_engine(repo_root=root, source_artifact_id=reserved.source_artifact_id,
+            document_id=str(body.document_id), document_revision=body.expected_revision,
             expected_content_sha256=body.expected_content_sha256, profile_version=body.profile_version, reserved_run=reserved)
     else:
         from apps.live_control_server.services.graph_preview_runner import run_worldbuilding_production_extraction
-        result = run_worldbuilding_production_extraction(repo_root=root, source_artifact_id=artifact.source_artifact_id,
+        result = run_worldbuilding_production_extraction(repo_root=root, source_artifact_id=reserved.source_artifact_id,
             profile_id=body.profile_id, profile_version=body.profile_version, allow_llm=True, reserved_run=reserved)
     return result.run
+
+
+def launch_build_worldbuilding(root: Path, body: BuildWorldbuildingLaunchRequest, *,
+                               authorize: Callable[[], None] | None = None):
+    reserved, created = reserve_build_worldbuilding(root, body, authorize=authorize)
+    return execute_reserved_build_worldbuilding(root, body, reserved) if created else reserved
