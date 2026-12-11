@@ -1312,7 +1312,10 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
     after = refreshed.json()["graph"]
     assert after["revision_id"] == before["revision_id"]
     assert after["graph_sha256"] == before["graph_sha256"]
-    assert all(row[1] != "Alice" for row in after["nodes"])
+    assert all(
+        row[1] != "Alice" and "Alice" not in (row[3] or ())
+        for row in after["nodes"]
+    )
     assert after != before
 
 
