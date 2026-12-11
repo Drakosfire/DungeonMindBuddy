@@ -76,7 +76,9 @@ Use the approved toolbar action to find saved documents by title. Return enough 
 
 Measure from click or keyboard activation to the moment the **requested text is visible at its final reading position**. Measure search latency separately. A painted dialog frame establishes responsiveness but does not finish either measurement.
 Read `data-passage-ms`, `data-passage-read` and `data-passage-chars` from the
-rendered document pane after the target text is visible. Read
+rendered document pane after the target text is visible. Compare
+`data-passage-read-ms` with the total to separate the authorized read and digest
+verification from the remaining body render and positioning time. Read
 `data-document-search-ms` from the rendered results. Use a fresh tab with no
 reader activation for an uncached sample and reopen the same source immediately
 in that tab for the reuse sample. Record bundle and response cache conditions

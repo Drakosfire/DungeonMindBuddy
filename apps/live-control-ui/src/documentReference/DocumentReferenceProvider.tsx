@@ -12,8 +12,7 @@ import { owningDocumentHref, parseDocumentReference, type ReferenceParse } from 
 import { resolveDocumentReference, type DocumentInspection } from './resolveDocumentReference';
 import './documentReference.css';
 
-const loadReferenceBody = () => import('./DocumentReferenceBody');
-const DeferredReferenceBody = deferredComponent(loadReferenceBody, 'saved document content');
+const DeferredReferenceBody = deferredComponent(() => import('./DocumentReferenceBody'), 'saved document content');
 
 const DeferredReferenceEditor = deferredComponent(() => import('./DocumentReferenceEditor'), 'document editor');
 
@@ -40,9 +39,9 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
   const [outcome, setOutcome] = useState<{ entry: Entry; data?: DocumentInspection; error?: string } | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
-  const opening = useRef<{ started: number; recorded: boolean; cached: boolean } | null>(null);
+  const opening = useRef<{ started: number; recorded: boolean; cached: boolean; readReady?: number } | null>(null);
   const [passageSample, setPassageSample] = useState<{
-    entry: Entry; data: DocumentInspection; ms: number; read: "reopen" | "uncached";
+    entry: Entry; data: DocumentInspection; ms: number; readMs: number; read: "reopen" | "uncached";
   }>();
   const positionedDocument = useRef<Entry | null>(null);
   const restoredSearch = useRef<Entry | null>(null);
@@ -148,7 +147,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     if (!effectiveWorldId) { setOutcome({ entry: active, error: 'Select a World to inspect this reference.' }); return; }
     const reused = cache?.peek(active.target, effectiveWorldId, accessGeneration);
     if (opening.current && !opening.current.recorded) opening.current.cached = Boolean(reused);
-    void loadReferenceBody().catch(() => undefined);
+    DeferredReferenceBody.preload();
     void (cache?.read(active.target, effectiveWorldId, accessGeneration) ?? load(active.target, effectiveWorldId)).then(data => {
       if (generation.current !== current) return;
       if (getNativeGraphAccessGeneration() !== accessGeneration) {
@@ -156,6 +155,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         setOutcome({ entry: active, error: 'World access changed. Reopen this document to check access.' });
         return;
       }
+      if (opening.current && !opening.current.recorded) opening.current.readReady = performance.now();
       const confirmed = data.digest === reused?.digest && data.title === reused.title && data.revisionLabel === reused.revisionLabel
         ? reused : data;
       setOutcome(previous => previous?.entry === active && previous.data === confirmed ? previous : { entry: active, data: confirmed });
@@ -201,6 +201,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     if (parsed.kind === 'other') return;
     event.preventDefault(); event.stopPropagation();
     opening.current = { started: performance.now(), recorded: false, cached: false };
+    if (parsed.kind === "document") DeferredReferenceBody.preload();
 
     generation.current += 1;
     if (!active) rememberOrigin(element);
@@ -248,7 +249,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     let painted = 0;
     const frame = requestAnimationFrame(() => {
       painted = requestAnimationFrame(() => {
-        if (!sample || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
+        if (!sample || sample.readReady === undefined || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
         const next = heading?.nextElementSibling;
         const beginning = body.querySelector('[data-document-reading-body] p, [data-document-reading-body] li');
         const passage = heading
@@ -264,7 +265,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         performance.clearMeasures(name);
         const duration = performance.measure(name, { start: sample.started, end: performance.now() }).duration;
         if (outcome?.data) setPassageSample({
-          entry: active, data: outcome.data, ms: duration, read: sample.cached ? "reopen" : "uncached",
+          entry: active, data: outcome.data, ms: duration, readMs: sample.readReady - sample.started, read: sample.cached ? "reopen" : "uncached",
         });
       });
     });
@@ -296,7 +297,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
       <section ref={pane} className="document-reference" aria-label="Document reference"
         data-passage-ms={observed?.ms.toFixed(1)} data-passage-read={observed?.read}
-        data-passage-chars={observed?.data.markdown.length}>
+        data-passage-chars={observed?.data.markdown.length} data-passage-read-ms={observed?.readMs.toFixed(1)}>
         <header>
           {inspected && <button type="button" onClick={backFromMedia}>← Back to document</button>}
           {!inspected && !currentEdit && history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}
