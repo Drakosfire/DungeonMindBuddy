@@ -82,13 +82,26 @@ def verify_current_source_basis(repo, space_id, basis):
         raise ValueError("WorldGraph head or source authority changed during preparation")
 
 
-def read_repository(*, verification_cache=None):
+class _TimedReadDatabase(PostgresDatabase):
+    def __init__(self, database_url, measure):
+        super().__init__(database_url)
+        self._measure = measure
+
+    def connect(self):
+        start = perf_counter()
+        try:
+            return super().connect()
+        finally:
+            self._measure("core_db_connect", perf_counter() - start)
+
+
+def read_repository(*, verification_cache=None, measure=None):
     """Every inspection connection is read-only, including Core source reads."""
     dsn = config.world_graph_authority_database_url()
     options = conninfo_to_dict(dsn).get("options", "")
-    return PostgresNativeSourceEvidenceRepository(PostgresDatabase(
-        make_conninfo(dsn, options=(options + " -c default_transaction_read_only=on").strip())
-    ), verification_cache=verification_cache)
+    read_dsn = make_conninfo(dsn, options=(options + " -c default_transaction_read_only=on").strip())
+    database = PostgresDatabase(read_dsn) if measure is None else _TimedReadDatabase(read_dsn, measure)
+    return PostgresNativeSourceEvidenceRepository(database, verification_cache=verification_cache)
 
 
 def _timed(method, name, measure):

@@ -53,7 +53,10 @@ def _pinned(
     if verification_cache is None:
         repo = native.read_repository()
     else:
-        repo = native.read_repository(verification_cache=verification_cache)
+        repo = native.read_repository(
+            verification_cache=verification_cache,
+            **({"measure": measure} if measure is not None else {}),
+        )
     if isinstance(scope, InspectionPin):
         if (scope.native_world_id, scope.binding_version) != (
             space,
