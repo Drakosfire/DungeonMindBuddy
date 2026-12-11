@@ -95,6 +95,8 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     saved = pages.snapshot_page(document, world_id=world)
     original, = pending_document_work()
     assert original.markdown_import
+    assert document_work.current_markdown_import_work(world, original.source_id) == original
+    assert document_work.current_markdown_import_work("world:other", original.source_id) is None
     assert original.revision_id == saved.committed_revision.work_revision_id
     assert pending_document_work(markdown_import_only=True) == [original]
     with document_work.claim_markdown_import_work(original) as claimed:
@@ -109,6 +111,7 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     replacement, = pending_document_work()
     assert replacement.revision_id == edited.work_revision_id
     assert not replacement.markdown_import
+    assert document_work.current_markdown_import_work(world, original.source_id) is None
     assert pending_document_work(markdown_import_only=True) == []
     assert not complete_document_work(original, lambda *_: pytest.fail("stale import applied"))
 

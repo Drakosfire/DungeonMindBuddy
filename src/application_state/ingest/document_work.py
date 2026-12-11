@@ -96,6 +96,21 @@ def pending_document_work(
         return [DocumentRevisionWork(**row) for row in cur.fetchall()]
 
 
+def current_markdown_import_work(world_id: str, source_id: UUID) -> DocumentRevisionWork | None:
+    """Find the import job for the current committed source, including finished work."""
+    with unit_of_work(load_runtime_dsn()) as conn, conn.cursor(row_factory=dict_row) as cur:
+        assert_connection_at_head(conn)
+        cur.execute(
+            f"""SELECT {_WORK_FIELDS}
+                FROM ingest.document_revision_work work
+                JOIN ingest.current_document_ingest_input input ON {_CURRENT_INPUT}
+                WHERE work.world_id = %s AND work.source_id = %s AND work.markdown_import""",
+            (world_id, source_id),
+        )
+        row = cur.fetchone()
+        return DocumentRevisionWork(**row) if row is not None else None
+
+
 @contextmanager
 def claim_markdown_import_work(work: DocumentRevisionWork):
     """Serialize reader dispatch across replicas without an open transaction."""
