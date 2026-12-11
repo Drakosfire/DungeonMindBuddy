@@ -41,6 +41,9 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
   const trigger = useRef<HTMLElement | null>(null);
   const dialog = useRef<HTMLDialogElement>(null);
   const opening = useRef<{ started: number; recorded: boolean; cached: boolean } | null>(null);
+  const [passageSample, setPassageSample] = useState<{
+    entry: Entry; data: DocumentInspection; ms: number; read: "reopen" | "uncached";
+  }>();
   const positionedDocument = useRef<Entry | null>(null);
   const restoredSearch = useRef<Entry | null>(null);
   const pane = useRef<HTMLElement | null>(null);
@@ -198,11 +201,7 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     if (parsed.kind === 'other') return;
     event.preventDefault(); event.stopPropagation();
     opening.current = { started: performance.now(), recorded: false, cached: false };
-    if (pane.current) {
-      delete pane.current.dataset.passageMs;
-      delete pane.current.dataset.passageRead;
-      delete pane.current.dataset.passageChars;
-    }
+
     generation.current += 1;
     if (!active) rememberOrigin(element);
     if (active) closeButton.current?.focus({ preventScroll: true });
@@ -264,9 +263,9 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
         const name = sample.cached ? 'buddy-document-reopen-passage' : 'buddy-document-uncached-passage';
         performance.clearMeasures(name);
         const duration = performance.measure(name, { start: sample.started, end: performance.now() }).duration;
-        body.dataset.passageMs = duration.toFixed(1);
-        body.dataset.passageRead = sample.cached ? "reopen" : "uncached";
-        body.dataset.passageChars = String(outcome?.data?.markdown.length ?? 0);
+        if (outcome?.data) setPassageSample({
+          entry: active, data: outcome.data, ms: duration, read: sample.cached ? "reopen" : "uncached",
+        });
       });
     });
     return () => {
@@ -275,6 +274,8 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
       heading?.removeAttribute('data-reference-target');
     };
   }, [outcome, active]);
+  const observed = passageSample?.entry === active && passageSample?.data === data && !inspected && !currentEdit
+    ? passageSample : undefined;
   return <div className="document-reference-capability" onClickCapture={activate} onKeyDownCapture={activate}>
     {children}
     {toolbar && enabled && createPortal(
@@ -293,7 +294,9 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
           if (inspected) backFromMedia(); else requestClose();
         }}
         onKeyDown={event => { if (event.key === 'Escape') event.stopPropagation(); }}>
-      <section ref={pane} className="document-reference" aria-label="Document reference">
+      <section ref={pane} className="document-reference" aria-label="Document reference"
+        data-passage-ms={observed?.ms.toFixed(1)} data-passage-read={observed?.read}
+        data-passage-chars={observed?.data.markdown.length}>
         <header>
           {inspected && <button type="button" onClick={backFromMedia}>← Back to document</button>}
           {!inspected && !currentEdit && history.length > 1 && <button type="button" onClick={() => { closeButton.current?.focus({ preventScroll: true }); generation.current += 1; setHistory(items => items.slice(0, -1)); }}>← Previous reference</button>}

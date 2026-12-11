@@ -98,7 +98,7 @@ export function DocumentTitleSearch({ worldId, query, onQueryChange, onResultsRe
     setLoadingMore(false);
   }
 
-  return <div hidden={!visible} data-document-search-ms={searchMs?.toFixed(1)}>
+  return <div hidden={!visible} data-document-search-ms={visible && !incomplete && results.length ? searchMs?.toFixed(1) : undefined}>
     <label>
       Document title
       <input ref={input} type="search" autoFocus value={query} maxLength={120}

@@ -94,6 +94,31 @@ describe('one surface document inspection capability',()=>{
     expect(passage).toHaveAttribute('data-reference-target');
     expect(screen.queryByText('The linked passage could not be found')).not.toBeInTheDocument();
   });
+  it('exposes only the visible entry’s measured passage across nested navigation', async () => {
+    const bounds = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const top = this.tagName === 'P' ? 80 : 0;
+      const height = this.tagName === 'HEADER' ? 30 : this.tagName === 'P' ? 25 : 400;
+      return { top, bottom: top + height, left: 0, right: 600, width: 600, height, x: 0, y: top, toJSON: () => ({}) };
+    });
+    const load = vi.fn().mockImplementation(target => Promise.resolve(target.documentId === A
+      ? saved : { ...saved, title: 'Warehouse', markdown: 'The saved passage.' }));
+    const view = render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="play" load={load}>
+      <MarkdownDocumentReader markdown={source} />
+    </DocumentReferenceProvider>));
+    try {
+      fireEvent.click(screen.getByRole('link', { name: 'Edge' }));
+      const pane = screen.getByRole('region', { name: 'Document reference' });
+      await waitFor(() => expect(pane).toHaveAttribute('data-passage-chars', String(saved.markdown.length)));
+      fireEvent.click(await within(pane).findByRole('link', { name: 'Nested' }));
+      await waitFor(() => expect(pane).toHaveAttribute('data-passage-chars', String('The saved passage.'.length)));
+      fireEvent.click(screen.getByRole('button', { name: /Previous reference/ }));
+      await within(pane).findByRole('heading', { name: 'Saved Edge' });
+      expect(pane).not.toHaveAttribute('data-passage-ms');
+    } finally {
+      view.unmount();
+      bounds.mockRestore();
+    }
+  });
   it('shows invalid local references instead of falling through to new-tab navigation',async()=>{
     const load=vi.fn();const open=vi.spyOn(window,'open').mockReturnValue(null);
     render(wrapper(<DocumentReferenceProvider worldId="elderwyld" sourceIdentity="build" load={load}>
