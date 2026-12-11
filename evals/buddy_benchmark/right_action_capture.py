@@ -115,7 +115,7 @@ def preflight(jobs):
     return policy["providerRoles"]
 
 
-def capture_right_action(path, output, *, case_id=None, tier=None, surface=None):
+def capture_right_action(path, output, *, case_id=None, tier=None, surface=None, project_core_inventory=True):
     from .cohort_capture import APP_DSN, _capture_member
     from .right_action_smoke import classify_smoke, provider_receipt
 
@@ -141,7 +141,7 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None)
             try:
                 executor.submit(_capture_member, smoke_manifest, smoke_path, os.environ[APP_DSN], smoke_digest,
                                 browser_case=smoke_case, context_only=False, driver="live_build",
-                                dedicated_app=True).result()
+                                dedicated_app=True, project_core_inventory=project_core_inventory).result()
             except Exception as error:
                 capture_error = error
             try:
@@ -170,7 +170,7 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None)
                     else:
                         executor.submit(_capture_member, manifest, target, os.environ[APP_DSN], digest,
                                         browser_case=case, context_only=False, driver="live_build",
-                                        dedicated_app=True).result()
+                                        dedicated_app=True, project_core_inventory=project_core_inventory).result()
                     routes, _, _ = provider_receipt(capture_path / case, roles)
                     outcome["routes"] = routes
                     if any(row["status"] in {"provider_failure", "invalid_output", "route_denied"}
@@ -191,7 +191,8 @@ def capture_right_action(path, output, *, case_id=None, tier=None, surface=None)
                 finally:
                     immutable_save(target, "outcome", outcome)
     finally:
-        immutable_save(output, "members", {"cases": outcomes})
+        immutable_save(output, "members", {"core_inventory": "postgres" if project_core_inventory else "client",
+                                            "cases": outcomes})
         immutable_save(output, "coverage-manifest", {
             "schema": "dmb_right_action_coverage_v1", "matrix": matrix, "cases": registrations,
             "assessments": assessments,

@@ -606,3 +606,62 @@ def test_right_action_comparison_counts_only_matched_checks():
     candidate["evidence"].clear()
     assert compare_case(reference, candidate)["disposition"] == "coverage_lost"
     assert compare_case(candidate, reference)["disposition"] == "coverage_gained"
+
+
+def test_projected_inventory_preserves_hash_and_routing_keys():
+    from contextlib import contextmanager
+    from hashlib import sha256
+
+    from evals.buddy_benchmark.artifacts import row_inventory
+
+    body = '{"world_id":"Élder","turn_id":null,"body":"private payload"}'
+    digest = sha256(body.encode()).hexdigest()
+    table = {"table_schema": "agent", "table_name": "turn"}
+    paths = []
+
+    class Cursor:
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_):
+            return False
+
+        def execute(self, statement):
+            query = statement.as_string()
+            if self.itersize == 1:
+                paths.append("client")
+                assert "row_to_json(t)::text AS body" in query
+                self.rows = [{"body": body}]
+            else:
+                paths.append("postgres")
+                assert "sha256(convert_to(row_to_json(t)::text, 'UTF8'))" in query
+                assert """json_build_object('world_id', "t"."world_id", 'turn_id', "t"."turn_id")""" in query
+                self.rows = [{"sha256": digest, "keys": '{"world_id":"Élder","turn_id":null}'}]
+
+        def __iter__(self):
+            return iter(self.rows)
+
+    class Connection:
+        def execute(self, query, parameters=None):
+            if "information_schema.tables" in query:
+                return self
+            if "information_schema.columns" in query:
+                assert parameters == ("agent", "turn")
+                return [{"column_name": name} for name in ("world_id", "turn_id", "body")]
+            assert query == "SET TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY"
+
+        def fetchall(self):
+            return [table]
+
+        def cursor(self, *, name):
+            assert name == "benchmark_inventory"
+            return Cursor()
+
+    @contextmanager
+    def readonly(_):
+        yield Connection()
+
+    client = row_inventory("unused", readonly=readonly)
+    projected = row_inventory("unused", readonly=readonly, project_in_database=True)
+    assert paths == ["client", "postgres"]
+    assert client == projected == {"agent.turn": [{"sha256": digest, "keys": {"world_id": "Élder", "turn_id": None}}]}
