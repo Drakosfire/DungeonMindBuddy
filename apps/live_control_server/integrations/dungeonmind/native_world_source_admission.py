@@ -488,7 +488,8 @@ class AuthorizedTextAdmissionRepository:
 
 
 @contextmanager
-def _saved_source_write_fence(root, snapshot, binding, authorize_write):
+def saved_source_write_fence(root, snapshot, binding, authorize_write):
+    """Hold the exact saved source and its World stable through a native write."""
     record = snapshot.record
     document = UUID(record.document_id)
     with unit_of_work() as conn:
@@ -507,7 +508,7 @@ def _saved_source_write_fence(root, snapshot, binding, authorize_write):
         )
         if saved != (snapshot.markdown, snapshot.content_sha256):
             raise NativeWorldSourceAdmissionError(
-                "source_revision_changed", "The saved source changed before native admission",
+                "source_revision_changed", "The saved source changed before the native write",
             )
         _require_source_binding(root, record.world_id, binding)
         authorize_write()
@@ -592,7 +593,7 @@ def admit_native_world_source(
         authorize_write()
         admission_repository = AuthorizedTextAdmissionRepository(
             repository, authorize_write,
-            lambda: _saved_source_write_fence(root, snapshot, sealed_world_binding, authorize_write),
+            lambda: saved_source_write_fence(root, snapshot, sealed_world_binding, authorize_write),
         )
         try:
             receipt = publish_native_text_source_evidence(

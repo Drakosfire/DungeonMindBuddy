@@ -1,5 +1,6 @@
 """Compile authorized Buddy graph commands into WorldKeeper intents."""
 
+from contextlib import nullcontext
 from dataclasses import dataclass
 from typing import Literal
 
@@ -37,6 +38,55 @@ class CreateAndConnect:
     existing_id: str
     predicate: str
     new_object_end: Literal["source", "target"]
+
+
+def compile_evidence_backed_group(
+    native_world_id: str,
+    operations: tuple[wk.WorldOperation, ...],
+    admitted_support_refs: frozenset[str],
+    *,
+    producer: str,
+) -> wk.WorldChangeIntent:
+    """Bind all mutations in one publication to support admitted for its source."""
+    if not native_world_id or not producer or not operations or not admitted_support_refs:
+        raise ValueError("An evidence-backed group requires a World, producer, operations and support")
+    for operation in operations:
+        if isinstance(operation, wk.CreateRelationship):
+            assertions = (operation,)
+        else:
+            assertions = operation.facts
+        if isinstance(operation, wk.CreateObject):
+            named = any(
+                fact.predicate == "dnd5e:name" and isinstance(fact.value, wk.LiteralFactValue)
+                and isinstance(fact.value.value, str) and fact.value.value.strip()
+                for fact in operation.facts
+            )
+            classified = any(
+                fact.predicate == "dnd5e:classification" and isinstance(fact.value, wk.TermRefFactValue)
+                and fact.value.term.strip()
+                for fact in operation.facts
+            )
+            if not named or not classified:
+                raise ValueError("A new Graph object requires a supported name and classification")
+        for assertion in assertions:
+            refs = assertion.metadata.evidence_ref_ids
+            if not refs or not admitted_support_refs.issuperset(refs):
+                raise ValueError("Every Graph assertion must cite admitted support for this source")
+    return wk.WorldChangeIntent(space_id=native_world_id, producer=producer, operations=operations)
+
+
+def commit_prepared_graph_write(repository, prepared, *, confirmed_by: str, commit_fence=nullcontext):
+    """Commit or recover the exact prepared write against its original descriptors."""
+    from apps.live_control_server.integrations.dungeonmind import native_registry_source as native
+    from apps.live_control_server.integrations.worldkeeper import registry_standing_consumer as transport
+
+    domain, profile = native.descriptors(repository, prepared.space_id, prepared.expected_parent_revision_id)
+    runtime = transport.runtime(
+        repository, domain, profile, now=prepared.prepared_at,
+        operation_id=prepared.prepared_change_id,
+    )
+    with commit_fence():
+        return runtime.commit_prepared_change(prepared, confirmed_by=confirmed_by)
 
 
 def compile_graph_write(
