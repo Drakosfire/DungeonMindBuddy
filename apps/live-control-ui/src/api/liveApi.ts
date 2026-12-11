@@ -1156,11 +1156,12 @@ function isHostedGraphRequest(path: string, init?: RequestInit): boolean {
   }
   const corpusSheet = /^\/api\/live\/combat\/encounters\/[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\/participants\/[^/?#]+\/corpus-sheet\?world_id=[a-z][a-z0-9_-]{0,62}$/.test(path);
   if (corpusSheet) return method === "GET" && init?.body == null;
-  const combatEncounter = /^\/api\/live\/combat\/encounters(\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?\?/.exec(path);
+  const combatEncounter = /^\/api\/live\/combat\/encounters(\/picker|\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})?\?/.exec(path);
   if (combatEncounter) {
     const worldId = new URLSearchParams(path.slice(combatEncounter[0].length)).get("world_id");
     if (!worldId || path !== combatEncounter[0] + new URLSearchParams({ world_id: worldId })) return false;
     if (method === "GET") return init?.body == null;
+    if (combatEncounter[1] === "/picker") return false;
     return method === (combatEncounter[1] ? "PUT" : "POST") && !!requestBodyRecord(init?.body);
   }
   const recapUsage = /^\/api\/live\/graph-preview\/extraction-runs\/[^/?#]+\/usage\?([^#]+)$/.exec(path);

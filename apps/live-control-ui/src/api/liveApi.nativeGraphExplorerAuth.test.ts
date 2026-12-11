@@ -524,7 +524,14 @@ it("reads and saves hosted Combat Tracker encounters with the session", async ()
   }
   await api.authenticatedApiFetch(base + "?world_id=managed", { method: "POST", body: "{}" });
   await api.authenticatedApiFetch(base + "/12345678-1234-1234-1234-123456789abc?world_id=managed", { method: "PUT", body: "{}" });
-  expect(fetch).toHaveBeenCalledTimes(4);
+  const picker = base + "/picker?world_id=managed";
+  await api.authenticatedApiFetch(picker);
+  await expect(api.authenticatedApiFetch(picker + "&world_id=foreign")).rejects.toThrow(/exact same-origin/);
+  await expect(api.authenticatedApiFetch(picker, { body: "{}" })).rejects.toThrow(/exact same-origin/);
+  for (const method of ["POST", "PUT"]) {
+    await expect(api.authenticatedApiFetch(picker, { method, body: "{}" })).rejects.toThrow(/exact same-origin/);
+  }
+  expect(fetch).toHaveBeenCalledTimes(5);
   for (const [, init] of fetch.mock.calls.slice(2)) {
     expect(init).toMatchObject({ credentials: "same-origin", cache: "no-store" });
     expect(new Headers(init?.headers).has("Authorization")).toBe(false);
