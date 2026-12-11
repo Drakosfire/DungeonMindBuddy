@@ -6,9 +6,11 @@ from typing import Literal
 from uuid import UUID
 
 from psycopg import Connection
+from psycopg.conninfo import make_conninfo
 from psycopg.rows import dict_row
 
 from application_state.cli import assert_connection_at_head
+from application_state.config import load_runtime_dsn
 from application_state.unit_of_work import unit_of_work
 
 
@@ -54,16 +56,23 @@ def current_document_support_visibility(
     return {(document_id, digest): visibility for document_id, digest, visibility in rows}
 
 
-def pending_document_support_work(*, after_generation: int = 0, limit: int = 100) -> list[DocumentSupportWork]:
+def pending_document_support_work(
+    *, after_generation: int = 0, through_generation: int | None = None,
+    limit: int = 100, newest_first: bool = False,
+) -> list[DocumentSupportWork]:
     """Read current pending document support operations in oldest-first order."""
     if not 1 <= limit <= 1000:
         raise ValueError("limit must be between 1 and 1000")
-    with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET LOCAL statement_timeout = '15s'")
         assert_connection_at_head(conn)
+        order = "DESC" if newest_first else "ASC"
         cur.execute(
             f"""SELECT {_WORK_FIELDS} FROM ingest.document_support_work
-                WHERE completed_at IS NULL AND generation > %s ORDER BY generation LIMIT %s""",
-            (after_generation, limit),
+                WHERE completed_at IS NULL AND generation > %s
+                AND (%s::bigint IS NULL OR generation <= %s)
+                ORDER BY generation {order} LIMIT %s""",
+            (after_generation, through_generation, through_generation, limit),
         )
         return [DocumentSupportWork(**row) for row in cur.fetchall()]
 
@@ -73,7 +82,9 @@ def complete_document_support_work(
     apply: Callable[[Connection, DocumentSupportWork], None],
 ) -> bool:
     """Commit an App State result only while the observed support input owns the row."""
-    with unit_of_work() as conn, conn.cursor(row_factory=dict_row) as cur:
+    with unit_of_work(make_conninfo(load_runtime_dsn(), connect_timeout=5)) as conn, conn.cursor(row_factory=dict_row) as cur:
+        cur.execute("SET LOCAL statement_timeout = '15s'")
+        cur.execute("SET LOCAL lock_timeout = '3s'")
         assert_connection_at_head(conn)
         # World binding writers lock this row before replacing the binding.
         # Keep the binding stable through the exact source withdrawal.

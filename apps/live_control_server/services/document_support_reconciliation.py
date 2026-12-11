@@ -8,17 +8,16 @@ from typing import Literal
 
 from dungeonmind.application.vnext.native_source_access import _contract_visibility_visible
 from dungeonmind.contracts.vnext.native_source import NativeSourceAdmissionReceiptV1
+from dungeonmind.infrastructure.postgres import PostgresDatabase, PostgresNativeSourceEvidenceRepository
+from psycopg.conninfo import conninfo_to_dict, make_conninfo
 
 from application_state.ingest.document_support_work import (
     DocumentSupportWork,
     complete_document_support_work,
     pending_document_support_work,
 )
-from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import (
-    ORIGIN_NAMESPACE,
-    _repository,
-    _source_world_binding,
-)
+from apps.live_control_server import config
+from apps.live_control_server.integrations.dungeonmind.native_world_source_admission import ORIGIN_NAMESPACE
 from graph_memory.vnext.domain_runtime import GM_LABEL, PLAYER_LABEL
 
 
@@ -81,7 +80,14 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
     def apply(conn, current):
         if current.status == "discarded":
             return  # Current reads hide discarded documents until restoration.
-        binding = _source_world_binding(None, current.world_id)
+        binding = conn.execute(
+            """SELECT native_world_id FROM workspace.world_native_binding
+               WHERE world_id = %s AND status IN ('active', 'provisioning') FOR SHARE""",
+            (current.world_id,),
+        ).fetchone()
+        if binding is None:
+            raise ValueError("Document support World binding unavailable")
+        native_world_id = binding[0]
         repository = _repository()
         saved_digest = None
         if current.status == "active":
@@ -101,18 +107,16 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
             saved_digest = row[0]
         changes = plan_document_support_changes(
             repository,
-            native_world_id=binding.native_world_id,
+            native_world_id=native_world_id,
             work=current,
             saved_content_sha256=saved_digest,
         )
         for item in changes:
             if item.reason not in {"edited", "deleted"}:
                 continue
-            if _source_world_binding(None, current.world_id) != binding:
-                raise ValueError("Document support World binding changed")
             admission = item.admission
             repository.withdraw_native_source(
-                space_id=binding.native_world_id,
+                space_id=native_world_id,
                 source_artifact_id=admission.source_artifact_id,
                 source_revision_id=admission.source_revision_id,
             )
@@ -120,13 +124,33 @@ def reconcile_retired_document_support(work: DocumentSupportWork) -> bool:
     return complete_document_support_work(work, apply)
 
 
+def _repository() -> PostgresNativeSourceEvidenceRepository:
+    dsn = config.world_graph_authority_database_url()
+    if not dsn:
+        raise ValueError("Native source authority is unavailable")
+    options = conninfo_to_dict(dsn).get("options", "")
+    bounded = make_conninfo(
+        dsn, connect_timeout=5, options=(options + " -c statement_timeout=15000 -c lock_timeout=3000").strip(),
+    )
+    return PostgresNativeSourceEvidenceRepository(PostgresDatabase(bounded))
+
+
 async def reconcile_document_support_until_stopped(stop: asyncio.Event, *, retry_seconds: float = 15) -> None:
     """Drain durable work, allowing later documents past a failed generation."""
+    try:
+        config.world_graph_authority_mode()
+    except config.WorldGraphAuthorityConfigurationError:
+        _LOG.warning("Document support worker disabled by mounted Graph authority configuration")
+        return
     while not stop.is_set():
         cursor = 0
         try:
-            while not stop.is_set():
-                work = await asyncio.to_thread(pending_document_support_work, after_generation=cursor)
+            tail = await asyncio.to_thread(pending_document_support_work, newest_first=True, limit=1)
+            through = tail[0].generation if tail else 0
+            while cursor < through and not stop.is_set():
+                work = await asyncio.to_thread(
+                    pending_document_support_work, after_generation=cursor, through_generation=through,
+                )
                 if not work:
                     break
                 for item in work:

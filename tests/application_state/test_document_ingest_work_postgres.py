@@ -184,23 +184,26 @@ def test_support_worker_retries_after_remote_commit_without_reapplying(applicati
     current, = pending_document_support_work()
     retired = set()
     admission = SimpleNamespace(source_artifact_id="artifact:retired", source_revision_id="revision:retired")
-    binding = SimpleNamespace(native_world_id="native", binding_version=1)
+    with psycopg.connect(application_state_dsn) as conn:
+        native_world, = conn.execute(
+            "SELECT native_world_id FROM workspace.world_native_binding WHERE world_id = %s",
+            (world,),
+        ).fetchone()
 
     def withdraw(**identity):
         assert identity == dict(
-            space_id="native", source_artifact_id="artifact:retired", source_revision_id="revision:retired",
+            space_id=native_world, source_artifact_id="artifact:retired", source_revision_id="revision:retired",
         )
         assert not retired
         retired.add(identity["source_revision_id"])
         raise RuntimeError("reply lost after withdrawal")
 
     def plan(repository, *, native_world_id, work, saved_content_sha256):
-        assert native_world_id == "native"
+        assert native_world_id == native_world
         assert work == current
         if not retired:
             yield service.DocumentSupportChange(admission, "edited")
 
-    monkeypatch.setattr(service, "_source_world_binding", lambda *_: binding)
     monkeypatch.setattr(service, "_repository", lambda: SimpleNamespace(withdraw_native_source=withdraw))
     monkeypatch.setattr(service, "plan_document_support_changes", plan)
     assert not service.reconcile_retired_document_support(older)
@@ -211,6 +214,18 @@ def test_support_worker_retries_after_remote_commit_without_reapplying(applicati
     assert not service.reconcile_retired_document_support(current)
     assert retired == {"revision:retired"}
     assert pending_document_support_work() == []
+
+
+def test_support_work_lock_timeout_leaves_generation_pending(application_state_dsn):
+    world, page = _page()
+    _save(world, page, "A source with a busy World lock.\n")
+    work, = pending_document_support_work()
+    with psycopg.connect(application_state_dsn) as holder:
+        holder.execute("SELECT 1 FROM workspace.managed_world WHERE world_id = %s FOR UPDATE", (world,))
+        with pytest.raises(psycopg.errors.LockNotAvailable):
+            complete_document_support_work(work, lambda *_: pytest.fail("locked work reached publication"))
+    assert pending_document_support_work() == [work]
+    assert complete_document_support_work(work, lambda *_: None)
 
 
 def test_support_work_insert_and_update_under_runtime_role(application_state_dsn, application_state_database):

@@ -113,10 +113,9 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
     )
     repository = Mock()
     conn = Mock()
-    conn.execute.return_value.fetchone.return_value = ("saved",)
-    native = SimpleNamespace(native_world_id="native", binding_version=1)
-    binding = Mock(side_effect=[native, SimpleNamespace(native_world_id="other") if scenario == "rebound" else native])
-    monkeypatch.setattr(service, "_source_world_binding", binding)
+    conn.execute.return_value.fetchone.side_effect = [
+        None if scenario == "rebound" else ("native",), ("saved",),
+    ]
     monkeypatch.setattr(service, "_repository", lambda: repository)
 
     def complete(observed, apply):
@@ -134,7 +133,7 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
     monkeypatch.setattr(service, "plan_document_support_changes", plan)
 
     if scenario == "rebound":
-        with pytest.raises(ValueError, match="World binding changed"):
+        with pytest.raises(ValueError, match="World binding unavailable"):
             service.reconcile_retired_document_support(work)
     else:
         assert service.reconcile_retired_document_support(work) is (scenario != "stale")
@@ -147,7 +146,7 @@ def test_reconciliation_applies_only_exact_current_retired_sources(monkeypatch, 
     else:
         repository.withdraw_native_source.assert_not_called()
     if scenario in {"stale", "discarded"}:
-        binding.assert_not_called()
+        conn.execute.assert_not_called()
         plan.assert_not_called()
 
 
@@ -168,19 +167,42 @@ def test_support_worker_retries_failed_generation_without_blocking_later_work(mo
         def apply(item):
             attempts.append(item.generation)
             if attempts == [1]:
+                pending[3] = SimpleNamespace(generation=3)
                 raise RuntimeError("temporarily unavailable")
             del pending[item.generation]
             if not pending:
                 loop.call_soon_threadsafe(stop.set)
 
         monkeypatch.setattr(service, "reconcile_retired_document_support", apply)
-        monkeypatch.setattr(service, "pending_document_support_work", lambda *, after_generation: [
-            item for generation, item in pending.items() if generation > after_generation
-        ][:1])
+        def get_work(*, after_generation=0, through_generation=None, newest_first=False, limit=1):
+            return [
+                pending[generation] for generation in sorted(pending, reverse=newest_first)
+                if generation > after_generation
+                and (through_generation is None or generation <= through_generation)
+            ][:limit]
+
+        monkeypatch.setattr(service, "pending_document_support_work", get_work)
         await asyncio.wait_for(
             service.reconcile_document_support_until_stopped(stop, retry_seconds=0.001),
             timeout=2,
         )
 
     asyncio.run(run())
-    assert attempts == [1, 2, 1]
+    assert attempts == [1, 2, 1, 3]
+
+
+def test_support_worker_refuses_quiesced_authority(monkeypatch):
+    import asyncio
+
+    from apps.live_control_server.services import document_support_reconciliation as service
+
+    monkeypatch.setenv(service.config.WORLD_GRAPH_AUTHORITY_ENV, "quiesced")
+    monkeypatch.setattr(
+        service, "pending_document_support_work",
+        lambda **_: pytest.fail("quiesced worker queried the queue"),
+    )
+
+    async def run():
+        await service.reconcile_document_support_until_stopped(asyncio.Event())
+
+    asyncio.run(run())
