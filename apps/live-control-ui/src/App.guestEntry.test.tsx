@@ -1213,7 +1213,7 @@ describe("canonical local guest entry", () => {
     render(<App />);
 
     expect(await screen.findByRole("main", { name: "New Build page" }, { timeout: 3000 })).toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Open document/i })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Switch Build document/i })).toBeInTheDocument();
   });
 
   it("keeps hosted PDF Build closed when the World lookup is denied", async () => {

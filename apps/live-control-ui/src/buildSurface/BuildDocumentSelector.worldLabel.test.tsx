@@ -25,7 +25,7 @@ describe("Build document World labels", () => {
     render(<BuildDocumentSelector documents={orphan ? [] : [item]} listStatus="ready" activeDocumentId="page-a"
       activeRecord={item} preferredCampaignId={null} switching={false} onSelect={vi.fn()} />);
     fireEvent.click(screen.getByTestId("build-document-select"));
-    const dialog = screen.getByRole("dialog", { name: "Open document" });
+    const dialog = screen.getByRole("dialog", { name: "Switch Build document" });
     expect(within(dialog).getByText("Pages · Amber Reach")).toBeInTheDocument();
     expect(within(dialog).queryByText("Pages · world-a")).not.toBeInTheDocument();
     guestState.mockRestore();
@@ -36,7 +36,7 @@ describe("Build document World labels", () => {
     render(<BuildDocumentSelector documents={[item]} listStatus="ready" activeDocumentId="page-b"
       activeRecord={item} preferredCampaignId={null} switching={false} onSelect={vi.fn()} />);
     fireEvent.click(screen.getByTestId("build-document-select"));
-    const dialog = screen.getByRole("dialog", { name: "Open document" });
+    const dialog = screen.getByRole("dialog", { name: "Switch Build document" });
     expect(within(dialog).queryByText("Pages · Amber Reach")).not.toBeInTheDocument();
     expect(within(dialog).getByText("Pages · world-b")).toBeInTheDocument();
   });

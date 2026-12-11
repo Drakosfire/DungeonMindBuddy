@@ -4085,7 +4085,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     window.history.pushState({}, "", `/build?world=${WORLD}`);
 
     render(<RealBuildPageHarness />);
-    const sourceSelector = await screen.findByRole("button", { name: "Open document" });
+    const sourceSelector = await screen.findByRole("button", { name: "Switch Build document" });
     await waitFor(() => expect(sourceSelector).toBeEnabled());
     fireEvent.click(await screen.findByRole("button", { name: "Open" }));
 
@@ -4102,7 +4102,7 @@ describe("one App-level World conversation host across Plan and Play", () => {
     expect(createWorkspaceDocument).not.toHaveBeenCalled();
 
     fireEvent.click(sourceSelector);
-    const picker = await screen.findByRole("dialog", { name: "Open document" });
+    const picker = await screen.findByRole("dialog", { name: "Switch Build document" });
     fireEvent.click(within(picker).getByRole("button", { name: "Pages", exact: true }));
     fireEvent.click(await within(picker).findByRole("button", { name: source.record.title, exact: true }));
     await screen.findByTestId("build-markdown-editor");

@@ -207,7 +207,7 @@ describe("BuildSurfaceContext", () => {
     selectedWorldMock.managed = true;
     renderBuildContext(loaded ? {} : {activeDocumentId:null,activeRecord:null});
     expect(screen.queryByRole("button", { name: "Browse recaps" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Open document" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
   });
 
   it("explains blocked Save and exposes protected-draft review in the real navbar", async () => {
@@ -294,7 +294,7 @@ describe("BuildSurfaceContext", () => {
 
     const host = screen.getByTestId("surface-context-host");
     expect(within(host).queryByText("Page details")).not.toBeInTheDocument();
-    expect(within(host).getByRole("button", { name: "Open document" })).toBeInTheDocument();
+    expect(within(host).getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
     expect(within(host).queryByTestId("build-document-rename-open")).not.toBeInTheDocument();
   });
 
@@ -336,12 +336,12 @@ describe("BuildSurfaceContext", () => {
     expect(screen.getByTestId("build-document-status")).toHaveTextContent("Unsaved changes");
     fireEvent.click(screen.getByTestId("build-document-select"));
     expect(
-      within(screen.getByRole("dialog", { name: "Open document" })).getByRole("button", {
+      within(screen.getByRole("dialog", { name: "Switch Build document" })).getByRole("button", {
         name: "Renamed On Canvas",
       }),
     ).toBeInTheDocument();
     expect(
-      within(screen.getByRole("dialog", { name: "Open document" })).queryByRole("button", {
+      within(screen.getByRole("dialog", { name: "Switch Build document" })).queryByRole("button", {
         name: "Stale List Title",
       }),
     ).not.toBeInTheDocument();

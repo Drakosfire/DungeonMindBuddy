@@ -259,7 +259,7 @@ describe("BuildSurfacePage", () => {
       expect(await screen.findByRole("region", { name: "PDF workspace" }))
         .toHaveTextContent("MeatMindNode.pdf");
       expect(within(screen.getByTestId("surface-context-host"))
-        .getByRole("button", { name: "Open document" })).toBeInTheDocument();
+        .getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
     } finally {
       localStorage.removeItem(key);
     }
@@ -302,9 +302,9 @@ describe("BuildSurfacePage", () => {
     const navigation = within(screen.getByRole("navigation", { name: "Command board navigation" }));
     expect(toolbar.getByRole("button", { name: "New page" })).toBeInTheDocument();
     expect(toolbar.getByRole("button", { name: "Import source" })).toBeInTheDocument();
-    expect(toolbar.getByRole("button", { name: "Open document" })).toBeInTheDocument();
+    expect(toolbar.getByRole("button", { name: "Switch Build document" })).toBeInTheDocument();
     expect(navigation.queryByRole("button", { name: "New page" })).not.toBeInTheDocument();
-    expect(navigation.queryByRole("button", { name: "Open document" })).not.toBeInTheDocument();
+    expect(navigation.queryByRole("button", { name: "Switch Build document" })).not.toBeInTheDocument();
     expect(liveApi.createWorkspaceDocument).not.toHaveBeenCalled();
     expect(screen.queryByTestId("build-markdown-editor")).not.toBeInTheDocument();
   });
@@ -323,9 +323,9 @@ describe("BuildSurfacePage", () => {
     mockUntitledDraftCreate();
     renderBuildPage();
     const toolbar = within(await screen.findByTestId("surface-context-host"));
-    const open = await toolbar.findByRole("button", { name: "Open document" });
+    const open = await toolbar.findByRole("button", { name: "Switch Build document" });
     await user.click(open);
-    const picker = await screen.findByRole("dialog", { name: "Open document" });
+    const picker = await screen.findByRole("dialog", { name: "Switch Build document" });
     expect(picker).toHaveClass("build-document-picker");
     await user.click(within(picker).getByRole("button", { name: "Close document picker" }));
     expect(open).toHaveFocus();
@@ -1581,7 +1581,7 @@ describe("BuildSurfacePage", () => {
     // Stale list still held — selector must already show Canvas title.
     fireEvent.click(screen.getByTestId("build-document-select"));
     expect(
-      within(screen.getByRole("dialog", { name: "Open document" })).getByRole("button", {
+      within(screen.getByRole("dialog", { name: "Switch Build document" })).getByRole("button", {
         name: "Ironveil Manufactory Grounds",
       }),
     ).toBeInTheDocument();
