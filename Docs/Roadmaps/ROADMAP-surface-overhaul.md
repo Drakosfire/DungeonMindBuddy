@@ -90,3 +90,9 @@ The exact Bath House Meatling reached its saved heading in 2.11, 2.34 and 2.20 s
 ### Shared route recovery during releases
 
 A signed-in browser kept open across the Statblock rollout failed when it later imported Build from the old app shell. Retry Build attempted the same missing hashed asset and returned to the same error. Reloading the exact URL restored the saved page. This is a deployment-boundary failure distinct from the verified saved-page resume path. Keep it open until the recovery control can obtain the current shell without dropping the exact route or durable draft.
+
+### Production phone navigation default
+
+[Phone navigation](https://github.com/Drakosfire/DungeonMindBuddy/pull/6424) shipped in [production deployment](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48691891240). At 390 × 844, the same saved Elderwyld Build page started with the compass closed and World selection visible. The header fell from 431 to 393 px, the title moved from y=475 to y=437, and editable content from y=597 to y=559. There was no horizontal overflow. Build's own 231 px toolbar remains a separate layout cost.
+
+Enter opened the compass, and Escape from a route returned focus to it. A subsequent keyboard transition to Adventure retained the open choice. Browser Back returned to the same exact Build document. A desktop reload started expanded. These measurements describe vertical space and keyboard behavior rather than load time.
