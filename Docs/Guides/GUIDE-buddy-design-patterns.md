@@ -153,6 +153,9 @@ and the [Play cockpit design](../Design/DESIGN-play-current-moment-cockpit.md).
 
 ## Conversation and evidence
 
+- In Adventure, keep Send beside the message field. Put evidence requests on
+  a separate wrapping row so each action has its own click target. Enter activates
+  the primary action. Only explicit evidence requests add ruling or passage instructions.
 - Use the shared conversation dock and a text-first composer. Let ordinary
   requests refer to the current page, selection, or saved artwork by description.
   Ask the user to choose a target when context leaves a meaningful ambiguity.
