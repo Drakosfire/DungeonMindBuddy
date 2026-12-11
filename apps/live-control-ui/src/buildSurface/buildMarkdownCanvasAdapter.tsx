@@ -1,3 +1,4 @@
+import { BuildOpening } from "./BuildOpening";
 import { WorkspaceConflictRecovery } from "../workspaceDocument/WorkspaceConflictRecovery";
 import type { WorkspaceDraftRecoveryReview, WorkspaceDraftRestoreReview } from "../workspaceDocument/workspaceDocumentRecovery";
 import { useEffect, useId, useRef, useState } from "react";
@@ -82,14 +83,13 @@ function useBuildSlotsForSession(session: BuildDraftSession, args?: { hideFooter
 
   return {
     title: session.record?.title ?? BUILD_SURFACE_LABEL,
-    loadingMessage: "Loading worldbuilding source…",
+    loadingContent: <BuildOpening testId="build-surface-loading" />,
     errorHeading: BUILD_SURFACE_LABEL,
     conflictHeading: BUILD_SURFACE_LABEL,
     className: "build-surface-shell",
     editorClassName: "build-surface-editor tiptap-spike-editor",
     dataTestId: "build-surface-shell",
     editorDataTestId: "build-markdown-editor",
-    loadingTestId: "build-surface-loading",
     errorTestId: "build-surface-error",
     authorityErrorTestId: "build-authority-error",
     conflictTestId: "build-surface-conflict",

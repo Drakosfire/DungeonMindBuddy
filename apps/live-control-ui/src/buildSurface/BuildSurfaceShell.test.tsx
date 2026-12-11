@@ -850,7 +850,7 @@ describe("BuildSurfaceShell", () => {
 
     rerender(<BuildDocumentHarness documentId={DOC_B} />);
 
-    expect(await screen.findByTestId("build-surface-loading")).toBeInTheDocument();
+    expect(await screen.findByTestId("build-surface-loading")).toHaveTextContent("Opening page…");
     const probe = screen.getByTestId("scope-probe");
     expect(probe).toHaveAttribute("data-context-document-id", "null");
     expect(probe.getAttribute("data-ambient") ?? "").not.toContain(DOC_ID);
@@ -1241,7 +1241,7 @@ describe("BuildSurfaceShell", () => {
 
     render(<BuildDocumentHarness documentId={DOC_ID} />);
 
-    expect(await screen.findByTestId("build-surface-loading")).toBeInTheDocument();
+    expect(await screen.findByTestId("build-surface-loading")).toHaveTextContent("Opening page…");
     expect(screen.queryByTestId("build-graph-object-context")).not.toBeInTheDocument();
     expect(postProjection).not.toHaveBeenCalled();
 

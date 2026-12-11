@@ -20,7 +20,7 @@ export interface MarkdownCanvasSlots {
   /** Adjacent tools rendered above or beside the editor. */
   tools?: ReactNode;
   /** Loading copy. */
-  loadingMessage?: string;
+  loadingContent?: ReactNode;
   /** Load-error heading. */
   errorHeading?: string;
   /** Conflict heading. */
@@ -54,7 +54,7 @@ export function MarkdownCanvas({ slots = {} }: MarkdownCanvasProps) {
     hideReadyHeader = false,
     actions,
     tools,
-    loadingMessage = "Loading document…",
+    loadingContent,
     errorHeading = "Document",
     conflictHeading = "Document",
     className = "markdown-canvas",
@@ -70,9 +70,9 @@ export function MarkdownCanvas({ slots = {} }: MarkdownCanvasProps) {
   } = slots;
 
   if (session.phase === "loading" || session.phase === "unloaded") {
-    return (
+    return loadingContent ?? (
       <main className="app-status" data-testid={loadingTestId ?? `${dataTestId}-loading`}>
-        <p>{loadingMessage}</p>
+        <p>Loading document…</p>
       </main>
     );
   }

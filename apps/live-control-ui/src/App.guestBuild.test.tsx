@@ -162,7 +162,7 @@ it.each(["wrong World", "expired session", "idle expiry"])("reuses the guest Wor
     window.dispatchEvent(new PopStateEvent("popstate"));
   });
   await waitFor(() => expect(finishDocument).toBeDefined());
-  expect(screen.getByText("Verifying page selection…")).toBeInTheDocument();
+  expect(screen.getByText("Opening page…")).toBeInTheDocument();
   expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument();
   await act(async () => finishDocument(failure === "expired session"
     ? response(401, { detail: { code: "session_expired" } }) : response(200, {
@@ -199,7 +199,7 @@ it("keeps the header while a signed-out visitor enters and leaves the guest work
   const buildLink = within(header).getByRole("link", { name: "Build", exact: true });
   const user = userEvent.setup();
   await user.click(buildLink);
-  expect(await screen.findByText("Verifying World selection…")).toBeInTheDocument();
+  expect(await screen.findByText("Opening page…")).toBeInTheDocument();
   expect(screen.getByTestId("app-chrome-header")).toBe(header);
   expect(screen.queryByRole("textbox", { name: "Page title" })).not.toBeInTheDocument();
 
