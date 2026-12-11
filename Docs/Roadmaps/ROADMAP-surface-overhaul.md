@@ -244,3 +244,18 @@ Cached transfers through the closed Build observation were 5,476 B in all four s
 Closed Prep recorded no controller request at desktop or 390 × 844. The saved card and launcher took 1,048 ms and 2,198 ms to observe, respectively. Clicking the launcher reached the composer in 355 ms and 261 ms, respectively. Desktop close and reopen took 266 ms. After switching Worlds with the dock closed, the new picker appeared in 221 ms, the old card was absent, and the new World did not request the controller.
 
 The focused integration test restored a saved Build proposal with real page presentation hosts and the dock closed. A production fixture with a pending proposal was not exercised. In that path the probe can still transfer conversation-wide proposal text and the activated controller can fetch the same list again. Replace that discovery with a page-scoped read before treating proposal loading as optimized. Retained request and Work Plan demand are covered by focused activation tests.
+
+### Production exact-page Build proposal discovery
+
+[Exact-page availability](https://github.com/Drakosfire/DungeonMindBuddy/pull/6470) shipped in [production](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48708846036). Signed-in desktop and 390 × 844 reloads of the same saved Elderwyld Build page reached its heading before the availability response. The closed browser requested only the exact document selector for agent discovery. It requested neither active messages, a conversation-wide proposal list, nor the conversation controller before opening the dock.
+
+| Observed boundary | Desktop | Phone |
+| --- | ---: | ---: |
+| Cached saved page and launcher | 916 ms / 97 resources | 932 ms / 97 resources |
+| Exact-page request start to completion | 383 ms | 576 ms |
+| Exact-page transfer | 446 B | 446 B |
+| Click to usable composer | 366 ms | 371 ms |
+
+The prior absent-proposal fixture recorded 519 B for the active-message pointer probe. The first deployed desktop sample reached the saved heading in 3,051 ms with fresh release assets. The cached samples still transferred 5,476 B through the heading observation, before the availability completion. The World switch reached the other World's starter content in 436 ms and the old saved page was absent.
+
+Focused disposable Postgres checks exercised current, inserted, other-page, and inactive-conversation proposals, plus the hosted guest World boundary. The focused browser integration restored a positive proposal into the closed-dock page with one normal proposal-list read. The production fixture had no pending proposal. The compact response avoids decoding and transferring unrelated proposals, while the database still filters rows in the active conversation.
