@@ -127,7 +127,11 @@ def open_version(root,*,world_id,draft_id,revision_id,client=None):
     owns=client is None;active=client or build_statblock_v1_client()
     try:
         exact=_exact(active,locator)
-        return dict(world_id=world_id,draft_id=draft.draft_id,locator=locator.model_dump(mode='json'),resource=exact.model_dump(mode='json'))
+        packet = dict(world_id=world_id, draft_id=draft.draft_id,
+                      locator=locator.model_dump(mode='json'), resource=exact.model_dump(mode='json'))
+        if draft.threat_kind == "creature":
+            packet["creature_review_draft_version"] = draft.version
+        return packet
     finally:
         if owns:active.close()
 
