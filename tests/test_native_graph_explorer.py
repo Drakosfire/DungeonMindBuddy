@@ -1330,9 +1330,19 @@ def test_compact_graph_changes_after_source_withdrawal_at_same_revision(explorer
     same = explorer.client.post(path, json=request, headers=headers)
     assert same.status_code == 204 and same.content == b""
     assert same.headers["X-Buddy-Graph-Projection"] == validator
-    assert "route_total" in same.headers["server-timing"]
+    metrics = dict(metric.split(";dur=") for metric in same.headers["server-timing"].split(", "))
+    response_phases = ["response_guard", "conditional_encoding", "route_total"]
+    assert [key for key in metrics if key in response_phases] == response_phases
+    assert 0 <= float(metrics["conditional_encoding"]) <= float(metrics["route_total"])
     assert same.headers["cache-control"] == "private, no-store"
     assert explorer.client.post(path, json=request).content == first.content
+    timed_full = explorer.client.post(
+        path, json=request, headers={"X-Buddy-Graph-Projection": "1", "X-Buddy-Graph-Timing": "1"},
+    )
+    assert timed_full.status_code == 200 and timed_full.content == first.content
+    assert timed_full.headers["X-Buddy-Graph-Projection"] == validator
+    assert "conditional_encoding;dur=" in timed_full.headers["server-timing"]
+    assert "server-timing" not in first.headers
 
     repo.withdraw_native_source(
         space_id=space,
