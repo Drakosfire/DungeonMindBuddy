@@ -80,3 +80,13 @@ The [picker summary](https://github.com/Drakosfire/DungeonMindBuddy/pull/6417) s
 | 100 | 3,356,651 B | 12,951 B |
 
 Three post-deploy reloads showed the saved option after 0.90, 1.70 and 5.15 s. The earlier reload sample overlapped the deployment window, so it cannot establish a latency delta. The existing Open action loaded Old Bath House at 390 × 844, with populated participant cards including Edge Meat Mind at 207/207 HP and no horizontal overflow. Switching to Buddy Cloud Pilot cleared the Elderwyld options immediately and after the load settled. Switching back restored both options. A desktop Combat → Home → Combat round trip in that World took 1.68 s to the saved option.
+
+### Production saved Statblock recovery
+
+[Saved Statblock recovery](https://github.com/Drakosfire/DungeonMindBuddy/pull/6420) shipped in [deployment attempt 2](https://github.com/Drakosfire/DungeonMindBuddy/actions/runs/48690508779/attempts/2). At 390 × 620 the incomplete Elderwyld link offered Open Combat Tracker above the fold at y=447 with no horizontal overflow. Enter opened the same World's Combat picker with the saved options, and Back restored the incomplete link and its recovery action.
+
+The exact Bath House Meatling reached its saved heading in 2.11, 2.34 and 2.20 s over three desktop reloads and also rendered at 390 × 620. The inspected desktop resource list showed one exact revision URL and no recovery link in the verified state. The timing series is too small and variable to establish a speedup. The same-reference variant retry passed a focused failure-injection test, with no live variant failure injected.
+
+### Shared route recovery during releases
+
+A signed-in browser kept open across the Statblock rollout failed when it later imported Build from the old app shell. Retry Build attempted the same missing hashed asset and returned to the same error. Reloading the exact URL restored the saved page. This is a deployment-boundary failure distinct from the verified saved-page resume path. Keep it open until the recovery control can obtain the current shell without dropping the exact route or durable draft.
