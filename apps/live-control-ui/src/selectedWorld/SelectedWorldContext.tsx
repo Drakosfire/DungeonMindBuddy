@@ -1,10 +1,10 @@
 import { clearGuestBuildSession, openGuestBuildWorld, reusableGuestBuildWorld } from "../guestWorld/guestBuildSession";
 import { createContext, useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
 
-import { getExtractionRun, getHostedWorldContainer, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
+import { getExtractionRun, getHostedWorldContainer, getNativeGraphAccessGeneration, getPlayRun, getWorldOwnedPlanSnapshot, getWorkspaceDocumentAny, listWorldContainers } from "../api/liveApi";
 import { useHostedAuthStatus } from "../auth/HostedAuthGate";
 import { appRouteFromLocationSnapshot, normalizeAppPathname } from "../chrome/appNavigation";
-import type { WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
+import type { ExtractionRunRecord, WorkspaceDocumentRecord, WorldContainerRecord, WorldOwnedPlanRecordV2, WorldOwnedPlanSnapshotV2 } from "../api/types";
 
 type WorkspaceDocumentRecordAny = WorkspaceDocumentRecord | WorldOwnedPlanRecordV2;
 
@@ -26,6 +26,12 @@ const SelectedWorldContext = createContext<SelectedWorldState>({ kind: "legacy" 
 // Route/work admission is separate from the lifetime of an already verified World.
 const SelectedWorldAdmissionContext = createContext<SelectedWorldState>({ kind: "legacy" });
 const AdmittedPlanSnapshotContext = createContext<WorldOwnedPlanSnapshotV2 | null>(null);
+export type AdmittedExtractionRun = {
+  run: ExtractionRunRecord;
+  search: string;
+  accessGeneration: number;
+};
+const AdmittedExtractionRunContext = createContext<AdmittedExtractionRun | null>(null);
 const SelectedWorldRetryContext = createContext<() => void>(() => undefined);
 export const SELECTED_WORLD_LOCATION_CHANGED_EVENT = "dmb:selected-world-location-changed";
 
@@ -50,7 +56,7 @@ export function requestedWorldSelection(locationSnapshot: string): {
   explicit: boolean;
 } {
   const url = new URL(locationSnapshot, "http://localhost");
-  const route = appRouteFromLocationSnapshot(locationSnapshot);
+  const route = appRouteFromLocationSnapshot(`${url.pathname}${url.search}`);
   const explicit = url.searchParams.has("world");
   const worldId = url.searchParams.get("world")?.trim() || null;
   const documentId = ["plan", "build", "ingest"].includes(route)
@@ -103,7 +109,8 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
   const hosted = auth.status === "authenticated";
   const selection = requestedWorldSelection(locationSnapshot);
   const selectionKey = selectionIdentity(selection);
-  const pathname = normalizeAppPathname(new URL(locationSnapshot, "http://localhost").pathname);
+  const location = new URL(locationSnapshot, "http://localhost");
+  const pathname = normalizeAppPathname(location.pathname);
   const isHome = pathname === "/";
   const hostedPlanDocument = hosted && appRouteFromLocationSnapshot(locationSnapshot) === "plan" && selection.documentId !== null;
   const [retryGeneration, setRetryGeneration] = useState(0);
@@ -113,6 +120,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     scope: typeof selectionScope;
     value: SelectedWorldState;
     planSnapshot?: WorldOwnedPlanSnapshotV2;
+    extractionRun?: AdmittedExtractionRun;
   } | null>(null);
   const retry = useCallback(() => {
     setLoaded(null);
@@ -136,6 +144,8 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
     ? { ...loaded.value, documentId: null }
     : admission, [admission, loaded, selection.explicit, selection.worldId]);
 
+  const matchesExtractionHandoff = pathname === "/ingest"
+    && loaded?.extractionRun?.search === location.search;
   useLayoutEffect(() => {
     if (!enabled) { setLoaded(null); return; }
     if (loaded?.value.kind === "managed" && loaded.scope !== selectionScope
@@ -143,14 +153,21 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
       // A committed World boundary ends eligibility of the previous receipt.
       // It cannot be reused if navigation returns before the new read settles.
       setLoaded(null);
+    } else if (loaded?.extractionRun && !matchesExtractionHandoff
+      && !(loaded.scope === selectionScope && selection.extractionRunId)) {
+      setLoaded({ ...loaded, extractionRun: undefined });
     }
-  }, [enabled, loaded, selectionScope, selection.explicit, selection.worldId]);
+  }, [enabled, loaded, matchesExtractionHandoff, selectionScope, selection.explicit, selection.extractionRunId, selection.worldId]);
 
   useEffect(() => {
     if (!enabled) return;
     if (continuedWorldOnly && loaded?.value.kind === "managed") {
       if (loaded.scope !== selectionScope || loaded.value.documentId !== null) {
-        setLoaded({ scope: selectionScope, value: { ...loaded.value, documentId: null } });
+        setLoaded({
+          scope: selectionScope,
+          value: { ...loaded.value, documentId: null },
+          extractionRun: matchesExtractionHandoff ? loaded.extractionRun : undefined,
+        });
       }
       return;
     }
@@ -193,6 +210,7 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
         // hydrated under the legacy C1/C2 shell by default.
         const run = selection.runId ? await getPlayRun(selection.runId) : null;
         if (cancelled) return;
+        const extractionAccessGeneration = selection.extractionRunId ? getNativeGraphAccessGeneration() : null;
         const extractionRun = selection.extractionRunId
           ? await getExtractionRun(selection.extractionRunId)
           : null;
@@ -224,11 +242,11 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
             document,
             worlds,
           });
-          setLoaded({
+          const result: NonNullable<typeof loaded> = {
             scope: selectionScope,
             value: verified,
             planSnapshot: verified.kind === "managed" ? documentRead?.planSnapshot : undefined,
-          });
+          };
           if (verified.kind === "managed" && (selection.runId || selection.extractionRunId)
             && selectionIdentity(requestedWorldSelection(window.location.href)) === selectionKey) {
             // Run-only deep links need a stable World query before a chooser
@@ -236,8 +254,14 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
             // history entry for the same exact object.
             const canonical = new URL(window.location.href);
             canonical.searchParams.set("world", verified.worldId);
+            if (extractionRun && extractionRun.run_id === selection.extractionRunId && extractionAccessGeneration !== null) {
+              result.extractionRun = { run: extractionRun, search: canonical.search, accessGeneration: extractionAccessGeneration };
+            }
+            setLoaded(result);
             window.history.replaceState({}, "", `${canonical.pathname}${canonical.search}${canonical.hash}`);
             announceSelectedWorldLocationChange();
+          } else {
+            setLoaded(result);
           }
         }
       } catch (error) {
@@ -258,7 +282,14 @@ function useManagedWorldSelection(locationSnapshot: string, enabled: boolean) {
 
   const planSnapshot = loaded?.scope === selectionScope && hostedPlanDocument
     ? loaded.planSnapshot ?? null : null;
-  return { state, admission, retry, planSnapshot };
+  const extractionRun = matchesExtractionHandoff && admission.kind === "managed"
+    && loaded?.extractionRun?.accessGeneration === getNativeGraphAccessGeneration()
+    ? loaded.extractionRun : null;
+  return { state, admission, retry, planSnapshot, extractionRun };
+}
+
+export function useAdmittedExtractionRun(): AdmittedExtractionRun | null {
+  return useContext(AdmittedExtractionRunContext);
 }
 
 export function useAdmittedPlanSnapshot(): WorldOwnedPlanSnapshotV2 | null {
@@ -365,7 +396,9 @@ export function SelectedWorldProvider({ locationSnapshot, guestBuild = false, ch
     <SelectedWorldContext.Provider value={state}>
       <SelectedWorldAdmissionContext.Provider value={admission}>
         <AdmittedPlanSnapshotContext.Provider value={guestBuild ? null : managed.planSnapshot}>
-          {children}
+          <AdmittedExtractionRunContext.Provider value={guestBuild ? null : managed.extractionRun}>
+            {children}
+          </AdmittedExtractionRunContext.Provider>
         </AdmittedPlanSnapshotContext.Provider>
       </SelectedWorldAdmissionContext.Provider>
     </SelectedWorldContext.Provider>

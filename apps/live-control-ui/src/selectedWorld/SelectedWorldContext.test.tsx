@@ -8,6 +8,7 @@ import { getWorldIdForCampaign } from "../worldGraph/worldGraphSurfaceContext";
 import {
   SelectedWorldProvider,
   requestedWorldSelection,
+  useAdmittedExtractionRun,
   useAdmittedPlanSnapshot,
   useRetrySelectedWorld,
   useSelectedWorldAdmission,
@@ -18,6 +19,7 @@ import {
 vi.mock("../api/liveApi", () => ({
   getExtractionRun: vi.fn(),
   getHostedWorldContainer: vi.fn(),
+  getNativeGraphAccessGeneration: () => 0,
   getPlayRun: vi.fn(),
   getWorldOwnedPlanSnapshot: vi.fn(),
   getWorkspaceDocument: vi.fn(),
@@ -188,15 +190,31 @@ describe("selected managed World", () => {
     vi.mocked(listWorldContainers).mockResolvedValue({ schema_version: "dmb_world_container_registry_v1", records: [world] });
     expect(requestedWorldSelection(`/ingest?extractionRunId=${extractionRunId}`).extractionRunId).toBe(extractionRunId);
     window.history.replaceState({}, "", `/ingest?extractionRunId=${extractionRunId}`);
-    render(
+    function ReceiptProbe() {
+      return <output data-testid="extraction-receipt">{useAdmittedExtractionRun()?.run.run_id ?? "none"}</output>;
+    }
+    const view = render(
       <SelectedWorldProvider locationSnapshot={`/ingest?extractionRunId=${extractionRunId}`}>
         <Probe />
+        <ReceiptProbe />
       </SelectedWorldProvider>,
     );
     await waitFor(() => expect(screen.getByText(`managed:${world.world_id}`)).toBeInTheDocument());
     expect(getExtractionRun).toHaveBeenCalledExactlyOnceWith(extractionRunId);
     expect(new URLSearchParams(window.location.search).get("world")).toBe(world.world_id);
     expect(new URLSearchParams(window.location.search).get("extractionRunId")).toBe(extractionRunId);
+    const href = window.location.pathname + window.location.search;
+    const navigate = (locationSnapshot: string) => view.rerender(
+      <SelectedWorldProvider locationSnapshot={locationSnapshot}>
+        <ReceiptProbe />
+      </SelectedWorldProvider>,
+    );
+    navigate(href);
+    expect(screen.getByTestId("extraction-receipt")).toHaveTextContent(extractionRunId);
+    navigate(`/ingest?world=${world.world_id}`);
+    expect(screen.getByTestId("extraction-receipt")).toHaveTextContent("none");
+    navigate(href);
+    expect(screen.getByTestId("extraction-receipt")).toHaveTextContent("none");
   });
 
   it("keeps exact C1/C2 extraction Run links on the legacy review route", async () => {

@@ -2,10 +2,10 @@ import { act, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-import { getExtractionRun, getPlanView, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
+import { getExtractionRun, getNativeGraphAccessGeneration, getPlanView, NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT } from "../api/liveApi";
 import { startReadWave } from "../api/inFlightReads";
 import { usePublishAgentSurfaceContext } from "../agentInteraction/usePublishAgentSurfaceContext";
-import type { SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
+import type { AdmittedExtractionRun, SelectedWorldState } from "../selectedWorld/SelectedWorldContext";
 import { mockPlanView } from "../test/fixtures";
 import { MemoryIngestPage } from "./MemoryIngestPage";
 
@@ -15,7 +15,11 @@ vi.mock("../api/liveApi", async (importOriginal) => ({
   getExtractionRun: vi.fn(),
 }));
 const selection = vi.hoisted(() => ({ current: { kind: "managed", worldId: "world-b", name: "World B", documentId: null } as SelectedWorldState }));
-vi.mock("../selectedWorld/SelectedWorldContext", () => ({ useSelectedWorld: () => selection.current }));
+const handoff = vi.hoisted(() => ({ current: null as AdmittedExtractionRun | null }));
+vi.mock("../selectedWorld/SelectedWorldContext", () => ({
+  useSelectedWorld: () => selection.current,
+  useAdmittedExtractionRun: () => handoff.current,
+}));
 vi.mock("../agentInteraction/usePublishAgentSurfaceContext", () => ({ usePublishAgentSurfaceContext: vi.fn() }));
 vi.mock("../chrome/AppChrome", () => ({ AppChrome: ({ children }: { children: React.ReactNode }) => <div>{children}</div> }));
 vi.mock("../planSurface/graphReviewWorkbench/GraphReviewWorkbenchModule", () => ({
@@ -55,6 +59,7 @@ function deferred<T>() {
 
 describe("managed-World Ingest boundary", () => {
   beforeEach(() => {
+    handoff.current = null;
     vi.clearAllMocks();
     selection.current = { kind: "managed", worldId: "world-b", name: "World B", documentId: null };
     vi.mocked(getPlanView).mockResolvedValue(planView);
@@ -301,6 +306,22 @@ describe("managed-World Ingest boundary", () => {
     render(<MemoryIngestPage />);
     expect(await screen.findByText(/documentId and revision must be supplied together/)).toBeInTheDocument();
     expect(getExtractionRun).not.toHaveBeenCalled();expect(getPlanView).not.toHaveBeenCalled();
+  });
+
+  it("uses the canonical World handoff once and reads fresh after access changes", async () => {
+    const search = "?extractionRunId=a&world=world-b";
+    const run = { run_id: "a", campaign_id: "world-b", source_domain: "worldbuilding" } as Awaited<ReturnType<typeof getExtractionRun>>;
+    handoff.current = { run, search, accessGeneration: getNativeGraphAccessGeneration() };
+    const firstPlan = deferred<Awaited<ReturnType<typeof getPlanView>>>();
+    vi.mocked(getPlanView).mockReturnValueOnce(firstPlan.promise);
+    vi.mocked(getExtractionRun).mockResolvedValue(run);
+    window.history.replaceState({}, "", `/ingest${search}`);
+    render(<MemoryIngestPage />);
+    await waitFor(() => expect(getPlanView).toHaveBeenCalledTimes(1));
+    expect(getExtractionRun).not.toHaveBeenCalled();
+    act(() => window.dispatchEvent(new Event(NATIVE_GRAPH_ACCESS_TOKEN_CHANGED_EVENT)));
+    expect(await screen.findByTestId("exact-graph-review")).toHaveAttribute("data-observed-run", "a");
+    expect(getExtractionRun).toHaveBeenCalledTimes(1);
   });
 
   it("aborts old reads and suppresses old DOM/Agent context across A-B-A navigation", async () => {
