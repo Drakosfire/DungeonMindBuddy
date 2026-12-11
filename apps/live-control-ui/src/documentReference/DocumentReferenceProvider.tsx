@@ -198,6 +198,11 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     if (parsed.kind === 'other') return;
     event.preventDefault(); event.stopPropagation();
     opening.current = { started: performance.now(), recorded: false, cached: false };
+    if (pane.current) {
+      delete pane.current.dataset.passageMs;
+      delete pane.current.dataset.passageRead;
+      delete pane.current.dataset.passageChars;
+    }
     generation.current += 1;
     if (!active) rememberOrigin(element);
     if (active) closeButton.current?.focus({ preventScroll: true });
@@ -245,18 +250,23 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
     const frame = requestAnimationFrame(() => {
       painted = requestAnimationFrame(() => {
         if (!sample || sample !== opening.current || sample.recorded || active.scroll !== null || (hint && !heading)) return;
-        if (heading) {
-          const next = heading.nextElementSibling;
-          const passage = next && !next.matches('h1,h2,h3,h4,h5,h6') && next.textContent?.trim() ? next : heading;
-          const bounds = passage.getBoundingClientRect();
-          const viewport = body.getBoundingClientRect();
-          const headerBottom = body.querySelector('header')?.getBoundingClientRect().bottom ?? viewport.top;
-          if (bounds.bottom <= headerBottom || bounds.top >= viewport.bottom) return;
-        }
+        const next = heading?.nextElementSibling;
+        const beginning = body.querySelector('[data-document-reading-body] p, [data-document-reading-body] li');
+        const passage = heading
+          ? next && !next.matches('h1,h2,h3,h4,h5,h6') && next.textContent?.trim() ? next : heading
+          : beginning;
+        if (!passage?.textContent?.trim()) return;
+        const bounds = passage.getBoundingClientRect();
+        const viewport = body.getBoundingClientRect();
+        const headerBottom = body.querySelector('header')?.getBoundingClientRect().bottom ?? viewport.top;
+        if (bounds.bottom <= headerBottom || bounds.top >= viewport.bottom) return;
         sample.recorded = true;
         const name = sample.cached ? 'buddy-document-reopen-passage' : 'buddy-document-uncached-passage';
         performance.clearMeasures(name);
-        performance.measure(name, { start: sample.started, end: performance.now() });
+        const duration = performance.measure(name, { start: sample.started, end: performance.now() }).duration;
+        body.dataset.passageMs = duration.toFixed(1);
+        body.dataset.passageRead = sample.cached ? "reopen" : "uncached";
+        body.dataset.passageChars = String(outcome?.data?.markdown.length ?? 0);
       });
     });
     return () => {
@@ -317,10 +327,12 @@ export function DocumentReferenceProvider({ children, worldId, worldName, source
             }}>{pinned ? 'Edit current version' : active.target.surface === 'plan' ? 'Edit Plan' : 'Edit page'}</button>;
           })()}
           {missingPassage === active && <p role="status">The linked passage could not be found in this saved document.</p>}
+          <div data-document-reading-body>
           <DocumentImageContext.Provider value={openMedia}>
             <DeferredReferenceBody markdown={data.markdown} onReady={restoreBodyScroll} worldId={effectiveWorldId ?? undefined}
               buildTitle={active.kind === 'document' && active.target.surface === 'build' ? data.title : undefined} />
           </DocumentImageContext.Provider>
+          </div>
           <details><summary>Source details</summary><p>SHA-256: {data.digest}</p></details>
           {active?.kind === 'document' && active.target.registryRevision === undefined && active.target.revisionN === undefined && !active.target.digest
             && <a href={owningDocumentHref(active.target)} target="_blank" rel="noopener noreferrer">Open owning surface in a new tab</a>}

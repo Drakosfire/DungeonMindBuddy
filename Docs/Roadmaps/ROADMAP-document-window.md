@@ -15,6 +15,21 @@ Before implementing a shared control, settle placement and focus behavior with t
 - Start closed. On desktop, use one wide dialog with a scrollable document body. On narrow screens, use the full viewport, with Close reachable and the last line accessible above the keyboard. Keep the originating workspace mounted. The window has a title, revision or save status when relevant, and controls for the current task.
 - Back retraces navigation inside the window. Close dismisses the entire window. Escape closes the innermost active interaction first. Restore keyboard focus to the invoking link or toolbar button. If that element disappeared, focus the nearest surviving workspace heading or card.
 
+## Production rehearsal evidence
+
+- Signed-in Adventure opened the committed Tower Salvage Exchange page from the
+  Session 31 test copy and returned focus to its scene reference with Escape.
+- Signed-in Home selected Elderwyld, opened the saved Session 31 Plan by title
+  and restored its exact search result on Back.
+- Adventure found the unattached `[TEST] Exchange Warehouse Map` Build page
+  by title. At 390 px the 768 × 768 saved map loaded, zoomed and panned about
+  80 px with an arrow key. Back restored its inspection button. Escape returned
+  to the same scene.
+- An edit to that disposable Build page committed from Adventure at registry
+  revision 3 and was visible when reopened independently in Build.
+- The Plan live save, statblock rehearsal, route-by-route round trips and
+  controlled timing samples remain open.
+
 ## Delivery order and acceptance
 
 Use one independently reviewable PR per outcome below. Land on main in sequence. Media and editing can proceed independently after the shared reader and navigation contract land. Keep tests with the behavior they prove. Assign the shell and routing work to the shared workspace owner, content rendering to the document and media owners, and writes to the existing editor owners.
@@ -38,6 +53,12 @@ Use the approved toolbar action to find saved documents by title. Return enough 
 ### 3. Make the passage readable within the latency budget
 
 Measure from click or keyboard activation to the moment the **requested text is visible at its final reading position**. Measure search latency separately. A painted dialog frame establishes responsiveness but does not finish either measurement.
+Read `data-passage-ms`, `data-passage-read` and `data-passage-chars` from the
+rendered document pane after the target text is visible. Read
+`data-document-search-ms` from the rendered results. Use a fresh tab with no
+reader activation for an uncached sample and reopen the same source immediately
+in that tab for the reuse sample. Record bundle and response cache conditions
+separately from the observation labels.
 
 Show the frame immediately. Fetch the body independently of large media and editor code. Reuse already-loaded content under the authenticated account, World, document and revision. Distinguish pinned reads from latest reads. Revalidate latest reads, invalidate after save, and bound retained content. Deduplicate concurrent reads and ignore stale completions if the reader closes or the target changes. Reserve image dimensions so media loading cannot move the passage.
 
