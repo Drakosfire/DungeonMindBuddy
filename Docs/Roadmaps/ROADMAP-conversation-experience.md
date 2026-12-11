@@ -1,5 +1,10 @@
 # Conversation experience roadmap
 
+**Closeout audit, 2026-12-11.** Cross-surface recovery is complete within its
+accepted scope. Build and Plan streaming and Build’s one-click clarification have
+signed-in witnesses. The remaining work is broader contextual-routing qualification
+and the separate source-backed Play streaming witness. [Recovery acceptance](#cross-surface-recovery-acceptance) · [Play streaming acceptance](#play-milestone-acceptance) · [Hosted streaming #3838](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)
+
 **Current milestone.** Make short follow-ups work in context. Buddy should answer from the exchange, carry a grounded request into research, or ask a focused question with choices the GM can select.
 
 The product goals define what counts as success. The experience and architecture guide maps the turn lifecycle and delivery owners. The existing hosted reply issue tracks the streaming work. Graph crawl design and implementation remain with their separate owner. Play delivery can proceed independently of crawl changes. [Product goals](../Design/GOALS-conversation-experience.md) · [Experience and architecture](../Design/DESIGN-conversation-experience.md) · [Hosted reply issue](https://github.com/Drakosfire/DungeonMindBuddy/issues/3838)

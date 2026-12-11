@@ -1,5 +1,11 @@
 # Graph writing and automatic corpus ingestion
 
+**Closeout audit, 2026-12-11.** Shared and manual writes and the ordinary
+Build create-and-connect command have shipped. G6 receipt recovery merged and
+passed focused checks. Production cutover and signed-in disconnect recovery,
+record links, Graph reload and fresh-chat lookup remain open. The automatic
+corpus milestones have their own acceptance sequence. [G1–G6 evidence](#delivery-evidence-through-2026-12-11) · [Merged G6 recovery #6494](https://github.com/Drakosfire/DungeonMindBuddy/pull/6494)
+
 Delivery sequence proposed 2026-12-06. Evidence reconciled 2026-12-11.
 
 A GM can create a place, tell Buddy who lives there, then import notes and a map.

@@ -1,8 +1,15 @@
 # Open, read and edit a World document from any surface
 
+**Status: Core workflow shipped. Final rehearsal remains open.** Production
+verified direct links, cross-surface title search, media inspection, Build
+and Plan editing, and stale-save recovery. One paired signed-in desktop
+sample met both timing targets. Remaining acceptance includes the complete
+uncoached desktop and narrow rehearsal, matched timing evidence and disposition
+of superseded reader entry points. [Production rehearsal evidence](#production-rehearsal-evidence) · [Final acceptance](#6-rehearse-the-whole-workflow-and-consolidate-entry-points)
+
 **Delivery objective.** While running Exchange, the GM can open the saved safe directions, read them aloud, correct a line, and return to the same card. They can also find an unattached map by name, inspect a detail, and resume play. Both tasks happen in the current tab. The same document opens the same way wherever the GM encounters it.
 
-This is the execution plan for priority 2 in the [onboarding roadmap](ROADMAP-first-world-onboarding.md#current-delivery-priorities). The milestones below are planned work. Close each against the deployed user action.
+This is the execution plan for priority 2 in the [onboarding roadmap](ROADMAP-first-world-onboarding.md#current-delivery-priorities). The milestones below retain the original delivery and acceptance criteria.
 
 ## Starting point and first decisions
 

@@ -1,5 +1,12 @@
 # Right Action at the Right Time benchmark harness
 
+**Status: Local Build and Plan baseline complete.** Smoke gates, mounted
+capture, comparison and bounded parallel execution are in use. The promoted
+baseline covers four registered local cases. Fresh signed-in Build evidence,
+additional surfaces, source and effects journal coverage, and cleanup of the
+recorded production witness remain open in the baseline record.
+[Promoted local baseline](../../evals/right-action-baseline.md#current-local-build-and-plan-baseline)
+
 ## Outcome
 
 Run Buddy's [action coverage matrix](../../evals/right-action-coverage.md) against the ordinary product path. For each case, show what Buddy chose, what it did, which target it affected, and what the operator saw. Preserve enough evidence to reproduce each verdict and compare it with the same case in an earlier release.

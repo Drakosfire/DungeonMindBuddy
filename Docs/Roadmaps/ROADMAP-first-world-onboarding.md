@@ -1,6 +1,10 @@
 # Roadmap: From a first World to a playable adventure
 
-**Status:** proposed, 2 December 2026. This is one product-readiness workstream: the user journey, product and UI fixes, written tutorials, short videos, contextual help, and new-user validation belong together. The [companion design](../Design/DESIGN-first-world-onboarding.md) describes the experience and teaching sequence. This roadmap is not an implementation lease, release authorization, or claim that any item has shipped.
+**Status: Desktop path demonstrated. Broader onboarding remains open.** The
+December 3 production walkthrough went from guest Sizzek exploration to
+original Build material, a saved Plan and a reopened Play session with the
+recorded decision. The broader new-user validation and teaching materials
+still have separate acceptance. [Desktop walkthrough](../Guides/GUIDE-desktop-one-shot.md#run-the-opening-and-pick-up-where-you-left-off) · [Broader acceptance](#acceptance-for-the-broader-stress-test) · [Companion design](../Design/DESIGN-first-world-onboarding.md)
 
 The [one-shot creator problem brief](../Design/DESIGN-one-shot-creator-problems.md) grounds this work in the commissioned creator’s needs.
 

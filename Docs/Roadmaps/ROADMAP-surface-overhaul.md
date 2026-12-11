@@ -1,5 +1,13 @@
 # Surface overhaul
 
+**Status: Original delivery sequence complete.** Build resume, shared
+loading, Run admission, Graph startup and narrow navigation shipped. The
+targeted Prep, Combat, Home, Ingest, Statblock and Live Control changes
+also shipped. Saved and unsaved Prep browser history were verified after
+their fixes. Treat cold Graph latency and warming trade-offs, physical
+touch coverage and remaining standalone request attribution as follow-ups
+to select on their own evidence. [Production evidence](#production-startup-evidence) · [Prep history](#production-unsaved-prep-browser-history) · [Latest warming decision](#production-prep-to-graph-warming)
+
 Keep one lightweight navigation shell and load each surface with the verified data it needs for its first useful action. Preserve ordinary history, World isolation, draft recovery, Run’s reading layout, Build’s desktop reader, and Combat’s populated phone cards.
 
 ## Delivery order
