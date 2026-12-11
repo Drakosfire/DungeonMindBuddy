@@ -366,13 +366,25 @@ def commit_page(
             expected_revision=expected_revision,
             page_presentation_changed=changed,
         )
-        if markdown_import and not replay and state.metadata.connected_page_operation_id is None:
-            # The revision advance schedules the queue row in this transaction.
-            conn.execute(
-                """UPDATE ingest.document_revision_work SET markdown_import = true
-                   WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
-                (world_id, state.page.work_object_id, revision.work_revision_id),
-            )
+        if markdown_import and state.metadata.connected_page_operation_id is None:
+            queue_key = (world_id, state.page.work_object_id, revision.work_revision_id)
+            if replay:
+                rows = conn.execute(
+                    """SELECT markdown_import FROM ingest.document_revision_work
+                       WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
+                    queue_key,
+                ).fetchall()
+                if rows and not any(row[0] for row in rows):
+                    raise ApplicationStateConflictError(
+                        "the current revision was saved by an authoring write, not a Markdown import"
+                    )
+            else:
+                # The revision advance schedules the queue row in this transaction.
+                conn.execute(
+                    """UPDATE ingest.document_revision_work SET markdown_import = true
+                       WHERE world_id = %s AND source_id = %s AND revision_id = %s""",
+                    queue_key,
+                )
         if (
             current_revision is None
             or current_revision.work_revision_id != revision.work_revision_id

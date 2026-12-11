@@ -104,6 +104,21 @@ def test_markdown_import_is_marked_on_exact_revision_and_replay(application_stat
     assert not replacement.markdown_import
     assert not complete_document_work(original, lambda *_: pytest.fail("stale import applied"))
 
+    competing = pages.create_page(world_id=world, title="Competing authorship")
+    basis["document_id"] = str(competing.page.work_object_id)
+    prepared = writer.prepare_tiptap_markdown_write(
+        root=tmp_path, request=writer.TiptapMarkdownWritePrepareRequest(**basis),
+    )
+    _save(world, competing, basis["markdown"])
+    with pytest.raises(writer.TiptapMarkdownWriteConflictError, match="authoring write"):
+        writer.commit_tiptap_markdown_write(
+            root=tmp_path,
+            request=writer.TiptapMarkdownWriteCommitRequest(
+                **basis, writer_confirm_token=prepared.writer_confirm_token,
+            ),
+        )
+    assert all(not row.markdown_import for row in pending_document_work())
+
 
 def test_support_work_tracks_saved_access_and_deletion_with_a_retry_fence(application_state_dsn):
     world, page = _page()
