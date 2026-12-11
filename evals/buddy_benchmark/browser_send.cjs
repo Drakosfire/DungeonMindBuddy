@@ -486,6 +486,7 @@ async function run() {
       send = step.getByRole("button", { name: "Continue step", exact: true });
     }
     await send.waitFor({ state: "visible" });
+    const keyboardSend = live && !build;
     if (process.env.DMB_BENCHMARK_PANE_SETTLED === "1") {
       await page.waitForLoadState("networkidle", { timeout: 30000 });
     }
@@ -537,7 +538,13 @@ async function run() {
     response.catch(() => {});
     let delivered;
     try {
-      await send.click({ timeout: 12000 });
+      if (keyboardSend) {
+        // Plan's passage picker can overlap Send without preventing keyboard activation.
+        await pollBrowserRead(() => send.isEnabled(), 12000, 100, "enabled Plan Send button");
+        await send.press("Enter", { timeout: 12000 });
+      } else {
+        await send.click({ timeout: 12000 });
+      }
       delivered = await response;
     } catch (error) {
       const alerts = await page.getByRole("alert").allTextContents();
@@ -1067,6 +1074,7 @@ async function run() {
       before, after, browserMarks, confirmation, clarification, long_chat_page, image_move: imageMoveResult, terminal_build_failure: terminalBuildFailure, status: delivered.status(), chromiumVersion: browser.version(),
       playwrightVersion: require(require("node:path").join(process.env.DMB_BENCHMARK_PLAYWRIGHT, "package.json")).version,
       request: delivered.request().postDataJSON(), turnNetworkFailures,
+      plan_keyboard_send: keyboardSend ? { turn_posts: turnPosts } : undefined,
     }, null, 2));
   } finally {
     await browser.close();
